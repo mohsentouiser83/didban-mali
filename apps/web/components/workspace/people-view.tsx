@@ -1,7 +1,7 @@
 "use client";
 import { UsersThreeIcon, ReceiptIcon, ShieldCheckIcon, WalletIcon } from "@phosphor-icons/react";
 import { usePeopleView, payrollLabels, type PeopleKind } from "@/hooks/use-people-view";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableRowHeader, TableCell, TableEmptyCell } from "@/components/ui/table";
 import { StatCards } from "@/components/ui/financial/stat-cards";
@@ -13,7 +13,7 @@ export function PeopleView({ kind }: { kind: PeopleKind }) {
   if (!view.workspace.company) return <NoCompany />;
   const columns = view.config.columns;
   return <>
-    <PageHeader title={view.config.title} icon={icons[kind]} action={<ButtonLink variant="secondary" href={kind === "employees" ? "/templates/employees.csv" : "/templates/payroll.csv"}>قالب فایل</ButtonLink>} />
+    <PageHeader title={view.config.title} icon={icons[kind]} />
     {view.loading ? (
       <LoadingState label={`در حال دریافت ${view.config.title}`} />
     ) : view.error && view.error.code !== "module_sources_missing" ? (

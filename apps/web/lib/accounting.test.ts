@@ -13,6 +13,8 @@ function balanced(debit = "12000000"): DraftFormValue {
     period_id: "period-a",
     date: "2026-11-01",
     description: "هزینه خدمات",
+    reference_number: "1",
+    document_number: "DOC-1",
     unit: "TOMAN",
     lines: [
       { account_id: "expense", party_id: "", debit, credit: "0" },
@@ -59,10 +61,12 @@ it("reopens a draft in IRR using canonical rial values and sends only editable f
   const value = draftFormValue(draft);
   expect(value.unit).toBe("IRR");
   expect(value.lines[0].debit).toBe("120000000");
+  const { reference_number: _ref, ...expectedPayload } = balanced("120000000");
   expect(draftPayload(value)).toEqual({
-    ...balanced("120000000"),
+    ...expectedPayload,
     unit: "IRR",
   });
+  expect(draftPayload(value)).not.toHaveProperty("reference_number");
   expect(draftPayload(value).lines[0]).not.toHaveProperty("original_debit");
 });
 it("requires explicit period, date, account and nonblank description", () => {

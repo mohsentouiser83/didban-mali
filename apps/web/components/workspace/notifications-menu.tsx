@@ -4,7 +4,10 @@ import {
   ArrowUpLeftIcon,
   BellIcon,
   CheckCircleIcon,
+  SparkleIcon,
+  XIcon,
 } from "@phosphor-icons/react";
+import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import {
   Popover,
@@ -17,10 +20,12 @@ import { useWorkspace } from "@/hooks/workspace";
 import {
   api,
   listItems,
+  type AllocationSuggestion,
   type AppNotification,
   type ResourceList,
 } from "@/lib/api";
-import { cn, displayDate, persian } from "@/lib/utils";
+import { amount, cn, displayDate, persian } from "@/lib/utils";
+import { toast } from "sonner";
 
 export function NotificationsMenu() {
   const workspace = useWorkspace();
@@ -28,19 +33,52 @@ export function NotificationsMenu() {
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [dismissedIds, setDismissedIds] = useState<Record<string, true>>({});
+  const [suggestionError, setSuggestionError] = useState("");
 
   const resource = useResource<ResourceList<AppNotification>>(
     workspace.companyPath("notifications"),
   );
+  const suggestionsResource = useResource<{ items: AllocationSuggestion[] }>(
+    workspace.companyPath("allocations/suggestions"),
+  );
 
   const notifications = listItems(resource.data);
   const unreadItems = notifications.filter((item) => !item.read);
-  const unreadCount = unreadItems.length;
+  const suggestions = listItems(suggestionsResource.data).filter(
+    (item): item is AllocationSuggestion =>
+      Boolean(item && "bank_id" in item && "invoice_id" in item && "suggested_amount" in item) &&
+      !dismissedIds[item.id],
+  );
+  const unreadCount = unreadItems.length + suggestions.length;
 
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (nextOpen) {
       resource.refresh();
+      suggestionsResource.refresh();
+    }
+  };
+
+  const applySuggestion = async (suggestion: AllocationSuggestion) => {
+    if (busyId || !workspace.company) return;
+    setBusyId(suggestion.id);
+    setSuggestionError("");
+    try {
+      await api(workspace.companyPath("allocations")!, {
+        method: "POST",
+        body: {
+          bank_id: suggestion.bank_id,
+          invoice_id: suggestion.invoice_id,
+          amount: suggestion.suggested_amount,
+        },
+      });
+      toast.success("تخصیص دریافت و پرداخت ثبت شد.");
+      suggestionsResource.refresh();
+    } catch (error) {
+      setSuggestionError(error instanceof Error ? error.message : "ثبت تخصیص انجام نشد.");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -130,7 +168,7 @@ export function NotificationsMenu() {
               )}
             </div>
           </div>
-          {unreadCount > 0 && (
+          {unreadItems.length > 0 && (
             <Button
               variant="ghost"
               disabled={markingAll}
@@ -158,7 +196,7 @@ export function NotificationsMenu() {
                 message={resource.error.message}
               />
             </div>
-          ) : notifications.length === 0 ? (
+          ) : notifications.length === 0 && suggestions.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center">
               <div className="grid size-12 place-items-center rounded-2xl bg-canvas text-muted">
                 <BellIcon size={24} aria-hidden />
@@ -168,7 +206,68 @@ export function NotificationsMenu() {
               </p>
             </div>
           ) : (
-            notifications.map((notification) => (
+            <>
+              {suggestions.length > 0 && (
+                <div className="bg-primary-soft/15 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary">
+                      <SparkleIcon size={14} aria-hidden />
+                      پیشنهاد هوشمند تخصیص دریافت و پرداخت
+                    </span>
+                    <span className="text-[11px] text-muted">{persian(suggestions.length)} مورد</span>
+                  </div>
+                  {suggestionError && (
+                    <p className="rounded-lg bg-danger-soft px-2.5 py-1.5 text-[11px] text-danger">
+                      {suggestionError}
+                    </p>
+                  )}
+                  {suggestions.map((suggestion) => (
+                    <div
+                      key={suggestion.id}
+                      className="rounded-xl border border-border/80 bg-surface p-2.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone={suggestion.direction === "received" ? "success" : "warning"}>
+                          {suggestion.direction === "received" ? "دریافت" : "پرداخت"}
+                        </Badge>
+                        <span className="text-xs font-medium tabular-nums text-foreground">
+                          {amount(suggestion.suggested_amount, workspace.unit || "IRR")}{" "}
+                          {(workspace.unit || "IRR") === "IRR" ? "ریال" : "تومان"}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed text-foreground">
+                        تخصیص تراکنش <bdi className="font-medium">{suggestion.bank_reference}</bdi> به فاکتور{" "}
+                        <bdi className="font-medium">{suggestion.invoice_reference}</bdi> ({suggestion.party_id})
+                      </p>
+                      <p className="text-[11px] text-muted">{suggestion.reason}</p>
+                      <div className="flex items-center gap-2 pt-0.5">
+                        {workspace.canWrite !== false && (
+                          <Button
+                            variant="soft"
+                            disabled={busyId === suggestion.id}
+                            onClick={() => void applySuggestion(suggestion)}
+                            className="h-7 min-h-0 px-2.5 text-xs"
+                          >
+                            تأیید و ثبت تخصیص
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          disabled={busyId === suggestion.id}
+                          onClick={() =>
+                            setDismissedIds((prev) => ({ ...prev, [suggestion.id]: true }))
+                          }
+                          className="h-7 min-h-0 px-2 text-xs text-muted hover:text-foreground"
+                        >
+                          <XIcon size={13} aria-hidden />
+                          رد پیشنهاد
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {notifications.map((notification) => (
               <div
                 key={notification.id}
                 className={cn(
@@ -244,7 +343,8 @@ export function NotificationsMenu() {
                   )}
                 </div>
               </div>
-            ))
+              ))}
+            </>
           )}
         </div>
       </PopoverContent>

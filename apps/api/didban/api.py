@@ -61,6 +61,7 @@ from .routes import (
     reporting,
     scenarios,
     sources,
+    table_imports,
     treasury,
 )
 
@@ -161,6 +162,7 @@ for router_module in (
     project_profitability,
     payroll_routes,
     scenarios,
+    table_imports,
     treasury,
 ):
     app.include_router(router_module.router)

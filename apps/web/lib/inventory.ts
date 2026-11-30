@@ -28,7 +28,6 @@ export interface InventoryBalance {
   item_id: string;
   warehouse_id: string;
   quantity: number;
-  value_irr: string;
 }
 
 export interface InventoryMovement extends InventoryBalance {

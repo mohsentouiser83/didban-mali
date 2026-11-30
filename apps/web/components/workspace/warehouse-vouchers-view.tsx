@@ -70,7 +70,7 @@ function VoucherList({ direction, canReview, hasPeriod }: { direction: VoucherDi
                     <TableCell className="max-w-64 whitespace-normal wrap-anywhere">{row.description}</TableCell>
                     <TableCell><Badge tone={voucherStates[row.state].tone}>{voucherStates[row.state].label}</Badge></TableCell>
                     {canReview && <TableCell>
-                      {row.state === "draft" ? (
+                      {row.state === "draft" && row.draft_id ? (
                         <TableRowActions label={`عملیات سند ${row.source_reference}`}>
                           <TableRowAction kind="view" href={`/accounting?review_draft=${encodeURIComponent(row.draft_id)}`}>
                             مشاهده پیش‌نویس
@@ -87,7 +87,7 @@ function VoucherList({ direction, canReview, hasPeriod }: { direction: VoucherDi
         )}
       </Panel>
       {view.editor.generation > 0 && options.data && (
-        hasPeriod && options.data.items.length && options.data.warehouses.length && options.data.accounts.length ? (
+        options.data.items.length && options.data.warehouses.length ? (
           <WarehouseVoucherForm key={view.editor.generation} open={view.editor.open}
             direction={direction} options={options.data} onClose={view.close} onCreated={view.onCreated} />
         ) : (
@@ -99,7 +99,7 @@ function VoucherList({ direction, canReview, hasPeriod }: { direction: VoucherDi
   );
 }
 
-function VoucherPrerequisites({ options, open, hasPeriod, onClose, title }: {
+function VoucherPrerequisites({ options, open, onClose, title }: {
   options: WarehouseVoucherOptions;
   open: boolean;
   hasPeriod: boolean;
@@ -108,10 +108,8 @@ function VoucherPrerequisites({ options, open, hasPeriod, onClose, title }: {
 }) {
   return (
     <Drawer open={open} title={title} onOpenChange={(open) => { if (!open) onClose(); }}>
-      {!hasPeriod && <StatusMessage>دورهٔ مالی را انتخاب کنید.</StatusMessage>}
       {!options.items.length && <StatusMessage>کالای انباری فعال تعریف کنید.</StatusMessage>}
       {!options.warehouses.length && <StatusMessage>انبار فعال تعریف کنید.</StatusMessage>}
-      {!options.accounts.length && <StatusMessage>حساب مقابل قابل ثبت تعریف کنید.</StatusMessage>}
     </Drawer>
   );
 }

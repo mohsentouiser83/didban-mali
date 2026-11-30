@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -19,9 +20,8 @@ import {
   ChartBarIcon,
   DatabaseIcon,
   FunnelIcon,
-  PlusIcon,
-  TrashIcon,
 } from "@phosphor-icons/react";
+import { persian } from "@/lib/utils";
 
 interface BlockEditorProps {
   block: CustomReportBlock | null;
@@ -155,101 +155,88 @@ export function BlockEditor({
 
         {/* Tab 2: Filters */}
         {activeTab === "filters" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-foreground">شروط فیلتر داده‌ها</span>
-              <Button variant="soft" onClick={handleAddFilter} className="gap-1 text-xs">
-                <PlusIcon size={14} />
-                افزودن شرط
-              </Button>
-            </div>
+          <EditableRowList
+            title="شروط فیلتر داده‌ها"
+            items={block.filters}
+            addLabel="افزودن شرط"
+            rowTitle={(_, idx) => `شرط ${persian(idx + 1)}`}
+            emptyText="شرطی تعریف نشده است."
+            onAdd={handleAddFilter}
+            onRemove={(_, idx) => handleRemoveFilter(idx)}
+            renderRow={(flt, idx) => {
+              const fDef = registry?.filterable.find((f) => f.key === flt.field);
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Field */}
+                  <div className="w-40">
+                    <Select
+                      aria-label={`فیلد شرط ${idx + 1}`}
+                      placeholder="انتخاب فیلد"
+                      value={flt.field}
+                      onValueChange={(val) => {
+                        const newFDef = registry?.filterable.find((f) => f.key === val);
+                        handleUpdateFilter(idx, {
+                          field: val,
+                          value: newFDef?.choices?.[0]?.value || "",
+                        });
+                      }}
+                      options={(registry?.filterable || []).map((f) => ({
+                        value: f.key,
+                        label: f.label_fa,
+                      }))}
+                    />
+                  </div>
 
-            {block.filters.length === 0 ? (
-              <div className="rounded-control border border-dashed border-border py-6 text-center text-xs text-muted">
-                شرطی تعریف نشده است.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {block.filters.map((flt, idx) => {
-                  const fDef = registry?.filterable.find((f) => f.key === flt.field);
-                  return (
-                    <div
-                      key={idx}
-                      className="flex flex-wrap items-center gap-2 rounded-control border border-border bg-surface p-2.5"
-                    >
-                      {/* Field */}
-                      <div className="w-40">
-                        <Select
-                          value={flt.field}
-                          onValueChange={(val) => {
-                            const newFDef = registry?.filterable.find((f) => f.key === val);
-                            handleUpdateFilter(idx, {
-                              field: val,
-                              value: newFDef?.choices?.[0]?.value || "",
-                            });
-                          }}
-                          options={(registry?.filterable || []).map((f) => ({
-                            value: f.key,
-                            label: f.label_fa,
-                          }))}
-                        />
-                      </div>
+                  {/* Operator */}
+                  <div className="w-32">
+                    <Select
+                      aria-label={`عملگر شرط ${idx + 1}`}
+                      placeholder="عملگر"
+                      value={flt.operator}
+                      onValueChange={(op) => handleUpdateFilter(idx, { operator: op })}
+                      options={(fDef?.supported_operators || ["="]).map((op) => ({
+                        value: op,
+                        label: OPERATOR_LABELS[op] || op,
+                      }))}
+                    />
+                  </div>
 
-                      {/* Operator */}
-                      <div className="w-32">
-                        <Select
-                          value={flt.operator}
-                          onValueChange={(op) => handleUpdateFilter(idx, { operator: op })}
-                          options={(fDef?.supported_operators || ["="]).map((op) => ({
-                            value: op,
-                            label: OPERATOR_LABELS[op] || op,
-                          }))}
-                        />
-                      </div>
-
-                      {/* Value */}
-                      <div className="flex-1 min-w-[140px]">
-                        {fDef?.choices && fDef.choices.length > 0 ? (
-                          <Select
-                            value={String(flt.value)}
-                            onValueChange={(val) => handleUpdateFilter(idx, { value: val })}
-                            options={fDef.choices.map((c) => ({
-                              value: c.value,
-                              label: c.label,
-                            }))}
-                          />
-                        ) : fDef?.field_type === "boolean" ? (
-                          <Select
-                            value={String(flt.value)}
-                            onValueChange={(val) => handleUpdateFilter(idx, { value: val === "true" })}
-                            options={[
-                              { value: "true", label: "بله" },
-                              { value: "false", label: "خیر" },
-                            ]}
-                          />
-                        ) : (
-                          <Input
-                            value={String(flt.value ?? "")}
-                            onChange={(e) => handleUpdateFilter(idx, { value: e.target.value })}
-                            placeholder="مقدار شرط"
-                          />
-                        )}
-                      </div>
-
-                      {/* Delete */}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveFilter(idx)}
-                        className="rounded-control p-1.5 text-rose hover:bg-rose-soft"
-                      >
-                        <TrashIcon size={16} />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                  {/* Value */}
+                  <div className="flex-1 min-w-[140px]">
+                    {fDef?.choices && fDef.choices.length > 0 ? (
+                      <Select
+                        aria-label={`مقدار شرط ${idx + 1}`}
+                        placeholder="انتخاب مقدار"
+                        value={String(flt.value)}
+                        onValueChange={(val) => handleUpdateFilter(idx, { value: val })}
+                        options={fDef.choices.map((c) => ({
+                          value: c.value,
+                          label: c.label,
+                        }))}
+                      />
+                    ) : fDef?.field_type === "boolean" ? (
+                      <Select
+                        aria-label={`مقدار شرط ${idx + 1}`}
+                        placeholder="انتخاب بله/خیر"
+                        value={String(flt.value)}
+                        onValueChange={(val) => handleUpdateFilter(idx, { value: val === "true" })}
+                        options={[
+                          { value: "true", label: "بله" },
+                          { value: "false", label: "خیر" },
+                        ]}
+                      />
+                    ) : (
+                      <Input
+                        value={String(flt.value ?? "")}
+                        onChange={(e) => handleUpdateFilter(idx, { value: e.target.value })}
+                        placeholder="مقدار شرط"
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            }}
+          />
         )}
 
         {/* Tab 3: Visualization & Columns */}

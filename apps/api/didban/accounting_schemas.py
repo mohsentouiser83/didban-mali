@@ -101,6 +101,8 @@ class DraftInput(StrictInput):
     period_id: str = Field(min_length=1, max_length=36)
     date: date
     description: str = Field(min_length=1, max_length=500)
+    document_number: str = Field(min_length=1, max_length=64)
+    reference_number: str | None = Field(default=None, max_length=64)
     unit: Literal["IRR", "TOMAN"]
     lines: list[DraftLine] = Field(min_length=2, max_length=200)
 
@@ -129,6 +131,8 @@ class DraftWriteResponse(BaseModel):
     date: date
     created_at: datetime
     description: str
+    reference_number: str = ""
+    document_number: str = ""
     lines: list[DraftLineResponse]
     original_unit: Literal["IRR", "TOMAN"]
     actor_id: str

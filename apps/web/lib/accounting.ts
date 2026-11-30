@@ -55,11 +55,15 @@ export interface JournalDraft {
   period_id: string;
   date: string;
   description: string;
+  reference_number?: string;
+  document_number?: string;
   lines: JournalDraftLine[];
   state: string;
   inventory_origin?: boolean;
   reference?: string | null;
   operation_kind?: string | null;
+  source_module?: string | null;
+  source_label?: string | null;
   version: number;
   original_unit: "IRR" | "TOMAN";
 }
@@ -91,6 +95,8 @@ export interface DraftFormValue {
   period_id: string;
   date: string;
   description: string;
+  reference_number: string;
+  document_number: string;
   lines: JournalDraftLine[];
 }
 export interface AccountingCapabilities {
@@ -129,6 +135,8 @@ export function draftFormValue(
         period_id: draft.period_id,
         date: draft.date,
         description: draft.description,
+        reference_number: draft.reference_number || "",
+        document_number: draft.document_number || draft.reference || "",
         lines: draft.lines.map((line) => ({
           ...line,
           debit: line.debit,
@@ -140,6 +148,8 @@ export function draftFormValue(
         period_id: periodId,
         date: "",
         description: "",
+        reference_number: "",
+        document_number: "",
         lines: [emptyDraftLine(), emptyDraftLine()],
       };
 }
@@ -156,12 +166,24 @@ export function exactText(value: bigint): string {
     .replace(/0+$/, "");
   return String(value / 1_000_000n) + (fraction ? "." + fraction : "");
 }
-export function draftValidation(value: DraftFormValue) {
+export type DraftValidationInput = Omit<DraftFormValue, "reference_number" | "document_number"> & {
+  reference_number?: string;
+  document_number?: string;
+};
+
+export function draftHeaderValidation(value: DraftValidationInput) {
   const errors: Record<string, string> = {};
   if (!value.period_id) errors["draft-period"] = "دوره را انتخاب کنید.";
   if (!value.date) errors["draft-date"] = "تاریخ را انتخاب کنید.";
+  if (!(value.document_number || "").trim())
+    errors["draft-document-number"] = "شماره سند را وارد کنید.";
   if (!value.description.trim())
     errors["draft-description"] = "شرح سند را وارد کنید.";
+  return errors;
+}
+
+export function draftValidation(value: DraftValidationInput) {
+  const errors = draftHeaderValidation(value);
   let debit = 0n;
   let credit = 0n;
   let invalidAmount = false;
@@ -195,8 +217,10 @@ export function draftValidation(value: DraftFormValue) {
   };
 }
 export function draftPayload(value: DraftFormValue) {
+  const { reference_number: _ref, ...rest } = value;
   return {
-    ...value,
+    ...rest,
+    document_number: value.document_number.trim(),
     description: value.description.trim(),
     lines: value.lines.map((line) => ({
       account_id: line.account_id,

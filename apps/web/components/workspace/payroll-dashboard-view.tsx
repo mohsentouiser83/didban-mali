@@ -186,6 +186,8 @@ export function PayrollDashboardView() {
                 <span className="text-sm font-medium text-foreground">انتخاب لیست حقوق ماه:</span>
                 <div className="w-64">
                   <Select
+                    aria-label="انتخاب لیست حقوق ماه"
+                    placeholder="انتخاب لیست حقوق"
                     value={v.selectedRunId || ""}
                     onValueChange={(val) => v.setSelectedRunId(val)}
                     options={v.runs.map((r) => ({
@@ -684,6 +686,8 @@ export function PayrollDashboardView() {
                     <TableCell>
                       <Input
                         type="number"
+                        aria-label={`روز کارکرد ${row.employee_name}`}
+                        placeholder="روز"
                         className="w-20 text-center"
                         value={row.work_days}
                         onChange={(e) => {
@@ -696,6 +700,8 @@ export function PayrollDashboardView() {
                     <TableCell>
                       <Input
                         type="number"
+                        aria-label={`ساعت کارکرد ${row.employee_name}`}
+                        placeholder="ساعت"
                         className="w-20 text-center"
                         value={row.work_hours}
                         onChange={(e) => {
@@ -708,6 +714,8 @@ export function PayrollDashboardView() {
                     <TableCell>
                       <Input
                         type="number"
+                        aria-label={`ساعت اضافه‌کاری ${row.employee_name}`}
+                        placeholder="اضافه‌کار"
                         className="w-20 text-center"
                         value={row.overtime_hours}
                         onChange={(e) => {
@@ -720,6 +728,8 @@ export function PayrollDashboardView() {
                     <TableCell>
                       <Input
                         type="number"
+                        aria-label={`روز غیبت ${row.employee_name}`}
+                        placeholder="غیبت"
                         className="w-20 text-center"
                         value={row.absence_days}
                         onChange={(e) => {
@@ -731,6 +741,8 @@ export function PayrollDashboardView() {
                     </TableCell>
                     <TableCell>
                       <AmountInput
+                        aria-label={`پاداش ${row.employee_name}`}
+                        placeholder="پاداش (ریال)"
                         className="w-28 text-center"
                         value={row.bonus_amount}
                         onValueChange={(val: string) => {
@@ -742,6 +754,8 @@ export function PayrollDashboardView() {
                     </TableCell>
                     <TableCell>
                       <AmountInput
+                        aria-label={`مساعده ${row.employee_name}`}
+                        placeholder="مساعده (ریال)"
                         className="w-28 text-center"
                         value={row.advance_payment}
                         onValueChange={(val: string) => {

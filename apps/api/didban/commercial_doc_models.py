@@ -52,6 +52,8 @@ class CommercialDocument(Entity, Tenant, Versioned, Base):
     gross_amount_irr: Mapped[str] = mapped_column(Money(), default="0")
     line_discount_total_irr: Mapped[str] = mapped_column(Money(), default="0")
     invoice_discount_irr: Mapped[str] = mapped_column(Money(), default="0")
+    additions_total_irr: Mapped[str] = mapped_column(Money(), default="0", server_default="0")
+    additions: Mapped[list] = mapped_column(JSON, default=list)
     vat_total_irr: Mapped[str] = mapped_column(Money(), default="0")
     net_amount_irr: Mapped[str] = mapped_column(Money(), default="0")
     settlement_type: Mapped[str] = mapped_column(String(20), default="on_account")

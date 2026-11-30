@@ -47,30 +47,6 @@ class UpdateInventoryItemInput(UpdateWarehouseInput):
     item_kind: Literal["goods", "service"] | None = None
 
 
-class NrvItemPriceInput(StrictInput):
-    item_id: str = Field(min_length=1, max_length=36)
-    warehouse_id: str | None = Field(default=None, max_length=36)
-    estimated_selling_price_irr: Annotated[str, Field(min_length=1, max_length=80)] | StrictInt
-    estimated_selling_cost_irr: Annotated[str, Field(max_length=80)] | StrictInt = 0
-    prior_write_down_irr: Annotated[str, Field(max_length=80)] | StrictInt = 0
-
-
-class NrvAssessmentInput(StrictInput):
-    as_of: date | None = None
-    items: list[NrvItemPriceInput] = Field(default_factory=list, max_length=500)
-
-
-class NrvAdjustmentDraftInput(StrictInput):
-    period_id: str = Field(min_length=1, max_length=36)
-    date: date
-    as_of: date | None = None
-    description: str = Field(min_length=1, max_length=500)
-    items: list[NrvItemPriceInput] = Field(min_length=1, max_length=500)
-    allowance_account_id: str | None = Field(default=None, min_length=1, max_length=36)
-    expense_account_id: str | None = Field(default=None, min_length=1, max_length=36)
-    recovery_account_id: str | None = Field(default=None, min_length=1, max_length=36)
-
-
 class InventoryDraftInput(StrictInput):
     kind: Literal["purchase_goods", "sale_goods"]
     item_id: str = Field(min_length=1, max_length=36)
@@ -138,21 +114,16 @@ class WarehouseVoucherLine(StrictInput):
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
 
 
-class WarehouseReceiptLine(WarehouseVoucherLine):
-    unit_price_irr: str = Field(pattern=r"^[0-9]{1,32}$")
-
-
 class WarehouseVoucherInput(StrictInput):
     warehouse_id: str = Field(min_length=1, max_length=36)
-    period_id: str = Field(min_length=1, max_length=36)
+    period_id: str | None = Field(default=None, min_length=1, max_length=36)
     date: date
-    offset_account_id: str = Field(min_length=1, max_length=36)
     reference: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
 
 
 class WarehouseReceiptInput(WarehouseVoucherInput):
-    items: list[WarehouseReceiptLine] = Field(min_length=1, max_length=100)
+    items: list[WarehouseVoucherLine] = Field(min_length=1, max_length=100)
 
 
 class WarehouseIssueInput(WarehouseVoucherInput):
@@ -161,7 +132,7 @@ class WarehouseIssueInput(WarehouseVoucherInput):
 
 class WarehouseVoucherRow(BaseModel):
     id: str
-    draft_id: str
+    draft_id: str | None = None
     source_reference: str
     date: date
     warehouse_name: str
@@ -189,4 +160,58 @@ class WarehouseVoucherOptions(BaseModel):
     can_create: bool
     items: list[VoucherItemChoice]
     warehouses: list[VoucherChoice]
-    accounts: list[VoucherChoice]
+
+
+class StocktakingLineInput(StrictInput):
+    item_id: str = Field(min_length=1, max_length=64)
+    counted_quantity: int = Field(ge=0, le=100_000_000)
+
+
+class StocktakingInput(StrictInput):
+    date: date
+    period_id: str | None = Field(default=None, min_length=1, max_length=64)
+    warehouse_id: str = Field(min_length=1, max_length=64)
+    reference: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=500)
+    items: list[StocktakingLineInput] = Field(min_length=1, max_length=100)
+
+
+class StocktakingSheetItem(BaseModel):
+    item_id: str
+    item_code: str
+    item_name: str
+    base_unit: str
+    system_quantity: int
+    latest_movement_date: date | None
+
+
+class StocktakingSheetResponse(BaseModel):
+    warehouse_id: str
+    warehouse_name: str
+    as_of: date
+    items: list[StocktakingSheetItem]
+
+
+class StocktakingRow(BaseModel):
+    id: str
+    draft_id: str | None = None
+    source_reference: str
+    date: date
+    warehouse_name: str
+    counted_item_count: int
+    variance_item_count: int
+    shortage_count: int
+    surplus_count: int
+    reference: str
+    description: str
+    state: Literal["draft", "discarded", "posted", "reversed"]
+
+
+class StocktakingList(BaseModel):
+    items: list[StocktakingRow]
+    next_cursor: str | None
+
+
+class StocktakingOptions(BaseModel):
+    can_create: bool
+    warehouses: list[VoucherChoice]

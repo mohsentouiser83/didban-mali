@@ -107,7 +107,7 @@ class InventoryMovement(Entity, Tenant, Base):
     )
     item_id: Mapped[str] = mapped_column(String(36))
     warehouse_id: Mapped[str] = mapped_column(String(36))
-    journal_id: Mapped[str] = mapped_column(String(36))
+    journal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     operation_id: Mapped[str] = mapped_column(String(36))
     line_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     document_line_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)

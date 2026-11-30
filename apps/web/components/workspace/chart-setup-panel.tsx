@@ -83,6 +83,7 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                     <Input
                       required
                       aria-label={`کد حساب ردیف ${row.index + 1}`}
+                      placeholder="کد حساب"
                       dir="ltr"
                       maxLength={100}
                       value={row.code}
@@ -96,6 +97,7 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                     <Input
                       required
                       aria-label={`نام حساب ردیف ${row.index + 1}`}
+                      placeholder="نام حساب"
                       maxLength={150}
                       value={row.name}
                       disabled={c.command.busy}
@@ -112,7 +114,7 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                   </TableCell>
                   <TableCell>
                     {row.parentRequired || row.level === "detail" ? <div className="flex items-center gap-2">
-                      <Input required={row.parentRequired} aria-label={`کد حساب بالادست ردیف ${row.index + 1}`} dir="ltr"
+                      <Input required={row.parentRequired} aria-label={`کد حساب بالادست ردیف ${row.index + 1}`} placeholder="کد حساب بالادست" dir="ltr"
                         maxLength={100} value={row.parent_code || ""} disabled={c.command.busy}
                         onChange={(event) => c.change(row.index, { parent_code: event.target.value || null })} />
                       {row.parentRequired && <RequiredIndicator />}

@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 import { Drawer } from "./drawer";
 import { Button } from "./button";
+import { Badge } from "./badge";
+import { Select } from "./select";
 import { Textarea } from "./input";
 import {
   UploadSimpleIcon,
@@ -14,16 +16,45 @@ import {
   CheckCircleIcon,
   ArrowsClockwiseIcon,
   ClipboardTextIcon,
+  SparkleIcon,
 } from "@phosphor-icons/react";
 import { persian } from "@/lib/utils";
 import { ApiError } from "@/lib/api";
-import { TableImportArchiveContext } from "@/hooks/table-import-archive";
+import {
+  TableImportArchiveContext,
+  TableImportColumnMapperContext,
+  type TableImportFieldDef,
+  type TableImportTarget,
+} from "@/hooks/table-import-archive";
+
+export type { TableImportFieldDef, TableImportTarget };
 
 export interface ParsedTableImport {
   headers: string[];
   rows: (string | number)[][];
   totalRows: number;
   file?: File;
+  columnMapping?: Record<string, string>;
+}
+
+/** Resolve column index from AI/user columnMapping first, falling back to header aliases. */
+export function resolveImportedColumnIndex(
+  parsed: ParsedTableImport,
+  fieldKey: string,
+  fallbackAliases: readonly string[] = [],
+): number {
+  const mappedHeader = parsed.columnMapping?.[fieldKey];
+  if (mappedHeader) {
+    const exact = parsed.headers.indexOf(mappedHeader);
+    if (exact >= 0) return exact;
+  }
+  const normalizedHeaders = parsed.headers.map((h) => h.trim().toLowerCase());
+  for (const alias of fallbackAliases) {
+    const target = alias.toLowerCase();
+    const idx = normalizedHeaders.findIndex((h) => h.includes(target));
+    if (idx >= 0) return idx;
+  }
+  return -1;
 }
 
 export interface TableImportDialogProps {
@@ -32,6 +63,8 @@ export interface TableImportDialogProps {
   onImport: (data: ParsedTableImport) => void | Promise<void>;
   archiveOriginal: boolean;
   title?: string;
+  importTarget?: TableImportTarget;
+  importFields?: TableImportFieldDef[];
 }
 
 export function TableImportDialog({
@@ -40,13 +73,20 @@ export function TableImportDialog({
   onImport,
   archiveOriginal,
   title = "ورود اطلاعات از اکسل (Excel / CSV)",
+  importTarget,
+  importFields,
 }: TableImportDialogProps) {
   const archive = useContext(TableImportArchiveContext);
+  const mapColumns = useContext(TableImportColumnMapperContext);
   const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [activeTab, setActiveTab] = useState<"file" | "paste">("file");
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isMappingColumns, setIsMappingColumns] = useState(false);
+  const [mappingFields, setMappingFields] = useState<TableImportFieldDef[]>([]);
+  const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
+  const [mappingSource, setMappingSource] = useState<"ai" | "heuristic_fallback" | null>(null);
   const [pastedText, setPastedText] = useState("");
   const [parsedData, setParsedData] = useState<ParsedTableImport | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -58,6 +98,33 @@ export function TableImportDialog({
     setSelectedFile(null);
     setPastedText("");
     setIsProcessing(false);
+    setIsMappingColumns(false);
+    setMappingFields([]);
+    setColumnMapping({});
+    setMappingSource(null);
+  };
+
+  const resolveColumnMapping = async (data: ParsedTableImport) => {
+    if ((!importTarget && !importFields?.length) || !mapColumns || !data.headers.length) return;
+    setIsMappingColumns(true);
+    setMappingFields(importFields ?? []);
+    setColumnMapping({});
+    setMappingSource(null);
+    try {
+      const response = await mapColumns({
+        target_type: importTarget ?? "custom",
+        headers: data.headers,
+        sample_rows: data.rows.slice(0, 5),
+        fields: importFields,
+      });
+      setMappingFields(response.fields?.length ? response.fields : (importFields ?? []));
+      setColumnMapping(response.mapping ?? {});
+      setMappingSource(response.source);
+    } catch {
+      // Non-blocking: user can still review or proceed without AI mapping
+    } finally {
+      setIsMappingColumns(false);
+    }
   };
 
   const handleClose = () => {
@@ -102,13 +169,15 @@ export function TableImportDialog({
     }
 
     const fileToAttach = sourceFile || selectedFile || undefined;
-    setParsedData({
+    const nextData: ParsedTableImport = {
       headers,
       rows,
       totalRows: rows.length,
       file: fileToAttach,
-    });
+    };
+    setParsedData(nextData);
     toast.success(`${persian(rows.length)} ردیف و ${persian(headers.length)} ستون شناسایی شد.`);
+    void resolveColumnMapping(nextData);
   };
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -196,12 +265,14 @@ export function TableImportDialog({
         return headers.map((_, i) => parts[i]?.trim() ?? "");
       });
 
-      setParsedData({
+      const nextData: ParsedTableImport = {
         headers,
         rows,
         totalRows: rows.length,
-      });
+      };
+      setParsedData(nextData);
       toast.success(`${persian(rows.length)} ردیف با موفقیت پردازش شد.`);
+      void resolveColumnMapping(nextData);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "خطا در پردازش متن";
       toast.error(`خطا: ${msg}`);
@@ -209,12 +280,19 @@ export function TableImportDialog({
   };
 
   const handleConfirm = async () => {
-    if (!parsedData || submitting.current) return;
+    if (!parsedData || submitting.current || isMappingColumns) return;
     submitting.current = true;
     setIsSubmitting(true);
     try {
       if (archiveOriginal && archive && parsedData.file) await archive(parsedData.file);
-      await onImport(parsedData);
+      const cleanedMapping = Object.fromEntries(
+        Object.entries(columnMapping).filter(([, header]) => header && header !== "__none__"),
+      );
+      await onImport(
+        Object.keys(cleanedMapping).length > 0
+          ? { ...parsedData, columnMapping: cleanedMapping }
+          : parsedData,
+      );
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "ورود فایل انجام نشد.");
       return;
@@ -250,13 +328,13 @@ export function TableImportDialog({
           </Button>
           <Button
             variant="primary"
-            disabled={!parsedData || !parsedData.rows.length}
-            busy={isSubmitting}
+            disabled={!parsedData || !parsedData.rows.length || isMappingColumns}
+            busy={isSubmitting || isMappingColumns}
             onClick={() => void handleConfirm()}
             className="w-full gap-2"
           >
             <UploadSimpleIcon size={16} />
-            تأیید و ورود به جدول
+            {isMappingColumns ? "در حال تشخیص ستون‌ها..." : "تأیید و ورود به جدول"}
           </Button>
         </div>
       }
@@ -397,6 +475,50 @@ export function TableImportDialog({
               <p className="text-center text-[11px] text-muted">
                 و {persian(parsedData.totalRows - 8)} ردیف دیگر...
               </p>
+            )}
+
+            {(isMappingColumns || mappingFields.length > 0) && (
+              <div className="space-y-2.5 rounded-xl border border-border bg-canvas/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                    <SparkleIcon size={15} className="text-primary" weight="fill" />
+                    <span>نگاشت ستون‌ها</span>
+                  </div>
+                  {isMappingColumns ? (
+                    <Badge tone="neutral">در حال تشخیص با هوش مصنوعی...</Badge>
+                  ) : mappingSource === "ai" ? (
+                    <Badge tone="success">تشخیص هوش مصنوعی</Badge>
+                  ) : mappingSource === "heuristic_fallback" ? (
+                    <Badge tone="neutral">تشخیص خودکار</Badge>
+                  ) : null}
+                </div>
+                {!isMappingColumns && mappingFields.length > 0 && (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {mappingFields.map((field) => (
+                      <div key={field.key} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate text-muted" title={field.description || field.label}>
+                          {field.label}
+                          {field.required ? <span className="text-danger"> *</span> : null}
+                        </span>
+                        <Select
+                          className="w-40 shrink-0"
+                          value={columnMapping[field.key] || "__none__"}
+                          onValueChange={(val) =>
+                            setColumnMapping((prev) => ({
+                              ...prev,
+                              [field.key]: val === "__none__" ? "" : val,
+                            }))
+                          }
+                          options={[
+                            { value: "__none__", label: "— انتخاب نشده —" },
+                            ...parsedData.headers.map((header) => ({ value: header, label: header })),
+                          ]}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}

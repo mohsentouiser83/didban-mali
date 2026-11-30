@@ -120,6 +120,16 @@ export interface ProformaLineForm {
   discount: string;
 }
 
+export interface ProformaAdditionForm {
+  key: number;
+  template_id?: string | null;
+  title: string;
+  calc_type: "percent" | "fixed";
+  rate_pct: string;
+  amount: string;
+  account_id?: string | null;
+}
+
 export interface ProformaForm {
   direction: "sale" | "purchase";
   date: string;
@@ -127,11 +137,12 @@ export interface ProformaForm {
   party_id: string;
   currency: "IRR" | "TOMAN";
   invoice_discount: string;
+  additions?: ProformaAdditionForm[];
   terms: string;
   lines: ProformaLineForm[];
 }
 
-export type Proforma = Omit<ProformaForm, "lines" | "expiry_date" | "terms"> & {
+export type Proforma = Omit<ProformaForm, "lines" | "expiry_date" | "terms" | "additions"> & {
   number: string;
   id: string;
   version: number;
@@ -139,6 +150,15 @@ export type Proforma = Omit<ProformaForm, "lines" | "expiry_date" | "terms"> & {
   terms: string | null;
   total_amount: string;
   invoice_discount?: string;
+  additions_total_irr?: string;
+  additions?: Array<{
+    template_id: string | null;
+    title: string;
+    calc_type: "percent" | "fixed";
+    rate_pct: string;
+    amount_irr: string;
+    account_id: string | null;
+  }>;
   status: string;
   party_name?: string | null;
   party_code?: string | null;

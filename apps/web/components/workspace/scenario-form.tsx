@@ -1,5 +1,6 @@
 "use client";
 import { Button } from "@/components/ui/button";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
@@ -7,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import type { Hypothetical, ScenarioEvent } from "@/lib/cash-scenarios";
 import type { ApiError } from "@/lib/api";
+import { persian } from "@/lib/utils";
 export interface ScenarioFormController {
   local: {
     item: unknown;
@@ -91,13 +93,16 @@ export function ScenarioForm({
           ))}
         </fieldset>
       )}
-      <fieldset disabled={c.command.busy} className="space-y-4">
-        <legend className="mb-3 font-medium">دریافت و پرداخت فرضی</legend>
-        {c.local.hypothetical.map((event, index) => (
-          <div
-            key={index}
-            className="grid gap-3 rounded-control border border-border p-3 sm:grid-cols-2"
-          >
+      <EditableRowList
+        title="دریافت و پرداخت فرضی"
+        items={c.local.hypothetical}
+        rowDisabled={c.command.busy}
+        addLabel="افزودن رویداد فرضی"
+        rowTitle={(_, index) => `رویداد فرضی ${persian(index + 1)}`}
+        onAdd={c.addHypothetical}
+        onRemove={(_, index) => c.removeHypothetical(index)}
+        renderRow={(event, index) => (
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field id={`hyp-label-${index}`} label="عنوان">
               <Input
                 id={`hyp-label-${index}`}
@@ -141,19 +146,9 @@ export function ScenarioForm({
                 label={`تاریخ رویداد فرضی ${index + 1}`}
               />
             </Field>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => c.removeHypothetical(index)}
-            >
-              حذف رویداد فرضی
-            </Button>
           </div>
-        ))}
-        <Button type="button" variant="secondary" onClick={c.addHypothetical}>
-          افزودن رویداد فرضی
-        </Button>
-      </fieldset>
+        )}
+      />
       {c.command.error && (
         <FormMessage error>{c.command.error.message}</FormMessage>
       )}

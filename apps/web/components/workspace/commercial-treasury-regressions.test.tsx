@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jalaliToIso } from "@/lib/date-utils";
-import { CommercialDocumentsPanel } from "./commercial/commercial-documents-panel";
-import { SalesInvoiceCreateView } from "./commercial/sales-invoice-create-view";
+import { PurchaseInvoiceCreateView, SalesInvoiceCreateView } from "./commercial/sales-invoice-create-view";
 import { TreasuryDocumentsPanel } from "./treasury-documents-panel";
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
@@ -200,8 +199,7 @@ describe("Commercial multi-line invoice draft & Treasury allocation reversal reg
       ]),
     );
 
-    render(<CommercialDocumentsPanel direction="purchase" />);
-    fireEvent.click(await screen.findByRole("button", { name: /ثبت فاکتور .*چندردیفی/ }));
+    render(<PurchaseInvoiceCreateView />);
 
     await waitFor(() => {
       expect(fetchCalls.some((c) => c.url.includes("/accounting/accounts"))).toBe(true);
@@ -209,11 +207,12 @@ describe("Commercial multi-line invoice draft & Treasury allocation reversal reg
 
     selectOption("نوع ردیف ۱", "خدمت");
     selectOption(/^طرف حساب$/, /تأمین‌کننده نمونه/);
-    selectOption(/نحوه تسویه/, "نقدی کامل");
     fireEvent.change(screen.getByLabelText("شرح ردیف ۱"), { target: { value: "حمل و نقل" } });
     fireEvent.change(screen.getByLabelText("فی ردیف ۱"), { target: { value: "250000" } });
+    fireEvent.click(screen.getByRole("button", { name: "مرحلهٔ بعد" }));
+    selectOption(/نحوه تسویه/, "نقدی کامل");
 
-    fireEvent.click(screen.getByRole("button", { name: "ساخت پیش‌نویس فاکتور تجاری" }));
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره پیش‌نویس" }));
 
     await waitFor(() => {
       const post = fetchCalls.find((c) => c.url.endsWith("/commercial/documents") && c.method === "POST");

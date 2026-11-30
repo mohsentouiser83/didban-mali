@@ -11,6 +11,7 @@ import {
   type ProformaForm,
   type ProformaLineForm,
 } from "@/lib/commercial";
+import type { CommercialTemplate } from "@/lib/commercial-documents";
 import type { InventoryState } from "@/lib/inventory";
 import { tehranToday } from "@/lib/native-invoices";
 import { useAccountOptions } from "./use-accounting";
@@ -22,6 +23,7 @@ import { useWorkspace } from "./workspace";
 function useCommercialList<T extends { id: string; version: number }>(
   entity: "counterparties" | "proformas",
   filters?: Record<string, string>,
+  options?: { creationOnly?: boolean; onSaved?: () => void },
 ) {
   const workspace = useWorkspace();
   const base = workspace.companyPath(`commercial/${entity}`);
@@ -31,11 +33,13 @@ function useCommercialList<T extends { id: string; version: number }>(
   for (const [key, value] of Object.entries(filters ?? {})) {
     if (value) query.set(key, value);
   }
-  const resource = useResource<{ items: T[]; total: number }>(base && `${base}?${query}`);
+  const resource = useResource<{ items: T[]; total: number }>(!options?.creationOnly && base ? `${base}?${query}` : null);
   const capabilities = useResource<AccountingCapabilities>(workspace.companyPath("accounting/capabilities"));
   const command = useCommand();
   const pendingRequest = useRef<{ fingerprint: string; key: string }>(null);
-  const [editor, setEditor] = useState<{ row?: T; readOnly: boolean }>();
+  const [editor, setEditor] = useState<{ row?: T; readOnly: boolean } | undefined>(
+    options?.creationOnly ? { readOnly: false } : undefined,
+  );
 
   function open(row?: T, readOnly = false) {
     command.clearError();
@@ -61,8 +65,9 @@ function useCommercialList<T extends { id: string; version: number }>(
       key: pendingRequest.current.key,
     }, () => {
       if (!row) setPage(0);
-      resource.refresh();
-      setEditor(undefined);
+      if (!options?.creationOnly) resource.refresh();
+      if (!options?.creationOnly) setEditor(undefined);
+      options?.onSaved?.();
     }, "ذخیره شد");
   }
 
@@ -128,6 +133,15 @@ export function proformaForm(row?: Proforma): ProformaForm {
     date: row?.date ?? tehranToday(), expiry_date: row?.expiry_date ?? "",
     party_id: row?.party_id ?? "", currency: row?.currency ?? "IRR",
     invoice_discount: row?.invoice_discount ?? "0", terms: row?.terms ?? "",
+    additions: row?.additions?.map((a, key) => ({
+      key,
+      template_id: a.template_id,
+      title: a.title,
+      calc_type: a.calc_type,
+      rate_pct: a.rate_pct || "0",
+      amount: row.currency === "TOMAN" ? String(Math.floor(Number(a.amount_irr || "0") / 10)) : (a.amount_irr || "0"),
+      account_id: a.account_id,
+    })) ?? [],
     lines: row?.lines.map((line, key) => ({
       key, item_id: line.item_id ?? "", description: line.description,
       quantity: String(line.quantity), unit_price: line.unit_price, discount: line.discount,
@@ -135,18 +149,29 @@ export function proformaForm(row?: Proforma): ProformaForm {
   };
 }
 
-export function useProformas() {
-  const list = useCommercialList<Proforma>("proformas");
+export function useProformas(options?: { creationOnly?: boolean; onSaved?: () => void }) {
+  const list = useCommercialList<Proforma>("proformas", undefined, options);
+  const editorActive = Boolean(options?.creationOnly || (list.editor && !list.editor.readOnly));
   const isServiceMode = list.workspace.company?.business_mode === "service";
   const inventory = useResource<InventoryState>(
-    !isServiceMode && list.editor && !list.editor.readOnly
+    !isServiceMode && editorActive
       ? list.workspace.companyPath("accounting/inventory")
       : null,
   );
   const [partyQuery, setPartyQuery] = useState("");
   const parties = useResource<{ items: Counterparty[] }>(
-    list.editor && !list.editor.readOnly
+    editorActive
       ? list.workspace.companyPath(`commercial/counterparties?active_only=true&limit=25&search=${encodeURIComponent(partyQuery.trim())}`)
+      : null,
+  );
+  const discountTemplates = useResource<{ items: CommercialTemplate[] }>(
+    editorActive
+      ? list.workspace.companyPath("commercial/discount-templates?scope=sale&active_only=true")
+      : null,
+  );
+  const additionTemplates = useResource<{ items: CommercialTemplate[] }>(
+    editorActive
+      ? list.workspace.companyPath("commercial/addition-templates?scope=sale&active_only=true")
       : null,
   );
   const canPrepare = list.capabilities.data?.can_prepare === true;
@@ -154,6 +179,8 @@ export function useProformas() {
 
   return {
     ...list, isServiceMode, canPrepare, canManageAccounts, partyQuery, setPartyQuery,
+    discountTemplates: discountTemplates.data?.items ?? [],
+    additionTemplates: additionTemplates.data?.items ?? [],
     refreshParties: () => parties.refresh(),
     partyError: parties.error?.message,
     partyOptions: parties.data?.items.map((party) => ({
@@ -172,6 +199,16 @@ export function useProformas() {
         ...form, party_id: form.party_id.trim(),
         expiry_date: form.expiry_date || null, terms: form.terms.trim() || null,
         invoice_discount: form.invoice_discount || "0",
+        additions: (form.additions ?? [])
+          .filter((a) => a.title.trim())
+          .map((a) => ({
+            template_id: a.template_id || null,
+            title: a.title.trim(),
+            calc_type: a.calc_type,
+            rate_pct: a.calc_type === "percent" ? a.rate_pct || "0" : "0",
+            amount: a.calc_type === "fixed" ? a.amount || "0" : "0",
+            account_id: a.account_id || null,
+          })),
         lines: form.lines.map((line) => ({
           item_id: isServiceMode ? null : line.item_id || null,
           line_kind: isServiceMode ? "service" : line.item_id ? "goods" : "service",
@@ -191,6 +228,16 @@ export function useProformas() {
         list.resource.refresh();
         onDone?.();
       }, "پیش‌فاکتور لغو شد.");
+    },
+    remove(row: Proforma, onDone?: () => void) {
+      if (!canPrepare) return;
+      void list.command.run(list.workspace.companyPath(`commercial/proformas/${row.id}`), {
+        method: "DELETE",
+        version: row.version,
+      }, () => {
+        list.resource.refresh();
+        onDone?.();
+      }, "پیش‌فاکتور حذف شد.");
     },
   };
 }

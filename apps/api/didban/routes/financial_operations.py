@@ -84,6 +84,14 @@ def cancel_plan(company_id: str, plan_id: str, request: Request):
     return mutate(request, company_id, {}, "write", apply)
 
 
+@router.get(C + "/allocations/suggestions")
+def allocation_suggestions(company_id: str, request: Request, limit: int = 15):
+    from ..allocation_suggestion_service import suggest_allocations
+
+    with access(request, company_id) as (db, _user, _member):
+        return {"items": suggest_allocations(db, company_id, limit=min(max(limit, 1), 50))}
+
+
 @router.post(C + "/allocations", status_code=201)
 def allocation_create(company_id: str, data: s.AllocationInput, request: Request):
     return mutate(

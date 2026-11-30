@@ -1,7 +1,6 @@
 """Perpetual stock movements backed by exact, human-approved journal versions."""
 
 from collections import deque
-from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, localcontext
 from zoneinfo import ZoneInfo
@@ -22,7 +21,7 @@ from .inventory_models import (
     InventoryWarehouse,
     InventoryWarehouseItem,
 )
-from .money_type import aggregate_money, canonical_money
+from .money_type import canonical_money
 from .native_reporting_models import NativeAccountRole
 from .numbering_service import allocate_number
 from .operation_models import OperationDraft
@@ -34,16 +33,33 @@ from .services import check_version, get_entity
 from .workflow import audit, serialize_fact
 
 GOODS_KINDS = frozenset({"purchase_goods", "sale_goods"})
-INVENTORY_OPERATION_KINDS = GOODS_KINDS | {"opening_stock", "transfer_goods", "stock_adjustment", *WAREHOUSE_VOUCHER_KINDS}
-STOCK_POLICY = "perpetual-fifo-v1"
+INVENTORY_OPERATION_KINDS = GOODS_KINDS | {"opening_stock", "transfer_goods", "stock_adjustment"}
+STOCK_POLICY = "quantity-only-v1"
 MOVEMENT_LIMIT = 100
 MAX_STOCK_QUANTITY = 2**53 - 1
 
 
-@dataclass
-class Lot:
-    remaining: int
-    unit_cost_irr: str
+def next_movement_sequence(db: Session, company: str) -> int:
+    return db.scalar(select(func.max(InventoryMovement.sequence)).where(InventoryMovement.company_id == company)) or 0
+
+
+def _warehouse_quantity(
+    db: Session, company: str, item_id: str, warehouse_id: str, as_of: date | None = None
+) -> tuple[int, date | None]:
+    filters = [
+        InventoryMovement.company_id == company,
+        InventoryMovement.item_id == item_id,
+        InventoryMovement.warehouse_id == warehouse_id,
+    ]
+    if as_of is not None:
+        filters.append(InventoryMovement.date <= as_of)
+    total_qty, latest = db.execute(
+        select(
+            func.coalesce(func.sum(InventoryMovement.quantity), 0),
+            func.max(InventoryMovement.date),
+        ).where(*filters)
+    ).one()
+    return int(total_qty or 0), latest
 
 
 def _require_catalog_permission(db: Session, company: str, user: m.User) -> None:
@@ -378,9 +394,8 @@ def summary(db: Session, company: str, user: m.User, *, as_of: date | None = Non
                 "item_id": item,
                 "warehouse_id": warehouse,
                 "quantity": quantity,
-                "value_irr": aggregate_money(value),
             }
-            for (item, warehouse), (quantity, value) in balances.items()
+            for (item, warehouse), (quantity, _value) in balances.items()
         ],
         "as_of": as_of.isoformat() if as_of else None,
         "movements": list(reversed(recent)),
@@ -412,68 +427,13 @@ def _stock_date(db: Session, company: str, movement_date: date, latest: date | N
     )
 
 
-def _lots(db: Session, company: str, item_id: str, warehouse_id: str) -> tuple[dict[str, Lot], date | None]:
-    lots: dict[str, Lot] = {}
-    latest = None
-    for row in db.scalars(
-        select(InventoryMovement)
-        .where(
-            InventoryMovement.company_id == company,
-            InventoryMovement.item_id == item_id,
-            InventoryMovement.warehouse_id == warehouse_id,
-        )
-        .order_by(InventoryMovement.sequence)
-        .execution_options(yield_per=500)
-    ):
-        latest = row.date
-        if row.kind in ("purchase_goods", "opening_stock", "transfer_in") or (
-            row.kind == "adjustment" and row.quantity > 0
-        ):
-            lots[row.journal_id] = Lot(row.quantity, row.evidence.get("unit_price_irr", "0"))
-        elif row.kind == "reversal" and row.evidence.get("voucher_kind") == "warehouse_receipt":
-            lots.pop(row.evidence["reversal_of"], None)
-        elif row.kind in ("sale_return", "restock"):
-            for layer in row.evidence.get("cost_layers", []):
-                if layer["journal_id"] in lots:
-                    lots[layer["journal_id"]].remaining += layer["quantity"]
-        elif row.kind == "purchase_return":
-            for layer in row.evidence.get("cost_layers", []):
-                if layer["journal_id"] in lots:
-                    lots[layer["journal_id"]].remaining -= layer["quantity"]
-        elif row.kind == "reversal" and row.evidence.get("reversed_kind") in (
-            "purchase_goods",
-            "opening_stock",
-            "transfer_in",
-        ):
-            if row.evidence.get("reversal_of") in lots:
-                del lots[row.evidence["reversal_of"]]
-        elif row.kind == "reversal" and row.evidence.get("reversed_kind") in ("sale_return", "restock"):
-            for layer in row.evidence.get("cost_layers", []):
-                if layer["journal_id"] in lots:
-                    lots[layer["journal_id"]].remaining -= layer["quantity"]
-        else:
-            sign = 1 if row.kind == "reversal" else -1
-            for layer in row.evidence.get("cost_layers", []):
-                if layer["journal_id"] in lots:
-                    lots[layer["journal_id"]].remaining += sign * layer["quantity"]
-    return lots, latest
-
-
-def _fifo(lots: dict[str, Lot], quantity: int) -> tuple[list[dict], Decimal]:
-    remaining = quantity
-    total = Decimal(0)
-    layers = []
-    for journal_id, lot in lots.items():
-        take = min(remaining, lot.remaining)
-        if not take:
-            continue
-        layers.append({"journal_id": journal_id, "quantity": take, "unit_cost_irr": lot.unit_cost_irr})
-        total += Decimal(lot.unit_cost_irr) * take
-        remaining -= take
-        if not remaining:
-            break
-    require(not remaining, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
-    return layers, total
+def _check_capacity_qty(available: int, added: int) -> None:
+    require(
+        available + added <= MAX_STOCK_QUANTITY,
+        "inventory_quantity_overflow",
+        "مجموع موجودی کالا از سقف مجاز سامانه بیشتر می‌شود.",
+        409,
+    )
 
 
 def _stock_and_lines(
@@ -508,15 +468,13 @@ def _stock_and_lines(
             }
     else:
         require(
-            bool(data.get("revenue_account_id") and data.get("cost_account_id")),
+            bool(data.get("revenue_account_id")),
             "inventory_sale_accounts_required",
-            "حساب درآمد فروش و بهای تمام‌شده را انتخاب کنید.",
+            "حساب درآمد فروش را انتخاب کنید.",
         )
         if settlement_type in ("cash", "mixed"):
             roles = {
                 "revenue": data["revenue_account_id"],
-                "expense": data["cost_account_id"],
-                "other_asset": item.inventory_account_id,
             }
             if data.get("cash_account_id"):
                 roles["bank"] = data["cash_account_id"]
@@ -528,8 +486,6 @@ def _stock_and_lines(
             roles = {
                 "trade_receivable": data["counterparty_account_id"],
                 "revenue": data["revenue_account_id"],
-                "expense": data["cost_account_id"],
-                "other_asset": item.inventory_account_id,
             }
     require(
         len(set(roles.values())) == len(roles),
@@ -547,7 +503,7 @@ def _stock_and_lines(
         _require_account(db, company, account_id, expected_r)
 
     quantity = data["quantity"]
-    lots, latest = _lots(db, company, item.id, warehouse.id)
+    available, latest = _warehouse_quantity(db, company, item.id, warehouse.id)
     _stock_date(db, company, data["date"], latest)
     price = Decimal(_stock_money(data["unit_price"]))
     require(
@@ -562,14 +518,10 @@ def _stock_and_lines(
         unit_price_irr = _stock_money(price * factor)
         amount_irr = _stock_money(Decimal(unit_price_irr) * quantity)
         if purchase:
-            _check_capacity(lots, quantity)
-            layers, value_irr = [], amount_irr
-            values = [amount, amount]
+            _check_capacity_qty(available, quantity)
         else:
-            layers, cost_irr = _fifo(lots, quantity)
-            value_irr = _stock_money(-cost_irr)
-            cost = _stock_money(cost_irr / factor)
-            values = [amount, amount, cost, cost]
+            require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+        values = [amount, amount]
 
     if settlement_type in ("cash", "mixed"):
         from .operation_service import validate_and_build_settlement_lines
@@ -602,11 +554,7 @@ def _stock_and_lines(
                 "debit": "0",
                 "credit": amount,
             }
-            cost_lines = [
-                {"account_id": data["cost_account_id"], "party_id": "", "debit": cost, "credit": "0"},
-                {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost},
-            ]
-            lines = [*settle_lines, rev_line, *cost_lines]
+            lines = [*settle_lines, rev_line]
     else:
         lines = [
             {
@@ -634,22 +582,12 @@ def _stock_and_lines(
             "unit_price": _stock_money(price),
             "unit_price_irr": unit_price_irr,
             "amount_irr": amount_irr,
-            "value_irr": value_irr,
-            "cost_layers": layers,
+            "value_irr": "0",
             "policy_version": STOCK_POLICY,
         },
         lines,
         roles,
         amount,
-    )
-
-
-def _check_capacity(lots: dict[str, Lot], delta: int) -> None:
-    require(
-        sum(lot.remaining for lot in lots.values()) + delta <= MAX_STOCK_QUANTITY,
-        "inventory_quantity_limit",
-        "تعداد موجودی از محدوده مجاز بیشتر است.",
-        409,
     )
 
 
@@ -832,19 +770,16 @@ def _transfer_stock_and_lines(
     )
 
     quantity = data["quantity"]
-    lots, latest = _lots(db, company, item.id, src_wh.id)
+    src_qty, latest = _warehouse_quantity(db, company, item.id, src_wh.id)
     _stock_date(db, company, data["date"], latest)
-    layers, cost_irr = _fifo(lots, quantity)
+    require(src_qty >= quantity, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
 
-    dst_lots, _ = _lots(db, company, item.id, dst_wh.id)
-    _check_capacity(dst_lots, quantity)
-
-    cost_str = _stock_money(cost_irr)
-    unit_price_irr = _stock_money(cost_irr / quantity)
+    dst_qty, _ = _warehouse_quantity(db, company, item.id, dst_wh.id)
+    _check_capacity_qty(dst_qty, quantity)
 
     lines = [
-        {"account_id": item.inventory_account_id, "party_id": "", "debit": cost_str, "credit": "0"},
-        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost_str},
+        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
+        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
     ]
     roles = {"other_asset": item.inventory_account_id}
     stock = {
@@ -857,7 +792,7 @@ def _transfer_stock_and_lines(
         "destination_warehouse_id": dst_wh.id,
         "operation_id": operation_id,
         "quantity": quantity,
-        "cost_irr": cost_str,
+        "cost_irr": "0",
         "policy_version": STOCK_POLICY,
         "movements": [
             {
@@ -866,8 +801,7 @@ def _transfer_stock_and_lines(
                 "warehouse_id": src_wh.id,
                 "operation_id": operation_id,
                 "quantity": -quantity,
-                "value_irr": _stock_money(-cost_irr),
-                "cost_layers": layers,
+                "value_irr": "0",
                 "source_reference": data["source_reference"],
             },
             {
@@ -876,13 +810,12 @@ def _transfer_stock_and_lines(
                 "warehouse_id": dst_wh.id,
                 "operation_id": operation_id,
                 "quantity": quantity,
-                "value_irr": cost_str,
-                "unit_price_irr": unit_price_irr,
+                "value_irr": "0",
                 "source_reference": data["source_reference"],
             },
         ],
     }
-    return stock, lines, roles, cost_str
+    return stock, lines, roles, "0"
 
 
 def create_transfer_draft(db: Session, company: str, user: m.User, data: dict) -> dict:
@@ -937,10 +870,9 @@ def _adjustment_stock_and_lines(
     require(item.active, "inactive_item", "کالای انتخاب‌شده غیرفعال است.", 409)
     require(warehouse.active, "inactive_warehouse", "انبار انتخاب‌شده غیرفعال است.", 409)
 
-    lots, latest = _lots(db, company, item.id, warehouse.id)
+    system_quantity, latest = _warehouse_quantity(db, company, item.id, warehouse.id)
     _stock_date(db, company, data["date"], latest)
 
-    system_quantity = sum(lot.remaining for lot in lots.values())
     counted_quantity = data["counted_quantity"]
     diff = counted_quantity - system_quantity
     require(
@@ -954,77 +886,33 @@ def _adjustment_stock_and_lines(
     require(adj_account.active, "inactive_account", "حساب تعدیل غیرفعال است.")
 
     if diff < 0:
-        abs_diff = abs(diff)
-        layers, cost_irr = _fifo(lots, abs_diff)
-        cost_str = _stock_money(cost_irr)
-        lines = [
-            {"account_id": data["adjustment_account_id"], "party_id": "", "debit": cost_str, "credit": "0"},
-            {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost_str},
-        ]
-        stock = {
-            "kind": "adjustment",
-            "item_id": item.id,
-            "item_code": item.code,
-            "item_name": item.name,
-            "warehouse_id": warehouse.id,
-            "warehouse_code": warehouse.code,
-            "warehouse_name": warehouse.name,
-            "operation_id": operation_id,
-            "source_reference": data["source_reference"],
-            "quantity": diff,
-            "value_irr": _stock_money(-cost_irr),
-            "difference": diff,
-            "system_quantity": system_quantity,
-            "counted_quantity": counted_quantity,
-            "cost_layers": layers,
-            "policy_version": STOCK_POLICY,
-        }
-        amount_str = cost_str
+        require(system_quantity >= abs(diff), "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
     else:
-        price_val = data.get("unit_price")
-        if not price_val:
-            latest_lot = list(lots.values())[-1] if lots else None
-            require(
-                latest_lot is not None,
-                "inventory_valuation_required",
-                "برای اضافه انبار قیمت واحد وارد کنید.",
-                409,
-            )
-            unit_price_irr = latest_lot.unit_cost_irr
-        else:
-            factor = 10 if data.get("unit") == "TOMAN" else 1
-            unit_price_irr = _stock_money(Decimal(_stock_money(price_val)) * factor)
+        _check_capacity_qty(system_quantity, diff)
 
-        with localcontext() as context:
-            context.prec = 60
-            val_irr = _stock_money(Decimal(unit_price_irr) * diff)
-
-        lines = [
-            {"account_id": item.inventory_account_id, "party_id": "", "debit": val_irr, "credit": "0"},
-            {"account_id": data["adjustment_account_id"], "party_id": "", "debit": "0", "credit": val_irr},
-        ]
-        stock = {
-            "kind": "adjustment",
-            "item_id": item.id,
-            "item_code": item.code,
-            "item_name": item.name,
-            "warehouse_id": warehouse.id,
-            "warehouse_code": warehouse.code,
-            "warehouse_name": warehouse.name,
-            "operation_id": operation_id,
-            "source_reference": data["source_reference"],
-            "quantity": diff,
-            "value_irr": val_irr,
-            "unit_price_irr": unit_price_irr,
-            "difference": diff,
-            "system_quantity": system_quantity,
-            "counted_quantity": counted_quantity,
-            "policy_version": STOCK_POLICY,
-        }
-        amount_str = val_irr
-
+    lines = [
+        {"account_id": data["adjustment_account_id"], "party_id": "", "debit": "0", "credit": "0"},
+        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
+    ]
+    stock = {
+        "kind": "adjustment",
+        "item_id": item.id,
+        "item_code": item.code,
+        "item_name": item.name,
+        "warehouse_id": warehouse.id,
+        "warehouse_code": warehouse.code,
+        "warehouse_name": warehouse.name,
+        "operation_id": operation_id,
+        "source_reference": data["source_reference"],
+        "quantity": diff,
+        "value_irr": "0",
+        "difference": diff,
+        "system_quantity": system_quantity,
+        "counted_quantity": counted_quantity,
+        "policy_version": STOCK_POLICY,
+    }
     roles = {"inventory": item.inventory_account_id, "adjustment": data["adjustment_account_id"]}
-    return stock, lines, roles, amount_str
+    return stock, lines, roles, "0"
 
 
 def create_adjustment_draft(db: Session, company: str, user: m.User, data: dict) -> dict:
@@ -1082,28 +970,33 @@ def _reversal_stock(db: Session, company: str, draft: Draft, correction: dict) -
         "برای جایگزینی سند کالا، پس از برگشت عملیات جدید کالا بسازید.",
         409,
     )
-    if stock["kind"] in WAREHOUSE_VOUCHER_KINDS or "movements" in stock:
-        from .warehouse_voucher_service import reverse_voucher
-
-        return reverse_voucher(db, company, draft, original, stock)
-    lots, latest = _lots(db, company, stock["item_id"], stock["warehouse_id"])
+    if "movements" in stock:
+        movements = []
+        for movement in stock["movements"]:
+            available, latest = _warehouse_quantity(db, company, movement["item_id"], movement["warehouse_id"])
+            _stock_date(db, company, draft.date, latest)
+            quantity = movement["quantity"]
+            if quantity > 0:
+                require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده برای برگشت کافی نیست.", 409)
+            else:
+                _check_capacity_qty(available, -quantity)
+            movements.append(movement | {
+                "kind": "reversal", "reversed_kind": movement["kind"], "reversal_of": original.id,
+                "quantity": -quantity, "value_irr": "0",
+            })
+        return stock | {"kind": "reversal", "movements": movements}
+    available, latest = _warehouse_quantity(db, company, stock["item_id"], stock["warehouse_id"])
     _stock_date(db, company, draft.date, latest)
-    if stock["kind"] == "purchase_goods":
-        lot = lots.get(original.id)
-        require(
-            lot is not None and lot.remaining == stock["quantity"],
-            "inventory_purchase_consumed",
-            "بخشی از این خرید مصرف شده است؛ ابتدا فروش‌های وابسته را برگشت دهید.",
-            409,
-        )
+    if stock["quantity"] > 0:
+        require(available >= stock["quantity"], "inventory_insufficient", "موجودی ثبت‌شده برای برگشت کافی نیست.", 409)
     else:
-        _check_capacity(lots, -stock["quantity"])
+        _check_capacity_qty(available, -stock["quantity"])
     return stock | {
         "kind": "reversal",
         "reversed_kind": stock["kind"],
         "reversal_of": original.id,
         "quantity": -stock["quantity"],
-        "value_irr": _stock_money(Decimal(stock["value_irr"]).copy_negate()),
+        "value_irr": "0",
     }
 
 
@@ -1217,472 +1110,3 @@ def add_posted_movement(db: Session, company: str, journal: NativeJournal, stock
     return created
 
 
-def cardex(
-    db: Session,
-    company: str,
-    user: m.User,
-    *,
-    item_id: str | None = None,
-    warehouse_id: str | None = None,
-    from_date: date | None = None,
-    to_date: date | None = None,
-    kind: str | None = None,
-    limit: int = 50,
-    offset: int = 0,
-) -> dict:
-    membership(db, company, user)
-    require(not (from_date and to_date) or from_date <= to_date, "invalid_date_range", "پایان بازه نباید پیش از شروع باشد.")
-    items = {
-        row.id: row for row in db.scalars(select(InventoryItem).where(InventoryItem.company_id == company))
-    }
-    warehouses = {
-        row.id: row
-        for row in db.scalars(select(InventoryWarehouse).where(InventoryWarehouse.company_id == company))
-    }
-
-    # Opening balance before from_date
-    opening_qty = 0
-    opening_val = Decimal(0)
-    if from_date:
-        prior_stmt = select(InventoryMovement).where(
-            InventoryMovement.company_id == company,
-            InventoryMovement.date < from_date,
-        )
-        if item_id:
-            prior_stmt = prior_stmt.where(InventoryMovement.item_id == item_id)
-        if warehouse_id:
-            prior_stmt = prior_stmt.where(InventoryMovement.warehouse_id == warehouse_id)
-
-        with localcontext() as context:
-            context.prec = 60
-            for pm in db.scalars(prior_stmt):
-                opening_qty += pm.quantity
-                opening_val += Decimal(pm.value_irr)
-
-    # Movements in range
-    stmt = select(InventoryMovement).where(InventoryMovement.company_id == company)
-    if item_id:
-        stmt = stmt.where(InventoryMovement.item_id == item_id)
-    if warehouse_id:
-        stmt = stmt.where(InventoryMovement.warehouse_id == warehouse_id)
-    if from_date:
-        stmt = stmt.where(InventoryMovement.date >= from_date)
-    if to_date:
-        stmt = stmt.where(InventoryMovement.date <= to_date)
-    if kind:
-        stmt = stmt.where(InventoryMovement.kind == kind)
-
-    all_movements = list(db.scalars(stmt.order_by(InventoryMovement.date, InventoryMovement.sequence)))
-    total_records = len(all_movements)
-
-    running_qty = opening_qty
-    running_val = opening_val
-    total_in_qty = 0
-    total_in_val = Decimal(0)
-    total_out_qty = 0
-    total_out_val = Decimal(0)
-
-    rows = []
-    with localcontext() as context:
-        context.prec = 60
-        for m_row in all_movements:
-            qty = m_row.quantity
-            val = Decimal(m_row.value_irr)
-
-            if qty > 0:
-                in_qty = qty
-                in_val = val
-                out_qty = 0
-                out_val = Decimal(0)
-                total_in_qty += in_qty
-                total_in_val += in_val
-            else:
-                in_qty = 0
-                in_val = Decimal(0)
-                out_qty = abs(qty)
-                out_val = abs(val)
-                total_out_qty += out_qty
-                total_out_val += out_val
-
-            running_qty += qty
-            running_val += val
-
-            item_obj = items.get(m_row.item_id)
-            wh_obj = warehouses.get(m_row.warehouse_id)
-            ev = m_row.evidence or {}
-
-            rows.append(
-                {
-                    "id": m_row.id,
-                    "sequence": m_row.sequence,
-                    "date": m_row.date.isoformat(),
-                    "kind": m_row.kind,
-                    **({"voucher_kind": ev["voucher_kind"]} if ev.get("voucher_kind") else {}),
-                    "item_id": m_row.item_id,
-                    "item_code": item_obj.code if item_obj else "",
-                    "item_name": item_obj.name if item_obj else "",
-                    "warehouse_id": m_row.warehouse_id,
-                    "warehouse_name": wh_obj.name if wh_obj else "",
-                    "source_reference": ev.get("source_reference", ""),
-                    "journal_id": m_row.journal_id,
-                    "operation_id": m_row.operation_id,
-                    "in_quantity": in_qty,
-                    "in_value_irr": aggregate_money(in_val),
-                    "out_quantity": out_qty,
-                    "out_value_irr": aggregate_money(out_val),
-                    "balance_quantity": running_qty,
-                    "balance_value_irr": aggregate_money(running_val),
-                }
-            )
-
-    paginated_rows = rows[offset : offset + limit]
-
-    return {
-        "total_records": total_records,
-        "limit": limit,
-        "offset": offset,
-        "opening_quantity": opening_qty,
-        "opening_value_irr": aggregate_money(opening_val),
-        "total_in_quantity": total_in_qty,
-        "total_in_value_irr": aggregate_money(total_in_val),
-        "total_out_quantity": total_out_qty,
-        "total_out_value_irr": aggregate_money(total_out_val),
-        "closing_quantity": running_qty,
-        "closing_value_irr": aggregate_money(running_val),
-        "rows": paginated_rows,
-    }
-
-
-def valuation_report(
-    db: Session,
-    company: str,
-    user: m.User,
-    *,
-    as_of: date | None = None,
-) -> dict:
-    membership(db, company, user)
-    items = {
-        row.id: row for row in db.scalars(select(InventoryItem).where(InventoryItem.company_id == company))
-    }
-    warehouses = {
-        row.id: row
-        for row in db.scalars(select(InventoryWarehouse).where(InventoryWarehouse.company_id == company))
-    }
-
-    stmt = select(InventoryMovement).where(InventoryMovement.company_id == company)
-    if as_of:
-        stmt = stmt.where(InventoryMovement.date <= as_of)
-
-    movements = list(db.scalars(stmt))
-    balances: dict[tuple[str, str], tuple[int, Decimal]] = {}
-
-    with localcontext() as context:
-        context.prec = 60
-        for m_row in movements:
-            bucket = (m_row.item_id, m_row.warehouse_id)
-            q, v = balances.get(bucket, (0, Decimal(0)))
-            balances[bucket] = (q + m_row.quantity, v + Decimal(m_row.value_irr))
-
-    report_rows = []
-    total_val = Decimal(0)
-    for (i_id, w_id), (qty, val) in sorted(balances.items()):
-        total_val += val
-        item_obj = items.get(i_id)
-        wh_obj = warehouses.get(w_id)
-        unit_cost = (val / qty) if qty > 0 else Decimal(0)
-        report_rows.append(
-            {
-                "item_id": i_id,
-                "item_code": item_obj.code if item_obj else "",
-                "item_name": item_obj.name if item_obj else "",
-                "warehouse_id": w_id,
-                "warehouse_name": wh_obj.name if wh_obj else "",
-                "quantity": qty,
-                "unit_cost_irr": aggregate_money(unit_cost),
-                "total_value_irr": aggregate_money(val),
-            }
-        )
-
-    return {
-        "as_of": as_of.isoformat() if as_of else None,
-        "total_inventory_value_irr": aggregate_money(total_val),
-        "items_count": len(report_rows),
-        "rows": report_rows,
-    }
-
-
-def item_profit_report(
-    db: Session,
-    company: str,
-    user: m.User,
-    *,
-    from_date: date | None = None,
-    to_date: date | None = None,
-) -> dict:
-    membership(db, company, user)
-    items = {
-        row.id: row for row in db.scalars(select(InventoryItem).where(InventoryItem.company_id == company))
-    }
-
-    stmt = select(InventoryMovement).where(
-        InventoryMovement.company_id == company,
-        InventoryMovement.kind == "sale_goods",
-    )
-    if from_date:
-        stmt = stmt.where(InventoryMovement.date >= from_date)
-    if to_date:
-        stmt = stmt.where(InventoryMovement.date <= to_date)
-
-    sales = list(db.scalars(stmt))
-    by_item: dict[str, dict] = {}
-
-    total_revenue = Decimal(0)
-    total_cogs = Decimal(0)
-
-    with localcontext() as context:
-        context.prec = 60
-        for s in sales:
-            i_id = s.item_id
-            ev = s.evidence or {}
-            qty = abs(s.quantity)
-            revenue = Decimal(ev.get("amount_irr", "0"))
-            cogs = abs(Decimal(s.value_irr))
-
-            total_revenue += revenue
-            total_cogs += cogs
-
-            if i_id not in by_item:
-                item_obj = items.get(i_id)
-                by_item[i_id] = {
-                    "item_id": i_id,
-                    "item_code": item_obj.code if item_obj else "",
-                    "item_name": item_obj.name if item_obj else "",
-                    "quantity_sold": 0,
-                    "revenue_irr": Decimal(0),
-                    "cogs_irr": Decimal(0),
-                }
-
-            rec = by_item[i_id]
-            rec["quantity_sold"] += qty
-            rec["revenue_irr"] += revenue
-            rec["cogs_irr"] += cogs
-
-    rows = []
-    for i_id, rec in sorted(by_item.items()):
-        rev = rec["revenue_irr"]
-        cg = rec["cogs_irr"]
-        gp = rev - cg
-        margin = round(float((gp / rev) * 100), 2) if rev > Decimal(0) else 0.0
-        rows.append(
-            {
-                "item_id": i_id,
-                "item_code": rec["item_code"],
-                "item_name": rec["item_name"],
-                "quantity_sold": rec["quantity_sold"],
-                "revenue_irr": aggregate_money(rev),
-                "cogs_irr": aggregate_money(cg),
-                "gross_profit_irr": aggregate_money(gp),
-                "margin_percent": margin,
-            }
-        )
-
-    total_gp = total_revenue - total_cogs
-    overall_margin = round(float((total_gp / total_revenue) * 100), 2) if total_revenue > Decimal(0) else 0.0
-
-    return {
-        "from_date": from_date.isoformat() if from_date else None,
-        "to_date": to_date.isoformat() if to_date else None,
-        "total_revenue_irr": aggregate_money(total_revenue),
-        "total_cogs_irr": aggregate_money(total_cogs),
-        "total_gross_profit_irr": aggregate_money(total_gp),
-        "overall_margin_percent": overall_margin,
-        "rows": rows,
-    }
-
-
-def assess_nrv(
-    db: Session,
-    company: str,
-    user: m.User,
-    *,
-    as_of: date | None = None,
-    market_prices: list[dict] | None = None,
-) -> dict:
-    """Assess LCNRV (Standard No. 8) write-down and reversal ceiling per (item, warehouse)."""
-    membership(db, company, user)
-    val = valuation_report(db, company, user, as_of=as_of)
-    price_map: dict[tuple[str, str | None], dict] = {}
-    for entry in market_prices or []:
-        price_map[(entry["item_id"], entry.get("warehouse_id"))] = entry
-
-    items_out = []
-    total_cost = Decimal(0)
-    total_lcnrv = Decimal(0)
-    total_write_down = Decimal(0)
-    total_reversible = Decimal(0)
-
-    with localcontext() as ctx:
-        ctx.prec = 60
-        for row in val["rows"]:
-            qty = row["quantity"]
-            cost_val = Decimal(row["total_value_irr"])
-            total_cost += cost_val
-            quote = price_map.get((row["item_id"], row["warehouse_id"])) or price_map.get((row["item_id"], None))
-            if quote is None or qty <= 0:
-                total_lcnrv += cost_val
-                items_out.append(
-                    row
-                    | {
-                        "nrv_status": "missing_nrv_quote" if qty > 0 else "zero_quantity",
-                        "nrv_unit_irr": None,
-                        "nrv_total_irr": None,
-                        "lcnrv_value_irr": row["total_value_irr"],
-                        "write_down_irr": "0",
-                        "reversible_irr": "0",
-                    }
-                )
-                continue
-            sell_p = Decimal(_stock_money(quote["estimated_selling_price_irr"]))
-            sell_c = Decimal(_stock_money(quote.get("estimated_selling_cost_irr", 0)))
-            prior_wd = Decimal(_stock_money(quote.get("prior_write_down_irr", 0)))
-            nrv_unit = sell_p - sell_c
-            nrv_total = nrv_unit * qty
-            carrying_before = cost_val - prior_wd
-            target_lcnrv = min(cost_val, max(Decimal(0), nrv_total))
-            write_down = max(Decimal(0), carrying_before - target_lcnrv)
-            reversible = max(Decimal(0), target_lcnrv - carrying_before)
-            total_lcnrv += target_lcnrv
-            total_write_down += write_down
-            total_reversible += reversible
-            items_out.append(
-                row
-                | {
-                    "nrv_status": "write_down_required" if write_down > 0 else ("reversal_eligible" if reversible > 0 else "ok"),
-                    "nrv_unit_irr": aggregate_money(nrv_unit),
-                    "nrv_total_irr": aggregate_money(nrv_total),
-                    "lcnrv_value_irr": aggregate_money(target_lcnrv),
-                    "write_down_irr": aggregate_money(write_down),
-                    "reversible_irr": aggregate_money(reversible),
-                }
-            )
-
-    return {
-        "standard": "Iranian Accounting Standard No. 8 (LCNRV)",
-        "method": "allowance_contra_asset",
-        "as_of": val["as_of"],
-        "total_cost_irr": aggregate_money(total_cost),
-        "total_lcnrv_irr": aggregate_money(total_lcnrv),
-        "total_write_down_irr": aggregate_money(total_write_down),
-        "total_reversible_irr": aggregate_money(total_reversible),
-        "policy_status": "approved_allowance_draft_only",
-        "financial_effect": False,
-        "rows": items_out,
-    }
-
-
-def _resolve_nrv_role_account(
-    db: Session, company: str, role_key: str, explicit_id: str | None
-) -> str:
-    if explicit_id:
-        acc = get_entity(db, Account, company, explicit_id)
-        require(acc.active, "inactive_account", "حساب انتخاب‌شده غیرفعال است.", 409)
-        return acc.id
-    assigned_id = db.scalar(
-        select(NativeAccountRole.account_id).where(
-            NativeAccountRole.company_id == company,
-            NativeAccountRole.role == role_key,
-        )
-    )
-    require(
-        bool(assigned_id),
-        f"missing_role_{role_key}",
-        f"حسابی با نقش «{role_key}» برای تعدیل کاهش ارزش موجودی تعیین نشده است.",
-        409,
-    )
-    assert assigned_id
-    acc = get_entity(db, Account, company, assigned_id)
-    require(acc.active, "inactive_account", "حساب انتخاب‌شده غیرفعال است.", 409)
-    return acc.id
-
-
-def create_nrv_adjustment_draft(
-    db: Session,
-    company: str,
-    user: m.User,
-    data: dict,
-) -> dict:
-    """Prepare a balanced LCNRV allowance draft (Standard No. 8 / D35); human approval required to post."""
-    require(
-        capabilities(db, company, user)["can_prepare"],
-        "permission_denied",
-        "اجازه تهیه پیش‌نویس تعدیل موجودی ندارید.",
-        403,
-    )
-    report = assess_nrv(
-        db,
-        company,
-        user,
-        as_of=data.get("as_of") or data["date"],
-        market_prices=data.get("items") or [],
-    )
-    needs_wd = [r for r in report["rows"] if Decimal(r["write_down_irr"]) > 0]
-    needs_rev = [r for r in report["rows"] if Decimal(r["reversible_irr"]) > 0]
-    require(
-        bool(needs_wd or needs_rev),
-        "nrv_no_adjustment_required",
-        "در قیمت‌های اعلام‌شده هیچ تعدیل کاهش ارزش یا برگشت ذخیره لازم نیست.",
-        409,
-    )
-    allowance_id = _resolve_nrv_role_account(
-        db, company, "inventory_nrv_allowance", data.get("allowance_account_id")
-    )
-    lines: list[dict] = []
-    if needs_wd:
-        expense_id = _resolve_nrv_role_account(
-            db, company, "inventory_nrv_expense", data.get("expense_account_id")
-        )
-        for row in needs_wd:
-            amt = row["write_down_irr"]
-            desc = f"ذخیره کاهش ارزش موجودی (استاندارد ۸) — {row['item_name']}"[:500]
-            lines.append({"account_id": expense_id, "party_id": "", "debit": amt, "credit": "0", "description": desc})
-            lines.append({"account_id": allowance_id, "party_id": "", "debit": "0", "credit": amt, "description": desc})
-    if needs_rev:
-        recovery_id = _resolve_nrv_role_account(
-            db, company, "inventory_nrv_recovery", data.get("recovery_account_id")
-        )
-        for row in needs_rev:
-            amt = row["reversible_irr"]
-            desc = f"برگشت ذخیره کاهش ارزش موجودی (استاندارد ۸) — {row['item_name']}"[:500]
-            lines.append({"account_id": allowance_id, "party_id": "", "debit": amt, "credit": "0", "description": desc})
-            lines.append({"account_id": recovery_id, "party_id": "", "debit": "0", "credit": amt, "description": desc})
-
-    draft = save_draft(
-        db,
-        company,
-        user,
-        {
-            "period_id": data["period_id"],
-            "date": data["date"],
-            "description": data["description"],
-            "unit": "IRR",
-            "lines": lines,
-        },
-    )
-    audit(
-        db,
-        company,
-        user.id,
-        "inventory.nrv_adjustment_draft_created",
-        draft["id"],
-        {
-            "method": "allowance_contra_asset",
-            "total_write_down_irr": report["total_write_down_irr"],
-            "total_reversible_irr": report["total_reversible_irr"],
-        },
-    )
-    return {
-        "draft": draft,
-        "assessment": report,
-        "method": "allowance_contra_asset",
-        "financial_effect": False,
-    }

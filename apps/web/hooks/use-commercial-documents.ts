@@ -8,13 +8,21 @@ import { useWorkspace } from "@/hooks/workspace";
 import { isAccountPostable } from "@/lib/account-catalogue";
 import { api, listItems } from "@/lib/api";
 import type { Counterparty } from "@/lib/commercial";
-import { computeCommercialTotals, parseNonNegativeInt, resolveCommercialAccountConfig, type CommercialAccountSlot, type CommercialDraftLineInput } from "@/lib/commercial-doc-accounts";
+import {
+  computeCommercialTotals,
+  parseNonNegativeInt,
+  resolveCommercialAccountConfig,
+  type CommercialAccountSlot,
+  type CommercialDraftAdditionInput,
+  type CommercialDraftLineInput,
+} from "@/lib/commercial-doc-accounts";
 import type {
   CommercialDirection,
   CommercialDocument,
   CommercialDocumentDraftResponse,
   CommercialDocumentListResponse,
   CommercialSettlementType,
+  CommercialTemplate,
 } from "@/lib/commercial-documents";
 import type { InventoryState } from "@/lib/inventory";
 import { tehranToday } from "@/lib/native-invoices";
@@ -153,6 +161,12 @@ export function useCommercialDocuments({
     isServiceMode ? null : workspace.companyPath("accounting/inventory"),
   );
   const accounts = useAccountOptions(workspace.company?.id ?? "");
+  const discountTemplates = useResource<{ items: CommercialTemplate[] }>(
+    workspace.companyPath(`commercial/discount-templates?scope=${direction}&active_only=true`),
+  );
+  const additionTemplates = useResource<{ items: CommercialTemplate[] }>(
+    workspace.companyPath(`commercial/addition-templates?scope=${direction}&active_only=true`),
+  );
 
   const cmd = useCommand();
   const [createOpen, setCreateOpen] = useState(false);
@@ -168,6 +182,7 @@ export function useCommercialDocuments({
   const [partyId, setPartyId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
   const [invoiceDiscount, setInvoiceDiscount] = useState("0");
+  const [additions, setAdditions] = useState<CommercialDraftAdditionInput[]>([]);
   const [settlementType, setSettlementType] = useState<CommercialSettlementType>("on_account");
   const [cashAmount, setCashAmount] = useState("0");
   const [chequeAmount, setChequeAmount] = useState("0");
@@ -240,8 +255,8 @@ export function useCommercialDocuments({
     warehouseId || (activeWarehouses.length === 1 ? activeWarehouses[0].id : "");
 
   const totals = useMemo(
-    () => computeCommercialTotals(lines, invoiceDiscount),
-    [lines, invoiceDiscount],
+    () => computeCommercialTotals(lines, invoiceDiscount, additions),
+    [lines, invoiceDiscount, additions],
   );
 
   const parsedCashAmount = useMemo(
@@ -309,6 +324,7 @@ export function useCommercialDocuments({
     setPartyId("");
     setWarehouseId("");
     setInvoiceDiscount("0");
+    setAdditions([]);
     setSettlementType("on_account");
     setCashAmount("0");
     setChequeAmount("0");
@@ -498,6 +514,16 @@ export function useCommercialDocuments({
       warehouse_id: totals.hasGoods ? effectiveWarehouseId || null : null,
       currency: "IRR",
       invoice_discount: asciiDigits(invoiceDiscount).trim() || "0",
+      additions: additions
+        .filter((a) => a.title.trim())
+        .map((a) => ({
+          template_id: a.template_id || null,
+          title: a.title.trim(),
+          calc_type: a.calc_type,
+          rate_pct: a.calc_type === "percent" ? asciiDigits(a.rate_pct).trim() || "0" : "0",
+          amount: a.calc_type === "fixed" ? asciiDigits(a.amount).trim() || "0" : "0",
+          account_id: a.account_id || null,
+        })),
       settlement_type: settlementType,
       description: docDesc.trim(),
       lines: lines.map((l) => ({
@@ -691,6 +717,54 @@ export function useCommercialDocuments({
     setWarehouseId,
     invoiceDiscount,
     setInvoiceDiscount,
+    additions,
+    setAdditions,
+    discountTemplates: discountTemplates.data?.items ?? [],
+    additionTemplates: additionTemplates.data?.items ?? [],
+    applyDiscountTemplate: (tpl: CommercialTemplate) => {
+      if (tpl.calc_type === "fixed") {
+        setInvoiceDiscount(tpl.amount_irr || "0");
+      } else {
+        const pct = Number(tpl.rate_pct || "0");
+        const base = totals.netBeforeInvoiceDiscount;
+        if (Number.isFinite(pct) && pct >= 0 && base > 0n) {
+          const bps = BigInt(Math.round(pct * 100));
+          const computed = (base * bps + 5000n) / 10000n;
+          setInvoiceDiscount(computed.toString());
+        } else {
+          setInvoiceDiscount("0");
+        }
+      }
+      clearClientError("invoice_discount", "on_account_amount");
+    },
+    addAdditionFromTemplate: (tpl: CommercialTemplate) => {
+      setAdditions((prev) => [
+        ...prev,
+        {
+          key: Date.now() + prev.length,
+          template_id: tpl.id,
+          title: tpl.title,
+          calc_type: tpl.calc_type,
+          rate_pct: tpl.rate_pct || "0",
+          amount: tpl.amount_irr || "0",
+          account_id: tpl.account_id,
+        },
+      ]);
+    },
+    addCustomAddition: () => {
+      setAdditions((prev) => [
+        ...prev,
+        {
+          key: Date.now() + prev.length,
+          template_id: null,
+          title: "",
+          calc_type: "fixed",
+          rate_pct: "0",
+          amount: "0",
+          account_id: null,
+        },
+      ]);
+    },
     settlementType,
     setSettlementType,
     cashAmount,

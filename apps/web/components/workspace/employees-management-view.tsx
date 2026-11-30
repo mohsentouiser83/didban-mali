@@ -1,18 +1,66 @@
 "use client";
 
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
-import { UsersThreeIcon, PlusIcon, PencilSimpleIcon, TrashIcon, ShieldCheckIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, UsersThreeIcon, PlusIcon, PencilSimpleIcon, TrashIcon, ShieldCheckIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { useEmployees } from "@/hooks/use-employees";
-import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingState } from "@/components/ui/content-states";
+import { ButtonLink } from "@/components/ui/button";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableRowHeader, TableCell, TableEmptyCell } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
+
+const employeeWizardSteps = [
+  { id: "identity", label: "مشخصات هویتی و سازمانی" },
+  { id: "banking", label: "اطلاعات بانکی و معافیت‌ها" },
+] as const;
+
+export function EmployeeCreateView() {
+  const v = useEmployees();
+  if (!v.workspace.company) return <NoCompany />;
+  return <EmployeeCreateWorkspace key={v.workspace.company.id} />;
+}
+
+function EmployeeCreateWorkspace() {
+  const router = useRouter();
+  const v = useEmployees({
+    onSaved: () => router.replace("/payroll/employees"),
+  });
+
+  return (
+    <>
+      <PageHeader
+        title="ثبت کارمند جدید"
+        icon={UsersThreeIcon}
+        action={
+          <ButtonLink href="/payroll/employees" variant="secondary">
+            <ArrowRightIcon size={18} aria-hidden />
+            فهرست کارمندان
+          </ButtonLink>
+        }
+      />
+      <Panel>
+        {v.loading ? (
+          <LoadingState label="در حال آماده‌سازی فرم کارمند..." />
+        ) : v.error ? (
+          <ErrorState message={v.error.message} />
+        ) : !v.canPrepare ? (
+          <EmptyState title="دسترسی ثبت کارمند را ندارید." />
+        ) : (
+          <EmployeeFormWizard v={v} />
+        )}
+      </Panel>
+    </>
+  );
+}
 
 export function EmployeesManagementView() {
   const v = useEmployees();
@@ -24,10 +72,10 @@ export function EmployeesManagementView() {
         title="کارمندان"
         icon={UsersThreeIcon}
         action={v.canPrepare && (
-          <Button variant="primary" onClick={v.openAdd}>
+          <ButtonLink href="/payroll/employees/new">
             <PlusIcon size={18} aria-hidden />
             افزودن کارمند جدید
-          </Button>
+          </ButtonLink>
         )}
       />
 
@@ -38,7 +86,7 @@ export function EmployeesManagementView() {
       ) : (
         <div className="space-y-5">
           <Panel title="فهرست پرسنل">
-            <Table title="فهرست کارمندان" onImport={v.canPrepare ? v.importFromExcel : undefined}>
+            <Table title="فهرست کارمندان" importTarget="employees" onImport={v.canPrepare ? v.importFromExcel : undefined}>
               <TableHeader>
                 <TableRow>
                   <TableHead>کد پرسنلی</TableHead>
@@ -93,9 +141,9 @@ export function EmployeesManagementView() {
                     title="کارمندی یافت نشد"
                     action={
                       v.canPrepare ? (
-                        <Button variant="secondary" onClick={v.openAdd}>
+                        <ButtonLink href="/payroll/employees/new" variant="secondary">
                           افزودن اولین کارمند
-                        </Button>
+                        </ButtonLink>
                       ) : undefined
                     }
                   />
@@ -106,29 +154,71 @@ export function EmployeesManagementView() {
         </div>
       )}
 
-      {/* Add / Edit Employee Drawer */}
+      {/* Edit Employee Drawer */}
       <Drawer
         open={v.canPrepare && v.formOpen}
         onOpenChange={(open) => !open && v.closeForm()}
         title={v.editing ? "ویرایش مشخصات کارمند" : "ثبت کارمند جدید"}
-        footer={
-          <div className="flex w-full flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={v.closeForm}>انصراف</Button>
-            <Button variant="primary" busy={v.command.busy} className="w-full" onClick={v.save}>
-              {v.editing ? "ذخیره تغییرات" : "ثبت کارمند"}
-            </Button>
-          </div>
-        }
         className="max-w-2xl"
       >
-        <div className="space-y-6 py-2">
-          {/* بخش ۱: اطلاعات هویتی و پرسنلی */}
+        {v.formOpen && <EmployeeFormWizard v={v} />}
+      </Drawer>
+      <ConfirmDialog
+        open={v.canPrepare && !!v.deleting}
+        onOpenChange={(open) => { if (!open) v.cancelRemove(); }}
+        title="حذف یا غیرفعال‌سازی کارمند"
+        busy={v.command.busy}
+        onConfirm={v.remove}
+      >
+        <p>«{v.deleting?.full_name}» حذف می‌شود. در صورت وجود قرارداد یا فیش، پرونده غیرفعال می‌شود.</p>
+        <FormMessage error>{v.command.error?.message}</FormMessage>
+      </ConfirmDialog>
+    </>
+  );
+}
+
+function EmployeeFormWizard({ v }: { v: ReturnType<typeof useEmployees> }) {
+  const [step, setStep] = useState<(typeof employeeWizardSteps)[number]["id"]>("identity");
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const isIdentityStep = step === "identity";
+  const step1Valid = Boolean(v.form.first_name.trim() && v.form.last_name.trim());
+
+  function goToStep(next: (typeof employeeWizardSteps)[number]["id"]) {
+    setStep(next);
+    requestAnimationFrame(() => stepHeadingRef.current?.focus());
+  }
+
+  return (
+    <div className="space-y-5">
+      <WizardStepper
+        steps={employeeWizardSteps}
+        currentStep={step}
+        ariaLabel="مراحل ثبت کارمند"
+      />
+      <Form
+        aria-labelledby="employee-wizard-step"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (isIdentityStep) {
+            if (step1Valid) goToStep("banking");
+            return;
+          }
+          void v.save();
+        }}
+      >
+        <WizardStepPanel
+          stepKey={step}
+          heading={isIdentityStep ? employeeWizardSteps[0].label : employeeWizardSteps[1].label}
+          headingId="employee-wizard-step"
+          headingRef={stepHeadingRef}
+        >
+          {isIdentityStep ? (
           <div className="space-y-4">
-            <h4 className="text-xs font-semibold text-muted">۱. مشخصات هویتی و سازمانی</h4>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field id="emp-first-name" label="نام" required>
                 <Input
+                  id="emp-first-name"
+                  required
                   value={v.form.first_name}
                   onChange={(e) => v.setForm({ ...v.form, first_name: e.target.value })}
                   placeholder="نام"
@@ -136,6 +226,8 @@ export function EmployeesManagementView() {
               </Field>
               <Field id="emp-last-name" label="نام خانوادگی" required>
                 <Input
+                  id="emp-last-name"
+                  required
                   value={v.form.last_name}
                   onChange={(e) => v.setForm({ ...v.form, last_name: e.target.value })}
                   placeholder="نام خانوادگی"
@@ -198,10 +290,8 @@ export function EmployeesManagementView() {
               </Field>
             </div>
           </div>
-
-          {/* بخش ۲: اطلاعات بانکی */}
-          <div className="space-y-4">
-            <h4 className="text-xs font-semibold text-muted">۲. اطلاعات واریز بانکی</h4>
+          ) : (
+          <div className="space-y-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <Field id="emp-iban" label="شماره شبا">
                 <Input
@@ -226,77 +316,76 @@ export function EmployeesManagementView() {
                 />
               </Field>
             </div>
-          </div>
 
-          {/* بخش ۳: شرایط خاص و معافیت‌های قانونی */}
-          <div className="space-y-3 rounded-panel border border-border p-4 bg-canvas/50">
-            <div className="flex items-center gap-2 text-primary font-medium text-sm">
-              <ShieldCheckIcon size={18} />
-              <span>شرایط خاص و معافیت‌های قانونی (شورای عالی کار و مالیات)</span>
+            <div className="space-y-3 rounded-panel border border-border p-4 bg-canvas/50">
+              <div className="flex items-center gap-2 text-primary font-medium text-sm">
+                <ShieldCheckIcon size={18} />
+                <span>شرایط خاص و معافیت‌های قانونی (شورای عالی کار و مالیات)</span>
+              </div>
+
+              <div className="space-y-3 pt-1">
+                <div>
+                  <Checkbox
+                    checked={v.form.is_veteran_or_child || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, is_veteran_or_child: !!checked })}
+                    label="ایثارگر، جانباز یا فرزند شاهد و جانباز (ماده ۵۶ قانون جامع ایثارگران)"
+                  />
+                </div>
+
+                <div>
+                  <Checkbox
+                    checked={v.form.is_foreign_national || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, is_foreign_national: !!checked })}
+                    label="تبعه خارجی دارای پروانه کار (حذف ۳٪ بیمه بیکاری)"
+                  />
+                </div>
+
+                <div>
+                  <Checkbox
+                    checked={v.form.is_science_park_staff || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, is_science_park_staff: !!checked })}
+                    label="شاغل در شرکت دانش‌بنیان / پارک علم و فناوری (بند چ ماده ۸ قانون جهش تولید)"
+                  />
+                </div>
+
+                <div>
+                  <Checkbox
+                    checked={v.form.has_disability_charge || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, has_disability_charge: !!checked })}
+                    label="سرپرست / ولیّ فرد دارای معلولیت شدید (ماده ۲۵ قانون حمایت از حقوق معلولان)"
+                  />
+                </div>
+
+                <div>
+                  <Checkbox
+                    checked={v.form.is_underdeveloped_region || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, is_underdeveloped_region: !!checked })}
+                    label="شاغل در مناطق محروم و کمتر توسعه‌یافته (ماده ۹۲ ق.م.م)"
+                  />
+                </div>
+
+                <div>
+                  <Checkbox
+                    checked={v.form.is_retired || false}
+                    onCheckedChange={(checked) => v.setForm({ ...v.form, is_retired: !!checked })}
+                    label="بازنشسته شاغل"
+                  />
+                </div>
+              </div>
             </div>
-
-            <div className="space-y-3 pt-1">
-              <div>
-                <Checkbox
-                  checked={v.form.is_veteran_or_child || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, is_veteran_or_child: !!checked })}
-                  label="ایثارگر، جانباز یا فرزند شاهد و جانباز (ماده ۵۶ قانون جامع ایثارگران)"
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  checked={v.form.is_foreign_national || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, is_foreign_national: !!checked })}
-                  label="تبعه خارجی دارای پروانه کار (حذف ۳٪ بیمه بیکاری)"
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  checked={v.form.is_science_park_staff || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, is_science_park_staff: !!checked })}
-                  label="شاغل در شرکت دانش‌بنیان / پارک علم و فناوری (بند چ ماده ۸ قانون جهش تولید)"
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  checked={v.form.has_disability_charge || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, has_disability_charge: !!checked })}
-                  label="سرپرست / ولیّ فرد دارای معلولیت شدید (ماده ۲۵ قانون حمایت از حقوق معلولان)"
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  checked={v.form.is_underdeveloped_region || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, is_underdeveloped_region: !!checked })}
-                  label="شاغل در مناطق محروم و کمتر توسعه‌یافته (ماده ۹۲ ق.م.م)"
-                />
-              </div>
-
-              <div>
-                <Checkbox
-                  checked={v.form.is_retired || false}
-                  onCheckedChange={(checked) => v.setForm({ ...v.form, is_retired: !!checked })}
-                  label="بازنشسته شاغل"
-                />
-              </div>
-            </div>
+            <FormMessage error>{v.command.error?.message}</FormMessage>
           </div>
-        </div>
-      </Drawer>
-      <ConfirmDialog
-        open={v.canPrepare && !!v.deleting}
-        onOpenChange={(open) => { if (!open) v.cancelRemove(); }}
-        title="حذف یا غیرفعال‌سازی کارمند"
-        busy={v.command.busy}
-        onConfirm={v.remove}
-      >
-        <p>«{v.deleting?.full_name}» حذف می‌شود. در صورت وجود قرارداد یا فیش، پرونده غیرفعال می‌شود.</p>
-        <FormMessage error>{v.command.error?.message}</FormMessage>
-      </ConfirmDialog>
-    </>
+          )}
+        </WizardStepPanel>
+        <WizardActions
+          isFirstStep={isIdentityStep}
+          isLastStep={!isIdentityStep}
+          onPrev={() => goToStep("identity")}
+          submitLabel={v.editing ? "ذخیره تغییرات" : "ثبت کارمند"}
+          busy={v.command.busy}
+          nextDisabled={!step1Valid}
+        />
+      </Form>
+    </div>
   );
 }

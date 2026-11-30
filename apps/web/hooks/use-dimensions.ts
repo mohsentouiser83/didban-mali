@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { persian } from "@/lib/utils";
-import type { ParsedTableImport } from "@/components/ui/table-import-dialog";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table-import-dialog";
 import { api, listItems, type ResourceList } from "@/lib/api";
 import type {
   Dimension,
@@ -165,22 +165,8 @@ export function useDimensionManagement() {
     },
     importFromExcel: async (parsed: ParsedTableImport) => {
       if (!workspace.company || !parsed.rows.length) return;
-      const headerMap: Record<string, number> = {};
-      parsed.headers.forEach((h, i) => {
-        headerMap[h.trim().toLowerCase()] = i;
-      });
-
-      const getCol = (names: string[]) => {
-        for (const name of names) {
-          for (const [h, idx] of Object.entries(headerMap)) {
-            if (h.includes(name.toLowerCase())) return idx;
-          }
-        }
-        return -1;
-      };
-
-      const nameIdx = getCol(["نام", "عنوان", "نام بعد", "عنوان بعد", "name", "title"]);
-      const kindIdx = getCol(["نوع", "نوع بعد", "دسته", "kind", "type"]);
+      const nameIdx = resolveImportedColumnIndex(parsed, "name", ["نام", "عنوان", "نام بعد", "عنوان بعد", "name", "title"]);
+      const kindIdx = resolveImportedColumnIndex(parsed, "kind", ["نوع", "نوع بعد", "دسته", "kind", "type"]);
 
       const previewRows: DimensionImportPreviewRow[] = parsed.rows.map((row, idx) => {
         const name = nameIdx >= 0 ? String(row[nameIdx] ?? "").trim() : "";

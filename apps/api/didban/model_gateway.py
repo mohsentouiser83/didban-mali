@@ -58,6 +58,7 @@ ENDPOINTS = {"AvalAI": "https://api.avalai.ir/v1/responses", "OpenAI": "https://
 PURPOSES = {
     "extract_document",
     "propose_interpretation",
+    "map_table_columns",
     "suggest_account_role",
     "explain_finding",
     "summarize_report",
@@ -141,6 +142,11 @@ class InterpretationProposal(StrictProposal):
     ] = Field(max_length=5)
 
 
+class TableColumnMappingProposal(StrictProposal):
+    mappings: list[ColumnBinding] = Field(max_length=50)
+    evidence_refs: list[str] = Field(min_length=1, max_length=30)
+
+
 class AccountRoleProposal(StrictProposal):
     account_reference: str = Field(min_length=1, max_length=100)
     role: str = Field(min_length=1, max_length=60)
@@ -165,6 +171,7 @@ class ConversationReply(StrictProposal):
 PROPOSALS = {
     "extract_document": DocumentProposal,
     "propose_interpretation": InterpretationProposal,
+    "map_table_columns": TableColumnMappingProposal,
     "suggest_account_role": AccountRoleProposal,
     "explain_finding": FactExplanation,
     "summarize_report": FactExplanation,
@@ -347,6 +354,20 @@ def validate_proposal(purpose: str, raw: dict, evidence: dict) -> dict:
                 "model_mapping_incomplete",
                 "واحد یا تقویم پیشنهاد روشن نیست.",
             )
+    elif purpose == "map_table_columns":
+        pairs = parsed["mappings"]
+        headers = set(evidence.get("headers", []))
+        target_fields = set(evidence.get("target_fields", []))
+        require(
+            all(pair["field"] in target_fields and pair["header"] in headers for pair in pairs),
+            "model_unknown_column",
+            "ستون یا فیلد پیشنهادی معتبر نیست.",
+        )
+        require(
+            len({p["field"] for p in pairs}) == len(pairs),
+            "model_duplicate_mapping",
+            "نگاشت مدل تکراری است.",
+        )
     elif purpose == "suggest_account_role":
         require(
             parsed["account_reference"] in evidence.get("account_references", []) and parsed["role"] in ROLES,

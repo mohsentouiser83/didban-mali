@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
+  api,
   listItems,
   type Member,
   type ResourceList,
 } from "@/lib/api";
 import {
   draftFormValue,
+  draftHeaderValidation,
   draftPayload,
   draftValidation,
   emptyDraftLine,
@@ -32,7 +34,7 @@ function focusError(errors: Record<string, string>) {
 }
 export { useAccountOptions };
 
-export function useJournalDrafts(loadList = true) {
+export function useJournalDrafts(loadList = true, onSaved?: () => void) {
   const workspace = useWorkspace();
   const drafts = useResource<ResourceList<JournalDraft>>(
     loadList ? workspace.companyPath("accounting/drafts") : null,
@@ -54,6 +56,19 @@ export function useJournalDrafts(loadList = true) {
     id: string;
     reason: string;
   } | null>(null);
+  function loadNextNumbers() {
+    const path = workspace.companyPath("accounting/drafts/next-numbers");
+    if (!path) return;
+    void api<{ reference_number: string; document_number: string }>(path)
+      .then((nums) => {
+        setValue((prev) => ({
+          ...prev,
+          reference_number: prev.reference_number || nums.reference_number,
+          document_number: prev.document_number || nums.document_number,
+        }));
+      })
+      .catch(() => {});
+  }
   function open(draft: JournalDraft | null) {
     setReplacement(null);
     setEditing(draft);
@@ -65,6 +80,7 @@ export function useJournalDrafts(loadList = true) {
     );
     setErrors({});
     command.clearError();
+    if (!draft) loadNextNumbers();
   }
   function change<K extends keyof DraftFormValue>(
     key: K,
@@ -81,6 +97,15 @@ export function useJournalDrafts(loadList = true) {
         position === index ? { ...item, ...patch } : item,
       ),
     );
+  }
+  function validateHeader() {
+    const headerErrors = draftHeaderValidation(value);
+    setErrors(headerErrors);
+    if (Object.keys(headerErrors).length) {
+      focusError(headerErrors);
+      return false;
+    }
+    return true;
   }
   function save() {
     const validation = draftValidation(value);
@@ -109,6 +134,7 @@ export function useJournalDrafts(loadList = true) {
       () => {
         setEditing(undefined);
         drafts.refresh();
+        onSaved?.();
       },
       "پیش‌نویس ذخیره شد.",
     );
@@ -129,6 +155,7 @@ export function useJournalDrafts(loadList = true) {
     totals: draftValidation({ ...draft, unit: "IRR" }),
   }));
   return {
+    loadNextNumbers,
     discarding,
     discardReason,
     setDiscardReason,
@@ -166,7 +193,8 @@ export function useJournalDrafts(loadList = true) {
     }) => {
       open(null);
       setReplacement({ id: journal.id, reason: "" });
-      setValue({
+      setValue((prev) => ({
+        ...prev,
         period_id: journal.snapshot.period_id,
         date: journal.snapshot.date,
         description: journal.snapshot.description,
@@ -176,7 +204,7 @@ export function useJournalDrafts(loadList = true) {
           original_debit: undefined,
           original_credit: undefined,
         })),
-      });
+      }));
     },
     workspace,
     drafts,
@@ -202,21 +230,13 @@ export function useJournalDrafts(loadList = true) {
       accounts.refresh();
     },
     accountOptions: accounts.items
-      .filter((account) => account.level === "subsidiary")
-      .map((account) => {
-        const suffix = !account.active
-          ? " (غیرفعال)"
-          : account.has_children
-            ? " (دارای زیرمجموعه — غیرقابل ثبت)"
-            : "";
-        return {
-          value: account.id,
-          label: `${account.code} — ${account.name}${suffix}`,
-          disabled: !isAccountPostable(account),
-        };
-      }),
+      .filter((account) => account.level === "subsidiary" && isAccountPostable(account))
+      .map((account) => ({
+        value: account.id,
+        label: `${account.code} — ${account.name}`,
+      })),
     legacyAccountOptions: accounts.items
-      .filter((account) => account.level !== "subsidiary")
+      .filter((account) => account.level !== "subsidiary" || !isAccountPostable(account))
       .map((account) => ({ value: account.id, label: `${account.code} — ${account.name}`, disabled: true })),
     detailAccountOptions: [
       { value: "none", label: "بدون حساب تفصیلی" },
@@ -232,6 +252,7 @@ export function useJournalDrafts(loadList = true) {
     close: () => setEditing(undefined),
     change,
     line,
+    validateHeader,
     save,
     addLine: () => change("lines", [...value.lines, emptyDraftLine()]),
     removeLine: (index: number) =>

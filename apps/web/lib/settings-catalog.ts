@@ -5,6 +5,7 @@ import {
   FilesIcon,
   CalendarBlankIcon,
   HashIcon,
+  PercentIcon,
   RulerIcon,
   UsersThreeIcon,
   type Icon,
@@ -147,6 +148,15 @@ export const settingsCatalog: SettingsCategory[] = [
         icon: RulerIcon,
         permission: "company",
         keywords: ["واحد کالا", "واحد پایه", "واحد سنجش", "انبار"],
+      },
+      {
+        key: "commercial-templates",
+        href: "/settings/commercial-templates",
+        label: "الگوهای تخفیف و اضافات",
+        description: "تعریف الگوهای آماده تخفیف و اضافات (حمل، بسته‌بندی و…) برای فاکتورها",
+        icon: PercentIcon,
+        permission: "company",
+        keywords: ["تخفیف", "اضافات", "الگو", "حمل", "بسته‌بندی", "discount", "addition"],
       },
       {
         key: "numbering",

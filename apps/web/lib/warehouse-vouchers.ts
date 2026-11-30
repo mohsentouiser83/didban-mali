@@ -7,13 +7,13 @@ export const voucherLabels = {
     title: "رسید انبار",
     add: "افزودن رسید انبار",
     empty: "رسید انباری ثبت نشده است",
-    warehouse: "انبار مقصد",
+    warehouse: "انبار",
   },
   issues: {
     title: "خروج انبار",
     add: "افزودن خروج انبار",
     empty: "خروج انباری ثبت نشده است",
-    warehouse: "انبار مبدأ",
+    warehouse: "انبار",
   },
 } as const;
 
@@ -21,12 +21,11 @@ export interface WarehouseVoucherOptions {
   can_create: boolean;
   items: (SelectOption & { unit: string })[];
   warehouses: SelectOption[];
-  accounts: SelectOption[];
 }
 
 export interface WarehouseVoucher {
   id: string;
-  draft_id: string;
+  draft_id: string | null;
   source_reference: string;
   date: string;
   warehouse_name: string;

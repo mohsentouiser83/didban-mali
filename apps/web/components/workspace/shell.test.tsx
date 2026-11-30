@@ -148,6 +148,7 @@ describe("Sidebar Navigation Collapsible Categories in Shell", () => {
     expect(screen.queryByRole("link", { name: "موجودی و کاردکس" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "رسید انبار" })).toHaveAttribute("href", "/accounting/inventory/receipts");
     expect(screen.getByRole("link", { name: "خروج انبار" })).toHaveAttribute("href", "/accounting/inventory/issues");
+    expect(screen.getByRole("link", { name: "انبارگردانی" })).toHaveAttribute("href", "/accounting/inventory/stocktaking");
   });
 
   it("keeps forecast accessible in mobile navigation without a direct period report link", () => {

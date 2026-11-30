@@ -28,12 +28,13 @@ from .commercial_service import (
 from .errors import DomainError, require
 from .inventory_models import InventoryItem, InventoryMovement, InventoryWarehouse
 from .inventory_service import (
-    _check_capacity,
-    _fifo,
-    _lots,
+    STOCK_POLICY,
+    _check_capacity_qty,
     _require_account,
     _stock_date,
     _stock_money,
+    _warehouse_quantity,
+    next_movement_sequence,
 )
 from .money_type import aggregate_money
 from .native_invoice_models import NativeInvoice, NativeInvoiceTerms
@@ -474,8 +475,19 @@ def create_commercial_document_draft(
         net_total_irr = sum(line_nets_irr, Decimal(0)) - inv_disc_irr
         require(net_total_irr >= 0, "negative_invoice_total", "جمع خالص فاکتور نمی‌تواند منفی باشد.")
 
-        # Validate FIFO & warehouse stock capacity cumulatively across lines for goods lines
-        virtual_lots: dict[str, dict] = {}
+        from .commercial_service import compute_additions
+
+        additions_list, additions_total_irr = compute_additions(
+            db,
+            company,
+            data.get("additions") or [],
+            base_amount_irr=net_total_irr,
+            currency=currency,
+            direction=direction,
+        )
+
+        # Validate quantity-only stock balances & capacity cumulatively across goods lines
+        virtual_qty: dict[str, int] = {}
         latest_dates: dict[str, date | None] = {}
         operation_id = m.uid()
         op_kind = f"commercial_{direction}"
@@ -507,6 +519,8 @@ def create_commercial_document_draft(
             gross_amount_irr=_stock_money(gross_total_irr),
             line_discount_total_irr=_stock_money(line_discount_total_irr),
             invoice_discount_irr=_stock_money(inv_disc_irr),
+            additions_total_irr=_stock_money(additions_total_irr),
+            additions=additions_list,
             net_amount_irr=_stock_money(net_total_irr),
             settlement_type=settlement_type,
             vendor_reference=data.get("vendor_reference"),
@@ -533,7 +547,6 @@ def create_commercial_document_draft(
 
         stock_movements: list[dict] = []
         journal_lines: list[dict] = []
-        total_cogs_irr = Decimal(0)
         vat_total_irr = Decimal(0)
 
         for idx, pl in enumerate(prepared_lines):
@@ -543,7 +556,6 @@ def create_commercial_document_draft(
                 Decimal("1"), rounding=ROUND_HALF_UP
             )
             vat_total_irr += vat_line_irr
-            cost_layers: list[dict] = []
             line_cost_irr = Decimal(0)
 
             doc_line = CommercialDocumentLine(
@@ -571,35 +583,25 @@ def create_commercial_document_draft(
 
             if pl["line_kind"] == "goods":
                 item: InventoryItem = pl["item"]
-                if item.id not in virtual_lots:
-                    lots, latest = _lots(db, company, item.id, warehouse.id)
+                if item.id not in virtual_qty:
+                    available, latest = _warehouse_quantity(db, company, item.id, warehouse.id)
                     _stock_date(db, company, issue_date, latest)
-                    virtual_lots[item.id] = lots
+                    virtual_qty[item.id] = available
                     latest_dates[item.id] = latest
-                lots = virtual_lots[item.id]
+                available = virtual_qty[item.id]
                 qty = pl["quantity"]
                 if sale:
-                    layers, c_irr = _fifo(lots, qty)
-                    # Deduct sequentially so subsequent lines of same item consume next FIFO layers
-                    for layer in layers:
-                        lots[layer["journal_id"]].remaining -= layer["quantity"]
-                    cost_layers = layers
-                    line_cost_irr = c_irr
-                    total_cogs_irr += c_irr
-                    val_irr_str = _stock_money(-c_irr)
+                    require(available >= qty, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+                    virtual_qty[item.id] = available - qty
+                    line_cost_irr = Decimal(0)
                 else:
-                    _check_capacity(lots, qty)
+                    _check_capacity_qty(available, qty)
+                    virtual_qty[item.id] = available + qty
                     line_cost_irr = net_line_irr
-                    val_irr_str = _stock_money(net_line_irr)
-                    # Effective net unit price for purchase FIFO layer
-                    eff_unit_cost = _unit_money(net_line_irr, qty)
-                    lots[f"pending:{doc_line.id}"] = type(
-                        "_PendingLot", (), {"remaining": qty, "unit_cost_irr": eff_unit_cost}
-                    )()
 
-                doc_line.cost_irr = _stock_money(line_cost_irr)
-                doc_line.cost_layers = cost_layers
-                eff_unit_irr = _unit_money(net_line_irr, qty) if sale else _unit_money(line_cost_irr, qty)
+                doc_line.cost_irr = "0" if sale else _stock_money(line_cost_irr)
+                doc_line.cost_layers = []
+                eff_unit_irr = _unit_money(net_line_irr, qty)
                 stock_movements.append(
                     {
                         "kind": "sale_goods" if sale else "purchase_goods",
@@ -616,9 +618,8 @@ def create_commercial_document_draft(
                         "quantity": -qty if sale else qty,
                         "unit_price_irr": eff_unit_irr,
                         "amount_irr": _stock_money(net_line_irr),
-                        "value_irr": val_irr_str,
-                        "cost_layers": cost_layers,
-                        "policy_version": "perpetual-fifo-v1",
+                        "value_irr": "0",
+                        "policy_version": STOCK_POLICY,
                     }
                 )
             pl["doc_line"] = doc_line
@@ -626,7 +627,7 @@ def create_commercial_document_draft(
             pl["cost_irr"] = line_cost_irr
 
         doc.vat_total_irr = _stock_money(vat_total_irr)
-        payable_total_irr = net_total_irr + vat_total_irr
+        payable_total_irr = net_total_irr + vat_total_irr + additions_total_irr
         vat_account_id = (
             _resolve_vat_account(db, company, data.get("vat_account_id"), sale) if vat_total_irr > 0 else None
         )
@@ -730,29 +731,6 @@ def create_commercial_document_draft(
                         "reference_id": dl.id,
                     }
                 )
-                if pl["line_kind"] == "goods" and Decimal(dl.cost_irr) > 0:
-                    journal_lines.append(
-                        {
-                            "account_id": cost_account_id,
-                            "party_id": "",
-                            "debit": dl.cost_irr,
-                            "credit": "0",
-                            "description": f"بهای تمام‌شده {dl.description}"[:500],
-                            "reference_kind": "commercial_document_line",
-                            "reference_id": dl.id,
-                        }
-                    )
-                    journal_lines.append(
-                        {
-                            "account_id": pl["item"].inventory_account_id,
-                            "party_id": "",
-                            "debit": "0",
-                            "credit": dl.cost_irr,
-                            "description": f"کاهش موجودی {dl.description}"[:500],
-                            "reference_kind": "commercial_document_line",
-                            "reference_id": dl.id,
-                        }
-                    )
             if vat_total_irr > 0 and vat_account_id:
                 journal_lines.append(
                     {
@@ -762,6 +740,22 @@ def create_commercial_document_draft(
                         "debit": "0",
                         "credit": _stock_money(vat_total_irr),
                         "description": f"مالیات بر ارزش افزوده فروش {doc_number}"[:500],
+                    }
+                )
+            for add_item in additions_list:
+                add_amt = Decimal(add_item["amount_irr"])
+                if add_amt <= 0:
+                    continue
+                add_acc = add_item.get("account_id") or service_revenue_account_id or revenue_account_id
+                require(bool(add_acc), "addition_account_required", "حساب مربوط به ردیف اضافات را انتخاب کنید.")
+                journal_lines.append(
+                    {
+                        "account_id": add_acc,
+                        "party_id": cp.id,
+                        "counterparty_id": cp.id,
+                        "debit": "0",
+                        "credit": _stock_money(add_amt),
+                        "description": f"اضافات: {add_item['title']}"[:500],
                     }
                 )
         else:
@@ -788,6 +782,22 @@ def create_commercial_document_draft(
                         "debit": _stock_money(vat_total_irr),
                         "credit": "0",
                         "description": f"مالیات بر ارزش افزوده خرید {doc_number}"[:500],
+                    }
+                )
+            for add_item in additions_list:
+                add_amt = Decimal(add_item["amount_irr"])
+                if add_amt <= 0:
+                    continue
+                add_acc = add_item.get("account_id") or expense_account_id
+                require(bool(add_acc), "addition_account_required", "حساب مربوط به ردیف اضافات را انتخاب کنید.")
+                journal_lines.append(
+                    {
+                        "account_id": add_acc,
+                        "party_id": cp.id,
+                        "counterparty_id": cp.id,
+                        "debit": _stock_money(add_amt),
+                        "credit": "0",
+                        "description": f"اضافات: {add_item['title']}"[:500],
                     }
                 )
             journal_lines.extend(settle_lines)
@@ -1120,22 +1130,12 @@ def create_commercial_return_draft(
             if orig_line.line_kind == "goods":
                 inv_item = get_entity(db, InventoryItem, company, orig_line.item_id)
                 wh = get_entity(db, InventoryWarehouse, company, doc.warehouse_id)
-                lots, latest = _lots(db, company, inv_item.id, wh.id)
+                available, latest = _warehouse_quantity(db, company, inv_item.id, wh.id)
                 _stock_date(db, company, ret_date, latest)
 
                 if is_sale_ret:
-                    prior_restored: dict[str, int] = {}
-                    for pl in prior_ret_lines:
-                        if pl.condition == "healthy" or pl.quarantine_status == "restocked":
-                            for lyr in pl.restored_cost_layers or []:
-                                prior_restored[lyr["journal_id"]] = (
-                                    prior_restored.get(lyr["journal_id"], 0) + lyr["quantity"]
-                                )
-                    restored_layers, ret_cost_irr = _restore_fifo_layers(orig_line.cost_layers or [], qty, prior_restored)
                     if condition == "healthy":
-                        require(bool(cost_account_id), "cost_account_required", "حساب بهای تمام‌شده برای برگشت کالای سالم لازم است.")
-                        _require_account(db, company, cost_account_id, "expense")
-                        _check_capacity(lots, qty)
+                        _check_capacity_qty(available, qty)
                         stock_movements.append(
                             {
                                 "kind": "sale_return",
@@ -1150,51 +1150,23 @@ def create_commercial_return_draft(
                                 "line_index": len(stock_movements),
                                 "source_reference": ret.number,
                                 "quantity": qty,
-                                "unit_price_irr": _unit_money(ret_cost_irr, qty),
+                                "unit_price_irr": "0",
                                 "amount_irr": _stock_money(ret_net_irr),
-                                "value_irr": _stock_money(ret_cost_irr),
-                                "cost_layers": restored_layers,
-                                "policy_version": "perpetual-fifo-v1",
-                            }
-                        )
-                        journal_lines.append(
-                            {
-                                "account_id": inv_item.inventory_account_id,
-                                "party_id": "",
-                                "debit": _stock_money(ret_cost_irr),
-                                "credit": "0",
-                                "description": f"برگشت سالم {orig_line.description}"[:500],
-                                "reference_kind": "commercial_document_line",
-                                "reference_id": orig_line.id,
-                            }
-                        )
-                        journal_lines.append(
-                            {
-                                "account_id": cost_account_id,
-                                "party_id": "",
-                                "debit": "0",
-                                "credit": _stock_money(ret_cost_irr),
-                                "description": f"کاهش بهای تمام‌شده {orig_line.description}"[:500],
-                                "reference_kind": "commercial_document_line",
-                                "reference_id": orig_line.id,
+                                "value_irr": "0",
+                                "policy_version": STOCK_POLICY,
                             }
                         )
                     else:
                         # D31: Defective sales return stays in quarantine, NOT added to salable stock.
                         quarantine_status = "pending_inspection"
                 else:
-                    # D29: Purchase return deducts remaining lot from original purchase journal
-                    lot = lots.get(doc.journal_id)
                     require(
-                        lot is not None and lot.remaining >= qty,
+                        available >= qty,
                         "purchase_return_lot_consumed",
                         f"موجودی باقیمانده از خرید «{orig_line.description}» برای مرجوعی کافی نیست.",
                         409,
                     )
                     ret_cost_irr = ret_net_irr
-                    restored_layers = [
-                        {"journal_id": doc.journal_id, "quantity": qty, "unit_cost_irr": lot.unit_cost_irr}
-                    ]
                     stock_movements.append(
                         {
                             "kind": "purchase_return",
@@ -1211,9 +1183,8 @@ def create_commercial_return_draft(
                             "quantity": -qty,
                             "unit_price_irr": _unit_money(ret_cost_irr, qty),
                             "amount_irr": _stock_money(ret_net_irr),
-                            "value_irr": _stock_money(-ret_cost_irr),
-                            "cost_layers": restored_layers,
-                            "policy_version": "perpetual-fifo-v1",
+                            "value_irr": "0",
+                            "policy_version": STOCK_POLICY,
                         }
                     )
                     journal_lines.append(
@@ -1396,40 +1367,11 @@ def decide_quarantine_draft(
     _require_account(db, company, cost_acc, "expense")
 
     wh = get_entity(db, InventoryWarehouse, company, doc.warehouse_id)
-    lots, latest = _lots(db, company, inv_item.id, wh.id)
+    available, latest = _warehouse_quantity(db, company, inv_item.id, wh.id)
     _stock_date(db, company, data["date"], latest)
-    _check_capacity(lots, rl.quantity)
+    _check_capacity_qty(available, rl.quantity)
 
-    cost_irr = rl.return_cost_irr
     operation_id = m.uid()
-    journal_lines = [
-        {
-            "account_id": inv_item.inventory_account_id,
-            "party_id": "",
-            "debit": cost_irr,
-            "credit": "0",
-            "description": f"بازگشت از قرنطینه به موجودی سالم: {inv_item.name}"[:500],
-        },
-        {
-            "account_id": cost_acc,
-            "party_id": "",
-            "debit": "0",
-            "credit": cost_irr,
-            "description": f"اصلاح بهای تمام‌شده قرنطینه: {inv_item.name}"[:500],
-        },
-    ]
-    draft_res = save_draft(
-        db,
-        company,
-        user,
-        {
-            "period_id": period.id,
-            "date": data["date"],
-            "description": f"بازگشت از قرنطینه {inv_item.name}: {data['note']}"[:500],
-            "unit": "IRR",
-            "lines": journal_lines,
-        },
-    )
     stock_payload = {
         "kind": "restock",
         "item_id": inv_item.id,
@@ -1444,27 +1386,21 @@ def decide_quarantine_draft(
         "line_index": 0,
         "source_reference": ret.number,
         "quantity": rl.quantity,
-        "unit_price_irr": _unit_money(Decimal(cost_irr), rl.quantity),
-        "value_irr": cost_irr,
-        "cost_layers": rl.restored_cost_layers,
-        "policy_version": "perpetual-fifo-v1",
+        "unit_price_irr": "0",
+        "value_irr": "0",
+        "policy_version": STOCK_POLICY,
     }
     origin = OperationDraft(
         id=operation_id,
         company_id=company,
-        draft_id=draft_res["id"],
+        draft_id=None,
         kind="commercial_quarantine_restock",
         source_reference=f"QR-{rl.id[:8]}",
         payload=jsonable_encoder(
             {
                 "kind": "commercial_quarantine_restock",
+                "return_id": ret.id,
                 "return_line_id": rl.id,
-                "note": data["note"].strip(),
-                "period_id": period.id,
-                "date": data["date"].isoformat(),
-                "description": draft_res["description"],
-                "unit": "IRR",
-                "lines": journal_lines,
                 "stock": stock_payload,
             }
         ),
@@ -1473,7 +1409,27 @@ def decide_quarantine_draft(
     )
     db.add(origin)
     db.flush()
-    return {"return_line": serialize_fact(rl), "operation_id": operation_id, "draft": draft_res, "financial_effect": False}
+    seq = next_movement_sequence(db, company) + 1
+    db.add(
+        InventoryMovement(
+            company_id=company,
+            journal_id=None,
+            date=data["date"],
+            sequence=seq,
+            line_index=0,
+            document_line_id=orig_line.id,
+            item_id=inv_item.id,
+            warehouse_id=wh.id,
+            operation_id=operation_id,
+            kind="restock",
+            quantity=rl.quantity,
+            value_irr="0",
+            evidence=stock_payload,
+        )
+    )
+    rl.quarantine_status = "restocked"
+    db.flush()
+    return {"return_line": serialize_fact(rl), "operation_id": operation_id, "draft": None, "financial_effect": False}
 
 
 def apply_credit_to_document(

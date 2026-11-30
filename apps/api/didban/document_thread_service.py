@@ -23,9 +23,9 @@ from .workflow import audit, serialize_fact
 
 def subject(db: Session, company: str, user: m.User, kind: str, identifier: str) -> dict:
     membership(db, company, user)
-    require(kind in ("draft", "journal"), "document_subject_kind", "نوع سند معتبر نیست.")
-    journal = get_entity(db, NativeJournal, company, identifier) if kind == "journal" else None
-    draft = get_entity(db, Draft, company, journal.draft_id if journal else identifier)
+    require(kind == "journal", "document_subject_kind", "نوع سند معتبر نیست.")
+    journal = get_entity(db, NativeJournal, company, identifier)
+    draft = get_entity(db, Draft, company, journal.draft_id)
     frozen = jsonable_encoder(
         {
             key: serialize_fact(draft)[key]

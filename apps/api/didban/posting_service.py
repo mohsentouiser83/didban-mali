@@ -172,7 +172,9 @@ def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
         snapshot["payroll"] = payroll
     from .numbering_assignment_service import assign_number
 
-    snapshot["number"] = assign_number(db, company, "journal_entry", draft.id)
+    snapshot["number"] = draft.document_number or assign_number(db, company, "journal_entry", draft.id)
+    if draft.reference_number:
+        snapshot["reference_number"] = draft.reference_number
     digest = sha256(
         json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()

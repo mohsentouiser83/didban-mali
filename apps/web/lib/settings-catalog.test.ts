@@ -26,6 +26,7 @@ it("shows categorized settings with cards in gear settings catalog", () => {
     "/settings/periods",
     "/settings/dimensions",
     "/settings/inventory-units",
+    "/settings/commercial-templates",
     "/settings/numbering",
     "/settings/members",
     "/settings/company",

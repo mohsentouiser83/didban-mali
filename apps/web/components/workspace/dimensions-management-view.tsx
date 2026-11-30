@@ -76,6 +76,7 @@ function Workspace() {
           <>
             <Table
               title="پروژه، شعبه و مرکز هزینه"
+              importTarget="dimensions"
               onImport={view.workspace.canWrite ? view.importFromExcel : undefined}
             >
               <TableHeader>

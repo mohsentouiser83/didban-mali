@@ -1,5 +1,10 @@
 "use client";
-import { archiveTableImport, TableImportArchiveContext } from "./table-import-archive";
+import {
+  archiveTableImport,
+  mapTableImportColumns,
+  TableImportArchiveContext,
+  TableImportColumnMapperContext,
+} from "./table-import-archive";
 import {
   api,
   ApiError,
@@ -180,7 +185,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }}
     >
       <TableImportArchiveContext.Provider value={company ? (file) => archiveTableImport(company.id, file) : null}>
-        {children}
+        <TableImportColumnMapperContext.Provider
+          value={company ? (payload) => mapTableImportColumns(company.id, payload) : null}
+        >
+          {children}
+        </TableImportColumnMapperContext.Provider>
       </TableImportArchiveContext.Provider>
     </Context.Provider>
   );

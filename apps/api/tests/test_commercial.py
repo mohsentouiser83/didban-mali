@@ -18,6 +18,7 @@ from didban.commercial_service import (
     check_credit_limit,
     convert_proforma,
     create_proforma,
+    delete_proforma,
     get_proforma,
     list_counterparties,
     pdf_commercial_document,
@@ -654,3 +655,71 @@ def test_acc03_multiline_discounted_mixed_proforma_conversion_and_failure_preser
         [{"draft_id": conv["draft"]["id"], "expected_version": prev["expected_version"], "digest": prev["digest"]}],
     )
     assert get_proforma(db_session, c_id, pf["id"])["status"] == "converted"
+
+
+def test_proforma_optional_description_deletion_rules_and_pdf(commercial_env, db_session):
+    c_id = commercial_env["company"].id
+    user = commercial_env["user"]
+    period_id = commercial_env["period"].id
+    cp = add_counterparty(db_session, c_id, user, {"name": "خریدار نمونه", "type": "customer"})
+    rev_acc = commercial_env["accounts"]["sales"]
+
+    pf = create_proforma(
+        db_session,
+        c_id,
+        user,
+        {
+            "date": date.today(),
+            "expiry_date": date.today() + timedelta(days=5),
+            "party_id": cp["code"],
+            "currency": "IRR",
+            "invoice_discount": "10000",
+            "terms": "پرداخت نقدی",
+            "lines": [{"line_kind": "service", "description": "", "quantity": 2, "unit_price": "50000", "discount": "0"}],
+        },
+    )
+    assert pf["lines"][0]["description"] == ""
+
+    pdf_bytes = pdf_commercial_document(
+        get_proforma(db_session, c_id, pf["id"]),
+        company_name="شرکت نمونه",
+        doc_type="پیش‌فاکتور",
+    )
+    assert pdf_bytes.startswith(b"%PDF")
+    assert len(pdf_bytes) > 1000
+
+    deleted = delete_proforma(db_session, c_id, user, pf["id"], pf["version"])
+    assert deleted == {"deleted": True, "id": pf["id"]}
+    with pytest.raises(DomainError) as not_found:
+        get_proforma(db_session, c_id, pf["id"])
+    assert not_found.value.status == 404
+
+    pf2 = create_proforma(
+        db_session,
+        c_id,
+        user,
+        {
+            "date": date.today(),
+            "party_id": cp["code"],
+            "currency": "IRR",
+            "lines": [{"line_kind": "service", "description": "", "quantity": 1, "unit_price": "25000", "discount": "0"}],
+        },
+    )
+    convert_proforma(
+        db_session,
+        c_id,
+        user,
+        pf2["id"],
+        pf2["version"],
+        {
+            "period_id": period_id,
+            "counterparty_account_id": commercial_env["accounts"]["receivable"].id,
+            "service_revenue_account_id": rev_acc.id,
+        },
+    )
+    pending_pf = get_proforma(db_session, c_id, pf2["id"])
+    assert pending_pf["status"] == "conversion_pending"
+    with pytest.raises(DomainError) as exc:
+        delete_proforma(db_session, c_id, user, pending_pf["id"], pending_pf["version"])
+    assert exc.value.code == "proforma_not_deletable"
+    assert exc.value.status == 409

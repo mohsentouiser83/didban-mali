@@ -130,14 +130,17 @@ for code in ("100", "200"):
     response=command(owner,"POST",path+"/accounts",{"code":code,"name":"حساب آزمایشی","active":True})
     assert response.status_code==201,response.text
     accounts.append(response.json())
-data={"period_id":period_id,"date":"2026-09-15","description":"پیش نویس آزمون","unit":"TOMAN","lines":[{"account_id":accounts[0]["id"],"debit":"10","credit":"0"},{"account_id":accounts[1]["id"],"debit":"0","credit":"10"}]}
+data={"period_id":period_id,"date":"2026-09-15","description":"پیش نویس آزمون","document_number":"DOC-100","unit":"TOMAN","lines":[{"account_id":accounts[0]["id"],"debit":"10","credit":"0"},{"account_id":accounts[1]["id"],"debit":"0","credit":"10"}]}
 assert command(viewer,"POST",path+"/drafts",data).status_code==403
 key=str(uuid4())
 response=command(advisor,"POST",path+"/drafts",data,key=key)
 assert response.status_code==201,response.text
 item=response.json()
+assert item["reference_number"]
+assert item["document_number"]=="DOC-100"
 assert item["lines"][0]["debit"]=="100"
 assert command(advisor,"POST",path+"/drafts",data,key=key).json()["id"]==item["id"]
+assert command(advisor,"PATCH",path+"/drafts/"+item["id"],data | {"reference_number":"9999"},version=1).status_code==409
 assert command(advisor,"PATCH",path+"/drafts/"+item["id"],data,version=8).status_code==409
 assert command(advisor,"PATCH",path+"/drafts/"+item["id"],data,version=1).json()["version"]==2
 assert owner.get(path+"/capabilities").json()["can_post"] is False

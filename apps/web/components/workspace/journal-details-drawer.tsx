@@ -13,7 +13,6 @@ import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import type { useJournalDetails } from "@/hooks/use-journal-details";
 import type { useJournalDrafts } from "@/hooks/use-accounting";
 import { displayDate, persian } from "@/lib/utils";
-import { DocumentDiscussionButton } from "./document-discussion-button";
 import { JournalPostingLines } from "./journal-posting-lines";
 
 export function JournalDetailsDrawer({
@@ -49,10 +48,6 @@ export function JournalDetailsDrawer({
             نهایی
           </p>
           <JournalPostingLines lines={journal.snapshot.lines} />
-          <DocumentDiscussionButton
-            subjectKind="journal"
-            subjectId={journal.id}
-          />
           {drafts.canPrepare && !journal.reversal_of && (
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" onClick={view.openReversal}>

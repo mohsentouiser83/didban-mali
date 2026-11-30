@@ -1,21 +1,23 @@
 "use client";
+import { useRef, useState } from "react";
 import {
   CalendarBlankIcon,
   CoinsIcon,
-  PlusIcon,
-  TrashIcon,
+  HashIcon,
 } from "@phosphor-icons/react";
 import { useJournalEntryType } from "@/hooks/use-journal-entry-type";
 import { JournalLinePartyField } from "./journal-line-party-field";
 import { OperationDraftView } from "./operation-draft-view";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FieldError, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import { AmountInput, Textarea } from "@/components/ui/input";
+import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
 import { ErrorState } from "@/components/ui/content-states";
+import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import type { useJournalDrafts } from "@/hooks/use-accounting";
 import { amount, persian } from "@/lib/utils";
 
@@ -26,11 +28,9 @@ export function JournalDraftForm({
   view: ReturnType<typeof useJournalDrafts>;
   showNavigation?: boolean;
 }) {
-  const entry = useJournalEntryType(view.editing !== undefined);
   const editable =
     !!view.capabilities.data?.can_prepare &&
     (!view.editing || (view.editing.state === "draft" && !view.editing.inventory_origin));
-  const unitLabel = "ریال";
   return (
     <Drawer
       title={view.editing ? (editable ? "مشاهده و ویرایش سند" : "مشاهده سند") : "سند جدید"}
@@ -40,6 +40,56 @@ export function JournalDraftForm({
       }}
       className="sm:max-w-2xl"
     >
+      <JournalDraftFormBody
+        view={view}
+        active={view.editing !== undefined}
+        showNavigation={showNavigation}
+        onOperationCreated={() => {
+          view.close();
+          view.refresh();
+        }}
+      />
+    </Drawer>
+  );
+}
+
+const wizardSteps = [
+  { id: "details", label: "اطلاعات پایه سند" },
+  { id: "lines", label: "ردیف‌های سند و ذخیره" },
+] as const;
+
+export function JournalDraftFormBody({
+  view,
+  active = true,
+  showNavigation = true,
+  wizard = false,
+  onOperationCreated,
+}: {
+  view: ReturnType<typeof useJournalDrafts>;
+  active?: boolean;
+  showNavigation?: boolean;
+  wizard?: boolean;
+  onOperationCreated?: () => void;
+}) {
+  const entry = useJournalEntryType(active);
+  const [step, setStep] = useState<(typeof wizardSteps)[number]["id"]>("details");
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const editable =
+    !!view.capabilities.data?.can_prepare &&
+    (!view.editing || (view.editing.state === "draft" && !view.editing.inventory_origin));
+  const unitLabel = "ریال";
+  const isWizardMode = wizard && !view.editing && !view.replacement;
+  const isDetailsStep = !isWizardMode || step === "details";
+  const isLinesStep = !isWizardMode || step === "lines";
+
+  function goToStep(next: (typeof wizardSteps)[number]["id"]) {
+    view.command.clearError();
+    setStep(next);
+    requestAnimationFrame(() => stepHeadingRef.current?.focus());
+  }
+
+  return (
+    <div className="space-y-5">
       {!view.editing &&
       !view.replacement &&
       (view.requiresAccounts || view.requiresPeriod) ? (
@@ -58,12 +108,22 @@ export function JournalDraftForm({
         </div>
       ) : (
         <>
-          {!view.editing && !view.replacement && (
+          {isWizardMode && (
+            <WizardStepper
+              steps={wizardSteps}
+              currentStep={step}
+              ariaLabel="مراحل ثبت سند حسابداری"
+            />
+          )}
+          {!view.editing && !view.replacement && (!isWizardMode || isDetailsStep) && (
             <Field id="journal-entry-type" label="نوع سند" required>
               <Select
                 id="journal-entry-type"
                 value={entry.kind}
-                onValueChange={entry.choose}
+                onValueChange={(next) => {
+                  entry.choose(next);
+                  setStep("details");
+                }}
                 options={entry.options}
                 searchable
                 searchPlaceholder="جستجوی نوع سند..."
@@ -84,19 +144,35 @@ export function JournalDraftForm({
                 key={entry.kind}
                 initialKind={entry.kind}
                 embedded
+                wizard={isWizardMode}
+                step={step}
+                onNextStep={() => goToStep("lines")}
+                onPrevStep={() => goToStep("details")}
                 onCreated={() => {
-                  view.close();
-                  view.refresh();
+                  onOperationCreated?.();
                 }}
               />
             ) : (
               <Form
+                aria-labelledby={isWizardMode ? "journal-wizard-step" : undefined}
                 fieldErrors={{ ...view.command.error?.fields, ...view.errors }}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (editable) view.save();
+                  if (!editable) return;
+                  if (isWizardMode && isDetailsStep) {
+                    if (view.validateHeader()) goToStep("lines");
+                    return;
+                  }
+                  view.save();
                 }}
               >
+                <WizardStepPanel
+                  stepKey={isWizardMode ? step : "single"}
+                  heading={isWizardMode ? (isDetailsStep ? wizardSteps[0].label : wizardSteps[1].label) : undefined}
+                  headingId="journal-wizard-step"
+                  headingRef={stepHeadingRef}
+                  hideHeading={isLinesStep}
+                >
                 {view.replacement && (
                   <Field
                     id="replacement-reason"
@@ -113,95 +189,125 @@ export function JournalDraftForm({
                     />
                   </Field>
                 )}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field
-                    id="draft-date"
-                    label="تاریخ سند"
-                    icon={CalendarBlankIcon}
-                    error={view.errors["draft-date"]}
-                    required
-                  >
-                    <PersianDatePicker
-                      id="draft-date"
-                      value={view.value.date}
-                      onChange={(value) => view.change("date", value)}
-                      disabled={!editable || view.command.busy}
-                    />
-                  </Field>
-                </div>
-                <Field
-                  id="draft-description"
-                  label="شرح سند"
-                  error={view.errors["draft-description"]}
-                >
-                  <Textarea
-                    id="draft-description"
-                    required
-                    maxLength={500}
-                    value={view.value.description}
-                    disabled={!editable || view.command.busy}
-                    onChange={(event) =>
-                      view.change("description", event.target.value)
-                    }
-                  />
-                </Field>
-                <div className="space-y-4">
-                {view.value.lines.map((line, index) => (
-                    <fieldset
-                      key={index}
-                      disabled={view.command.busy}
-                      className="min-w-0 space-y-4 rounded-panel border border-border p-4"
+                {isDetailsStep && (
+                  <div className="space-y-5">
+                    <div className="grid gap-4 sm:grid-cols-3">
+                      <Field
+                        id="draft-reference-number"
+                        label="شماره عطف"
+                        icon={HashIcon}
+                      >
+                        <Input
+                          id="draft-reference-number"
+                          value={view.value.reference_number || "تخصیص خودکار"}
+                          readOnly
+                          disabled
+                          dir="ltr"
+                          className="text-left tabular-nums"
+                        />
+                      </Field>
+                      <Field
+                        id="draft-document-number"
+                        label="شماره سند"
+                        icon={HashIcon}
+                        error={view.errors["draft-document-number"]}
+                        required
+                      >
+                        <Input
+                          id="draft-document-number"
+                          required
+                          maxLength={64}
+                          value={view.value.document_number}
+                          disabled={!editable || view.command.busy}
+                          dir="ltr"
+                          className="text-left tabular-nums"
+                          onChange={(event) =>
+                            view.change("document_number", event.target.value)
+                          }
+                        />
+                      </Field>
+                      <Field
+                        id="draft-date"
+                        label="تاریخ سند"
+                        icon={CalendarBlankIcon}
+                        error={view.errors["draft-date"]}
+                        required
+                      >
+                        <PersianDatePicker
+                          id="draft-date"
+                          value={view.value.date}
+                          onChange={(value) => view.change("date", value)}
+                          disabled={!editable || view.command.busy}
+                        />
+                      </Field>
+                    </div>
+                    <Field
+                      id="draft-description"
+                      label="شرح سند"
+                      error={view.errors["draft-description"]}
+                      required
                     >
-                      <legend className="px-2 font-medium">
-                        ردیف {persian(index + 1)}
-                      </legend>
-                      <div className="flex items-start gap-2">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          {showNavigation && index === 0 && view.capabilities.data?.can_manage_accounts && (
-                            <div className="flex justify-end">
-                              <ButtonLink
-                                variant="ghost"
-                                href="/settings/accounts"
-                                className="h-7 px-2 text-xs"
-                              >
-                                مدیریت کدینگ
-                              </ButtonLink>
-                            </div>
-                          )}
-                          <Field
-                            id={`line-${index}-account`}
-                            label="حساب"
-                            error={view.errors[`line-${index}-account`]}
-                            required
-                          >
-                            <Select
-                              id={`line-${index}-account`}
-                              value={line.account_id}
-                              disabled={!editable || view.command.busy}
-                              options={[
-                                ...view.accountOptions,
-                                ...view.legacyAccountOptions.filter((option) => option.value === line.account_id),
-                              ]}
-                              searchable
-                              searchPlaceholder="جستجوی کد یا نام حساب..."
-                              onValueChange={(id) =>
-                                view.line(index, { account_id: id })
-                              }
-                            />
-                          </Field>
-                        </div>
-                        {editable && (
-                          <Button
-                            variant="ghost"
-                            className="mt-8 size-11 p-0"
-                            disabled={view.value.lines.length <= 2}
-                            aria-label={`حذف ردیف ${persian(index + 1)}`}
-                            onClick={() => view.removeLine(index)}
-                          >
-                            <TrashIcon size={18} aria-hidden />
-                          </Button>
-                        )}
-                      </div>
+                      <Textarea
+                        id="draft-description"
+                        required
+                        maxLength={500}
+                        value={view.value.description}
+                        disabled={!editable || view.command.busy}
+                        onChange={(event) =>
+                          view.change("description", event.target.value)
+                        }
+                      />
+                    </Field>
+                  </div>
+                )}
+                {isLinesStep && (
+                  <>
+                <EditableRowList
+                  title="ردیف‌های سند"
+                  items={view.value.lines}
+                  showCount={false}
+                  canAdd={editable}
+                  addDisabled={view.command.busy || view.value.lines.length >= 200}
+                  onAdd={view.addLine}
+                  canRemove={editable}
+                  removeDisabled={view.value.lines.length <= 2}
+                  onRemove={(_, index) => view.removeLine(index)}
+                  rowDisabled={view.command.busy}
+                  rowClassName="p-4"
+                  headerExtra={
+                    showNavigation && view.capabilities.data?.can_manage_accounts ? (
+                      <ButtonLink
+                        variant="ghost"
+                        href="/settings/accounts"
+                        className="h-8 px-2 text-xs"
+                      >
+                        مدیریت کدینگ
+                      </ButtonLink>
+                    ) : undefined
+                  }
+                  renderRow={(line, index) => (
+                    <>
+                      <Field
+                        id={`line-${index}-account`}
+                        label="حساب"
+                        error={view.errors[`line-${index}-account`]}
+                        required
+                      >
+                        <Select
+                          id={`line-${index}-account`}
+                          value={line.account_id}
+                          disabled={!editable || view.command.busy}
+                          options={[
+                            ...view.accountOptions,
+                            ...view.legacyAccountOptions.filter((option) => option.value === line.account_id),
+                          ]}
+                          searchable
+                          searchPlaceholder="جستجوی کد یا نام حساب..."
+                          onValueChange={(id) =>
+                            view.line(index, { account_id: id })
+                          }
+                        />
+                      </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
                         <Field
                           id={`line-${index}-debit`}
@@ -232,43 +338,33 @@ export function JournalDraftForm({
                           />
                         </Field>
                       </div>
-                      <Field id={`line-${index}-detail`} label="حساب تفصیلی">
-                        <Select
-                          id={`line-${index}-detail`}
-                          value={line.detail_account_id || "none"}
-                          disabled={!editable || view.command.busy}
-                          options={view.detailAccountOptions}
-                          searchable
-                          searchPlaceholder="جستجوی کد یا نام حساب تفصیلی..."
-                          onValueChange={(id) => view.line(index, {
-                            detail_account_id: id === "none" ? null : id,
-                          })}
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <Field id={`line-${index}-detail`} label="حساب تفصیلی">
+                          <Select
+                            id={`line-${index}-detail`}
+                            value={line.detail_account_id || "none"}
+                            disabled={!editable || view.command.busy}
+                            options={view.detailAccountOptions}
+                            searchable
+                            searchPlaceholder="جستجوی کد یا نام حساب تفصیلی..."
+                            onValueChange={(id) => view.line(index, {
+                              detail_account_id: id === "none" ? null : id,
+                            })}
+                          />
+                        </Field>
+                        <JournalLinePartyField
+                          id={`line-${index}-party`}
+                          value={line.party_id}
+                          editable={editable}
+                          onChange={(party_id) => view.line(index, { party_id })}
                         />
-                      </Field>
-                      <JournalLinePartyField
-                        id={`line-${index}-party`}
-                        value={line.party_id}
-                        editable={editable}
-                        onChange={(party_id) => view.line(index, { party_id })}
-                      />
-                    </fieldset>
-                  ))}
-                  {editable && (
-                    <Button
-                      variant="secondary"
-                      onClick={view.addLine}
-                      disabled={
-                        view.command.busy || view.value.lines.length >= 200
-                      }
-                    >
-                      <PlusIcon size={18} aria-hidden />
-                      افزودن ردیف
-                    </Button>
+                      </div>
+                    </>
                   )}
-                </div>
+                />
                 <div
                   aria-live="polite"
-                  className="grid gap-3 rounded-control bg-canvas p-4 sm:grid-cols-3"
+                  className="grid gap-4 rounded-control bg-canvas p-4 sm:grid-cols-3"
                 >
                   <p className="text-sm">
                     جمع بدهکار{" "}
@@ -292,24 +388,37 @@ export function JournalDraftForm({
                 <FieldError>
                   {view.errors.balance || view.errors.lines}
                 </FieldError>
+                  </>
+                )}
                 <FormMessage error>{!view.value.period_id ? "دوره را از هدر انتخاب کنید." : view.command.error?.message}</FormMessage>
                 {!view.editing && !view.replacement && !view.hasPostableSubsidiaries && (
                   <FormMessage error>حساب معین قابل ثبت وجود ندارد.</FormMessage>
                 )}
                 {editable && (
-                  <Button
-                    type="submit"
-                    busy={view.command.busy}
-                    disabled={!view.editing && !view.replacement && !view.hasPostableSubsidiaries}
-                  >
-                    ذخیره پیش‌نویس
-                  </Button>
+                  isWizardMode ? (
+                    <WizardActions
+                      isFirstStep={isDetailsStep}
+                      isLastStep={!isDetailsStep}
+                      onPrev={() => goToStep("details")}
+                      busy={view.command.busy}
+                      submitDisabled={!view.hasPostableSubsidiaries}
+                    />
+                  ) : (
+                    <Button
+                      type="submit"
+                      busy={view.command.busy}
+                      disabled={!view.editing && !view.replacement && !view.hasPostableSubsidiaries}
+                    >
+                      ذخیره پیش‌نویس
+                    </Button>
+                  )
                 )}
+                </WizardStepPanel>
               </Form>
             )}
           </div>
         </>
       )}
-    </Drawer>
+    </div>
   );
 }

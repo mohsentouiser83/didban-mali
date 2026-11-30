@@ -45,6 +45,7 @@ function ChequeWorkspace() {
             {c.importBusy && <LoadingState label="در حال ورود چک‌ها..." />}
             <Table
               title="فهرست و گزارش چک‌های صیادی"
+              importTarget="cheques"
               onImport={c.workspace.canWrite && !c.importBusy ? c.previewImport : undefined}
             >
               <TableHeader>

@@ -1,4 +1,4 @@
-import type { ParsedTableImport } from "@/components/ui/table";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table";
 import type { InventoryCatalogue, InventoryItemKind } from "@/lib/inventory";
 
 type CatalogueInput = {
@@ -21,11 +21,20 @@ export function previewInventoryCatalogue(
 ): InventoryImportRow[] {
   const clean = (value: string) => value.trim().replaceAll("ي", "ی").replaceAll("ك", "ک");
   const headers = file.headers.map((value) => clean(value).toLowerCase());
-  const find = (labels: string[]) => headers.findIndex((value) => labels.includes(value));
+  const find = (fieldKey: string, labels: string[]) => {
+    const mapped = file.columnMapping?.[fieldKey];
+    if (mapped) {
+      const idx = file.headers.indexOf(mapped);
+      if (idx >= 0) return idx;
+    }
+    const exact = headers.findIndex((value) => labels.includes(value));
+    if (exact >= 0) return exact;
+    return resolveImportedColumnIndex(file, fieldKey, labels);
+  };
   const names = new Set(existing.map((row) => clean(row.name)));
-  const nameIndex = find(["نام کالا", "نام انبار", "نام", "عنوان", "name"]);
-  const kindIndex = find(["نوع", "نوع قلم", "item_kind"]);
-  const unitIndex = find(["واحد", "واحد پایه", "base_unit"]);
+  const nameIndex = find("name", ["نام کالا", "نام انبار", "نام", "عنوان", "name"]);
+  const kindIndex = find("item_kind", ["نوع", "نوع قلم", "item_kind"]);
+  const unitIndex = find("base_unit", ["واحد", "واحد پایه", "base_unit"]);
 
   return file.rows.map((row, index) => {
     const read = (column: number) => column < 0 ? "" : clean(String(row[column] ?? ""));

@@ -32,7 +32,7 @@ export function useWarehouseVouchers(direction: VoucherDirection) {
   };
 }
 
-const blankLine = (id: number) => ({ id, itemId: "", quantity: "", unitPrice: "" });
+const blankLine = (id: number) => ({ id, itemId: "", quantity: "" });
 
 export function useWarehouseVoucherForm(
   direction: VoucherDirection,
@@ -47,16 +47,14 @@ export function useWarehouseVoucherForm(
     const today = tehranToday();
     const active = workspace.periods.find((period) => period.id === workspace.periodId);
     return {
-      date: active && active.start <= today && today <= active.end ? today : "",
+      date: active && active.start <= today && today <= active.end ? today : today,
       warehouseId: options.warehouses.length === 1 ? options.warehouses[0].value : "",
-      accountId: "",
       reference: "",
       description: "",
     };
   });
   const [lines, setLines] = useState([blankLine(0)]);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const receipt = direction === "receipts";
 
   function clearError(field?: string) {
     command.clearError();
@@ -68,7 +66,7 @@ export function useWarehouseVoucherForm(
     clearError(field);
   }
 
-  function changeLine(id: number, field: "itemId" | "quantity" | "unitPrice", value: string) {
+  function changeLine(id: number, field: "itemId" | "quantity", value: string) {
     const normalized = field === "quantity" ? asciiDigits(value).trim() : value;
     setLines((previous) => previous.map((line) => line.id === id ? { ...line, [field]: normalized } : line));
     clearError(`${field}-${id}`);
@@ -76,13 +74,8 @@ export function useWarehouseVoucherForm(
 
   function save() {
     const issues: Record<string, string> = {};
-    const period = workspace.periods.find((value) => value.id === workspace.periodId);
-    if (!period) return;
     if (!form.date) issues.date = "تاریخ را انتخاب کنید.";
-    else if (period && (form.date < period.start || form.date > period.end))
-      issues.date = "تاریخ خارج از دورهٔ انتخاب‌شده است.";
     if (!form.warehouseId) issues.warehouseId = "انبار را انتخاب کنید.";
-    if (!form.accountId) issues.accountId = "حساب مقابل را انتخاب کنید.";
     const seen = new Set<string>();
     for (const line of lines) {
       if (!line.itemId) issues[`itemId-${line.id}`] = "کالا را انتخاب کنید.";
@@ -90,22 +83,17 @@ export function useWarehouseVoucherForm(
       seen.add(line.itemId);
       if (!/^\d{1,10}$/.test(line.quantity) || Number(line.quantity) < 1 || Number(line.quantity) > 1_000_000_000)
         issues[`quantity-${line.id}`] = "تعداد صحیح مثبت وارد کنید.";
-      if (receipt && (!/^\d{1,32}$/.test(line.unitPrice) || !/[1-9]/.test(line.unitPrice)))
-        issues[`unitPrice-${line.id}`] = "بهای صحیح مثبت وارد کنید.";
     }
     setErrors(issues);
     if (Object.keys(issues).length) return;
     const body = {
-      period_id: period.id,
       date: form.date,
       warehouse_id: form.warehouseId,
-      offset_account_id: form.accountId,
       reference: form.reference.trim(),
       description: form.description.trim(),
       items: lines.map((line) => ({
         item_id: line.itemId,
         quantity: Number(line.quantity),
-        ...(receipt ? { unit_price_irr: line.unitPrice } : {}),
       })),
     };
     const encoded = JSON.stringify(body);
@@ -114,7 +102,7 @@ export function useWarehouseVoucherForm(
       workspace.companyPath(`${base}/vouchers/${direction}`),
       { body, key: request.current.key },
       onCreated,
-      "پیش‌نویس ذخیره شد.",
+      "سند انبار ثبت شد.",
     );
   }
 
@@ -123,7 +111,6 @@ export function useWarehouseVoucherForm(
     lines,
     errors,
     command,
-    receipt,
     change,
     changeLine,
     addLine: () => {

@@ -1,9 +1,9 @@
 """Schemas for commercial counterparties, credit controls, and proforma invoices."""
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StrictInt, model_validator
+from pydantic import BaseModel, Field, StrictInt, StrictStr, model_validator
 
 from .accounting_schemas import StrictInput
 
@@ -63,10 +63,74 @@ class ProformaLineInput(StrictInput):
     item_id: str | None = Field(default=None, max_length=36)
     line_kind: Literal["goods", "service"] = "goods"
     unit: str | None = Field(default=None, min_length=1, max_length=40)
-    description: str = Field(min_length=1, max_length=300)
+    description: str = Field(default="", max_length=300)
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
     unit_price: Annotated[str, Field(min_length=1, max_length=80)] | StrictInt
     discount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+
+
+class CommercialAdditionItemInput(StrictInput):
+    template_id: str | None = Field(default=None, max_length=36)
+    title: str = Field(min_length=1, max_length=150)
+    calc_type: Literal["percent", "fixed"] = "fixed"
+    rate_pct: Annotated[str, Field(max_length=20)] | StrictInt = 0
+    amount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+    account_id: str | None = Field(default=None, max_length=36)
+
+
+class CommercialAdditionItemResponse(BaseModel):
+    template_id: str | None = None
+    title: str
+    calc_type: Literal["percent", "fixed"]
+    rate_pct: StrictStr = "0"
+    amount_irr: StrictStr
+    account_id: str | None = None
+
+
+class CommercialTemplateInput(StrictInput):
+    title: str = Field(min_length=1, max_length=150)
+    scope: Literal["sale", "purchase", "both"] = "both"
+    calc_type: Literal["percent", "fixed"] = "percent"
+    rate_pct: Annotated[str, Field(max_length=20)] | StrictInt = 0
+    amount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+    currency: Literal["IRR", "TOMAN"] = "IRR"
+    account_id: str | None = Field(default=None, max_length=36)
+    active: bool = True
+    description: str = Field(default="", max_length=300)
+
+
+class CommercialTemplateUpdate(StrictInput):
+    title: str | None = Field(default=None, min_length=1, max_length=150)
+    scope: Literal["sale", "purchase", "both"] | None = None
+    calc_type: Literal["percent", "fixed"] | None = None
+    rate_pct: Annotated[str, Field(max_length=20)] | StrictInt | None = None
+    amount: Annotated[str, Field(max_length=80)] | StrictInt | None = None
+    currency: Literal["IRR", "TOMAN"] = "IRR"
+    account_id: str | None = Field(default=None, max_length=36)
+    active: bool | None = None
+    description: str | None = Field(default=None, max_length=300)
+    version: StrictInt | None = None
+
+
+class CommercialTemplateResponse(BaseModel):
+    id: str
+    company_id: str
+    created_at: datetime
+    version: int
+    title: str
+    scope: Literal["sale", "purchase", "both"]
+    calc_type: Literal["percent", "fixed"]
+    rate_pct: StrictStr
+    amount_irr: StrictStr
+    account_id: str | None
+    account_name: str | None = None
+    active: bool
+    description: str
+
+
+class CommercialTemplateListResponse(BaseModel):
+    total: int
+    items: list[CommercialTemplateResponse]
 
 
 class ProformaInput(StrictInput):
@@ -78,6 +142,7 @@ class ProformaInput(StrictInput):
     currency: Literal["IRR", "TOMAN"] = "IRR"
     lines: list[ProformaLineInput] = Field(min_length=1, max_length=100)
     invoice_discount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+    additions: list[CommercialAdditionItemInput] = Field(default_factory=list, max_length=30)
     terms: str | None = Field(default=None, max_length=1000)
 
 
@@ -95,6 +160,7 @@ class ConvertProformaInput(StrictInput):
     discount_account_id: str | None = Field(default=None, min_length=1, max_length=36)
     cost_account_id: str | None = Field(default=None, min_length=1, max_length=36)
     invoice_discount: Annotated[str, Field(max_length=80)] | StrictInt | None = None
+    additions: list[CommercialAdditionItemInput] | None = Field(default=None, max_length=30)
     source_reference: str | None = Field(default=None, min_length=1, max_length=120)
     allow_credit_override: bool = False
     credit_override_reason: str = ""

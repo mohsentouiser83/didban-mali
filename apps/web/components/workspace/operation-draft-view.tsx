@@ -1,5 +1,7 @@
 "use client";
+import { useState } from "react";
 import { ReceiptIcon } from "@phosphor-icons/react";
+import { WizardActions, WizardStepPanel } from "@/components/ui/wizard";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
@@ -23,7 +25,19 @@ export function OperationDraftView({
   embedded = false,
   onCreated,
   initialKind,
-}: { embedded?: boolean; onCreated?: () => void; initialKind?: string } = {}) {
+  wizard = false,
+  step = "details",
+  onNextStep,
+  onPrevStep,
+}: {
+  embedded?: boolean;
+  onCreated?: () => void;
+  initialKind?: string;
+  wizard?: boolean;
+  step?: "details" | "lines";
+  onNextStep?: () => void;
+  onPrevStep?: () => void;
+} = {}) {
   const w = useWorkspace();
   return w.company ? (
     <Workspace
@@ -31,6 +45,10 @@ export function OperationDraftView({
       embedded={embedded}
       onCreated={onCreated}
       initialKind={initialKind}
+      wizard={wizard}
+      step={step}
+      onNextStep={onNextStep}
+      onPrevStep={onPrevStep}
     />
   ) : (
     <NoCompany />
@@ -40,12 +58,23 @@ function Workspace({
   embedded,
   onCreated,
   initialKind,
+  wizard,
+  step,
+  onNextStep,
+  onPrevStep,
 }: {
   embedded: boolean;
   onCreated?: () => void;
   initialKind?: string;
+  wizard: boolean;
+  step: "details" | "lines";
+  onNextStep?: () => void;
+  onPrevStep?: () => void;
 }) {
   const c = useOperationDrafts(onCreated, initialKind);
+  const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
+  const isDetailsStep = !wizard || step === "details";
+  const isLinesStep = !wizard || step === "lines";
   return (
     <>
       {!embedded && (
@@ -66,10 +95,24 @@ function Workspace({
             <Form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (wizard && isDetailsStep) {
+                  const nextErrors: Record<string, string> = {};
+                  if (!c.form.date) nextErrors["op-date"] = "این مورد را وارد کنید.";
+                  if (c.template?.cheque_event_required && !c.form.cheque_event_id) {
+                    nextErrors["op-event"] = "این مورد را وارد کنید.";
+                  }
+                  setStepErrors(nextErrors);
+                  if (Object.keys(nextErrors).length > 0) return;
+                  onNextStep?.();
+                  return;
+                }
                 c.save();
               }}
-              fieldErrors={c.command.error?.fields}
+              fieldErrors={{ ...c.command.error?.fields, ...stepErrors }}
             >
+              <WizardStepPanel stepKey={wizard ? step : "all"}>
+              {isDetailsStep && (
+                <>
               <div className="grid gap-4 sm:grid-cols-2">
                 {!embedded && (
                   <Field id="op-kind" label="نوع عملیات" required>
@@ -86,11 +129,14 @@ function Workspace({
                     />
                   </Field>
                 )}
-                <Field id="op-date" label="تاریخ" required>
+                <Field id="op-date" label="تاریخ" error={stepErrors["op-date"]} required>
                   <PersianDatePicker
                     id="op-date"
                     value={c.form.date}
-                    onChange={(date) => c.change({ date })}
+                    onChange={(date) => {
+                      setStepErrors((prev) => ({ ...prev, "op-date": "" }));
+                      c.change({ date });
+                    }}
                   />
                 </Field>
                 
@@ -119,11 +165,14 @@ function Workspace({
               </Field>
               {c.template?.cheque_event_required && (
                 <div>
-                  <Field id="op-event" label="رویداد چک" required>
+                  <Field id="op-event" label="رویداد چک" error={stepErrors["op-event"]} required>
                     <Select
                       id="op-event"
                       value={c.form.cheque_event_id}
-                      onValueChange={c.selectEvent}
+                      onValueChange={(id) => {
+                        setStepErrors((prev) => ({ ...prev, "op-event": "" }));
+                        c.selectEvent(id);
+                      }}
                       options={(c.chequeEvents.data?.items || []).map(
                         (event) => ({
                           value: event.id,
@@ -153,6 +202,10 @@ function Workspace({
                   />
                 </Field>
               )}
+                </>
+              )}
+              {isLinesStep && (
+                <>
               <OperationFields c={c} />
               {c.form.kind === "payroll" && (
                 <StatusMessage>
@@ -169,13 +222,27 @@ function Workspace({
                   )}
                 </FormMessage>
               )}
-              <Button
-                type="submit"
-                busy={c.command.busy}
-                disabled={!c.workspace.canWrite || !!c.created}
-              >
-                ساخت پیش‌نویس
-              </Button>
+                </>
+              )}
+              {wizard ? (
+                <WizardActions
+                  isFirstStep={isDetailsStep}
+                  isLastStep={isLinesStep}
+                  onPrev={() => onPrevStep?.()}
+                  submitLabel="ساخت پیش‌نویس"
+                  busy={c.command.busy}
+                  submitDisabled={!c.workspace.canWrite || !!c.created}
+                />
+              ) : (
+                <Button
+                  type="submit"
+                  busy={c.command.busy}
+                  disabled={!c.workspace.canWrite || !!c.created}
+                >
+                  ساخت پیش‌نویس
+                </Button>
+              )}
+              </WizardStepPanel>
             </Form>
           </div>
         )}

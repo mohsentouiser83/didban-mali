@@ -2,10 +2,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { CounterpartiesView } from "./counterparties-view";
+import { ProformaCreateView } from "./proforma-create-view";
 import { ProformasView } from "./proformas-view";
 
 let pathname = "/commercial/counterparties";
-vi.mock("next/navigation", () => ({ usePathname: () => pathname }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/hooks/workspace", () => ({
   useWorkspace: () => ({
     company: { id: "c1" },
@@ -74,13 +78,17 @@ it("creates a counterparty without requesting or sending a manual code", async (
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
-it("renders an empty proforma list and supports adding an independent line", async () => {
+it("renders an empty proforma list and supports adding and removing lines with optional description", async () => {
   pathname = "/commercial/proformas";
   render(<ProformasView />);
   const empty = await screen.findByText("پیش‌فاکتوری ثبت نشده است");
   expect(empty.closest("tr")?.parentElement?.tagName).toBe("TBODY");
-  fireEvent.click(await screen.findByRole("button", { name: "پیش‌فاکتور جدید" }));
-  fireEvent.click(screen.getByRole("button", { name: "افزودن ردیف" }));
+  expect(await screen.findByRole("link", { name: "پیش‌فاکتور جدید" })).toHaveAttribute("href", "/commercial/proformas/new");
+  pathname = "/commercial/proformas/new";
+  render(<ProformaCreateView />);
+  fireEvent.click(await screen.findByRole("button", { name: "افزودن ردیف" }));
   expect(screen.getByRole("group", { name: "ردیف ۲" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "صدور پیش‌فاکتور" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "حذف ردیف ۲" }));
+  expect(screen.queryByRole("group", { name: "ردیف ۲" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "مرحلهٔ بعد" })).toBeDisabled();
 });

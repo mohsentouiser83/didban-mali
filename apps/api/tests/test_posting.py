@@ -220,7 +220,7 @@ for code in ("001","002"):
     response=command(owner,"POST",path+"/accounts",{"code":code,"name":code,"active":True})
     assert response.status_code==201,response.text
     accounts.append(response.json()["id"])
-body={"period_id":period_id,"date":"2026-09-01","description":"خدمات آزمایشی","unit":"TOMAN","lines":[{"account_id":accounts[0],"party_id":"customer","debit":"9007199254740993","credit":"0"},{"account_id":accounts[1],"party_id":"customer","debit":"0","credit":"9007199254740993"}]}
+body={"period_id":period_id,"date":"2026-09-01","description":"خدمات آزمایشی","document_number":"DOC-200","unit":"TOMAN","lines":[{"account_id":accounts[0],"party_id":"customer","debit":"9007199254740993","credit":"0"},{"account_id":accounts[1],"party_id":"customer","debit":"0","credit":"9007199254740993"}]}
 created=command(manager,"POST",path+"/drafts",body);assert created.status_code==201,created.text
 draft=created.json();checked=manager.get(path+"/drafts/"+draft["id"]+"/posting-preview").json()
 payload={"items":[{key:checked[key] for key in ("draft_id","expected_version","digest")}]}

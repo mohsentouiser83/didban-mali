@@ -61,6 +61,8 @@ class Draft(Entity, Tenant, Versioned, Base):
     period_id: Mapped[str] = mapped_column(String(36))
     date: Mapped[date] = mapped_column(Date)
     description: Mapped[str] = mapped_column(String(500))
+    reference_number: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    document_number: Mapped[str] = mapped_column(String(64), default="", server_default="")
     lines: Mapped[list] = mapped_column(JSON)
     original_unit: Mapped[str] = mapped_column(String(10))
     actor_id: Mapped[str] = mapped_column(String(36))

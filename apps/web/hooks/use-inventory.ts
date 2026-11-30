@@ -16,7 +16,7 @@ import type {
 import { previewInventoryCatalogue, type InventoryImportRow } from "@/lib/inventory-import";
 import { inventoryTitle, inventoryUnitsPath } from "@/lib/inventory";
 import { tehranToday } from "@/lib/native-invoices";
-import { amount, asciiDigits, persian } from "@/lib/utils";
+import { asciiDigits, persian } from "@/lib/utils";
 import type { ParsedTableImport } from "@/components/ui/table";
 import { toast } from "sonner";
 import { useAccountOptions } from "./use-accounting";
@@ -84,7 +84,6 @@ export function useInventoryOverview(initialWarehouse = all) {
     (warehouseId === all || row.warehouse_id === warehouseId);
   const balanceFilters = useTableColumnFilters((data?.balances ?? []).filter(filter), {
     quantity: (row) => `${persian(row.quantity)} ${itemUnits.get(row.item_id) ?? ""}`.trim(),
-    value: (row) => amount(row.value_irr),
   });
   const balances = balanceFilters.rows;
   const movements = (data?.movements ?? []).filter(filter);

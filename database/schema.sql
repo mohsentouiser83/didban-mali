@@ -180,6 +180,31 @@ CREATE TABLE budget_policies (
 
 CREATE INDEX ix_budget_policies_company_id ON budget_policies (company_id);
 
+CREATE TABLE commercial_addition_templates (
+	title VARCHAR(150) NOT NULL,
+	scope VARCHAR(10) DEFAULT 'both' NOT NULL,
+	calc_type VARCHAR(10) DEFAULT 'fixed' NOT NULL,
+	rate_pct VARCHAR(20) DEFAULT '0' NOT NULL,
+	amount_irr NUMERIC(38, 6) DEFAULT '0' NOT NULL,
+	account_id VARCHAR(36),
+	active BOOLEAN DEFAULT 'true' NOT NULL,
+	description VARCHAR(300) DEFAULT '' NOT NULL,
+	actor_id VARCHAR(36) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, title),
+	CONSTRAINT addition_template_scope_valid CHECK (scope IN ('sale', 'purchase', 'both')),
+	CONSTRAINT addition_template_calc_type_valid CHECK (calc_type IN ('percent', 'fixed')),
+	FOREIGN KEY(company_id) REFERENCES companies (id),
+	CONSTRAINT finite_commercial_addition_templates_amount_irr CHECK (amount_irr > -100000000000000000000000000000000 AND amount_irr < 100000000000000000000000000000000)
+);
+
+CREATE INDEX ix_commercial_addition_templates_company_id ON commercial_addition_templates (company_id);
+
 CREATE TABLE commercial_counterparties (
 	code VARCHAR(100) NOT NULL,
 	name VARCHAR(200) NOT NULL,
@@ -209,6 +234,31 @@ CREATE TABLE commercial_counterparties (
 );
 
 CREATE INDEX ix_commercial_counterparties_company_id ON commercial_counterparties (company_id);
+
+CREATE TABLE commercial_discount_templates (
+	title VARCHAR(150) NOT NULL,
+	scope VARCHAR(10) DEFAULT 'both' NOT NULL,
+	calc_type VARCHAR(10) DEFAULT 'percent' NOT NULL,
+	rate_pct VARCHAR(20) DEFAULT '0' NOT NULL,
+	amount_irr NUMERIC(38, 6) DEFAULT '0' NOT NULL,
+	account_id VARCHAR(36),
+	active BOOLEAN DEFAULT 'true' NOT NULL,
+	description VARCHAR(300) DEFAULT '' NOT NULL,
+	actor_id VARCHAR(36) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, title),
+	CONSTRAINT discount_template_scope_valid CHECK (scope IN ('sale', 'purchase', 'both')),
+	CONSTRAINT discount_template_calc_type_valid CHECK (calc_type IN ('percent', 'fixed')),
+	FOREIGN KEY(company_id) REFERENCES companies (id),
+	CONSTRAINT finite_commercial_discount_templates_amount_irr CHECK (amount_irr > -100000000000000000000000000000000 AND amount_irr < 100000000000000000000000000000000)
+);
+
+CREATE INDEX ix_commercial_discount_templates_company_id ON commercial_discount_templates (company_id);
 
 CREATE TABLE company_accounting_setup (
 	company_id VARCHAR(36) NOT NULL,
@@ -610,6 +660,8 @@ CREATE TABLE proforma_invoices (
 	total_amount NUMERIC(38, 6) NOT NULL,
 	total_amount_irr NUMERIC(38, 6) NOT NULL,
 	invoice_discount NUMERIC(38, 6) DEFAULT '0' NOT NULL,
+	additions_total_irr NUMERIC(38, 6) DEFAULT '0' NOT NULL,
+	additions JSON NOT NULL,
 	terms VARCHAR(1000),
 	status VARCHAR(20) NOT NULL,
 	converted_operation_id VARCHAR(36),
@@ -624,7 +676,8 @@ CREATE TABLE proforma_invoices (
 	FOREIGN KEY(company_id) REFERENCES companies (id),
 	CONSTRAINT finite_proforma_invoices_total_amount CHECK (total_amount > -100000000000000000000000000000000 AND total_amount < 100000000000000000000000000000000),
 	CONSTRAINT finite_proforma_invoices_total_amount_irr CHECK (total_amount_irr > -100000000000000000000000000000000 AND total_amount_irr < 100000000000000000000000000000000),
-	CONSTRAINT finite_proforma_invoices_invoice_discount CHECK (invoice_discount > -100000000000000000000000000000000 AND invoice_discount < 100000000000000000000000000000000)
+	CONSTRAINT finite_proforma_invoices_invoice_discount CHECK (invoice_discount > -100000000000000000000000000000000 AND invoice_discount < 100000000000000000000000000000000),
+	CONSTRAINT finite_proforma_invoices_additions_total_irr CHECK (additions_total_irr > -100000000000000000000000000000000 AND additions_total_irr < 100000000000000000000000000000000)
 );
 
 CREATE INDEX ix_proforma_invoices_company_id ON proforma_invoices (company_id);
@@ -687,6 +740,8 @@ CREATE TABLE accounting_drafts (
 	period_id VARCHAR(36) NOT NULL,
 	date DATE NOT NULL,
 	description VARCHAR(500) NOT NULL,
+	reference_number VARCHAR(64) DEFAULT '' NOT NULL,
+	document_number VARCHAR(64) DEFAULT '' NOT NULL,
 	lines JSON NOT NULL,
 	original_unit VARCHAR(10) NOT NULL,
 	actor_id VARCHAR(36) NOT NULL,
@@ -840,6 +895,8 @@ CREATE TABLE commercial_documents (
 	gross_amount_irr NUMERIC(38, 6) NOT NULL,
 	line_discount_total_irr NUMERIC(38, 6) NOT NULL,
 	invoice_discount_irr NUMERIC(38, 6) NOT NULL,
+	additions_total_irr NUMERIC(38, 6) DEFAULT '0' NOT NULL,
+	additions JSON NOT NULL,
 	vat_total_irr NUMERIC(38, 6) NOT NULL,
 	net_amount_irr NUMERIC(38, 6) NOT NULL,
 	settlement_type VARCHAR(20) NOT NULL,
@@ -1340,7 +1397,7 @@ CREATE TABLE treasury_documents (
 CREATE INDEX ix_treasury_documents_company_id ON treasury_documents (company_id);
 
 CREATE TABLE accounting_operations (
-	draft_id VARCHAR(36) NOT NULL,
+	draft_id VARCHAR(36),
 	kind VARCHAR(40) NOT NULL,
 	source_reference VARCHAR(120) NOT NULL,
 	payload JSON NOT NULL,
@@ -2089,7 +2146,7 @@ CREATE INDEX ix_interpretations_company_id ON interpretations (company_id);
 CREATE TABLE inventory_movements (
 	item_id VARCHAR(36) NOT NULL,
 	warehouse_id VARCHAR(36) NOT NULL,
-	journal_id VARCHAR(36) NOT NULL,
+	journal_id VARCHAR(36),
 	operation_id VARCHAR(36) NOT NULL,
 	line_index INTEGER DEFAULT '0' NOT NULL,
 	document_line_id VARCHAR(36),
@@ -3103,6 +3160,14 @@ DROP POLICY IF EXISTS tenant_isolation ON budget_policies;
 
 CREATE POLICY tenant_isolation ON budget_policies USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
+ALTER TABLE commercial_addition_templates ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE commercial_addition_templates FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON commercial_addition_templates;
+
+CREATE POLICY tenant_isolation ON commercial_addition_templates USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
 ALTER TABLE commercial_counterparties ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE commercial_counterparties FORCE ROW LEVEL SECURITY;
@@ -3110,6 +3175,14 @@ ALTER TABLE commercial_counterparties FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON commercial_counterparties;
 
 CREATE POLICY tenant_isolation ON commercial_counterparties USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE commercial_discount_templates ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE commercial_discount_templates FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON commercial_discount_templates;
+
+CREATE POLICY tenant_isolation ON commercial_discount_templates USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE company_accounting_setup ENABLE ROW LEVEL SECURITY;
 

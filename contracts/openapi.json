@@ -1355,6 +1355,135 @@
         "title": "ClosingInput",
         "type": "object"
       },
+      "CommercialAdditionItemInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "title": "Amount"
+          },
+          "calc_type": {
+            "default": "fixed",
+            "enum": [
+              "percent",
+              "fixed"
+            ],
+            "title": "Calc Type",
+            "type": "string"
+          },
+          "rate_pct": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "title": "Rate Pct"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "title": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CommercialAdditionItemInput",
+        "type": "object"
+      },
+      "CommercialAdditionItemResponse": {
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "calc_type": {
+            "enum": [
+              "percent",
+              "fixed"
+            ],
+            "title": "Calc Type",
+            "type": "string"
+          },
+          "rate_pct": {
+            "default": "0",
+            "title": "Rate Pct",
+            "type": "string"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "calc_type",
+          "amount_irr"
+        ],
+        "title": "CommercialAdditionItemResponse",
+        "type": "object"
+      },
       "CommercialCostLayerResponse": {
         "properties": {
           "journal_id": {
@@ -1413,6 +1542,14 @@
       "CommercialDocumentInput": {
         "additionalProperties": false,
         "properties": {
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/CommercialAdditionItemInput"
+            },
+            "maxItems": 30,
+            "title": "Additions",
+            "type": "array"
+          },
           "allow_credit_override": {
             "default": false,
             "title": "Allow Credit Override",
@@ -2020,6 +2157,18 @@
             "title": "Actor Id",
             "type": "string"
           },
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/CommercialAdditionItemResponse"
+            },
+            "title": "Additions",
+            "type": "array"
+          },
+          "additions_total_irr": {
+            "default": "0",
+            "title": "Additions Total Irr",
+            "type": "string"
+          },
           "applied_credit_irr": {
             "title": "Applied Credit Irr",
             "type": "string"
@@ -2442,6 +2591,235 @@
         "title": "CommercialReturnLineInput",
         "type": "object"
       },
+      "CommercialTemplateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "title": "Amount"
+          },
+          "calc_type": {
+            "default": "percent",
+            "enum": [
+              "percent",
+              "fixed"
+            ],
+            "title": "Calc Type",
+            "type": "string"
+          },
+          "currency": {
+            "default": "IRR",
+            "enum": [
+              "IRR",
+              "TOMAN"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "rate_pct": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "title": "Rate Pct"
+          },
+          "scope": {
+            "default": "both",
+            "enum": [
+              "sale",
+              "purchase",
+              "both"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CommercialTemplateInput",
+        "type": "object"
+      },
+      "CommercialTemplateUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "calc_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "percent",
+                  "fixed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calc Type"
+          },
+          "currency": {
+            "default": "IRR",
+            "enum": [
+              "IRR",
+              "TOMAN"
+            ],
+            "title": "Currency",
+            "type": "string"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "rate_pct": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Pct"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sale",
+                  "purchase",
+                  "both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "CommercialTemplateUpdate",
+        "type": "object"
+      },
       "CompanyDocumentPage": {
         "properties": {
           "items": {
@@ -2846,6 +3224,21 @@
       "ConvertProformaInput": {
         "additionalProperties": false,
         "properties": {
+          "additions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CommercialAdditionItemInput"
+                },
+                "maxItems": 30,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Additions"
+          },
           "allow_credit_override": {
             "default": false,
             "title": "Allow Credit Override",
@@ -3408,6 +3801,40 @@
         "title": "CustomExportInput",
         "type": "object"
       },
+      "CustomImportFieldInput": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "CustomImportFieldInput",
+        "type": "object"
+      },
       "DeliverDocumentInput": {
         "additionalProperties": false,
         "properties": {
@@ -3549,10 +3976,7 @@
             "type": "string"
           },
           "subject_kind": {
-            "enum": [
-              "draft",
-              "journal"
-            ],
+            "const": "journal",
             "title": "Subject Kind",
             "type": "string"
           }
@@ -3717,10 +4141,7 @@
             "type": "string"
           },
           "subject_kind": {
-            "enum": [
-              "draft",
-              "journal"
-            ],
+            "const": "journal",
             "title": "Subject Kind",
             "type": "string"
           }
@@ -3750,6 +4171,12 @@
             "title": "Description",
             "type": "string"
           },
+          "document_number": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Document Number",
+            "type": "string"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/DraftLine"
@@ -3765,6 +4192,18 @@
             "title": "Period Id",
             "type": "string"
           },
+          "reference_number": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Number"
+          },
           "unit": {
             "enum": [
               "IRR",
@@ -3778,6 +4217,7 @@
           "period_id",
           "date",
           "description",
+          "document_number",
           "unit",
           "lines"
         ],
@@ -4013,6 +4453,11 @@
             "title": "Description",
             "type": "string"
           },
+          "document_number": {
+            "default": "",
+            "title": "Document Number",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4050,6 +4495,11 @@
               }
             ],
             "title": "Posting Reason"
+          },
+          "reference_number": {
+            "default": "",
+            "title": "Reference Number",
+            "type": "string"
           },
           "state": {
             "enum": [
@@ -5311,6 +5761,56 @@
         "title": "ManualGroupInput",
         "type": "object"
       },
+      "MapTableColumnsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomImportFieldInput"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          },
+          "headers": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 60,
+            "minItems": 1,
+            "title": "Headers",
+            "type": "array"
+          },
+          "sample_rows": {
+            "items": {
+              "items": {},
+              "type": "array"
+            },
+            "maxItems": 5,
+            "title": "Sample Rows",
+            "type": "array"
+          },
+          "target_type": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_type",
+          "headers"
+        ],
+        "title": "MapTableColumnsInput",
+        "type": "object"
+      },
       "MemberInput": {
         "additionalProperties": false,
         "properties": {
@@ -6061,191 +6561,6 @@
           "read"
         ],
         "title": "NotificationInput",
-        "type": "object"
-      },
-      "NrvAdjustmentDraftInput": {
-        "additionalProperties": false,
-        "properties": {
-          "allowance_account_id": {
-            "anyOf": [
-              {
-                "maxLength": 36,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allowance Account Id"
-          },
-          "as_of": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of"
-          },
-          "date": {
-            "format": "date",
-            "title": "Date",
-            "type": "string"
-          },
-          "description": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Description",
-            "type": "string"
-          },
-          "expense_account_id": {
-            "anyOf": [
-              {
-                "maxLength": 36,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expense Account Id"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/NrvItemPriceInput"
-            },
-            "maxItems": 500,
-            "minItems": 1,
-            "title": "Items",
-            "type": "array"
-          },
-          "period_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Period Id",
-            "type": "string"
-          },
-          "recovery_account_id": {
-            "anyOf": [
-              {
-                "maxLength": 36,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recovery Account Id"
-          }
-        },
-        "required": [
-          "period_id",
-          "date",
-          "description",
-          "items"
-        ],
-        "title": "NrvAdjustmentDraftInput",
-        "type": "object"
-      },
-      "NrvAssessmentInput": {
-        "additionalProperties": false,
-        "properties": {
-          "as_of": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "As Of"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/NrvItemPriceInput"
-            },
-            "maxItems": 500,
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "title": "NrvAssessmentInput",
-        "type": "object"
-      },
-      "NrvItemPriceInput": {
-        "additionalProperties": false,
-        "properties": {
-          "estimated_selling_cost_irr": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              }
-            ],
-            "default": 0,
-            "title": "Estimated Selling Cost Irr"
-          },
-          "estimated_selling_price_irr": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              }
-            ],
-            "title": "Estimated Selling Price Irr"
-          },
-          "item_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Item Id",
-            "type": "string"
-          },
-          "prior_write_down_irr": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              }
-            ],
-            "default": 0,
-            "title": "Prior Write Down Irr"
-          },
-          "warehouse_id": {
-            "anyOf": [
-              {
-                "maxLength": 36,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Warehouse Id"
-          }
-        },
-        "required": [
-          "item_id",
-          "estimated_selling_price_irr"
-        ],
-        "title": "NrvItemPriceInput",
         "type": "object"
       },
       "NumberingRuleCreateInput": {
@@ -7789,6 +8104,14 @@
       "ProformaInput": {
         "additionalProperties": false,
         "properties": {
+          "additions": {
+            "items": {
+              "$ref": "#/components/schemas/CommercialAdditionItemInput"
+            },
+            "maxItems": 30,
+            "title": "Additions",
+            "type": "array"
+          },
           "currency": {
             "default": "IRR",
             "enum": [
@@ -7887,8 +8210,8 @@
         "additionalProperties": false,
         "properties": {
           "description": {
+            "default": "",
             "maxLength": 300,
-            "minLength": 1,
             "title": "Description",
             "type": "string"
           },
@@ -7960,7 +8283,6 @@
           }
         },
         "required": [
-          "description",
           "quantity",
           "unit_price"
         ],
@@ -8157,6 +8479,12 @@
             "title": "Description",
             "type": "string"
           },
+          "document_number": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Document Number",
+            "type": "string"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/DraftLine"
@@ -8178,6 +8506,18 @@
             "title": "Reason",
             "type": "string"
           },
+          "reference_number": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Number"
+          },
           "unit": {
             "enum": [
               "IRR",
@@ -8191,6 +8531,7 @@
           "period_id",
           "date",
           "description",
+          "document_number",
           "unit",
           "lines",
           "reason"
@@ -8853,6 +9194,294 @@
           "adjustment_account_id"
         ],
         "title": "StockAdjustmentInput",
+        "type": "object"
+      },
+      "StocktakingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StocktakingLineInput"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "period_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Reference",
+            "type": "string"
+          },
+          "warehouse_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "warehouse_id",
+          "items"
+        ],
+        "title": "StocktakingInput",
+        "type": "object"
+      },
+      "StocktakingLineInput": {
+        "additionalProperties": false,
+        "properties": {
+          "counted_quantity": {
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Counted Quantity",
+            "type": "integer"
+          },
+          "item_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "counted_quantity"
+        ],
+        "title": "StocktakingLineInput",
+        "type": "object"
+      },
+      "StocktakingList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StocktakingRow"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "StocktakingList",
+        "type": "object"
+      },
+      "StocktakingOptions": {
+        "properties": {
+          "can_create": {
+            "title": "Can Create",
+            "type": "boolean"
+          },
+          "warehouses": {
+            "items": {
+              "$ref": "#/components/schemas/VoucherChoice"
+            },
+            "title": "Warehouses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "can_create",
+          "warehouses"
+        ],
+        "title": "StocktakingOptions",
+        "type": "object"
+      },
+      "StocktakingRow": {
+        "properties": {
+          "counted_item_count": {
+            "title": "Counted Item Count",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "shortage_count": {
+            "title": "Shortage Count",
+            "type": "integer"
+          },
+          "source_reference": {
+            "title": "Source Reference",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "draft",
+              "discarded",
+              "posted",
+              "reversed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "surplus_count": {
+            "title": "Surplus Count",
+            "type": "integer"
+          },
+          "variance_item_count": {
+            "title": "Variance Item Count",
+            "type": "integer"
+          },
+          "warehouse_name": {
+            "title": "Warehouse Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_reference",
+          "date",
+          "warehouse_name",
+          "counted_item_count",
+          "variance_item_count",
+          "shortage_count",
+          "surplus_count",
+          "reference",
+          "description",
+          "state"
+        ],
+        "title": "StocktakingRow",
+        "type": "object"
+      },
+      "StocktakingSheetItem": {
+        "properties": {
+          "base_unit": {
+            "title": "Base Unit",
+            "type": "string"
+          },
+          "item_code": {
+            "title": "Item Code",
+            "type": "string"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "latest_movement_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Movement Date"
+          },
+          "system_quantity": {
+            "title": "System Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "item_id",
+          "item_code",
+          "item_name",
+          "base_unit",
+          "system_quantity",
+          "latest_movement_date"
+        ],
+        "title": "StocktakingSheetItem",
+        "type": "object"
+      },
+      "StocktakingSheetResponse": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StocktakingSheetItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "warehouse_id": {
+            "title": "Warehouse Id",
+            "type": "string"
+          },
+          "warehouse_name": {
+            "title": "Warehouse Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "warehouse_id",
+          "warehouse_name",
+          "as_of",
+          "items"
+        ],
+        "title": "StocktakingSheetResponse",
         "type": "object"
       },
       "StudioGlobalFilters": {
@@ -12080,17 +12709,18 @@
             "title": "Items",
             "type": "array"
           },
-          "offset_account_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Offset Account Id",
-            "type": "string"
-          },
           "period_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Period Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
           },
           "reference": {
             "default": "",
@@ -12107,9 +12737,7 @@
         },
         "required": [
           "warehouse_id",
-          "period_id",
           "date",
-          "offset_account_id",
           "items"
         ],
         "title": "WarehouseIssueInput",
@@ -12131,24 +12759,25 @@
           },
           "items": {
             "items": {
-              "$ref": "#/components/schemas/WarehouseReceiptLine"
+              "$ref": "#/components/schemas/WarehouseVoucherLine"
             },
             "maxItems": 100,
             "minItems": 1,
             "title": "Items",
             "type": "array"
           },
-          "offset_account_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Offset Account Id",
-            "type": "string"
-          },
           "period_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Period Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period Id"
           },
           "reference": {
             "default": "",
@@ -12165,41 +12794,10 @@
         },
         "required": [
           "warehouse_id",
-          "period_id",
           "date",
-          "offset_account_id",
           "items"
         ],
         "title": "WarehouseReceiptInput",
-        "type": "object"
-      },
-      "WarehouseReceiptLine": {
-        "additionalProperties": false,
-        "properties": {
-          "item_id": {
-            "maxLength": 36,
-            "minLength": 1,
-            "title": "Item Id",
-            "type": "string"
-          },
-          "quantity": {
-            "maximum": 1000000000.0,
-            "minimum": 1.0,
-            "title": "Quantity",
-            "type": "integer"
-          },
-          "unit_price_irr": {
-            "pattern": "^[0-9]{1,32}$",
-            "title": "Unit Price Irr",
-            "type": "string"
-          }
-        },
-        "required": [
-          "item_id",
-          "quantity",
-          "unit_price_irr"
-        ],
-        "title": "WarehouseReceiptLine",
         "type": "object"
       },
       "WarehouseVoucherLine": {
@@ -12255,13 +12853,6 @@
       },
       "WarehouseVoucherOptions": {
         "properties": {
-          "accounts": {
-            "items": {
-              "$ref": "#/components/schemas/VoucherChoice"
-            },
-            "title": "Accounts",
-            "type": "array"
-          },
           "can_create": {
             "title": "Can Create",
             "type": "boolean"
@@ -12284,8 +12875,7 @@
         "required": [
           "can_create",
           "items",
-          "warehouses",
-          "accounts"
+          "warehouses"
         ],
         "title": "WarehouseVoucherOptions",
         "type": "object"
@@ -12302,8 +12892,15 @@
             "type": "string"
           },
           "draft_id": {
-            "title": "Draft Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
           },
           "id": {
             "title": "Id",
@@ -12338,7 +12935,6 @@
         },
         "required": [
           "id",
-          "draft_id",
           "source_reference",
           "date",
           "warehouse_name",
@@ -13468,10 +14064,7 @@
             "name": "subject_kind",
             "required": true,
             "schema": {
-              "enum": [
-                "draft",
-                "journal"
-              ],
+              "const": "journal",
               "title": "Subject Kind",
               "type": "string"
             }
@@ -13867,6 +14460,43 @@
           }
         },
         "summary": "Create Draft"
+      }
+    },
+    "/api/v1/companies/{company_id}/accounting/drafts/next-numbers": {
+      "get": {
+        "operationId": "next_draft_numbers_api_v1_companies__company_id__accounting_drafts_next_numbers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Next Draft Numbers"
       }
     },
     "/api/v1/companies/{company_id}/accounting/drafts/{draft_id}": {
@@ -14352,148 +14982,6 @@
         "summary": "Create Adjustment Draft"
       }
     },
-    "/api/v1/companies/{company_id}/accounting/inventory/cardex": {
-      "get": {
-        "operationId": "cardex_api_v1_companies__company_id__accounting_inventory_cardex_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "item_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Item Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "warehouse_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Warehouse Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "from_date",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "From Date"
-            }
-          },
-          {
-            "in": "query",
-            "name": "to_date",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "To Date"
-            }
-          },
-          {
-            "in": "query",
-            "name": "kind",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Kind"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cardex"
-      }
-    },
     "/api/v1/companies/{company_id}/accounting/inventory/drafts": {
       "post": {
         "operationId": "create_draft_api_v1_companies__company_id__accounting_inventory_drafts_post",
@@ -14792,152 +15280,6 @@
         "summary": "Link Item Warehouse"
       }
     },
-    "/api/v1/companies/{company_id}/accounting/inventory/nrv-assessment": {
-      "get": {
-        "operationId": "get_nrv_assessment_api_v1_companies__company_id__accounting_inventory_nrv_assessment_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "as_of",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "As Of"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Nrv Assessment"
-      },
-      "post": {
-        "operationId": "post_nrv_assessment_api_v1_companies__company_id__accounting_inventory_nrv_assessment_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NrvAssessmentInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Nrv Assessment"
-      }
-    },
-    "/api/v1/companies/{company_id}/accounting/inventory/nrv-draft": {
-      "post": {
-        "operationId": "create_nrv_draft_api_v1_companies__company_id__accounting_inventory_nrv_draft_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NrvAdjustmentDraftInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Nrv Draft"
-      }
-    },
     "/api/v1/companies/{company_id}/accounting/inventory/opening-drafts": {
       "post": {
         "operationId": "create_opening_draft_api_v1_companies__company_id__accounting_inventory_opening_drafts_post",
@@ -14985,9 +15327,9 @@
         "summary": "Create Opening Draft"
       }
     },
-    "/api/v1/companies/{company_id}/accounting/inventory/profit": {
+    "/api/v1/companies/{company_id}/accounting/inventory/stocktaking": {
       "get": {
-        "operationId": "profit_report_api_v1_companies__company_id__accounting_inventory_profit_get",
+        "operationId": "list_stocktaking_api_v1_companies__company_id__accounting_inventory_stocktaking_get",
         "parameters": [
           {
             "in": "path",
@@ -15000,41 +15342,82 @@
           },
           {
             "in": "query",
-            "name": "from_date",
+            "name": "limit",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "From Date"
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           },
           {
             "in": "query",
-            "name": "to_date",
+            "name": "cursor",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "format": "date",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "To Date"
+              "title": "Cursor"
             }
           }
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakingList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Stocktaking"
+      },
+      "post": {
+        "operationId": "create_stocktaking_api_v1_companies__company_id__accounting_inventory_stocktaking_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StocktakingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {}
@@ -15053,7 +15436,111 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Profit Report"
+        "summary": "Create Stocktaking"
+      }
+    },
+    "/api/v1/companies/{company_id}/accounting/inventory/stocktaking/options": {
+      "get": {
+        "operationId": "get_stocktaking_options_api_v1_companies__company_id__accounting_inventory_stocktaking_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakingOptions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stocktaking Options"
+      }
+    },
+    "/api/v1/companies/{company_id}/accounting/inventory/stocktaking/sheet": {
+      "get": {
+        "operationId": "get_stocktaking_sheet_api_v1_companies__company_id__accounting_inventory_stocktaking_sheet_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "warehouse_id",
+            "required": true,
+            "schema": {
+              "title": "Warehouse Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "As Of"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StocktakingSheetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stocktaking Sheet"
       }
     },
     "/api/v1/companies/{company_id}/accounting/inventory/transfer-drafts": {
@@ -15187,60 +15674,6 @@
           }
         },
         "summary": "Add Unit"
-      }
-    },
-    "/api/v1/companies/{company_id}/accounting/inventory/valuation": {
-      "get": {
-        "operationId": "valuation_api_v1_companies__company_id__accounting_inventory_valuation_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "as_of",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "As Of"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Valuation"
       }
     },
     "/api/v1/companies/{company_id}/accounting/inventory/voucher-options": {
@@ -18246,6 +18679,53 @@
         "summary": "Allocation Create"
       }
     },
+    "/api/v1/companies/{company_id}/allocations/suggestions": {
+      "get": {
+        "operationId": "allocation_suggestions_api_v1_companies__company_id__allocations_suggestions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allocation Suggestions"
+      }
+    },
     "/api/v1/companies/{company_id}/allocations/{allocation_id}/reversals": {
       "post": {
         "operationId": "allocation_reverse_api_v1_companies__company_id__allocations__allocation_id__reversals_post",
@@ -20841,6 +21321,214 @@
         "summary": "Queue"
       }
     },
+    "/api/v1/companies/{company_id}/commercial/addition-templates": {
+      "get": {
+        "operationId": "list_addition_templates_api_v1_companies__company_id__commercial_addition_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Addition Templates"
+      },
+      "post": {
+        "operationId": "create_addition_template_api_v1_companies__company_id__commercial_addition_templates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommercialTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Addition Template"
+      }
+    },
+    "/api/v1/companies/{company_id}/commercial/addition-templates/{template_id}": {
+      "delete": {
+        "operationId": "delete_addition_template_api_v1_companies__company_id__commercial_addition_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Addition Template"
+      },
+      "patch": {
+        "operationId": "update_addition_template_api_v1_companies__company_id__commercial_addition_templates__template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommercialTemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Addition Template"
+      }
+    },
     "/api/v1/companies/{company_id}/commercial/counterparties": {
       "get": {
         "operationId": "list_counterparties_api_v1_companies__company_id__commercial_counterparties_get",
@@ -21319,6 +22007,214 @@
         "summary": "Refund Credit Draft"
       }
     },
+    "/api/v1/companies/{company_id}/commercial/discount-templates": {
+      "get": {
+        "operationId": "list_discount_templates_api_v1_companies__company_id__commercial_discount_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Discount Templates"
+      },
+      "post": {
+        "operationId": "create_discount_template_api_v1_companies__company_id__commercial_discount_templates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommercialTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Discount Template"
+      }
+    },
+    "/api/v1/companies/{company_id}/commercial/discount-templates/{template_id}": {
+      "delete": {
+        "operationId": "delete_discount_template_api_v1_companies__company_id__commercial_discount_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Discount Template"
+      },
+      "patch": {
+        "operationId": "update_discount_template_api_v1_companies__company_id__commercial_discount_templates__template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommercialTemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Discount Template"
+      }
+    },
     "/api/v1/companies/{company_id}/commercial/documents": {
       "get": {
         "operationId": "list_documents_api_v1_companies__company_id__commercial_documents_get",
@@ -21672,6 +22568,50 @@
       }
     },
     "/api/v1/companies/{company_id}/commercial/proformas/{proforma_id}": {
+      "delete": {
+        "operationId": "delete_proforma_api_v1_companies__company_id__commercial_proformas__proforma_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proforma_id",
+            "required": true,
+            "schema": {
+              "title": "Proforma Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Proforma"
+      },
       "get": {
         "operationId": "get_proforma_api_v1_companies__company_id__commercial_proformas__proforma_id__get",
         "parameters": [
@@ -24839,6 +25779,53 @@
           }
         },
         "summary": "Forecast"
+      }
+    },
+    "/api/v1/companies/{company_id}/imports/map-columns": {
+      "post": {
+        "operationId": "map_columns_api_v1_companies__company_id__imports_map_columns_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MapTableColumnsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Map Columns"
       }
     },
     "/api/v1/companies/{company_id}/insurance": {

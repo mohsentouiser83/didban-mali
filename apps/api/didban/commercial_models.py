@@ -79,9 +79,53 @@ class ProformaInvoice(Entity, Tenant, Versioned, Base):
     total_amount: Mapped[str] = mapped_column(Money())
     total_amount_irr: Mapped[str] = mapped_column(Money())
     invoice_discount: Mapped[str] = mapped_column(Money(), default="0", server_default="0")
+    additions_total_irr: Mapped[str] = mapped_column(Money(), default="0", server_default="0")
+    additions: Mapped[list] = mapped_column(JSON, default=list)
     terms: Mapped[str | None] = mapped_column(String(1000), nullable=True, default=None)
     status: Mapped[str] = mapped_column(
         String(20), default="issued"
     )  # draft, issued, conversion_pending, converted, expired, cancelled
     converted_operation_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    actor_id: Mapped[str] = mapped_column(String(36))
+
+
+class CommercialDiscountTemplate(Entity, Tenant, Versioned, Base):
+    """Reusable discount template (percent or fixed amount) for sales/purchase documents."""
+
+    __tablename__ = "commercial_discount_templates"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "title"),
+        CheckConstraint("scope IN ('sale', 'purchase', 'both')", name="discount_template_scope_valid"),
+        CheckConstraint("calc_type IN ('percent', 'fixed')", name="discount_template_calc_type_valid"),
+    )
+    title: Mapped[str] = mapped_column(String(150))
+    scope: Mapped[str] = mapped_column(String(10), default="both", server_default="both")
+    calc_type: Mapped[str] = mapped_column(String(10), default="percent", server_default="percent")
+    rate_pct: Mapped[str] = mapped_column(String(20), default="0", server_default="0")
+    amount_irr: Mapped[str] = mapped_column(Money(), default="0", server_default="0")
+    account_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    description: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    actor_id: Mapped[str] = mapped_column(String(36))
+
+
+class CommercialAdditionTemplate(Entity, Tenant, Versioned, Base):
+    """Reusable additions/surcharges template (e.g. freight, packaging) for sales/purchase documents."""
+
+    __tablename__ = "commercial_addition_templates"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "title"),
+        CheckConstraint("scope IN ('sale', 'purchase', 'both')", name="addition_template_scope_valid"),
+        CheckConstraint("calc_type IN ('percent', 'fixed')", name="addition_template_calc_type_valid"),
+    )
+    title: Mapped[str] = mapped_column(String(150))
+    scope: Mapped[str] = mapped_column(String(10), default="both", server_default="both")
+    calc_type: Mapped[str] = mapped_column(String(10), default="fixed", server_default="fixed")
+    rate_pct: Mapped[str] = mapped_column(String(20), default="0", server_default="0")
+    amount_irr: Mapped[str] = mapped_column(Money(), default="0", server_default="0")
+    account_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    description: Mapped[str] = mapped_column(String(300), default="", server_default="")
     actor_id: Mapped[str] = mapped_column(String(36))

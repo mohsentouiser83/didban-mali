@@ -1,16 +1,17 @@
 "use client";
-import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { useRef, useState } from "react";
 import { Drawer } from "@/components/ui/drawer";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
 import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { SearchSelect } from "@/components/ui/search-select";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { emptyProformaLine, proformaForm } from "@/hooks/use-commercial";
-import type { Counterparty, Proforma, ProformaForm, ProformaLineForm } from "@/lib/commercial";
+import type { Counterparty, Proforma, ProformaAdditionForm, ProformaForm, ProformaLineForm } from "@/lib/commercial";
+import type { CommercialTemplate } from "@/lib/commercial-documents";
 import { amount, asciiDigits, persian } from "@/lib/utils";
-import { CounterpartyQuickDrawer } from "./counterparty-profile-drawer";
 
 function parseBigIntDigits(raw: string): bigint {
   const digits = asciiDigits(raw || "").replace(/[^\d]/g, "");
@@ -22,8 +23,12 @@ function parseBigIntDigits(raw: string): bigint {
   }
 }
 
-export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, partyError, itemOptions,
-  isServiceMode, canManageParties, onPartyCreated, onPartySearch, onClose, onSave }: {
+const proformaWizardSteps = [
+  { id: "details", label: "اطلاعات پایه و اقلام" },
+  { id: "summary", label: "تخفیف، اضافات و صدور" },
+] as const;
+
+export function ProformaEditor(props: {
   row?: Proforma;
   busy: boolean;
   error?: string;
@@ -31,6 +36,8 @@ export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, par
   partyOptions: SelectOption[];
   partyError?: string;
   itemOptions: SelectOption[];
+  discountTemplates?: CommercialTemplate[];
+  additionTemplates?: CommercialTemplate[];
   isServiceMode?: boolean;
   canManageParties?: boolean;
   onPartyCreated?: (created: Counterparty) => void;
@@ -38,10 +45,39 @@ export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, par
   onClose: () => void;
   onSave: (form: ProformaForm) => void;
 }) {
+  return (
+    <Drawer open onOpenChange={props.onClose} className="max-w-3xl"
+      title={props.row ? "ویرایش پیش‌فاکتور" : "پیش‌فاکتور جدید"}>
+      <ProformaFormBody {...props} />
+    </Drawer>
+  );
+}
+
+export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, partyError, itemOptions,
+  discountTemplates = [], additionTemplates = [],
+  isServiceMode, onPartySearch, onSave }: {
+  row?: Proforma;
+  busy: boolean;
+  error?: string;
+  partyQuery: string;
+  partyOptions: SelectOption[];
+  partyError?: string;
+  itemOptions: SelectOption[];
+  discountTemplates?: CommercialTemplate[];
+  additionTemplates?: CommercialTemplate[];
+  isServiceMode?: boolean;
+  canManageParties?: boolean;
+  onPartyCreated?: (created: Counterparty) => void;
+  onPartySearch: (value: string) => void;
+  onClose?: () => void;
+  onSave: (form: ProformaForm) => void;
+}) {
   const [form, setForm] = useState(() => proformaForm(row));
+  const [step, setStep] = useState<(typeof proformaWizardSteps)[number]["id"]>("details");
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const isDetailsStep = step === "details";
   const [partyLabel, setPartyLabel] = useState(row?.party_id ?? "");
   const [nextKey, setNextKey] = useState(form.lines.length);
-  const [quickPartyMode, setQuickPartyMode] = useState<"list" | "create" | null>(null);
   function update<K extends keyof ProformaForm>(key: K, value: ProformaForm[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
@@ -58,20 +94,59 @@ export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, par
     return sum + (gross > disc ? gross - disc : BigInt(0));
   }, BigInt(0));
   const invDisc = parseBigIntDigits(form.invoice_discount || "0");
-  const netTotal = lineSubtotal > invDisc ? lineSubtotal - invDisc : BigInt(0);
-  const valid = !!(form.party_id.trim() && form.date) &&
+  const netBeforeAdditions = lineSubtotal > invDisc ? lineSubtotal - invDisc : BigInt(0);
+  const additionsList = form.additions ?? [];
+  const additionsTotal = additionsList.reduce((sum, a) => {
+    if (a.calc_type === "percent") {
+      const pct = Number(asciiDigits(a.rate_pct || "0").trim() || "0");
+      if (Number.isFinite(pct) && pct > 0) {
+        const bps = BigInt(Math.round(pct * 100));
+        return sum + (netBeforeAdditions * bps + BigInt(5000)) / BigInt(10000);
+      }
+      return sum;
+    }
+    return sum + parseBigIntDigits(a.amount || "0");
+  }, BigInt(0));
+  const netTotal = netBeforeAdditions + additionsTotal;
+  const step1Valid = !!(form.party_id.trim() && form.date) &&
     (!form.expiry_date || form.expiry_date >= form.date) &&
-    invDisc <= lineSubtotal &&
-    form.lines.every((line) => line.description.trim() && /^[1-9]\d{0,9}$/.test(line.quantity)
+    form.lines.every((line) => /^[1-9]\d{0,9}$/.test(line.quantity)
       && Number(line.quantity) <= 1_000_000_000 && /^\d+(\.\d+)?$/.test(line.unit_price) && /[1-9]/.test(line.unit_price)
       && (!line.discount || /^\d+(\.\d+)?$/.test(line.discount)));
+  const valid = step1Valid && invDisc <= lineSubtotal;
+
+  function goToStep(next: (typeof proformaWizardSteps)[number]["id"]) {
+    setStep(next);
+    requestAnimationFrame(() => stepHeadingRef.current?.focus());
+  }
+
   return (
-    <Drawer open onOpenChange={onClose} className="max-w-3xl"
-      title={row ? "ویرایش پیش‌فاکتور" : "پیش‌فاکتور جدید"}>
-      <form className="space-y-5" onSubmit={(event) => {
-        event.preventDefault();
-        if (valid) onSave(form);
-      }}>
+      <div className="space-y-5">
+        <WizardStepper
+          steps={proformaWizardSteps}
+          currentStep={step}
+          ariaLabel="مراحل ثبت پیش‌فاکتور"
+        />
+        <form
+          aria-labelledby="proforma-wizard-step"
+          className="space-y-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (isDetailsStep) {
+              if (step1Valid) goToStep("summary");
+              return;
+            }
+            if (valid) onSave(form);
+          }}
+        >
+          <WizardStepPanel
+            stepKey={step}
+            heading={isDetailsStep ? proformaWizardSteps[0].label : proformaWizardSteps[1].label}
+            headingId="proforma-wizard-step"
+            headingRef={stepHeadingRef}
+          >
+            {isDetailsStep ? (
+              <>
         <div className="grid gap-4 sm:grid-cols-2">
           
           <Field id="proforma-date" label="تاریخ صدور" required>
@@ -80,41 +155,201 @@ export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, par
           <Field id="proforma-expiry" label="اعتبار تا" error={form.expiry_date && form.expiry_date < form.date ? "تاریخ اعتبار باید از تاریخ صدور زودتر نباشد." : undefined}>
             <PersianDatePicker id="proforma-expiry" value={form.expiry_date} onChange={(value) => update("expiry_date", value)} />
           </Field>
-          <div className="space-y-1.5">
-            <Field id="proforma-party" label="طرف‌حساب" required>
-              <SearchSelect id="proforma-party" value={form.party_id} selectedLabel={partyLabel}
-                query={partyQuery} onQueryChange={onPartySearch} options={partyOptions}
-                error={partyError} searchLabel="جست‌وجوی نام طرف‌حساب"
-                onValueChange={(value, label) => { update("party_id", value); setPartyLabel(label); }} />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setQuickPartyMode("list")}>
-                مشاهده پرونده طرف‌حساب‌ها
-              </Button>
-              {canManageParties && (
-                <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setQuickPartyMode("create")}>
-                  تعریف طرف‌حساب جدید
-                </Button>
-              )}
-            </div>
-          </div>
+          <Field id="proforma-party" label="طرف‌حساب" required>
+            <SearchSelect id="proforma-party" value={form.party_id} selectedLabel={partyLabel}
+              query={partyQuery} onQueryChange={onPartySearch} options={partyOptions}
+              error={partyError} searchLabel="جست‌وجوی نام طرف‌حساب"
+              onValueChange={(value, label) => { update("party_id", value); setPartyLabel(label); }} />
+          </Field>
 
         </div>
-        <div className="space-y-3">
-          {form.lines.map((line, index) => (
-            <ProformaLineFields key={line.key} line={line} index={index} itemOptions={itemOptions} isServiceMode={isServiceMode}
-              onChange={changeLine} onRemove={form.lines.length > 1 ? () =>
-                update("lines", form.lines.filter((current) => current.key !== line.key)) : undefined} />
-          ))}
-          <Button variant="secondary" disabled={form.lines.length >= 100} onClick={() => {
+        <EditableRowList
+          title="اقلام پیش‌فاکتور"
+          items={form.lines}
+          getKey={(line) => line.key}
+          addDisabled={form.lines.length >= 100}
+          onAdd={() => {
             update("lines", [...form.lines, emptyProformaLine(nextKey)]);
             setNextKey((key) => key + 1);
-          }}>افزودن ردیف</Button>
-        </div>
+          }}
+          canRemove={form.lines.length > 1}
+          onRemove={(line) =>
+            update("lines", form.lines.filter((current) => current.key !== line.key))
+          }
+          renderRow={(line, index) => (
+            <ProformaLineFields
+              line={line}
+              index={index}
+              itemOptions={itemOptions}
+              isServiceMode={isServiceMode}
+              onChange={changeLine}
+            />
+          )}
+        />
+              </>
+            ) : (
+              <>
         <Field id="proforma-invoice-discount" label="تخفیف کل پیش‌فاکتور (ریال)">
-          <AmountInput id="proforma-invoice-discount" value={form.invoice_discount} maxLength={80}
-            onValueChange={(value) => update("invoice_discount", value)} />
+          <div className="space-y-2">
+            <AmountInput id="proforma-invoice-discount" value={form.invoice_discount} maxLength={80}
+              onValueChange={(value) => update("invoice_discount", value)} />
+            {discountTemplates.length > 0 && (
+              <Select
+                id="proforma-discount-template"
+                aria-label="اعمال از الگوی تخفیف"
+                value=""
+                placeholder="اعمال از الگوی تخفیف…"
+                options={discountTemplates.map((t) => ({
+                  value: t.id,
+                  label:
+                    t.calc_type === "percent"
+                      ? `${t.title} (${persian(t.rate_pct)}٪)`
+                      : `${t.title} (${amount(t.amount_irr)} ریال)`,
+                }))}
+                onValueChange={(tplId) => {
+                  const found = discountTemplates.find((t) => t.id === tplId);
+                  if (!found) return;
+                  if (found.calc_type === "fixed") {
+                    update("invoice_discount", found.amount_irr || "0");
+                  } else {
+                    const pct = Number(found.rate_pct || "0");
+                    if (Number.isFinite(pct) && pct >= 0 && lineSubtotal > BigInt(0)) {
+                      const bps = BigInt(Math.round(pct * 100));
+                      update("invoice_discount", ((lineSubtotal * bps + BigInt(5000)) / BigInt(10000)).toString());
+                    } else {
+                      update("invoice_discount", "0");
+                    }
+                  }
+                }}
+              />
+            )}
+          </div>
         </Field>
+        <EditableRowList
+          title="اضافات پیش‌فاکتور"
+          items={additionsList}
+          getKey={(a) => a.key}
+          className="rounded-panel border border-border bg-canvas/50 p-3.5"
+          addLabel="افزودن ردیف اضافات"
+          rowTitle={(_, idx) => `اضافات ${persian(idx + 1)}`}
+          headerExtra={
+            additionTemplates.length > 0 ? (
+              <div className="w-52">
+                <Select
+                  id="proforma-addition-template"
+                  aria-label="افزودن از الگوی اضافات"
+                  value=""
+                  placeholder="افزودن از الگوی اضافات…"
+                  options={additionTemplates.map((t) => ({
+                    value: t.id,
+                    label:
+                      t.calc_type === "percent"
+                        ? `${t.title} (${persian(t.rate_pct)}٪)`
+                        : `${t.title} (${amount(t.amount_irr)} ریال)`,
+                  }))}
+                  onValueChange={(tplId) => {
+                    const found = additionTemplates.find((t) => t.id === tplId);
+                    if (!found) return;
+                    const next: ProformaAdditionForm = {
+                      key: Date.now() + additionsList.length,
+                      template_id: found.id,
+                      title: found.title,
+                      calc_type: found.calc_type,
+                      rate_pct: found.rate_pct || "0",
+                      amount: found.amount_irr || "0",
+                      account_id: found.account_id,
+                    };
+                    update("additions", [...additionsList, next]);
+                  }}
+                />
+              </div>
+            ) : undefined
+          }
+          onAdd={() =>
+            update("additions", [
+              ...additionsList,
+              {
+                key: Date.now() + additionsList.length,
+                template_id: null,
+                title: "",
+                calc_type: "fixed",
+                rate_pct: "0",
+                amount: "0",
+                account_id: null,
+              },
+            ])
+          }
+          onRemove={(a) =>
+            update("additions", additionsList.filter((x) => x.key !== a.key))
+          }
+          renderRow={(a, idx) => (
+            <div className="grid items-end gap-2 sm:grid-cols-11">
+              <div className="sm:col-span-5">
+                <Field id={`pf-add-title-${idx}`} label="عنوان">
+                  <Input
+                    id={`pf-add-title-${idx}`}
+                    value={a.title}
+                    onChange={(e) =>
+                      update(
+                        "additions",
+                        additionsList.map((x) => (x.key === a.key ? { ...x, title: e.target.value } : x)),
+                      )
+                    }
+                  />
+                </Field>
+              </div>
+              <div className="sm:col-span-3">
+                <Field id={`pf-add-type-${idx}`} label="نوع">
+                  <Select
+                    id={`pf-add-type-${idx}`}
+                    value={a.calc_type}
+                    onValueChange={(v) =>
+                      update(
+                        "additions",
+                        additionsList.map((x) =>
+                          x.key === a.key ? { ...x, calc_type: v as "percent" | "fixed" } : x,
+                        ),
+                      )
+                    }
+                    options={[
+                      { value: "fixed", label: "مبلغ ثابت" },
+                      { value: "percent", label: "درصدی (٪)" },
+                    ]}
+                  />
+                </Field>
+              </div>
+              <div className="sm:col-span-3">
+                {a.calc_type === "percent" ? (
+                  <Field id={`pf-add-pct-${idx}`} label="درصد">
+                    <Input
+                      id={`pf-add-pct-${idx}`}
+                      value={a.rate_pct}
+                      onChange={(e) =>
+                        update(
+                          "additions",
+                          additionsList.map((x) => (x.key === a.key ? { ...x, rate_pct: e.target.value } : x)),
+                        )
+                      }
+                    />
+                  </Field>
+                ) : (
+                  <Field id={`pf-add-amt-${idx}`} label="مبلغ (ریال)">
+                    <AmountInput
+                      id={`pf-add-amt-${idx}`}
+                      value={a.amount}
+                      onValueChange={(v) =>
+                        update(
+                          "additions",
+                          additionsList.map((x) => (x.key === a.key ? { ...x, amount: v } : x)),
+                        )
+                      }
+                    />
+                  </Field>
+                )}
+              </div>
+            </div>
+          )}
+        />
         <Field id="proforma-terms" label="شرایط">
           <Textarea id="proforma-terms" value={form.terms} maxLength={1000}
             onChange={(event) => update("terms", event.target.value)} />
@@ -134,31 +369,29 @@ export function ProformaEditor({ row, busy, error, partyQuery, partyOptions, par
           </div>
         </div>
         <FormMessage error>{error || (invDisc > lineSubtotal ? "تخفیف کل نمی‌تواند از جمع ردیف‌ها بیشتر باشد." : undefined)}</FormMessage>
-        <Button type="submit" busy={busy} disabled={!valid}>{row ? "ذخیره" : "صدور پیش‌فاکتور"}</Button>
-      </form>
-      {quickPartyMode && (
-        <CounterpartyQuickDrawer
-          open
-          initialMode={quickPartyMode}
-          onOpenChange={(open) => { if (!open) setQuickPartyMode(null); }}
-          onCreated={(created) => {
-            update("party_id", created.code);
-            setPartyLabel(`${created.name} · ${created.code}`);
-            onPartyCreated?.(created);
-          }}
-        />
-      )}
-    </Drawer>
+              </>
+            )}
+          </WizardStepPanel>
+          <WizardActions
+            isFirstStep={isDetailsStep}
+            isLastStep={!isDetailsStep}
+            onPrev={() => goToStep("details")}
+            submitLabel={row ? "ذخیره" : "صدور پیش‌فاکتور"}
+            busy={busy}
+            nextDisabled={!step1Valid}
+            submitDisabled={!valid}
+          />
+        </form>
+      </div>
   );
 }
 
-function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange, onRemove }: {
+function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange }: {
   line: ProformaLineForm;
   index: number;
   itemOptions: SelectOption[];
   isServiceMode?: boolean;
   onChange: (line: ProformaLineForm) => void;
-  onRemove?: () => void;
 }) {
   const id = `proforma-line-${line.key}`;
   const options = [
@@ -168,24 +401,18 @@ function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange,
       ? [{ value: line.item_id, label: "کالای ثبت‌شده در پیش‌فاکتور" }] : []),
   ];
   return (
-    <fieldset className="min-w-0 space-y-3 rounded-panel border border-border p-3">
-      <legend className="px-2 text-sm font-medium">ردیف {persian(index + 1)}</legend>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid gap-3 sm:grid-cols-2">
         {!isServiceMode && (
           <Field id={`${id}-item`} label="کالا">
             <Select id={`${id}-item`} value={line.item_id || "none"} options={options}
               onValueChange={(value) => onChange({ ...line, item_id: value === "none" ? "" : value })} />
           </Field>
         )}
-        <Field id={`${id}-description`} label="شرح">
-          <Input id={`${id}-description`} value={line.description} required maxLength={300}
-            onChange={(event) => onChange({ ...line, description: event.target.value })} />
-        </Field>
-        <Field id={`${id}-quantity`} label="تعداد">
+        <Field id={`${id}-quantity`} label="تعداد" required>
           <Input id={`${id}-quantity`} inputMode="numeric" value={persian(line.quantity)} required maxLength={10}
             onChange={(event) => onChange({ ...line, quantity: asciiDigits(event.target.value) })} />
         </Field>
-        <Field id={`${id}-price`} label="بهای واحد (ریال)">
+        <Field id={`${id}-price`} label="بهای واحد (ریال)" required>
           <AmountInput id={`${id}-price`} value={line.unit_price} required maxLength={80}
             onValueChange={(value) => onChange({ ...line, unit_price: value })} />
         </Field>
@@ -193,8 +420,12 @@ function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange,
           <AmountInput id={`${id}-discount`} value={line.discount} maxLength={80}
             onValueChange={(value) => onChange({ ...line, discount: value })} />
         </Field>
-      </div>
-      {onRemove && <Button variant="ghost" aria-label={`حذف ردیف ${persian(index + 1)}`} onClick={onRemove}>حذف ردیف</Button>}
-    </fieldset>
+        <div className="sm:col-span-2">
+          <Field id={`${id}-description`} label="شرح (اختیاری)">
+            <Input id={`${id}-description`} value={line.description} maxLength={300}
+              onChange={(event) => onChange({ ...line, description: event.target.value })} />
+          </Field>
+        </div>
+    </div>
   );
 }

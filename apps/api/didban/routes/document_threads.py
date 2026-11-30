@@ -12,7 +12,7 @@ P = C + "/accounting/discussions"
 
 
 @router.get(P)
-def read(company_id: str, request: Request, subject_kind: Literal["draft", "journal"], subject_id: str):
+def read(company_id: str, request: Request, subject_kind: Literal["journal"], subject_id: str):
     with access(request, company_id) as (db, user, _):
         return service.read(db, company_id, user, subject_kind, subject_id)
 

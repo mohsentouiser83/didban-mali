@@ -22,6 +22,11 @@ DEFAULT_NUMBERING_ENTITIES = [
         "description": "شماره‌گذاری اسناد حسابداری و دفاتر مالی",
     },
     {
+        "entity_type": "journal_reference",
+        "entity_title": "شماره عطف سند",
+        "description": "شماره عطف غیرقابل تغییر اسناد حسابداری",
+    },
+    {
         "entity_type": "sales_invoice",
         "entity_title": "فاکتور فروش",
         "description": "شماره سریال فاکتورهای فروش کالا و خدمات",
@@ -106,6 +111,20 @@ def _available_number(
         ):
             return value, number
         value += 1
+
+
+def preview_number(
+    db: Session,
+    company_id: str,
+    entity_type: str,
+    model: type | None = None,
+    field: str | None = None,
+    filters: tuple[ColumnElement[bool], ...] = (),
+) -> str:
+    """Preview the next available number without advancing the sequence."""
+    rule = _locked_rule(db, company_id, entity_type)
+    _, number = _available_number(db, rule, rule.current_number, model, field, filters)
+    return number
 
 
 def allocate_number(

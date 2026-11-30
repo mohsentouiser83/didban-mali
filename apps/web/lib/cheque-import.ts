@@ -1,4 +1,4 @@
-import type { ParsedTableImport } from "@/components/ui/table";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table";
 import { asciiDigits, persian } from "@/lib/utils";
 
 const columns = {
@@ -74,10 +74,16 @@ export function previewChequeImport(
   const headers = data.headers.map(normalized);
   const fields = Object.keys(columns) as Field[];
   const requiredFields = fields.filter((f) => f !== "sayad_id");
-  const indexes = Object.fromEntries(fields.map((field) => [
-    field,
-    columns[field].map((name) => headers.indexOf(name)).find((index) => index >= 0) ?? -1,
-  ])) as Record<Field, number>;
+  const indexes = Object.fromEntries(fields.map((field) => {
+    const mapped = data.columnMapping?.[field];
+    if (mapped) {
+      const idx = data.headers.indexOf(mapped);
+      if (idx >= 0) return [field, idx];
+    }
+    const exactIdx = columns[field].map((name) => headers.indexOf(name)).find((index) => index >= 0) ?? -1;
+    if (exactIdx >= 0) return [field, exactIdx];
+    return [field, resolveImportedColumnIndex(data, field, columns[field])];
+  })) as Record<Field, number>;
   const amountHeader = headers[indexes.amount];
   const headerUnit = amountHeader === "مبلغ ریال" ? "irr" : amountHeader === "مبلغ تومان" ? "toman" : "";
   const missing = requiredFields.filter((field) => indexes[field] < 0 && (field !== "unit" || !headerUnit));

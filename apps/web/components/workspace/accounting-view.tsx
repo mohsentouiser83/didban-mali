@@ -11,7 +11,7 @@ import { JournalDetailsDrawer } from "./journal-details-drawer";
 import { usePosting } from "@/hooks/use-posting";
 import { PostingReviewDialog } from "./posting-review-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { ColumnFilteredTable, type ListColumn } from "@/components/ui/column-filtered-table";
 import {
@@ -24,7 +24,6 @@ import { useWorkspace } from "@/hooks/workspace";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { JournalDraftForm } from "./journal-draft-form";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
-import { DocumentDiscussionButton } from "./document-discussion-button";
 
 const draftKind: Record<string, string> = {
   manual: "دستی",
@@ -53,10 +52,12 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
   type Row = (typeof view.rows)[number];
   const statusLabel = (draft: Row) => draft.state === "posted" ? "ثبت‌شده"
     : draft.state === "discarded" ? "کنارگذاشته‌شده" : "پیش‌نویس";
-  const kindLabel = (draft: Row) => draftKind[draft.operation_kind || "manual"] ?? "عملیاتی";
+  const kindLabel = (draft: Row) =>
+    draft.source_label || draftKind[draft.operation_kind || "manual"] || "سند سیستمی";
   const columns: ListColumn<Row>[] = [
     ...(canSelect ? [{ label: "انتخاب" }] : []),
-    { label: "شماره / مرجع", value: (draft) => draft.reference || "—" },
+    { label: "شماره عطف", value: (draft) => draft.reference_number || "—" },
+    { label: "شماره سند", value: (draft) => draft.document_number || draft.reference || "—" },
     { label: "شرح سند", value: (draft) => draft.description },
     { label: "نوع سند", value: kindLabel },
     { label: "تاریخ", value: (draft) => displayDate(draft.date) },
@@ -72,10 +73,10 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
         icon={BooksIcon}
         action={
           view.canPrepare ? (
-            <Button onClick={() => view.open(null)} disabled={view.loading}>
+            <ButtonLink href="/accounting/new">
               <PlusIcon size={18} aria-hidden />
               سند جدید
-            </Button>
+            </ButtonLink>
           ) : undefined
         }
       />
@@ -132,7 +133,8 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
                       )}
                   </TableCell>
                 )}
-                <TableCell><bdi>{draft.reference || "—"}</bdi></TableCell>
+                <TableCell><bdi>{draft.reference_number || "—"}</bdi></TableCell>
+                <TableCell><bdi>{draft.document_number || draft.reference || "—"}</bdi></TableCell>
                 <TableRowHeader>
                   <span className="block max-w-sm break-words font-medium text-foreground">
                     {draft.description}
@@ -155,41 +157,34 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  <DocumentDiscussionButton
-                    subjectKind="draft"
-                    subjectId={draft.id}
-                    renderTrigger={(openDiscussion) => (
-                      <TableRowActions label={`عملیات ${draft.description}`}>
+                  <TableRowActions label={`عملیات ${draft.description}`}>
+                    <TableRowAction
+                      kind={view.canPrepare && draft.state === "draft" && !draft.inventory_origin ? "edit" : "view"}
+                      onClick={() => draft.state === "posted" ? details.open(draft) : view.open(draft)}
+                    >
+                      {view.canPrepare && draft.state === "draft" && !draft.inventory_origin ? "ویرایش" : "مشاهده"}
+                    </TableRowAction>
+                    {draft.state === "draft" &&
+                      view.capabilities.data?.can_post &&
+                      view.capabilities.data.posting_available && (
                         <TableRowAction
-                          kind={view.canPrepare && draft.state === "draft" && !draft.inventory_origin ? "edit" : "view"}
-                          onClick={() => draft.state === "posted" ? details.open(draft) : view.open(draft)}
+                          kind="approve"
+                          disabled={posting.loading}
+                          onClick={() => void posting.review([draft.id])}
                         >
-                          {view.canPrepare && draft.state === "draft" && !draft.inventory_origin ? "ویرایش" : "مشاهده"}
+                          ثبت نهایی
                         </TableRowAction>
-                        {draft.state === "draft" &&
-                          view.capabilities.data?.can_post &&
-                          view.capabilities.data.posting_available && (
-                            <TableRowAction
-                              kind="approve"
-                              disabled={posting.loading}
-                              onClick={() => void posting.review([draft.id])}
-                            >
-                              ثبت نهایی
-                            </TableRowAction>
-                          )}
-                        <TableRowAction onClick={openDiscussion}>گفت‌وگو و پیگیری</TableRowAction>
-                        {view.canPrepare && draft.state === "draft" && (
-                          <TableRowAction
-                            kind="delete"
-                            danger
-                            onClick={() => view.openDiscard(draft)}
-                          >
-                            حذف پیش‌نویس
-                          </TableRowAction>
-                        )}
-                      </TableRowActions>
+                      )}
+                    {view.canPrepare && draft.state === "draft" && (
+                      <TableRowAction
+                        kind="delete"
+                        danger
+                        onClick={() => view.openDiscard(draft)}
+                      >
+                        حذف پیش‌نویس
+                      </TableRowAction>
                     )}
-                  />
+                  </TableRowActions>
                 </TableCell>
               </TableRow>
             )}

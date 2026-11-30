@@ -6,7 +6,7 @@ import { useCommand } from "./use-command";
 import { useResource } from "./use-resource";
 import { useWorkspace } from "./workspace";
 import { usePayrollAccess } from "./use-payroll-access";
-import type { ParsedTableImport } from "@/components/ui/table";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table";
 import { toast } from "sonner";
 import { persian } from "@/lib/utils";
 
@@ -30,7 +30,7 @@ const defaultContractInput: EmployeeContractInput = {
   notes: "",
 };
 
-export function useContracts() {
+export function useContracts(options?: { onSaved?: () => void }) {
   const workspace = useWorkspace();
   const access = usePayrollAccess(workspace);
   const command = useCommand();
@@ -128,6 +128,7 @@ export function useContracts() {
       () => {
         contractsResource.refresh();
         closeForm();
+        options?.onSaved?.();
       },
       editing ? "قرارداد به‌روزرسانی شد." : "قرارداد جدید با موفقیت ثبت شد.",
     );
@@ -135,26 +136,12 @@ export function useContracts() {
 
   const importFromExcel = async (parsed: ParsedTableImport) => {
     if (!workspace.company || !access.canPrepare || !parsed.rows.length) return;
-    const headerMap: Record<string, number> = {};
-    parsed.headers.forEach((h, i) => {
-      headerMap[h.trim().toLowerCase()] = i;
-    });
-
-    const getCol = (names: string[]) => {
-      for (const name of names) {
-        for (const [h, idx] of Object.entries(headerMap)) {
-          if (h.includes(name.toLowerCase())) return idx;
-        }
-      }
-      return -1;
-    };
-
-    const numberIdx = getCol(["شماره قرارداد", "شماره", "contract_number"]);
-    const empCodeIdx = getCol(["کد پرسنلی", "کد کارمند", "کارمند", "employee_code"]);
-    const typeIdx = getCol(["نوع قرارداد", "نوع", "contract_type"]);
-    const startDateIdx = getCol(["تاریخ شروع", "شروع", "start_date"]);
-    const endDateIdx = getCol(["تاریخ پایان", "پایان", "end_date"]);
-    const salaryIdx = getCol(["حقوق پایه", "حقوق", "base_salary"]);
+    const numberIdx = resolveImportedColumnIndex(parsed, "contract_number", ["شماره قرارداد", "شماره", "contract_number"]);
+    const empCodeIdx = resolveImportedColumnIndex(parsed, "employee_code", ["کد پرسنلی", "کد کارمند", "کارمند", "employee_code"]);
+    const typeIdx = resolveImportedColumnIndex(parsed, "contract_type", ["نوع قرارداد", "نوع", "contract_type"]);
+    const startDateIdx = resolveImportedColumnIndex(parsed, "start_date", ["تاریخ شروع", "شروع", "start_date"]);
+    const endDateIdx = resolveImportedColumnIndex(parsed, "end_date", ["تاریخ پایان", "پایان", "end_date"]);
+    const salaryIdx = resolveImportedColumnIndex(parsed, "base_salary", ["حقوق پایه", "حقوق", "base_salary"]);
 
     let successCount = 0;
     let failCount = 0;

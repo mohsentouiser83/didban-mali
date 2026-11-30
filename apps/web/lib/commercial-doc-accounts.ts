@@ -58,6 +58,16 @@ export interface ComputedCommercialLine {
   };
 }
 
+export interface CommercialDraftAdditionInput {
+  key: number;
+  template_id?: string | null;
+  title: string;
+  calc_type: "percent" | "fixed";
+  rate_pct: string;
+  amount: string;
+  account_id?: string | null;
+}
+
 export interface ComputedCommercialTotals {
   lines: ComputedCommercialLine[];
   grossTotal: bigint;
@@ -67,6 +77,7 @@ export interface ComputedCommercialTotals {
   invoiceDiscountError?: string;
   netTotal: bigint | null;
   vatTotal: bigint;
+  additionsTotal: bigint;
   payableTotal: bigint | null;
   hasGoods: boolean;
   hasService: boolean;
@@ -76,6 +87,7 @@ export interface ComputedCommercialTotals {
 export function computeCommercialTotals(
   lines: CommercialDraftLineInput[],
   invoiceDiscountRaw: string,
+  additions: CommercialDraftAdditionInput[] = [],
 ): ComputedCommercialTotals {
   let grossTotal = 0n;
   let lineDiscountTotal = 0n;
@@ -158,7 +170,22 @@ export function computeCommercialTotals(
       }
     }
   }
-  const payableTotal = netTotal !== null ? netTotal + vatTotal : null;
+  let additionsTotal = 0n;
+  if (netTotal !== null) {
+    for (const add of additions) {
+      if (add.calc_type === "percent") {
+        const rateNum = Number(asciiDigits(add.rate_pct || "0").trim() || "0");
+        if (Number.isFinite(rateNum) && rateNum > 0) {
+          const bps = BigInt(Math.round(rateNum * 100));
+          additionsTotal += (netTotal * bps + 5000n) / 10000n;
+        }
+      } else {
+        const amt = parseNonNegativeInt(add.amount, true);
+        if (amt !== null && amt > 0n) additionsTotal += amt;
+      }
+    }
+  }
+  const payableTotal = netTotal !== null ? netTotal + vatTotal + additionsTotal : null;
 
   return {
     lines: computedLines,
@@ -169,6 +196,7 @@ export function computeCommercialTotals(
     invoiceDiscountError,
     netTotal,
     vatTotal,
+    additionsTotal,
     payableTotal,
     hasGoods,
     hasService,

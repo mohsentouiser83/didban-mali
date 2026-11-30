@@ -25,15 +25,23 @@ def context(read):
     }
 
 
-def draft_subject(db):
+def journal_subject(db):
     user = db.get(m.User, "advisor")
+    finance = db.get(m.User, "finance_manager")
     draft = save_draft(db, "c", user, data(db, "10"))
-    return user, draft, service.read(db, "c", user, "draft", draft["id"])
+    with pytest.raises(DomainError) as err:
+        service.read(db, "c", user, "draft", draft["id"])
+    assert err.value.code == "document_subject_kind"
+    checked = preview(db, "c", finance, draft["id"])
+    journal = post_batch(
+        db, "c", finance, [{key: checked[key] for key in ("draft_id", "expected_version", "digest")}]
+    )["items"][0]
+    return user, journal, service.read(db, "c", user, "journal", journal["id"])
 
 
-def test_comments_requests_assignment_and_same_thread_after_posting(book):
+def test_comments_requests_assignment_and_immutable_journal_thread(book):
     db = book
-    user, draft, initial = draft_subject(db)
+    user, journal, initial = journal_subject(db)
     assert initial["thread"] is None and db.scalar(select(Thread.id)) is None
     commented = service.add(
         db, "c", user, context(initial) | {"kind": "comment", "message": "مدرک بررسی شود"}
@@ -63,34 +71,14 @@ def test_comments_requests_assignment_and_same_thread_after_posting(book):
     activities = service.activities(db, "c", user, requested["thread"]["id"])["items"]
     assert {row["kind"] for row in activities} == {"comment", "document_request", "updated"}
     assert all(row["context"]["version"] == 1 and row["created_at"].endswith("+00:00") for row in activities)
-    finance = db.get(m.User, "finance_manager")
-    checked = preview(db, "c", finance, draft["id"])
-    journal = post_batch(
-        db, "c", finance, [{key: checked[key] for key in ("draft_id", "expected_version", "digest")}]
-    )["items"][0]
-    from_journal = service.read(db, "c", user, "journal", journal["id"])
-    assert (
-        from_journal["thread"]["id"] == requested["thread"]["id"]
-        and from_journal["subject"]["digest"] == journal["digest"]
-    )
-    result = service.add(
-        db, "c", user, context(from_journal) | {"kind": "comment", "message": "پس از ثبت نیز سابقه حفظ شد"}
-    )
-    assert result["thread"]["version"] == 5
-    assert db.get(Draft, draft["id"]).version == 2
     assert len(list(db.scalars(select(NativeJournal)))) == 1 and db.scalar(select(m.JournalLine.id)) is None
     assert len(list(db.scalars(select(Thread)))) == 1
 
 
 def test_changed_source_and_stale_thread_do_not_rebase_a_comment(book):
     db = book
-    user, draft, old = draft_subject(db)
-    save_draft(db, "c", user, data(db, "20"), draft["id"], 1)
-    with pytest.raises(DomainError) as error:
-        service.add(db, "c", user, context(old) | {"kind": "comment", "message": "متن درباره نسخه قدیمی"})
-    assert error.value.code == "document_context_changed" and db.scalar(select(Thread.id)) is None
-    current = service.read(db, "c", user, "draft", draft["id"])
-    service.add(db, "c", user, context(current) | {"kind": "comment", "message": "نسخه جدید بررسی شد"})
+    user, journal, current = journal_subject(db)
+    service.add(db, "c", user, context(current) | {"kind": "comment", "message": "نسخه نهایی بررسی شد"})
     with pytest.raises(DomainError) as error:
         service.add(db, "c", user, context(current) | {"kind": "comment", "message": "هم‌زمان"})
     assert error.value.code == "version_conflict" and len(list(db.scalars(select(Activity)))) == 1
@@ -98,7 +86,7 @@ def test_changed_source_and_stale_thread_do_not_rebase_a_comment(book):
 
 def test_assignment_can_start_thread_but_invalid_or_foreign_assignee_cannot(book):
     db = book
-    user, draft, current = draft_subject(db)
+    user, journal, current = journal_subject(db)
     payload = context(current) | {
         "assignee_membership_id": "viewer",
         "due_date": None,
@@ -113,12 +101,12 @@ def test_assignment_can_start_thread_but_invalid_or_foreign_assignee_cannot(book
     assert value["thread"]["version"] == 2
     db.get(m.Membership, "finance_manager").active = False
     db.flush()
-    assert service.read(db, "c", user, "draft", draft["id"])["thread"]["assignee_active"] is False
+    assert service.read(db, "c", user, "journal", journal["id"])["thread"]["assignee_active"] is False
     with pytest.raises(DomainError):
-        service.read(db, "other", user, "draft", draft["id"])
+        service.read(db, "other", user, "journal", journal["id"])
     db.get(m.Membership, "advisor").role = "viewer"
     db.flush()
-    assert service.read(db, "c", user, "draft", draft["id"])["can_write"] is False
+    assert service.read(db, "c", user, "journal", journal["id"])["can_write"] is False
     with pytest.raises(DomainError):
         service.add(db, "c", user, context(value) | {"kind": "comment", "message": "غیرمجاز"})
 
@@ -130,14 +118,20 @@ def test_http_discussion_replay_shared_subject_immutable_activities_and_tenant_f
         tmp_path,
         r"""
 from didban.accounting_service import save_account,save_draft
+from didban.accounting_setup_models import CompanyAccountingSetup
+from didban.posting_service import post_batch,preview
 from didban.document_thread_models import NativeDocumentThread as Thread,NativeDocumentActivity as Activity
 owner=client_for("owner");advisor=client_for("advisor");viewer=client_for("viewer");outsider=client_for("outsider")
 with transaction("company-a") as db:
-    actor=db.get(m.User,users["owner"])
+    db.add(CompanyAccountingSetup(company_id="company-a",mode="primary"))
+    actor=db.get(m.User,users["owner"]);manager=db.get(m.User,users["finance_manager"])
     accounts=[save_account(db,"company-a",actor,{"code":code,"name":code,"active":True}) for code in ("001","002")]
     draft=save_draft(db,"company-a",actor,{"period_id":period_id,"date":date(2026,9,3),"description":"سند همکاری","unit":"IRR","lines":[{"account_id":accounts[0]["id"],"party_id":"customer","debit":"10","credit":"0"},{"account_id":accounts[1]["id"],"party_id":"customer","debit":"0","credit":"10"}]})
+    checked=preview(db,"company-a",manager,draft["id"])
+    journal=post_batch(db,"company-a",manager,[{k:checked[k] for k in ("draft_id","expected_version","digest")}])["items"][0]
 prefix=base+"/accounting/discussions"
-params={"subject_kind":"draft","subject_id":draft["id"]}
+assert advisor.get(prefix,params={"subject_kind":"draft","subject_id":draft["id"]}).status_code==422
+params={"subject_kind":"journal","subject_id":journal["id"]}
 assert outsider.get(prefix,params=params).status_code==404
 read=advisor.get(prefix,params=params).json();assert read["thread"] is None
 body=params|{"expected_subject_digest":read["subject"]["digest"],"expected_version":1,"kind":"document_request","message":"اصل سند لازم است"}

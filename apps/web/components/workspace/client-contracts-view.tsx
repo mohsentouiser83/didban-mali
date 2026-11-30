@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { BooksIcon, PlusIcon } from "@phosphor-icons/react";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRightIcon, BooksIcon, PlusIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -11,6 +12,7 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
+import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { useCommand } from "@/hooks/use-command";
 import { useResource } from "@/hooks/use-resource";
 import { useWorkspace } from "@/hooks/workspace";
@@ -82,22 +84,30 @@ const msStatusLabels: Record<ContractMilestone["status"], string> = {
   settled: "تسویه‌شده",
 };
 
+const clientContractWizardSteps = [
+  { id: "details", label: "مشخصات پایه قرارداد" },
+  { id: "financial", label: "مبلغ و سپرده‌ها" },
+] as const;
+
 export function ClientContractsView() {
   const { company } = useWorkspace();
   return company ? <ClientContractsContent key={company.id} companyId={company.id} /> : <NoCompany />;
 }
 
-function ClientContractsContent({ companyId }: { companyId: string }) {
-  const contracts = useResource<{ items: ClientContract[] }>(`/companies/${companyId}/client-contracts`);
+export function ClientContractCreateView() {
+  const { company } = useWorkspace();
+  return company ? <ClientContractCreateContent key={company.id} companyId={company.id} /> : <NoCompany />;
+}
+
+function ClientContractCreateContent({ companyId }: { companyId: string }) {
+  const router = useRouter();
   const counterparties = useResource<{ items: CounterpartyOption[] }>(`/companies/${companyId}/commercial/counterparties`);
   const dimensions = useResource<{ items: DimensionOption[] }>(`/companies/${companyId}/dimensions/options/all`);
   const command = useCommand();
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selectedDetail = useResource<ClientContract>(
-    selectedId ? `/companies/${companyId}/client-contracts/${selectedId}` : null,
-  );
+  const [step, setStep] = useState<(typeof clientContractWizardSteps)[number]["id"]>("details");
+  const stepHeadingRef = useRef<HTMLHeadingElement>(null);
+  const isDetailsStep = step === "details";
 
   const [contractNumber, setContractNumber] = useState("");
   const [title, setTitle] = useState("");
@@ -111,9 +121,16 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
 
   const projectOptions = (dimensions.data?.items ?? []).filter((d) => d.kind === "project");
   const customerOptions = counterparties.data?.items ?? [];
+  const step1Valid = Boolean(contractNumber.trim() && title.trim() && counterpartyId && startDate);
+
+  function goToStep(next: (typeof clientContractWizardSteps)[number]["id"]) {
+    command.clearError();
+    setStep(next);
+    requestAnimationFrame(() => stepHeadingRef.current?.focus());
+  }
 
   function handleCreate() {
-    if (!contractNumber.trim() || !title.trim() || !counterpartyId || !startDate || !totalAmount) return;
+    if (!step1Valid || !totalAmount) return;
     void command.run(
       `/companies/${companyId}/client-contracts`,
       {
@@ -132,15 +149,129 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
         },
       },
       () => {
-        setCreateOpen(false);
-        setContractNumber("");
-        setTitle("");
-        setTotalAmount("");
-        void contracts.refresh();
+        router.replace("/client-contracts");
       },
       "قرارداد پیمانکاری ثبت شد.",
     );
   }
+
+  return (
+    <>
+      <PageHeader
+        title="ثبت قرارداد پیمانکاری جدید"
+        icon={BooksIcon}
+        action={
+          <ButtonLink href="/client-contracts" variant="secondary">
+            <ArrowRightIcon size={18} aria-hidden />
+            فهرست قراردادهای پیمانکاری
+          </ButtonLink>
+        }
+      />
+      <Panel>
+        <div className="space-y-5">
+          <WizardStepper
+            steps={clientContractWizardSteps}
+            currentStep={step}
+            ariaLabel="مراحل ثبت قرارداد پیمانکاری"
+          />
+          <Form
+            aria-labelledby="client-contract-wizard-step"
+            fieldErrors={command.error?.fields}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (isDetailsStep) {
+                if (step1Valid) goToStep("financial");
+                return;
+              }
+              handleCreate();
+            }}
+          >
+            <WizardStepPanel
+              stepKey={step}
+              heading={isDetailsStep ? clientContractWizardSteps[0].label : clientContractWizardSteps[1].label}
+              headingId="client-contract-wizard-step"
+              headingRef={stepHeadingRef}
+            >
+              {isDetailsStep ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field id="contract-number" label="شماره قرارداد" required>
+                    <Input id="contract-number" required value={contractNumber} onChange={(e) => setContractNumber(e.target.value)} />
+                  </Field>
+                  <Field id="contract-title" label="عنوان قرارداد" required>
+                    <Input id="contract-title" required value={title} onChange={(e) => setTitle(e.target.value)} />
+                  </Field>
+                  <Field id="contract-cp" label="کارفرما" required>
+                    <Select
+                      id="contract-cp"
+                      value={counterpartyId}
+                      onValueChange={setCounterpartyId}
+                      options={customerOptions.map((c) => ({ value: c.id, label: c.name }))}
+                    />
+                  </Field>
+                  <Field id="contract-project" label="پروژه مرتبط">
+                    <Select
+                      id="contract-project"
+                      value={dimensionId}
+                      onValueChange={setDimensionId}
+                      options={[{ value: "", label: "بدون پروژه" }, ...projectOptions.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))]}
+                    />
+                  </Field>
+                  <Field id="contract-kind" label="نوع قرارداد">
+                    <Select
+                      id="contract-kind"
+                      value={contractKind}
+                      onValueChange={(v) => setContractKind(v as typeof contractKind)}
+                      options={[
+                        { value: "fixed_project", label: "پروژه‌ای (مبلغ مقطوع)" },
+                        { value: "retainer", label: "پشتیبانی و نگهداری دوره‌ای" },
+                        { value: "time_and_material", label: "نفر-ساعت / کارکردی" },
+                      ]}
+                    />
+                  </Field>
+                  <Field id="contract-start" label="تاریخ شروع (میلادی YYYY-MM-DD)" required>
+                    <Input id="contract-start" required placeholder="2024-04-01" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+                  </Field>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <Field id="contract-amount" label="مبلغ کل قرارداد (ریال)" required>
+                    <Input id="contract-amount" required value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Field id="contract-ins" label="سپرده بیمه (٪)">
+                      <Input id="contract-ins" value={insRate} onChange={(e) => setInsRate(e.target.value)} />
+                    </Field>
+                    <Field id="contract-perf" label="حسن انجام کار (٪)">
+                      <Input id="contract-perf" value={perfRate} onChange={(e) => setPerfRate(e.target.value)} />
+                    </Field>
+                  </div>
+                  <FormMessage error>{command.error?.message}</FormMessage>
+                </div>
+              )}
+            </WizardStepPanel>
+            <WizardActions
+              isFirstStep={isDetailsStep}
+              isLastStep={!isDetailsStep}
+              onPrev={() => goToStep("details")}
+              submitLabel="ذخیره قرارداد"
+              busy={command.busy}
+              nextDisabled={!step1Valid}
+            />
+          </Form>
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function ClientContractsContent({ companyId }: { companyId: string }) {
+  const contracts = useResource<{ items: ClientContract[] }>(`/companies/${companyId}/client-contracts`);
+  const command = useCommand();
+
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selectedDetail = useResource<ClientContract>(
+    selectedId ? `/companies/${companyId}/client-contracts/${selectedId}` : null,
+  );
 
   function runMilestoneAction(path: string, body: Record<string, unknown>, msg: string) {
     void command.run(
@@ -160,10 +291,10 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
         title="قراردادهای پیمانکاری"
         icon={BooksIcon}
         action={
-          <Button onClick={() => setCreateOpen(true)}>
+          <ButtonLink href="/client-contracts/new">
             <PlusIcon size={18} aria-hidden />
             قرارداد جدید
-          </Button>
+          </ButtonLink>
         }
       />
       <Panel>
@@ -212,78 +343,6 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
           </Table>
         )}
       </Panel>
-
-      <Drawer
-        title="ثبت قرارداد پیمانکاری جدید"
-        open={createOpen}
-        onOpenChange={(open) => {
-          if (!open && !command.busy) setCreateOpen(false);
-        }}
-        footer={
-          <Button form="create-client-contract" type="submit" busy={command.busy}>
-            ذخیره قرارداد
-          </Button>
-        }
-      >
-        <Form
-          id="create-client-contract"
-          fieldErrors={command.error?.fields}
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleCreate();
-          }}
-        >
-          <Field id="contract-number" label="شماره قرارداد" required>
-            <Input id="contract-number" required value={contractNumber} onChange={(e) => setContractNumber(e.target.value)} />
-          </Field>
-          <Field id="contract-title" label="عنوان قرارداد" required>
-            <Input id="contract-title" required value={title} onChange={(e) => setTitle(e.target.value)} />
-          </Field>
-          <Field id="contract-cp" label="کارفرما" required>
-            <Select
-              id="contract-cp"
-              value={counterpartyId}
-              onValueChange={setCounterpartyId}
-              options={customerOptions.map((c) => ({ value: c.id, label: c.name }))}
-            />
-          </Field>
-          <Field id="contract-project" label="پروژه مرتبط">
-            <Select
-              id="contract-project"
-              value={dimensionId}
-              onValueChange={setDimensionId}
-              options={[{ value: "", label: "بدون پروژه" }, ...projectOptions.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))]}
-            />
-          </Field>
-          <Field id="contract-kind" label="نوع قرارداد">
-            <Select
-              id="contract-kind"
-              value={contractKind}
-              onValueChange={(v) => setContractKind(v as typeof contractKind)}
-              options={[
-                { value: "fixed_project", label: "پروژه‌ای (مبلغ مقطوع)" },
-                { value: "retainer", label: "پشتیبانی و نگهداری دوره‌ای" },
-                { value: "time_and_material", label: "نفر-ساعت / کارکردی" },
-              ]}
-            />
-          </Field>
-          <Field id="contract-start" label="تاریخ شروع (میلادی YYYY-MM-DD)" required>
-            <Input id="contract-start" required placeholder="2024-04-01" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </Field>
-          <Field id="contract-amount" label="مبلغ کل قرارداد (ریال)" required>
-            <Input id="contract-amount" required value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="contract-ins" label="سپرده بیمه (٪)">
-              <Input id="contract-ins" value={insRate} onChange={(e) => setInsRate(e.target.value)} />
-            </Field>
-            <Field id="contract-perf" label="حسن انجام کار (٪)">
-              <Input id="contract-perf" value={perfRate} onChange={(e) => setPerfRate(e.target.value)} />
-            </Field>
-          </div>
-          <FormMessage error>{command.error?.message}</FormMessage>
-        </Form>
-      </Drawer>
 
       <Drawer
         title={selectedDetail.data ? `مراحل قرارداد ${selectedDetail.data.contract_number}` : "جزئیات قرارداد"}

@@ -74,6 +74,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
             <Table
               title={isItem ? "فهرست کالاها" : "فهرست انبارها"}
               aria-label={isItem ? "فهرست کالاها" : "فهرست انبارها"}
+              importTarget={isItem ? "inventory_items" : "inventory_warehouses"}
               onImport={view.canAdd ? view.previewImport : undefined}
             >
               <TableHeader>

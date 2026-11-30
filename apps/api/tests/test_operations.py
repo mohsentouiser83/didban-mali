@@ -342,7 +342,7 @@ with transaction('company-a') as db:db.add(m.CompanyModule(company_id='company-a
 result=command(manager,'POST',base+'/accounting/postings',{'items':[{key:preview[key] for key in ('draft_id','expected_version','digest')}]})
 assert result.status_code==201,result.text
 # Generic manual journals retain their own independent posting authority.
-manual=command(owner,'POST',base+'/accounting/drafts',{'period_id':period_id,'date':'2026-09-02','description':'ثبت دستی مستقل','unit':'IRR','lines':[{'account_id':'ar','party_id':'customer','debit':'100','credit':'0'},{'account_id':'rev','party_id':'customer','debit':'0','credit':'100'}]})
+manual=command(owner,'POST',base+'/accounting/drafts',{'period_id':period_id,'date':'2026-09-02','description':'ثبت دستی مستقل','document_number':'DOC-300','unit':'IRR','lines':[{'account_id':'ar','party_id':'customer','debit':'100','credit':'0'},{'account_id':'rev','party_id':'customer','debit':'0','credit':'100'}]})
 assert manual.status_code==201,manual.text
 preview=manager.get(base+'/accounting/drafts/'+manual.json()['id']+'/posting-preview').json()
 result=command(manager,'POST',base+'/accounting/postings',{'items':[{key:preview[key] for key in ('draft_id','expected_version','digest')}]})

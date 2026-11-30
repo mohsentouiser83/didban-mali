@@ -28,6 +28,8 @@ const draft: JournalDraft = {
   period_id: "period-a",
   date: "2026-11-01",
   description: "خدمات",
+  reference_number: "1",
+  document_number: "DOC-1",
   original_unit: "IRR",
   state: "draft",
   lines: [

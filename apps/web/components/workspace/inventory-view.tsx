@@ -7,18 +7,14 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
 import { Drawer } from "@/components/ui/drawer";
 import { FormMessage } from "@/components/ui/field";
-import type { InventoryCardexScope } from "@/hooks/use-inventory-cardex";
 import { useInventoryOverview } from "@/hooks/use-inventory";
 import { useWorkspace } from "@/hooks/workspace";
-import { inventoryInvoicePath, inventoryTitle, type InventoryOperation } from "@/lib/inventory";
+import type { InventoryOperation } from "@/lib/inventory";
+import { inventoryInvoicePath, inventoryTitle } from "@/lib/inventory";
 import { displayDate, persian } from "@/lib/utils";
 import { InventoryDraftDrawer } from "./inventory-draft-drawer";
 import { InventoryStockDraftDrawer } from "./inventory-stock-draft-drawer";
-import { InventoryNrvDrawer } from "./inventory-nrv-drawer";
-import {
-  InventoryBalanceTable,
-  InventoryKardexDrawer,
-} from "./inventory-stock-tables";
+import { InventoryBalanceTable } from "./inventory-stock-tables";
 import { JournalPostingLines } from "./journal-posting-lines";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 import { PostingReviewDialog } from "./posting-review-dialog";
@@ -33,8 +29,6 @@ export function InventoryView({ initialWarehouse }: { initialWarehouse?: string 
 function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string }) {
   const view = useInventoryOverview(initialWarehouse);
   const [editor, setEditor] = useState<{ kind: InventoryOperation; open: boolean; generation: number }>();
-  const [kardexTarget, setKardexTarget] = useState<InventoryCardexScope | null>(null);
-  const [nrvOpen, setNrvOpen] = useState(false);
   const [stockDraftOpen, setStockDraftOpen] = useState(false);
   const openDraft = (kind: InventoryOperation) =>
     setEditor((previous) => ({ kind, open: true, generation: (previous?.generation ?? 0) + 1 }));
@@ -48,7 +42,7 @@ function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string })
   return (
     <>
       <PageHeader
-        title="موجودی و کاردکس"
+        title="موجودی انبار"
         icon={PackageIcon}
         action={
           <div className="flex flex-wrap items-center gap-2">
@@ -69,12 +63,6 @@ function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string })
                 </Button>
                 <Button variant="secondary" disabled={!canCreate} onClick={() => setStockDraftOpen(true)}>
                   سایر گردش‌های انبار
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => setNrvOpen(true)}
-                >
-                  ارزیابی کاهش ارزش (استاندارد ۸)
                 </Button>
               </>
             )}
@@ -116,16 +104,8 @@ function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string })
             </Panel>
           )}
           <div className="space-y-6">
-            <InventoryBalanceTable
-              view={view}
-              onViewKardex={(itemId, warehouseId) => setKardexTarget({
-                itemId: itemId ?? (view.itemId === view.all ? undefined : view.itemId),
-                warehouseId: warehouseId ?? (view.warehouseId === view.all ? undefined : view.warehouseId),
-                asOf: view.asOf,
-              })}
-            />
+            <InventoryBalanceTable view={view} />
           </div>
-          {kardexTarget && <InventoryKardexDrawer view={view} target={kardexTarget} onClose={() => setKardexTarget(null)} />}
           {editor && (
             <InventoryDraftDrawer
               key={editor.generation}
@@ -141,12 +121,6 @@ function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string })
             <InventoryStockDraftDrawer inventory={data} accounts={view.accounts.options}
               onClose={() => setStockDraftOpen(false)} />
           )}
-          <InventoryNrvDrawer
-            open={nrvOpen}
-            onOpenChange={setNrvOpen}
-            accounts={view.accounts.options}
-            onDraftCreated={() => view.inventory.refresh()}
-          />
         </div>
       )}
       <PostingReviewDialog view={view.posting} />

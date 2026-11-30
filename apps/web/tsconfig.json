@@ -39,7 +39,9 @@
     ".next-agent-qa/types/**/*.ts",
     ".next-agent-qa/dev/types/**/*.ts",
     ".next-qa/types/**/*.ts",
-    ".next-qa/dev/types/**/*.ts"
+    ".next-qa/dev/types/**/*.ts",
+    ".next-toolbar-qa/types/**/*.ts",
+    ".next-toolbar-qa/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

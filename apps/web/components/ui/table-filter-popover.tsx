@@ -133,6 +133,7 @@ export function TableFilterPopover({
           <label htmlFor={textId} className="text-xs text-muted">شامل متن</label>
           <Input
             id={textId}
+            placeholder="متن مورد نظر…"
             value={textCondition}
             maxLength={maxLength}
             onChange={(e) => setTextCondition(e.target.value)}

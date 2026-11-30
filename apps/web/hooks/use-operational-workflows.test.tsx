@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { api, type EmployeeContract } from "@/lib/api";
 import { useCheques, type Cheque } from "./use-cheques";
 import { useContracts } from "./use-contracts";
-import { useInventoryCardex } from "./use-inventory-cardex";
 
 vi.mock("./workspace", () => ({
   useWorkspace: () => ({
@@ -73,17 +72,5 @@ it("keeps the filtered cheque list separate from event URLs and normalizes manua
   await waitFor(() => expect(api).toHaveBeenCalledWith(
     "/companies/company/cheques",
     { method: "POST", body: expect.objectContaining({ sayad_id: "1234567890123456", received_date: null }) },
-  ));
-});
-
-it("applies the selected warehouse and date range to every cardex page", async () => {
-  vi.mocked(api).mockResolvedValue({ rows: [], total_records: 30 });
-  const { result } = renderHook(() => useInventoryCardex({ itemId: "item", warehouseId: "warehouse", asOf: "2026-06-30" }));
-  act(() => result.current.changeFrom("2026-06-01"));
-  await waitFor(() => expect(result.current.pagination.total).toBe(30));
-  act(() => result.current.pagination.onNext());
-  await waitFor(() => expect(api).toHaveBeenLastCalledWith(
-    "/companies/company/accounting/inventory/cardex?limit=25&offset=25&item_id=item&warehouse_id=warehouse&from_date=2026-06-01&to_date=2026-06-30",
-    expect.anything(),
   ));
 });

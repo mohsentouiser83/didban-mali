@@ -268,6 +268,9 @@ def settle_petty_cash(db: Session, company: str, user: Any, data: dict[str, Any]
     )
     db.add(draft)
     db.flush()
+    from .accounting_service import _assign_draft_numbers
+    _assign_draft_numbers(db, company, draft)
+    db.flush()
 
     settlement = PettyCashSettlement(
         company_id=company,

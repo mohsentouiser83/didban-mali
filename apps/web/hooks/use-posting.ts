@@ -98,6 +98,7 @@ export function usePosting(onPosted: () => void) {
       unit: "IRR",
       period_id: "preview",
       date: "preview",
+      document_number: "preview",
       description: "preview",
       lines: reviews.flatMap((item) => item.snapshot.lines),
     }).totalDebit,

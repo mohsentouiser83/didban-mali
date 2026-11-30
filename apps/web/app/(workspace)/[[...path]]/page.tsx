@@ -1,4 +1,5 @@
 import { AccountingView } from "@/components/workspace/accounting-view";
+import { JournalCreateView } from "@/components/workspace/journal-create-view";
 import { AccountsView } from "@/components/workspace/accounts-view";
 import { CollectionFollowupsView } from "@/components/workspace/collection-followups-view";
 import { ProfileView } from "@/components/workspace/profile-view";
@@ -29,7 +30,9 @@ import { InventoryUnitsView } from "@/components/workspace/inventory-units-view"
 import { TreasuryAccountsView } from "@/components/workspace/treasury-accounts-view";
 import { SettingsOverviewView } from "@/components/workspace/settings-overview-view";
 import { CounterpartiesView } from "@/components/workspace/commercial/counterparties-view";
-import { SalesInvoiceCreateView } from "@/components/workspace/commercial/sales-invoice-create-view";
+import { CommercialTemplatesView } from "@/components/workspace/commercial/commercial-templates-view";
+import { PurchaseInvoiceCreateView, SalesInvoiceCreateView } from "@/components/workspace/commercial/sales-invoice-create-view";
+import { ProformaCreateView } from "@/components/workspace/commercial/proforma-create-view";
 import { ProformasView } from "@/components/workspace/commercial/proformas-view";
 import { notFound, redirect } from "next/navigation";
 export default async function Page({
@@ -85,7 +88,9 @@ export default async function Page({
       <ReconciliationView initialTab="counterparty" initialPartyId={initialPartyId} />
     ),
     "reconciliation/moadian": () => redirect("/moadian"),
+    "accounting/new": () => <JournalCreateView />,
     "receivables/new": () => <SalesInvoiceCreateView />,
+    "payables/new": () => <PurchaseInvoiceCreateView />,
     "receivables/followups": () => <CollectionFollowupsView />,
     cashflow: () => <CashflowView />,
     "cashflow/forecast": () => <ForecastView />,
@@ -104,10 +109,12 @@ export default async function Page({
     "settings/documents": () => <SourcesView />,
     "commercial/counterparties": () => <CounterpartiesView />,
     "commercial/proformas": () => <ProformasView />,
+    "commercial/proformas/new": () => <ProformaCreateView />,
     "settings/accounting": () => (
       <SettingsOverviewView categoryKey="accounting" />
     ),
     "settings/numbering": () => <NumberingSystemView />,
+    "settings/commercial-templates": () => <CommercialTemplatesView />,
     "settings/inventory-units": () => <InventoryUnitsView />,
     "settings/periods": () => <PeriodsView />,
     "settings/company": () => <CompanyView />,

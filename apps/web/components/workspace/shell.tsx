@@ -45,11 +45,13 @@ function QuickCreateMenu({ businessMode }: { businessMode?: "trading" | "service
   }, [open]);
 
   const items = [
-    { href: "/accounting", label: "سند حسابداری جدید" },
+    { href: "/accounting/new", label: "سند حسابداری جدید" },
     { href: "/receivables/new", label: "فاکتور فروش جدید" },
+    { href: "/payables/new", label: "فاکتور خرید جدید" },
+    { href: "/commercial/proformas/new", label: "پیش‌فاکتور جدید" },
     ...(businessMode === "service"
       ? [
-          { href: "/client-contracts", label: "قرارداد پیمانکاری جدید" },
+          { href: "/client-contracts/new", label: "قرارداد پیمانکاری جدید" },
           { href: "/settlements/petty-cash", label: "ثبت هزینه تنخواه" },
         ]
       : []),

@@ -3,8 +3,9 @@ import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actio
 import { useState } from "react";
 import { FilesIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Pagination } from "@/components/ui/pagination";
 import { Table, TableBody, TableCell, TableEmptyCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
@@ -33,14 +34,17 @@ export function ProformasView() {
   return <ProformasWorkspace key={`${user?.id}:${company.id}`} />;
 }
 
+const deletableStatuses = new Set(["draft", "issued", "expired", "cancelled"]);
+
 function ProformasWorkspace() {
   const view = useProformas();
   const [conversion, setConversion] = useState<Proforma>();
   const [converted, setConverted] = useState(false);
+  const [deleting, setDeleting] = useState<Proforma>();
   return (
     <>
       <PageHeader title="پیش‌فاکتورها" icon={FilesIcon} action={
-        view.canPrepare && <Button onClick={() => view.open()}>پیش‌فاکتور جدید</Button>
+        view.canPrepare && <ButtonLink href="/commercial/proformas/new">پیش‌فاکتور جدید</ButtonLink>
       } />
       {converted && (
         <Panel>
@@ -122,12 +126,14 @@ function ProformasWorkspace() {
                             {row.converted_document_number ? `فاکتور ${row.converted_document_number}` : "فاکتور فروش"}
                           </TableRowAction>
                         )}
-                        {view.canPrepare && ["draft", "issued"].includes(row.status) && (
+                        {view.canPrepare && deletableStatuses.has(row.status) && (
                           <TableRowAction
-                            onClick={() => view.cancel(row, "لغو از کارپوشه پیش‌فاکتور")}
-                            kind="reverse"
+                            aria-label={`حذف پیش‌فاکتور ${row.number}`}
+                            onClick={() => setDeleting(row)}
+                            kind="delete"
+                            danger
                           >
-                            لغو
+                            حذف
                           </TableRowAction>
                         )}
 
@@ -158,11 +164,27 @@ function ProformasWorkspace() {
       ) : (
         <ProformaEditor row={view.editor.row} busy={view.command.busy} error={view.command.error?.message}
           partyQuery={view.partyQuery} partyOptions={view.partyOptions} partyError={view.partyError} itemOptions={view.itemOptions}
+          discountTemplates={view.discountTemplates} additionTemplates={view.additionTemplates}
           isServiceMode={view.isServiceMode}
           canManageParties={view.canManageAccounts}
           onPartyCreated={() => view.refreshParties()}
           onPartySearch={view.setPartyQuery} onClose={view.close} onSave={view.save} />
       ))}
+      {deleting && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => { if (!open) setDeleting(undefined); }}
+          title="حذف پیش‌فاکتور"
+          busy={view.command.busy}
+          onConfirm={() => {
+            view.remove(deleting, () => setDeleting(undefined));
+          }}
+        >
+          <p className="text-sm text-muted">
+            آیا از حذف پیش‌فاکتور <bdi>{deleting.number}</bdi> مطمئن هستید؟ پیش‌فاکتورهای تبدیل‌شده یا در انتظار ثبت سند قابل حذف نیستند.
+          </p>
+        </ConfirmDialog>
+      )}
     </>
   );
 }
@@ -176,7 +198,7 @@ function ProformaDetail({ row, exportHref, onClose }: {
       footer={<ButtonLink href={exportHref} download variant="secondary">دریافت PDF</ButtonLink>}>
       <div className="space-y-4">
         <dl className="grid gap-3 sm:grid-cols-2">
-          <div><dt className="text-muted">طرف‌حساب</dt><dd><bdi>{row.party_id}</bdi></dd></div>
+          <div><dt className="text-muted">طرف‌حساب</dt><dd>{row.party_name ? `${row.party_name} (${row.party_code || row.party_id})` : <bdi>{row.party_id}</bdi>}</dd></div>
           <div><dt className="text-muted">تاریخ صدور</dt><dd>{displayDate(row.date)}</dd></div>
           <div><dt className="text-muted">اعتبار تا</dt><dd>{row.expiry_date ? displayDate(row.expiry_date) : "—"}</dd></div>
           <div><dt className="text-muted">مبلغ کل</dt><dd>{amount(row.total_amount)} {units[row.currency]}</dd></div>
@@ -187,7 +209,7 @@ function ProformaDetail({ row, exportHref, onClose }: {
             <TableHead numeric>مبلغ ردیف</TableHead></TableRow></TableHeader>
           <TableBody>{row.lines.map((line) => (
             <TableRow key={line.line_id}>
-              <TableRowHeader>{line.description}</TableRowHeader><TableCell numeric>{persian(line.quantity)}</TableCell>
+              <TableRowHeader>{line.description || "—"}</TableRowHeader><TableCell numeric>{persian(line.quantity)}</TableCell>
               <TableCell numeric>{amount(line.unit_price)}</TableCell><TableCell numeric>{amount(line.discount)}</TableCell>
               <TableCell numeric>{amount(line.total)}</TableCell>
             </TableRow>

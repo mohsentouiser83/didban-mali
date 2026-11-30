@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
@@ -6,7 +8,8 @@ from ..accounting_setup_schemas import AccountingModeInput, ChartImportInput, Ch
 from ..document_archive_service import archive_spreadsheet, read_spreadsheet_upload
 from ..errors import require
 from ..http import C, access, expected, mutate
-from ..ingestion import scan
+from ..ingestion import read_file, scan
+from ..table_import_service import map_table_columns_with_ai
 
 router = APIRouter()
 A = C + "/accounting/setup"
@@ -56,8 +59,23 @@ async def chart_file(company_id: str, request: Request):
     with access(request, company_id, "manage_accounts") as (_db, user, _m):
         actor_id = user.id
     name, content = await read_spreadsheet_upload(request)
-    result = await run_in_threadpool(service.parse_chart, name, content)
+    suffix = Path(name).suffix.lower()
+    require(suffix in (".csv", ".xlsx"), "unsupported_chart_file", "فایل CSV یا XLSX لازم است.", 415)
     scan_status = await run_in_threadpool(scan, content)
+    sheets = await run_in_threadpool(read_file, name, content)
+    require(len(sheets) == 1, "chart_sheet_count", "کدینگ را در یک شیت ارسال کنید.")
+    sheet = sheets[0]
+    sample_rows = [[row.get(h, "") for h in sheet.headers] for _, row in sheet.rows[:5]]
+    mapping_result = await map_table_columns_with_ai(
+        company_id=company_id,
+        actor_id=actor_id,
+        target_type="chart_of_accounts",
+        headers=sheet.headers,
+        sample_rows=sample_rows,
+    )
+    result = await run_in_threadpool(service.parse_chart, name, content, mapping_result["mapping"])
+    result["column_mapping"] = mapping_result["mapping"]
+    result["mapping_source"] = mapping_result["source"]
     with access(request, company_id, "manage_accounts") as (db, user, _m):
         require(
             user.id == actor_id,

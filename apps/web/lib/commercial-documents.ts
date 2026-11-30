@@ -38,6 +38,34 @@ export interface CommercialDocumentLine {
   remaining_returnable_qty: number;
 }
 
+export type CommercialTemplateScope = "sale" | "purchase" | "both";
+export type CommercialTemplateCalcType = "percent" | "fixed";
+
+export interface CommercialTemplate {
+  id: string;
+  company_id: string;
+  created_at: string;
+  version: number;
+  title: string;
+  scope: CommercialTemplateScope;
+  calc_type: CommercialTemplateCalcType;
+  rate_pct: string;
+  amount_irr: string;
+  account_id: string | null;
+  account_name: string | null;
+  active: boolean;
+  description: string;
+}
+
+export interface CommercialAdditionItem {
+  template_id: string | null;
+  title: string;
+  calc_type: CommercialTemplateCalcType;
+  rate_pct: string;
+  amount_irr: string;
+  account_id: string | null;
+}
+
 export interface CommercialDocument {
   id: string;
   company_id: string;
@@ -60,6 +88,8 @@ export interface CommercialDocument {
   gross_amount_irr: string;
   line_discount_total_irr: string;
   invoice_discount_irr: string;
+  additions_total_irr?: string;
+  additions?: CommercialAdditionItem[];
   vat_total_irr?: string;
   net_amount_irr: string;
   open_balance_irr: string | null;

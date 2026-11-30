@@ -15,7 +15,6 @@ import { moduleAllows } from "@/lib/module-access";
 import { amount, displayDate } from "@/lib/utils";
 import { CommercialAdjustmentEditors } from "./commercial/commercial-adjustment-editors";
 import { CommercialDocumentLists } from "./commercial/commercial-document-lists";
-import { CommercialDocumentEditor } from "./commercial/commercial-document-editor";
 import { CounterpartyProfileDrawer, CounterpartyQuickDrawer } from "./commercial/counterparty-profile-drawer";
 import { NativeInvoiceAllocationDialog } from "./native-invoice-allocation-dialog";
 import { NativeInvoiceDetail } from "./native-invoice-detail";
@@ -84,11 +83,9 @@ function InvoiceList({ direction, operationId, partyId, initialReference }: Invo
         <div className="flex flex-wrap gap-2">
           {canCreate && (
             <>
-              {direction === "sales" ? (
-                <ButtonLink href="/receivables/new"><PlusIcon size={18} aria-hidden />فاکتور جدید</ButtonLink>
-              ) : (
-                <Button onClick={commercial.openCreateDrawer}><PlusIcon size={18} aria-hidden />فاکتور جدید</Button>
-              )}
+              <ButtonLink href={direction === "sales" ? "/receivables/new" : "/payables/new"}>
+                <PlusIcon size={18} aria-hidden />فاکتور جدید
+              </ButtonLink>
               {!!native.candidateOptions.length && (
                 <Button variant="secondary" onClick={() => native.openTerms()}>
                   {native.preferredCandidate ? `ثبت فاکتور از سند ${native.preferredCandidate.reference}` : "ثبت فاکتور از سند حسابداری"}
@@ -165,7 +162,6 @@ function InvoiceList({ direction, operationId, partyId, initialReference }: Invo
       <NativeInvoiceReminderDialog view={native} />
       <NativeInvoiceTermsDialog view={native} />
       <NativeInvoiceAllocationDialog view={native} />
-      {direction === "purchases" && <CommercialDocumentEditor view={commercial} />}
       <CommercialAdjustmentEditors view={commercial}>
         {commercial.detailDoc && commercial.detailDoc.status !== "draft" && (
           <CommercialDocumentLists view={commercial} documentId={commercial.detailDoc.id} />

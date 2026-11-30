@@ -7,7 +7,7 @@ from .accounting_schemas import StrictInput
 
 
 class DocumentContext(StrictInput):
-    subject_kind: Literal["draft", "journal"]
+    subject_kind: Literal["journal"]
     subject_id: str = Field(min_length=1, max_length=36)
     expected_subject_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     expected_version: int = Field(ge=1)

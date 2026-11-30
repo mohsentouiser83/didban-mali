@@ -933,8 +933,19 @@ def _prepare_schema(*, upgrade: bool) -> None:
                         f"ALTER TABLE accounting_permissions ADD COLUMN view_payroll BOOLEAN NOT NULL DEFAULT {bool_false}"
                     )
                 )
+        if inspect(conn).has_table("accounting_drafts"):
+            cols = {c["name"] for c in inspect(conn).get_columns("accounting_drafts")}
+            if "reference_number" not in cols:
+                conn.execute(
+                    text("ALTER TABLE accounting_drafts ADD COLUMN reference_number VARCHAR(64) NOT NULL DEFAULT ''")
+                )
+            if "document_number" not in cols:
+                conn.execute(
+                    text("ALTER TABLE accounting_drafts ADD COLUMN document_number VARCHAR(64) NOT NULL DEFAULT ''")
+                )
         _upgrade_commercial_line_net(conn)
         _upgrade_commercial_vat(conn)
+        _upgrade_commercial_additions(conn)
         Base.metadata.create_all(conn)
         _backfill_phase2_data(conn, engine.dialect.name)
         require_current_schema(conn, Base.metadata)
@@ -978,6 +989,19 @@ def _upgrade_commercial_vat(conn: Connection) -> None:
         _ensure_money_column(conn, dialect, "commercial_returns", "vat_total_irr", "0", nullable=False)
     if inspector.has_table("commercial_return_lines"):
         _ensure_money_column(conn, dialect, "commercial_return_lines", "vat_amount_irr", "0", nullable=False)
+
+
+def _upgrade_commercial_additions(conn: Connection) -> None:
+    inspector = inspect(conn)
+    dialect = conn.dialect.name
+    json_default = "'[]'::json" if dialect == "postgresql" else "'[]'"
+    for table in ("commercial_documents", "proforma_invoices"):
+        if inspector.has_table(table):
+            _ensure_money_column(conn, dialect, table, "additions_total_irr", "0", nullable=False)
+            cols = {c["name"] for c in inspector.get_columns(table)}
+            if "additions" not in cols:
+                col_type = "JSON" if dialect == "postgresql" else "TEXT"
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN additions {col_type} NOT NULL DEFAULT {json_default}"))
 
 
 def _upgrade_commercial_line_net(conn: Connection) -> None:

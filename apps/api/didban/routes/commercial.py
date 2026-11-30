@@ -6,6 +6,8 @@ from fastapi import APIRouter, Query, Request, Response
 
 from .. import commercial_service as service
 from ..commercial_schemas import (
+    CommercialTemplateInput,
+    CommercialTemplateUpdate,
     ConvertProformaInput,
     CounterpartyInput,
     ProformaCancelInput,
@@ -146,6 +148,19 @@ def cancel_proforma(company_id: str, proforma_id: str, data: ProformaCancelInput
     )
 
 
+@router.delete(P + "/proformas/{proforma_id}")
+def delete_proforma(company_id: str, proforma_id: str, request: Request):
+    return mutate(
+        request,
+        company_id,
+        {"proforma_id": proforma_id},
+        "read",
+        lambda db, user: service.delete_proforma(
+            db, company_id, user, proforma_id, expected(request)
+        ),
+    )
+
+
 @router.get(P + "/proformas/{proforma_id}/export")
 def export_proforma_pdf(company_id: str, proforma_id: str, request: Request):
     with access(request, company_id) as (db, _user, _m):
@@ -162,3 +177,106 @@ def export_proforma_pdf(company_id: str, proforma_id: str, request: Request):
             media_type="application/pdf",
             headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
         )
+
+
+def _list_templates(company_id: str, request: Request, kind: str, scope: str | None, active_only: bool):
+    with access(request, company_id) as (db, user, _m):
+        return service.list_commercial_templates(db, company_id, user, kind, scope=scope, active_only=active_only)
+
+
+@router.get(P + "/discount-templates")
+def list_discount_templates(
+    company_id: str,
+    request: Request,
+    scope: str | None = Query(None),
+    active_only: bool = False,
+):
+    return _list_templates(company_id, request, "discount", scope, active_only)
+
+
+@router.post(P + "/discount-templates", status_code=201)
+def create_discount_template(company_id: str, data: CommercialTemplateInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_commercial_template(db, company_id, user, "discount", payload),
+    )
+
+
+@router.patch(P + "/discount-templates/{template_id}")
+def update_discount_template(company_id: str, template_id: str, data: CommercialTemplateUpdate, request: Request):
+    payload = data.model_dump(exclude_unset=True)
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.update_commercial_template(
+            db, company_id, user, "discount", template_id, payload, expected(request)
+        ),
+    )
+
+
+@router.delete(P + "/discount-templates/{template_id}")
+def delete_discount_template(company_id: str, template_id: str, request: Request):
+    return mutate(
+        request,
+        company_id,
+        {"template_id": template_id},
+        "read",
+        lambda db, user: service.delete_commercial_template(
+            db, company_id, user, "discount", template_id, expected(request)
+        ),
+    )
+
+
+@router.get(P + "/addition-templates")
+def list_addition_templates(
+    company_id: str,
+    request: Request,
+    scope: str | None = Query(None),
+    active_only: bool = False,
+):
+    return _list_templates(company_id, request, "addition", scope, active_only)
+
+
+@router.post(P + "/addition-templates", status_code=201)
+def create_addition_template(company_id: str, data: CommercialTemplateInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_commercial_template(db, company_id, user, "addition", payload),
+    )
+
+
+@router.patch(P + "/addition-templates/{template_id}")
+def update_addition_template(company_id: str, template_id: str, data: CommercialTemplateUpdate, request: Request):
+    payload = data.model_dump(exclude_unset=True)
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.update_commercial_template(
+            db, company_id, user, "addition", template_id, payload, expected(request)
+        ),
+    )
+
+
+@router.delete(P + "/addition-templates/{template_id}")
+def delete_addition_template(company_id: str, template_id: str, request: Request):
+    return mutate(
+        request,
+        company_id,
+        {"template_id": template_id},
+        "read",
+        lambda db, user: service.delete_commercial_template(
+            db, company_id, user, "addition", template_id, expected(request)
+        ),
+    )

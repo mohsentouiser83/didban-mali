@@ -8,6 +8,9 @@ def require_current_schema(connection: Connection, metadata: MetaData) -> None:
     inspector = inspect(connection)
     missing: list[str] = []
     for table in metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            missing.append(table.name)
+            continue
         columns = {column["name"] for column in inspector.get_columns(table.name)}
         missing.extend(
             f"{table.name}.{column.name}" for column in table.columns if column.name not in columns

@@ -315,6 +315,22 @@ export interface AppNotification {
   version: number;
   created_at: string;
 }
+export interface AllocationSuggestion {
+  id: string;
+  direction: "received" | "paid";
+  bank_id: string;
+  bank_reference: string;
+  bank_date: string;
+  bank_remaining: string;
+  invoice_id: string;
+  invoice_reference: string;
+  invoice_date: string;
+  invoice_remaining: string;
+  party_id: string;
+  suggested_amount: string;
+  confidence: number;
+  reason: string;
+}
 export interface Usage {
   budget_mode?: "capped" | "unlimited";
   unknown_reserved?: string;

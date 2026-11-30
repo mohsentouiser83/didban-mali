@@ -3,7 +3,7 @@
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { PlusIcon, ReceiptIcon, ShieldCheckIcon, WalletIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Table, TableBody, TableCell, TableEmptyCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
@@ -33,7 +33,6 @@ export function CommercialDocumentLists({ view, documentId }: { documentId?: str
     "setCreditReason" |
     "cpNames" |
     "findRoleAccount" |
-    "openCreateDrawer" |
     "docRows" |
     "quarantineRows" |
     "creditRows"
@@ -58,7 +57,6 @@ export function CommercialDocumentLists({ view, documentId }: { documentId?: str
     setCreditReason,
     cpNames,
     findRoleAccount,
-    openCreateDrawer,
     docRows,
     quarantineRows: allQuarantineRows,
     creditRows: allCreditRows,
@@ -80,11 +78,10 @@ export function CommercialDocumentLists({ view, documentId }: { documentId?: str
           ]}
         />
         {moduleAllows(workspace.company, "commercial", "create", workspace.canWrite) && subTab === "documents" && (
-          isSale ? (
-            <ButtonLink href="/receivables/new"><PlusIcon size={16} aria-hidden />ثبت فاکتور فروش چندردیفی</ButtonLink>
-          ) : (
-            <Button onClick={openCreateDrawer}><PlusIcon size={16} aria-hidden />ثبت فاکتور خرید چندردیفی</Button>
-          )
+          <ButtonLink href={isSale ? "/receivables/new" : "/payables/new"}>
+            <PlusIcon size={16} aria-hidden />
+            {isSale ? "ثبت فاکتور فروش چندردیفی" : "ثبت فاکتور خرید چندردیفی"}
+          </ButtonLink>
         )}
       </div>}
       {(documentId || subTab === "quarantine") && (

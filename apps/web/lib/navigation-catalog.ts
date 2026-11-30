@@ -1,6 +1,6 @@
 import {
   ArrowDownIcon, ArrowUpIcon, ArrowsLeftRightIcon, BankIcon, BooksIcon, CalendarBlankIcon, ChartLineUpIcon,
-  FilesIcon, PackageIcon, ReceiptIcon, ShoppingCartIcon, SquaresFourIcon,
+  ClipboardTextIcon, FilesIcon, PackageIcon, ReceiptIcon, ShoppingCartIcon, SquaresFourIcon,
   StorefrontIcon, UsersThreeIcon, WalletIcon, type Icon,
 } from "@phosphor-icons/react";
 import { builtInReports } from "./report-archive-catalog";
@@ -54,6 +54,7 @@ export const navigationGroups: NavigationGroup[] = [
         children: [
           { href: "/accounting/inventory/receipts", label: "رسید انبار", icon: ArrowDownIcon },
           { href: "/accounting/inventory/issues", label: "خروج انبار", icon: ArrowUpIcon },
+          { href: "/accounting/inventory/stocktaking", label: "انبارگردانی", icon: ClipboardTextIcon },
           { href: "/accounting/inventory/items", label: "کالاها و خدمات", icon: ShoppingCartIcon },
           { href: "/accounting/inventory/warehouses", label: "انبارها", icon: StorefrontIcon },
         ],

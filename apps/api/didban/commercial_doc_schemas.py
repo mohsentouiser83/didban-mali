@@ -6,6 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr
 
 from .accounting_schemas import DraftWriteResponse, StrictInput
+from .commercial_schemas import CommercialAdditionItemInput, CommercialAdditionItemResponse
 
 CommercialDirection = Literal["sale", "purchase"]
 CommercialLineKind = Literal["goods", "service"]
@@ -68,6 +69,8 @@ class CommercialDocumentResponse(BaseModel):
     gross_amount_irr: StrictStr
     line_discount_total_irr: StrictStr
     invoice_discount_irr: StrictStr
+    additions_total_irr: StrictStr = "0"
+    additions: list[CommercialAdditionItemResponse] = Field(default_factory=list)
     vat_total_irr: StrictStr = "0"
     net_amount_irr: StrictStr
     open_balance_irr: StrictStr | None
@@ -120,6 +123,7 @@ class CommercialDocumentInput(StrictInput):
     warehouse_id: str | None = Field(default=None, min_length=1, max_length=36)
     currency: Literal["IRR", "TOMAN"] = "IRR"
     invoice_discount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+    additions: list[CommercialAdditionItemInput] = Field(default_factory=list, max_length=30)
     lines: list[CommercialDocumentLineInput] = Field(min_length=1, max_length=100)
     vendor_reference: str | None = Field(default=None, max_length=120)
     description: str = Field(default="", max_length=500)

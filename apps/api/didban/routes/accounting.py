@@ -54,6 +54,12 @@ def update_account(company_id: str, account_id: str, data: s.AccountInput, reque
     )
 
 
+@router.get(A + "/drafts/next-numbers")
+def next_draft_numbers(company_id: str, request: Request):
+    with access(request, company_id) as (db, user, _member):
+        return service.next_draft_numbers(db, company_id, user)
+
+
 @router.get(A + "/drafts")
 def drafts(
     company_id: str,

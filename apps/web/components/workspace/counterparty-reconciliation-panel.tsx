@@ -39,7 +39,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Panel } from "./page-parts";
 import { amount, displayDate, persian, asciiDigits } from "@/lib/utils";
 import { toast } from "sonner";
-import type { ParsedTableImport } from "@/components/ui/table-import-dialog";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table-import-dialog";
 import type { StatementRow } from "@/hooks/use-counterparty-reconciliation";
 
 export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPartyId?: string } = {}) {
@@ -63,26 +63,12 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
 
   const handleImportStatementExcel = (parsed: ParsedTableImport) => {
     if (!parsed.rows.length) return;
-    const headerMap: Record<string, number> = {};
-    parsed.headers.forEach((h, i) => {
-      headerMap[h.trim().toLowerCase()] = i;
-    });
-
-    const getCol = (names: string[]) => {
-      for (const name of names) {
-        for (const [h, idx] of Object.entries(headerMap)) {
-          if (h.includes(name.toLowerCase())) return idx;
-        }
-      }
-      return -1;
-    };
-
-    const dateIdx = getCol(["تاریخ", "date"]);
-    const refIdx = getCol(["شماره", "مدرک", "سند", "فاکتور", "reference", "ref"]);
-    const debitIdx = getCol(["بدهکار", "debit"]);
-    const creditIdx = getCol(["بستانکار", "credit"]);
-    const amountIdx = getCol(["مبلغ", "amount"]);
-    const descIdx = getCol(["شرح", "توضیحات", "description", "desc"]);
+    const dateIdx = resolveImportedColumnIndex(parsed, "date", ["تاریخ", "date"]);
+    const refIdx = resolveImportedColumnIndex(parsed, "reference", ["شماره", "مدرک", "سند", "فاکتور", "reference", "ref"]);
+    const debitIdx = resolveImportedColumnIndex(parsed, "debit", ["بدهکار", "debit"]);
+    const creditIdx = resolveImportedColumnIndex(parsed, "credit", ["بستانکار", "credit"]);
+    const amountIdx = resolveImportedColumnIndex(parsed, "amount", ["مبلغ", "amount"]);
+    const descIdx = resolveImportedColumnIndex(parsed, "description", ["شرح", "توضیحات", "description", "desc"]);
 
     const rows: StatementRow[] = [];
     for (const r of parsed.rows) {
@@ -694,7 +680,11 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
                   onChange={(e) => setNewRow({ ...newRow, description: e.target.value })}
                 />
                 <Button
-                  variant="secondary"
+                  type="button"
+                  variant="soft"
+                  className="size-9 min-h-9 min-w-9 p-0"
+                  aria-label="افزودن ردیف"
+                  title="افزودن ردیف"
                   onClick={() => {
                     if (newRow.date && (newRow.debit !== "0" || newRow.credit !== "0")) {
                       recon.addManualRow(newRow);
@@ -716,6 +706,7 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
             <div className="max-h-[300px] overflow-y-auto">
               <Table
                 title="ردیف‌های صورت‌حساب طرف‌حساب"
+                importTarget="counterparty_statement"
                 onImport={handleImportStatementExcel}
               >
                 <TableHeader>

@@ -179,17 +179,22 @@ def import_chart(db: Session, company: str, user: m.User, preview_id: str) -> di
     return {"created_count": len(checked.rows), "financial_effect": False}
 
 
-def parse_chart(name: str, content: bytes) -> dict:
+def parse_chart(name: str, content: bytes, column_mapping: dict[str, str] | None = None) -> dict:
+    from .table_import_service import TABLE_IMPORT_TARGETS, heuristic_column_mapping
+
     suffix = Path(name).suffix.lower()
     require(suffix in (".csv", ".xlsx"), "unsupported_chart_file", "فایل CSV یا XLSX لازم است.", 415)
     scan(content)
     sheets = read_file(name, content)
     require(len(sheets) == 1, "chart_sheet_count", "کدینگ را در یک شیت ارسال کنید.")
     sheet = sheets[0]
-    code = next((h for h in sheet.headers if h in ("code", "کد حساب")), None)
-    title = next((h for h in sheet.headers if h in ("name", "نام حساب")), None)
-    require(bool(code and title), "chart_headers", "ستون‌های code و name یا کد حساب و نام حساب لازم است.")
-    parent_header = next((h for h in sheet.headers if h in ("parent_code", "کد بالادست", "کد حساب بالادست")), None)
+    mapping = dict(column_mapping or {})
+    if not mapping:
+        mapping = heuristic_column_mapping(sheet.headers, TABLE_IMPORT_TARGETS["chart_of_accounts"])
+    code = mapping.get("code") if mapping.get("code") in sheet.headers else None
+    title = mapping.get("name") if mapping.get("name") in sheet.headers else None
+    require(bool(code and title), "chart_headers", "ستون‌های کد حساب و نام حساب در فایل شناسایی نشد.")
+    parent_header = mapping.get("parent_code") if mapping.get("parent_code") in sheet.headers else None
     if suffix == ".xlsx":
         workbook = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=False)
         try:
@@ -209,11 +214,15 @@ def parse_chart(name: str, content: bytes) -> dict:
                         )
         finally:
             workbook.close()
-    nature_header = next((h for h in sheet.headers if h in ("nature", "ماهیت", "ماهیت حساب")), None)
-    level_header = next((h for h in sheet.headers if h in ("level", "سطح", "سطح حساب")), None)
+    nature_header = mapping.get("nature") if mapping.get("nature") in sheet.headers else None
+    level_header = mapping.get("level") if mapping.get("level") in sheet.headers else None
+    active_header = mapping.get("active") if mapping.get("active") in sheet.headers else None
     rows = []
     for _, row in sheet.rows:
-        active = row.get("active", "true").strip().lower()
+        raw_active = (row.get(active_header, "true") if active_header else row.get("active", "true")).strip().lower()
+        active = "true" if raw_active in ("فعال", "بله", "yes", "true", "1") else (
+            "false" if raw_active in ("غیرفعال", "خیر", "no", "false", "0") else raw_active
+        )
         require(
             active in ("true", "false", "1", "0"), "invalid_account_active", "active باید true یا false باشد."
         )

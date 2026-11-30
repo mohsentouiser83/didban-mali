@@ -251,6 +251,19 @@ def validate_lines(
     return lines
 
 
+def _assign_draft_numbers(db: Session, company: str, item: Draft, document_number: str | None = None) -> None:
+    from .numbering_assignment_service import assign_number
+
+    if not item.reference_number:
+        item.reference_number = assign_number(db, company, "journal_reference", item.id)
+    if document_number is not None:
+        cleaned = document_number.strip()
+        require(bool(cleaned), "document_number_required", "شماره سند الزامی است.")
+        item.document_number = cleaned
+    elif not item.document_number:
+        item.document_number = assign_number(db, company, "journal_entry", item.id)
+
+
 def save_draft(
     db: Session,
     company: str,
@@ -281,6 +294,10 @@ def save_draft(
             "پیش‌نویس کالا را کنار بگذارید و دوباره از گردش کالا تهیه کنید.",
             409,
         )
+        if "reference_number" in data and data["reference_number"] is not None:
+            requested_ref = str(data["reference_number"]).strip()
+            if requested_ref and item.reference_number and requested_ref != item.reference_number:
+                raise DomainError("immutable_reference_number", "شماره عطف قابل تغییر نیست.", 409)
         item.version += 1
     item.period_id = period.id
     item.date = data["date"]
@@ -289,9 +306,28 @@ def save_draft(
     item.lines = lines
     db.add(item)
     db.flush()
+    _assign_draft_numbers(db, company, item, data.get("document_number"))
+    db.flush()
     audit(db, company, user.id, "accounting.draft_saved", item.id, {"version": item.version})
     ability = capabilities(db, company, user)
     return serialize_fact(item) | {key: ability[key] for key in ("posting_available", "posting_reason")}
+
+
+def next_draft_numbers(db: Session, company: str, user: m.User) -> dict[str, str]:
+    from .numbering_models import NumberingAssignment
+    from .numbering_service import preview_number
+
+    membership(db, company, user, "read")
+    return {
+        "reference_number": preview_number(
+            db, company, "journal_reference", NumberingAssignment, "number",
+            filters=(NumberingAssignment.entity_type == "journal_reference",),
+        ),
+        "document_number": preview_number(
+            db, company, "journal_entry", NumberingAssignment, "number",
+            filters=(NumberingAssignment.entity_type == "journal_entry",),
+        ),
+    }
 
 
 def draft_list_filters(company: str, state: str | None, search: str) -> list:
@@ -317,6 +353,8 @@ def draft_list_filters(company: str, state: str | None, search: str) -> list:
     )
     filters.append(or_(
         Draft.description.icontains(search, autoescape=True),
+        Draft.reference_number.icontains(search, autoescape=True),
+        Draft.document_number.icontains(search, autoescape=True),
         Draft.id.icontains(search, autoescape=True),
         Draft.id.in_(operation),
         Draft.id.in_(journal),
@@ -324,9 +362,75 @@ def draft_list_filters(company: str, state: str | None, search: str) -> list:
     return filters
 
 
+_COMMERCIAL_KINDS = {
+    "sale_invoice": "فروش و خرید · فاکتور فروش",
+    "purchase_invoice": "فروش و خرید · فاکتور خرید",
+    "sale_return": "فروش و خرید · برگشت از فروش",
+    "purchase_return": "فروش و خرید · برگشت از خرید",
+    "commercial_sale_invoice": "فروش و خرید · فاکتور فروش",
+    "commercial_purchase_invoice": "فروش و خرید · فاکتور خرید",
+    "commercial_sale_return": "فروش و خرید · برگشت از فروش",
+    "commercial_purchase_return": "فروش و خرید · برگشت از خرید",
+    "commercial_quarantine_restock": "فروش و خرید · بازگشت کالای قرنطینه",
+    "commercial_credit_refund": "فروش و خرید · استرداد بستانکاری",
+}
+
+_INVENTORY_KINDS = {
+    "purchase_goods": "انبار و موجودی · خرید کالا",
+    "sale_goods": "انبار و موجودی · فروش کالا",
+    "opening_stock": "انبار و موجودی · موجودی اول دوره",
+    "transfer_goods": "انبار و موجودی · انتقال بین انبارها",
+    "stock_adjustment": "انبار و موجودی · تعدیل موجودی",
+    "warehouse_receipt": "انبار و موجودی · رسید انبار",
+    "warehouse_issue": "انبار و موجودی · حواله خروج انبار",
+    "stocktaking": "انبار و موجودی · انبارگردانی",
+}
+
+_TREASURY_KINDS = {
+    "treasury_receipt": "خزانه‌داری · دریافت خزانه",
+    "treasury_payment": "خزانه‌داری · پرداخت خزانه",
+    "treasury_transfer": "خزانه‌داری · انتقال خزانه",
+}
+
+_PAYROLL_KINDS = {
+    "payroll": "حقوق و دستمزد · شناسایی حقوق",
+    "payroll_payment": "حقوق و دستمزد · پرداخت حقوق",
+}
+
+
+def _describe_draft_source(journal, operation, period_draft, petty_cash) -> tuple[str, str, str]:
+    from .operation_service import LABELS as OP_LABELS
+
+    if journal and journal.reversal_of:
+        return "reversal", "accounting", "اصلاح سند · برگشت سند"
+    if journal and journal.replacement_of:
+        return "replacement", "accounting", "اصلاح سند · جایگزین سند"
+    if period_draft:
+        label = "پایان دوره · بستن حساب‌ها" if period_draft.kind == "closing" else "پایان دوره · افتتاحیه دوره"
+        return f"period_{period_draft.kind}", "closing", label
+    if petty_cash:
+        return "petty_cash_settlement", "petty_cash", "تنخواه · تسویه تنخواه"
+    if operation:
+        kind = operation.kind
+        if kind in _COMMERCIAL_KINDS:
+            return kind, "commercial", _COMMERCIAL_KINDS[kind]
+        if kind in _INVENTORY_KINDS:
+            return kind, "inventory", _INVENTORY_KINDS[kind]
+        if kind in _TREASURY_KINDS:
+            return kind, "treasury", _TREASURY_KINDS[kind]
+        if kind in _PAYROLL_KINDS:
+            return kind, "payroll", _PAYROLL_KINDS[kind]
+        if kind.startswith("cheque_"):
+            return kind, "cheque", f"چک · {OP_LABELS.get(kind, kind)}"
+        return kind, "operations", f"عملیات مالی · {OP_LABELS.get(kind, kind)}"
+    return "manual", "manual", "ثبت دستی"
+
+
 def enrich_draft_list(db: Session, company: str, items: list[dict]) -> None:
+    from .closing_models import PeriodAccountingDraft
     from .inventory_service import GOODS_KINDS
     from .operation_models import OperationDraft
+    from .petty_cash_models import PettyCashSettlement
     from .posting_models import NativeJournal
 
     if not items:
@@ -342,17 +446,37 @@ def enrich_draft_list(db: Session, company: str, items: list[dict]) -> None:
             OperationDraft.company_id == company, OperationDraft.draft_id.in_(ids)
         ))
     }
+    period_drafts = {
+        row.draft_id: row for row in db.scalars(select(PeriodAccountingDraft).where(
+            PeriodAccountingDraft.company_id == company, PeriodAccountingDraft.draft_id.in_(ids)
+        ))
+    }
+    petty_cashes = {
+        row.draft_id: row for row in db.scalars(select(PettyCashSettlement).where(
+            PettyCashSettlement.company_id == company, PettyCashSettlement.draft_id.in_(ids)
+        ))
+    }
     for item in items:
-        journal, operation = journals.get(item["id"]), operations.get(item["id"])
+        journal = journals.get(item["id"])
+        operation = operations.get(item["id"])
+        period_draft = period_drafts.get(item["id"])
+        petty_cash = petty_cashes.get(item["id"])
+        doc_num = (
+            item.get("document_number")
+            or ((journal.snapshot or {}).get("number") if journal else "")
+            or (str(journal.sequence) if journal else "")
+        )
+        item["document_number"] = doc_num
+        item["reference_number"] = item.get("reference_number") or ""
         item["reference"] = (
-            (journal.snapshot or {}).get("number") or str(journal.sequence)
-            if journal else operation.business_reference if operation else None
+            doc_num or (operation.business_reference if operation else None)
         )
-        item["operation_kind"] = (
-            "reversal" if journal and journal.reversal_of
-            else "replacement" if journal and journal.replacement_of
-            else operation.kind if operation else None
+        op_kind, source_module, source_label = _describe_draft_source(
+            journal, operation, period_draft, petty_cash
         )
+        item["operation_kind"] = None if op_kind == "manual" else op_kind
+        item["source_module"] = source_module
+        item["source_label"] = source_label
         if operation and operation.kind in GOODS_KINDS:
             item["inventory_origin"] = True
 

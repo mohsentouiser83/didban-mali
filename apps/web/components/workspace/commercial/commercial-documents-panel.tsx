@@ -10,7 +10,6 @@ import { amount, displayDate, persian } from "@/lib/utils";
 import { Panel } from "../page-parts";
 import { useCommercialDocuments, docStatusLabel } from "@/hooks/use-commercial-documents";
 import { CommercialDocumentLists } from "./commercial-document-lists";
-import { CommercialDocumentEditor } from "./commercial-document-editor";
 import { CommercialAdjustmentEditors } from "./commercial-adjustment-editors";
 
 export function CommercialDocumentsPanel({ direction, partyId: filteredPartyId }: { direction: "sale" | "purchase"; partyId?: string }) {
@@ -128,8 +127,6 @@ export function CommercialDocumentsPanel({ direction, partyId: filteredPartyId }
           )}
         </Panel>
       )}
-
-      {!isSale && <CommercialDocumentEditor view={view} />}
 
       <CommercialAdjustmentEditors view={view} />
 

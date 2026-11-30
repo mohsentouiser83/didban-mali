@@ -1,6 +1,5 @@
 import type { useCommercialDocuments } from "@/hooks/use-commercial-documents";
-import { TrashIcon } from "@phosphor-icons/react";
-import { Button } from "@/components/ui/button";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { FieldError } from "@/components/ui/field";
 import { AmountInput, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -21,33 +20,37 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
     clearClientError,
   } = view;
   return (
-    <>
-      <div className="space-y-3 rounded-xl border border-border p-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium">ردیف‌های فاکتور</span>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => {
-              setLines((prev) => [...prev, emptyLine(Date.now(), isServiceMode ? "service" : "goods")]);
-              clearClientError("invoice_discount", "on_account_amount");
-            }}
-          >
-            افزودن ردیف
-          </Button>
-        </div>
-        {lines.map((line, index) => {
-          const lErr = lineErrors[line.key] ?? {};
-          const rowNumber = persian(index + 1);
-          return (
-            <div key={line.key} className="space-y-2 rounded-lg border border-border/70 p-2.5">
-              <div
-                className={
-                  isServiceMode
-                    ? "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1.6fr_.65fr_1fr_1fr]"
-                    : "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1fr_1.3fr_1.3fr_.65fr_1fr_1fr]"
-                }
-              >
+    <EditableRowList
+      title="ردیف‌های فاکتور"
+      items={lines}
+      getKey={(line) => line.key}
+      className="rounded-xl border border-border p-3"
+      onAdd={() => {
+        setLines((prev) => [...prev, emptyLine(Date.now(), isServiceMode ? "service" : "goods")]);
+        clearClientError("invoice_discount", "on_account_amount");
+      }}
+      canRemove={lines.length > 1}
+      onRemove={(line) => {
+        setLines((prev) => prev.filter((r) => r.key !== line.key));
+        setLineErrors((prev) => {
+          const copy = { ...prev };
+          delete copy[line.key];
+          return copy;
+        });
+        clearClientError("invoice_discount", "on_account_amount");
+      }}
+      renderRow={(line, index) => {
+        const lErr = lineErrors[line.key] ?? {};
+        const rowNumber = persian(index + 1);
+        return (
+          <>
+            <div
+              className={
+                isServiceMode
+                  ? "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1.6fr_.65fr_1fr_1fr]"
+                  : "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1fr_1.3fr_1.3fr_.65fr_1fr_1fr]"
+              }
+            >
                 {!isServiceMode && (
                   <>
                     <Select
@@ -128,6 +131,7 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                   id={`cd-line-${index}-qty`}
                   aria-label={`تعداد ردیف ${rowNumber}`}
                   aria-invalid={Boolean(lErr.quantity) || undefined}
+                  placeholder="تعداد"
                   type="number"
                   min={1}
                   value={line.quantity}
@@ -184,24 +188,6 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                       clearClientError("on_account_amount");
                     }}
                   />
-                  {lines.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      aria-label="حذف ردیف"
-                      onClick={() => {
-                        setLines((prev) => prev.filter((r) => r.key !== line.key));
-                        setLineErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy[line.key];
-                          return copy;
-                        });
-                        clearClientError("invoice_discount", "on_account_amount");
-                      }}
-                    >
-                      <TrashIcon size={16} />
-                    </Button>
-                  )}
                 </div>
               </div>
               {(lErr.item_id || lErr.quantity || lErr.unit_price || lErr.line_discount) && (
@@ -212,9 +198,10 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                   <FieldError>{lErr.line_discount}</FieldError>
                 </div>
               )}
-            </div>
+            </>
           );
-        })}
+        }}
+      footer={
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-canvas/70 px-3 py-2 text-xs">
           <span className="text-muted">
             جمع ناخالص: <span className="tabular-nums text-foreground">{amount(totals.grossTotal.toString())} ریال</span>
@@ -242,7 +229,7 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
             )}
           </span>
         </div>
-      </div>
-    </>
+      }
+    />
   );
 }

@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CommercialDocumentsPanel } from "./commercial/commercial-documents-panel";
-import { InventoryNrvDrawer } from "./inventory-nrv-drawer";
 import { TreasuryDocumentsPanel } from "./treasury-documents-panel";
 
 vi.mock("@/hooks/workspace", () => ({
@@ -133,20 +132,7 @@ vi.mock("@/hooks/use-resource", () => ({
   },
 }));
 
-describe("New audit remediation web panels (LCNRV D35, Commercial Docs, Treasury Docs)", () => {
-  it("renders Standard 8 NRV drawer rows and allowance draft CTA", () => {
-    render(
-      <InventoryNrvDrawer
-        open
-        onOpenChange={vi.fn()}
-        accounts={[{ value: "acc-1", label: "۱۱۰۹ — ذخیره" }]}
-      />,
-    );
-    expect(screen.getByText(/ارزیابی کاهش ارزش موجودی/)).toBeInTheDocument();
-    expect(screen.getByText("کالای نمونه")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /تهیه پیش‌نویس ذخیره/ })).toBeInTheDocument();
-  });
-
+describe("New audit remediation web panels (Commercial Docs, Treasury Docs)", () => {
   it("renders multi-line commercial documents panel with return and quarantine/credit tabs", () => {
     render(<CommercialDocumentsPanel direction="sale" />);
     expect(screen.getByText("CD-1405-001")).toBeInTheDocument();

@@ -151,6 +151,8 @@ export function CommercialAdjustmentEditors({ view, children }: { children?: Rea
                       <TableCell className="w-24">
                         <Input
                           type="number"
+                          aria-label={`تعداد برگشت ${l.description}`}
+                          placeholder="تعداد"
                           min={0}
                           max={l.remaining_returnable_qty}
                           value={retQuantities[l.id] ?? ""}
@@ -159,6 +161,7 @@ export function CommercialAdjustmentEditors({ view, children }: { children?: Rea
                       </TableCell>
                       <TableCell className="w-36">
                         <Select
+                          aria-label={`وضعیت کالای برگشتی ${l.description}`}
                           value={retConditions[l.id] ?? "healthy"}
                           onValueChange={(v) => setRetConditions((prev) => ({ ...prev, [l.id]: v as "healthy" | "defective" }))}
                           options={[

@@ -195,4 +195,60 @@ describe("NotificationsMenu", () => {
 
     expect(screen.getByText("خطا در دریافت اعلان‌ها")).toBeInTheDocument();
   });
+
+  it("renders AI allocation suggestions and confirms an allocation", async () => {
+    resourceMock.mockImplementation((path: string) => {
+      if (path.includes("allocations/suggestions")) {
+        return {
+          data: {
+            items: [
+              {
+                id: "sug:b-1:inv-1",
+                direction: "received",
+                bank_id: "b-1",
+                bank_reference: "BNK-101",
+                bank_date: "2026-11-10",
+                bank_remaining: "5000000",
+                invoice_id: "inv-1",
+                invoice_reference: "INV-202",
+                invoice_date: "2026-11-08",
+                invoice_remaining: "5000000",
+                party_id: "مشتری نمونه",
+                suggested_amount: "5000000",
+                confidence: 95,
+                reason: "تطابق کامل مبلغ و طرف‌حساب",
+              },
+            ],
+          },
+          loading: false,
+          error: undefined,
+          refresh: refreshMock,
+        };
+      }
+      return {
+        data: { items: [] },
+        loading: false,
+        error: undefined,
+        refresh: refreshMock,
+      };
+    });
+
+    render(<NotificationsMenu />);
+    fireEvent.click(screen.getByRole("button", { name: /اعلان‌ها/ }));
+
+    expect(screen.getByText("پیشنهاد هوشمند تخصیص دریافت و پرداخت")).toBeInTheDocument();
+    expect(screen.getByText("تطابق کامل مبلغ و طرف‌حساب")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "تأیید و ثبت تخصیص" }));
+
+    await waitFor(() => {
+      expect(api).toHaveBeenCalledWith(
+        "/companies/test-co/allocations",
+        expect.objectContaining({
+          method: "POST",
+          body: { bank_id: "b-1", invoice_id: "inv-1", amount: "5000000" },
+        }),
+      );
+    });
+  });
 });

@@ -1,14 +1,13 @@
 "use client";
 
-import { TrashIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
+import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
-import { listItems } from "@/lib/api";
 import { ToolInputRow } from "@/hooks/use-treasury-documents";
 import type { useTreasuryDocuments } from "@/hooks/use-treasury-documents";
 
@@ -21,7 +20,6 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
     "setCreateOpen" |
     "createClientError" |
     "setPartyQuickCreateOpen" |
-    "setViewingParty" |
     "direction" |
     "setDirection" |
     "docDate" |
@@ -47,7 +45,6 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
     setCreateOpen,
     createClientError,
     setPartyQuickCreateOpen,
-    setViewingParty,
     direction,
     setDirection,
     docDate,
@@ -68,7 +65,7 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
     <Drawer
         open={createOpen}
         onOpenChange={(open) => { if (!open && !cmd.busy) setCreateOpen(false); }}
-        title="ثبت پیش‌نویس سند دریافت/پرداخت خزانه"
+        title="ثبت دریافت و پرداخت"
         className="sm:max-w-3xl"
       >
         <Form onSubmit={(e) => { e.preventDefault(); submitCreate(); }}>
@@ -84,68 +81,45 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
             <Field id="tr-date" label="تاریخ" required>
               <PersianDatePicker id="tr-date" value={docDate} onChange={setDocDate} />
             </Field>
-            <div className="space-y-1.5">
-              <Field id="tr-party" label="طرف حساب" required>
-                <Select id="tr-party" searchable value={partyId} onValueChange={setPartyId} options={cpOptions} />
-              </Field>
-              <div className="flex flex-wrap gap-2">
-                {partyId && (
-                  <Button
-                    variant="ghost"
-                    className="min-h-8 px-2 text-xs"
-                    onClick={() => {
-                      const found = listItems(counterparties.data).find((c) => c.id === partyId);
-                      if (found) setViewingParty(found);
-                    }}
-                  >
-                    مشاهده پرونده طرف‌حساب
-                  </Button>
-                )}
-                {canCreateParty && (
-                  <Button
-                    variant="ghost"
-                    className="min-h-8 px-2 text-xs"
-                    onClick={() => setPartyQuickCreateOpen(true)}
-                  >
-                    تعریف طرف‌حساب جدید
-                  </Button>
-                )}
-              </div>
-            </div>
+            <Field id="tr-party" label="طرف حساب" required>
+              <Select id="tr-party" searchable value={partyId} onValueChange={setPartyId} options={cpOptions} />
+            </Field>
             <Field id="tr-desc" label="شرح">
-              <Input id="tr-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
+              <Input
+                id="tr-desc"
+                placeholder="توضیحات سند (اختیاری)"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
             </Field>
           </div>
-          <div className="space-y-3 rounded-xl border border-border p-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">ابزارهای تسویه</span>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() =>
-                  setTools((prev) => [
-                    ...prev,
-                    {
-                      key: Date.now(),
-                      tool_kind: "cash",
-                      treasury_account_id: "",
-                      bank_movement_id: "",
-                      cheque_id: "",
-                      due_date: "",
-                      amount: "",
-                      reference: "",
-                    },
-                  ])
-                }
-              >
-                افزودن ابزار
-              </Button>
-            </div>
-            {tools.map((tool, idx) => (
-              <div key={tool.key} className="space-y-2 rounded-lg border border-border/70 p-2.5">
-                <div className="grid gap-2 sm:grid-cols-4">
+          <EditableRowList
+            title="اقلام دریافت و پرداخت"
+            items={tools}
+            getKey={(tool) => tool.key}
+            className="rounded-xl border border-border p-3"
+            onAdd={() =>
+              setTools((prev) => [
+                ...prev,
+                {
+                  key: Date.now(),
+                  tool_kind: "cash",
+                  treasury_account_id: "",
+                  bank_movement_id: "",
+                  cheque_id: "",
+                  due_date: "",
+                  amount: "",
+                  reference: "",
+                },
+              ])
+            }
+            canRemove={tools.length > 1}
+            onRemove={(tool) => setTools((prev) => prev.filter((r) => r.key !== tool.key))}
+            renderRow={(tool, idx) => (
+              <div className="space-y-2">
+                <div className="grid items-end gap-2 sm:grid-cols-4">
                   <Select
-                    label={`نوع ابزار ${idx + 1}`}
+                    label={`روش دریافت / پرداخت ${idx + 1}`}
                     value={tool.tool_kind}
                     onValueChange={(v) =>
                       setTools((prev) =>
@@ -167,44 +141,39 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
                   <Select
                     label={tool.tool_kind === "card" ? `کارت‌خوان یا حساب خزانه ${idx + 1}` : `حساب خزانه ${idx + 1}`}
                     searchable
+                    placeholder="انتخاب حساب خزانه"
                     value={tool.treasury_account_id}
                     onValueChange={(v) =>
                       setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, treasury_account_id: v } : r))
                     }
                     options={taOptions(tool.tool_kind)}
                   />
-                  <AmountInput
-                    aria-label={`مبلغ ابزار ${idx + 1}`}
-                    value={tool.amount}
-                    onValueChange={(v) =>
-                      setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, amount: v } : r))
-                    }
-                  />
-                  <div className="flex items-center gap-1">
+                  <Field id={`tool-amount-${tool.key}`} label={`مبلغ ردیف ${idx + 1} (ریال)`} required>
+                    <AmountInput
+                      id={`tool-amount-${tool.key}`}
+                      placeholder="مبلغ به ریال"
+                      value={tool.amount}
+                      onValueChange={(v) =>
+                        setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, amount: v } : r))
+                      }
+                    />
+                  </Field>
+                  <Field id={`tool-ref-${tool.key}`} label="شماره پیگیری / مدرک">
                     <Input
-                      aria-label={`شماره پیگیری ${idx + 1}`}
+                      id={`tool-ref-${tool.key}`}
                       placeholder="شماره پیگیری / مدرک"
                       value={tool.reference}
                       onChange={(e) =>
                         setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, reference: e.target.value } : r))
                       }
                     />
-                    {tools.length > 1 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        aria-label="حذف ابزار"
-                        onClick={() => setTools((prev) => prev.filter((r) => r.key !== tool.key))}
-                      >
-                        <TrashIcon size={16} />
-                      </Button>
-                    )}
-                  </div>
+                  </Field>
                 </div>
                 {(tool.tool_kind === "bank_transfer" || tool.tool_kind === "card") && (
                   <Select
                     label={`گردش بانکی ردیف ${idx + 1}`}
                     searchable
+                    placeholder="انتخاب گردش بانکی"
                     value={tool.bank_movement_id}
                     onValueChange={(v) =>
                       setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, bank_movement_id: v } : r))
@@ -217,24 +186,27 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
                     <Select
                       label={`چک صیادی ردیف ${idx + 1}`}
                       searchable
+                      placeholder="انتخاب چک"
                       value={tool.cheque_id}
                       onValueChange={(v) =>
                         setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, cheque_id: v } : r))
                       }
                       options={chequeOptions}
                     />
-                    <PersianDatePicker
-                      id={`tool-due-${tool.key}`}
-                      value={tool.due_date}
-                      onChange={(d) =>
-                        setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, due_date: d } : r))
-                      }
-                    />
+                    <Field id={`tool-due-${tool.key}`} label="تاریخ سررسید">
+                      <PersianDatePicker
+                        id={`tool-due-${tool.key}`}
+                        value={tool.due_date}
+                        onChange={(d) =>
+                          setTools((prev) => prev.map((r) => r.key === tool.key ? { ...r, due_date: d } : r))
+                        }
+                      />
+                    </Field>
                   </div>
                 )}
               </div>
-            ))}
-          </div>
+            )}
+          />
           <FormMessage error>{createClientError || cmd.error?.message}</FormMessage>
           <Button type="submit" busy={cmd.busy} disabled={!partyId || !workspace.periodId}>
             ثبت پیش‌نویس سند خزانه

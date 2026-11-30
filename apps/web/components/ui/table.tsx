@@ -17,8 +17,19 @@ import {
 import { cn } from "@/lib/utils";
 import { EmptyState } from "./content-states";
 import { TableToolbar } from "./table-toolbar";
-import { TableImportDialog, type ParsedTableImport } from "./table-import-dialog";
-export { type ParsedTableImport } from "./table-import-dialog";
+import {
+  TableImportDialog,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+  type TableImportFieldDef,
+  type TableImportTarget,
+} from "./table-import-dialog";
+export {
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+  type TableImportFieldDef,
+  type TableImportTarget,
+} from "./table-import-dialog";
 import { TableFilterPopover, type TableFilterPopoverProps } from "./table-filter-popover";
 import { columnFilterOptions, matchesColumnFilter, type ColumnFilterConfig } from "./table-column-filter";
 import {
@@ -72,6 +83,8 @@ export interface TableProps extends ComponentProps<"table"> {
   onImport?: (data: ParsedTableImport) => void | Promise<void>;
   onOpenImport?: () => void;
   importPersistsSource?: boolean;
+  importTarget?: TableImportTarget;
+  importFields?: TableImportFieldDef[];
 }
 
 export function Table({
@@ -85,6 +98,8 @@ export function Table({
   onImport,
   onOpenImport,
   importPersistsSource = false,
+  importTarget,
+  importFields,
   children,
   ...props
 }: TableProps) {
@@ -445,6 +460,8 @@ export function Table({
             onImport={onImport}
             archiveOriginal={!importPersistsSource}
             title={`ورود اطلاعات به ${title || "جدول"}`}
+            importTarget={importTarget}
+            importFields={importFields}
           />
         )}
       </div>
@@ -801,6 +818,8 @@ export function DataTable<T extends object>({
   toolbar = true,
   toolbarVariant = "primary",
   onImport,
+  importTarget,
+  importFields,
   emptyTitle = "هنوز داده‌ای ثبت نشده",
   emptyAction,
   className,
@@ -811,6 +830,8 @@ export function DataTable<T extends object>({
   toolbar?: boolean;
   toolbarVariant?: "primary" | "secondary" | "soft" | "crimson";
   onImport?: (parsed: ParsedTableImport) => void | Promise<void>;
+  importTarget?: TableImportTarget;
+  importFields?: TableImportFieldDef[];
   emptyTitle?: string;
   emptyAction?: ReactNode;
   className?: string;
@@ -821,6 +842,8 @@ export function DataTable<T extends object>({
       toolbar={toolbar}
       toolbarVariant={toolbarVariant}
       onImport={onImport}
+      importTarget={importTarget}
+      importFields={importFields}
       className={className}
     >
       <TableHeader>

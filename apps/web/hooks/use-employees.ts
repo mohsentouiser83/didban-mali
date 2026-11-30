@@ -6,7 +6,7 @@ import { useCommand } from "./use-command";
 import { useResource } from "./use-resource";
 import { useWorkspace } from "./workspace";
 import { usePayrollAccess } from "./use-payroll-access";
-import type { ParsedTableImport } from "@/components/ui/table";
+import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table";
 import { toast } from "sonner";
 import { persian } from "@/lib/utils";
 
@@ -33,7 +33,7 @@ const defaultEmployeeInput: EmployeeInput = {
   is_retired: false,
 };
 
-export function useEmployees() {
+export function useEmployees(options?: { onSaved?: () => void }) {
   const workspace = useWorkspace();
   const access = usePayrollAccess(workspace);
   const command = useCommand();
@@ -135,6 +135,7 @@ export function useEmployees() {
       () => {
         resource.refresh();
         closeForm();
+        options?.onSaved?.();
       },
       editing ? "مشخصات کارمند به‌روز شد." : "کارمند جدید با موفقیت ثبت شد.",
     );
@@ -160,32 +161,18 @@ export function useEmployees() {
   const importFromExcel = async (parsed: ParsedTableImport) => {
     if (!access.canPrepare || !workspace.company || !parsed.rows.length) return;
 
-    const headerMap: Record<string, number> = {};
-    parsed.headers.forEach((h, i) => {
-      headerMap[h.trim().toLowerCase()] = i;
-    });
-
-    const getCol = (names: string[]) => {
-      for (const name of names) {
-        for (const [h, idx] of Object.entries(headerMap)) {
-          if (h.includes(name.toLowerCase())) return idx;
-        }
-      }
-      return -1;
-    };
-
-    const codeIdx = getCol(["کد پرسنلی", "کد کارمندی", "شماره پرسنلی", "کد", "code"]);
-    const fullNameIdx = getCol(["نام و نام خانوادگی", "نام کامل", "full_name"]);
-    const firstNameIdx = getCol(["نام", "first_name"]);
-    const lastNameIdx = getCol(["نام خانوادگی", "فامیلی", "شهرت", "last_name"]);
-    const nationalIdIdx = getCol(["کد ملی", "شناسه ملی", "شماره ملی", "national_id"]);
-    const jobIdx = getCol(["عنوان شغلی", "سمت", "شغل", "job_title"]);
-    const deptIdx = getCol(["واحد", "دپارتمان", "بخش", "department"]);
-    const phoneIdx = getCol(["تلفن", "موبایل", "شماره تماس", "phone"]);
-    const ibanIdx = getCol(["شبا", "شماره شبا", "iban"]);
-    const bankIdx = getCol(["بانک", "نام بانک", "bank_name"]);
-    const accIdx = getCol(["شماره حساب", "حساب", "account_number"]);
-    const childrenIdx = getCol(["تعداد فرزند", "اولاد", "فرزندان", "children"]);
+    const codeIdx = resolveImportedColumnIndex(parsed, "employee_code", ["کد پرسنلی", "کد کارمندی", "شماره پرسنلی", "کد", "code"]);
+    const fullNameIdx = resolveImportedColumnIndex(parsed, "full_name", ["نام و نام خانوادگی", "نام کامل", "full_name"]);
+    const firstNameIdx = resolveImportedColumnIndex(parsed, "first_name", ["نام", "first_name"]);
+    const lastNameIdx = resolveImportedColumnIndex(parsed, "last_name", ["نام خانوادگی", "فامیلی", "شهرت", "last_name"]);
+    const nationalIdIdx = resolveImportedColumnIndex(parsed, "national_id", ["کد ملی", "شناسه ملی", "شماره ملی", "national_id"]);
+    const jobIdx = resolveImportedColumnIndex(parsed, "job_title", ["عنوان شغلی", "سمت", "شغل", "job_title"]);
+    const deptIdx = resolveImportedColumnIndex(parsed, "department", ["واحد", "دپارتمان", "بخش", "department"]);
+    const phoneIdx = resolveImportedColumnIndex(parsed, "phone", ["تلفن", "موبایل", "شماره تماس", "phone"]);
+    const ibanIdx = resolveImportedColumnIndex(parsed, "iban", ["شبا", "شماره شبا", "iban"]);
+    const bankIdx = resolveImportedColumnIndex(parsed, "bank_name", ["بانک", "نام بانک", "bank_name"]);
+    const accIdx = resolveImportedColumnIndex(parsed, "account_number", ["شماره حساب", "حساب", "account_number"]);
+    const childrenIdx = resolveImportedColumnIndex(parsed, "children_count", ["تعداد فرزند", "اولاد", "فرزندان", "children"]);
 
     let successCount = 0;
     let failCount = 0;

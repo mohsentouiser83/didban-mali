@@ -9,10 +9,14 @@ import {
   TableCell,
   TableRowHeader,
   DataTable,
+  resolveImportedColumnIndex,
 } from "./table";
 import { ColumnFilteredTable } from "./column-filtered-table";
 import * as tableExport from "./table-export";
-import { TableImportArchiveContext } from "@/hooks/table-import-archive";
+import {
+  TableImportArchiveContext,
+  TableImportColumnMapperContext,
+} from "@/hooks/table-import-archive";
 
 describe("Table with stickyFirstColumn", () => {
   it("renders a standard table without sticky classes by default", () => {
@@ -356,4 +360,59 @@ it("filters across pages before paginating and resets to the first page", () => 
   fireEvent.click(screen.getByRole("button", { name: "اعمال" }));
   expect(screen.getByText("سند 30")).toBeVisible();
   expect(screen.queryByRole("button", { name: "بعدی" })).not.toBeInTheDocument();
+});
+
+it("resolves AI column mappings in TableImportDialog and forwards columnMapping on import", async () => {
+  const mapColumns = vi.fn(async () => ({
+    target_type: "dimensions",
+    mapping: { name: "عنوان دلخواه", kind: "دسته" },
+    source: "ai" as const,
+    model_state: "completed",
+    fields: [
+      { key: "name", label: "نام بُعد", required: true },
+      { key: "kind", label: "نوع بُعد", required: false },
+    ],
+  }));
+  const ingest = vi.fn();
+
+  render(
+    <TableImportColumnMapperContext.Provider value={mapColumns}>
+      <Table onImport={ingest} importTarget="dimensions" title="ابعاد" />
+    </TableImportColumnMapperContext.Provider>,
+  );
+
+  fireEvent.click(screen.getByLabelText("ورود اطلاعات از اکسل"));
+  const file = new File(["\uFEFFعنوان دلخواه,دسته\nپروژه آلفا,پروژه"], "dims.csv", { type: "text/csv" });
+  const chooser = screen.getByRole("dialog").querySelector("input[type=file]")!;
+  fireEvent.change(chooser, { target: { files: [file] } });
+
+  await screen.findByText("تشخیص هوش مصنوعی");
+  expect(mapColumns).toHaveBeenCalledWith(
+    expect.objectContaining({
+      target_type: "dimensions",
+      headers: ["عنوان دلخواه", "دسته"],
+    }),
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "تأیید و ورود به جدول" }));
+  await waitFor(() =>
+    expect(ingest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        columnMapping: { name: "عنوان دلخواه", kind: "دسته" },
+      }),
+    ),
+  );
+
+  expect(
+    resolveImportedColumnIndex(
+      {
+        headers: ["ستون الف", "ستون ب"],
+        rows: [],
+        totalRows: 0,
+        columnMapping: { name: "ستون ب" },
+      },
+      "name",
+      ["نام"],
+    ),
+  ).toBe(1);
 });

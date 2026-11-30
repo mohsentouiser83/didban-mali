@@ -13,7 +13,7 @@ class OperationDraft(Entity, Tenant, Base):
         UniqueConstraint("company_id", "kind", "source_reference"),
         UniqueConstraint("company_id", "draft_id"),
     )
-    draft_id: Mapped[str] = mapped_column(ForeignKey("accounting_drafts.id"))
+    draft_id: Mapped[str | None] = mapped_column(ForeignKey("accounting_drafts.id"), nullable=True, default=None)
     kind: Mapped[str] = mapped_column(String(40))
     source_reference: Mapped[str] = mapped_column(String(120))
     payload: Mapped[dict] = mapped_column(JSON)
