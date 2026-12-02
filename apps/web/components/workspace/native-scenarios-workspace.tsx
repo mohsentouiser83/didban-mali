@@ -11,7 +11,6 @@ import {
   ErrorState,
   LoadingState,
   EmptyState,
-  StatusMessage,
 } from "@/components/ui/content-states";
 import { useNativeCashScenarios } from "@/hooks/use-native-cash-scenarios";
 import { displayDate } from "@/lib/utils";
@@ -117,11 +116,6 @@ function ScenarioBasis({ c }: { c: Controller }) {
           <ButtonLink href={c.sourceHref} download variant="ghost">
             گزارش مبنا
           </ButtonLink>
-        )}
-        {c.baseline?.source_status === "limited" && (
-          <StatusMessage tone="warning">
-            زمان یا پوشش پیش‌بینی مبنا کامل نیست؛ سناریو نیز محدود است.
-          </StatusMessage>
         )}
         {c.frozen.loading && <LoadingState />}
         {c.frozen.error && (

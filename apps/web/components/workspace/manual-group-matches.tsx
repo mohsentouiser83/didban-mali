@@ -72,21 +72,6 @@ export function GroupPreviewReview({ view, ledgerLabel = "جمع دفتر (ری�
           </div>
         </div>
       )}
-      {item.snapshot.reason_codes.includes("date_mismatch") && (
-        <StatusMessage>تاریخ ثبت‌های انتخابی یکسان نیست.</StatusMessage>
-      )}
-      {item.snapshot.reason_codes.includes("shared_reference_missing") && (
-        <StatusMessage>مرجع مشترک وجود ندارد؛ ارتباط باید با شواهد بررسی شود.</StatusMessage>
-      )}
-      {item.snapshot.reason_codes.includes("party_missing") && (
-        <StatusMessage>طرف حساب برخی ردیف‌ها نامشخص است؛ هویت حدس زده نشده است.</StatusMessage>
-      )}
-      {!item.snapshot.can_accept && (
-        <StatusMessage>جمع دو طرف برابر نیست؛ اختلاف، کارمزد فرض نمی‌شود.</StatusMessage>
-      )}
-      {!item.current && (
-        <StatusMessage>نسخهٔ داده یا تطبیق تغییر کرده؛ فقط برگشت تصمیم قبلی مجاز است.</StatusMessage>
-      )}
       <Button variant="secondary" onClick={() => setEvidenceOpen(!evidenceOpen)}>
         {evidenceOpen ? "بستن شواهد" : "مشاهده اصل شواهد"}
       </Button>

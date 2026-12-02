@@ -69,9 +69,9 @@ assert all(x["id"] != cp["id"] for x in uncategorized)
 parties_path = base + "/commercial/counterparties"
 natural = {"name": "شخص حقیقی", "entity_kind": "natural_person", "roles": ["customer"]}
 assert command(owner, "POST", parties_path, {**natural, "national_id": "12345678901"}).status_code == 422
-person = command(owner, "POST", parties_path, {**natural, "national_id": "۰۰۱۲۳۴۵۶۷۸"})
+person = command(owner, "POST", parties_path, {**natural, "national_id": "۰۰۱۲۳۴۵۶۷۹"})
 assert person.status_code == 201, person.text
-assert person.json()["national_id"] == "0012345678"
+assert person.json()["national_id"] == "0012345679"
 assert person.json()["economic_code"] is None
 legal = {**natural, "name": "شخص حقوقی", "entity_kind": "legal_entity"}
 assert command(owner, "POST", parties_path, {**legal, "national_id": "0012345678"}).status_code == 422
@@ -187,7 +187,7 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
         "name": "مشتری نمونه",
         "entity_kind": "natural_person",
         "roles": ["customer", "supplier"],
-        "national_id": "0012345678",
+        "national_id": "0012345679",
     })
 
     # Link single detail account to two subsidiaries
@@ -217,10 +217,8 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
         "level": "detail",
         "parent_account_id": sub_bank["id"],
         "custodian_name": "حسین کریمی",
-        "petty_cash_limit_irr": "50000000",
     })
     assert ta_petty["custodian_name"] == "حسین کریمی"
-    assert ta_petty["petty_cash_limit_irr"] == "50000000"
 
     # Deactivating treasury account preserves historical entity
     ta_petty_deactivated = update_treasury_account(db, company, owner, ta_petty["id"], {"active": False}, ta_petty["version"])

@@ -78,6 +78,7 @@ class Company(Entity, Versioned, Base):
     name: Mapped[str] = mapped_column(String(120))
     timezone: Mapped[str] = mapped_column(String(50), default="Asia/Tehran")
     business_mode: Mapped[str] = mapped_column(String(20), default="trading", server_default="trading")
+    allow_negative_inventory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class Membership(Entity, Versioned, Base):

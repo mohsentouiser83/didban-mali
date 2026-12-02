@@ -142,12 +142,6 @@ export function ScenarioResults({
               : "در افق سناریو رخ نمی‌دهد"}
         </p>
       </Panel>
-      {limited && (
-        <StatusMessage tone="warning">
-          مانده و کمترین ماندهٔ کامل سناریو نامشخص است؛ ارقام و نمودارها فقط
-          جریان‌های تاریخ‌دار معلوم را پوشش می‌دهند.
-        </StatusMessage>
-      )}
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel title={baselineTitle}>
           <CashChart
@@ -170,9 +164,6 @@ export function ScenarioResults({
       </div>
       {scenario.excluded_events.length > 0 && (
         <Panel title="رویدادهای خارج از افق">
-          <StatusMessage>
-            این رویدادها در مانده افق سناریو محاسبه نشده‌اند.
-          </StatusMessage>
           <Table aria-label="رویدادهای خارج از افق سناریو">
             <TableHeader>
               <TableRow>

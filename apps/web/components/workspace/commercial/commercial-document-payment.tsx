@@ -11,10 +11,13 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
   const {
     isSale,
     accounts,
+    issueDate,
     dueDate,
     setDueDate,
     settlementType,
     setSettlementType,
+    cashMethod,
+    setCashMethod,
     cashAmount,
     setCashAmount,
     chequeAmount,
@@ -25,6 +28,14 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
     setChequeNumber,
     chequeDueDate,
     setChequeDueDate,
+    chequeSayadId,
+    setChequeSayadId,
+    chequeBankName,
+    setChequeBankName,
+    chequeBranchName,
+    setChequeBranchName,
+    chequeIssuerName,
+    setChequeIssuerName,
     setAccountOverrides,
     parsedCashAmount,
     parsedChequeAmount,
@@ -33,6 +44,35 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
     selectedAccountId,
     clearClientError,
   } = view;
+
+  const visibleAccountFields = (
+    [
+      {
+        slot: "expense_account_id",
+        id: "cd-expense-account",
+        label: "حساب هزینه خدمات",
+        saleVisible: false,
+      },
+      {
+        slot: "counterparty_account_id",
+        id: "cd-counterparty-account",
+        label: "حساب پرداختنی تجاری (طرف حساب)",
+        saleVisible: false,
+      },
+      {
+        slot: "cash_account_id",
+        id: "cd-cash-account",
+        label: "حساب وجه نقد / بانک",
+        saleVisible: true,
+      },
+      {
+        slot: "cheque_account_id",
+        id: "cd-cheque-account",
+        label: isSale ? "حساب اسناد دریافتنی (چک)" : "حساب اسناد پرداختنی (چک)",
+        saleVisible: true,
+      },
+    ] as const
+  ).filter((item) => (!isSale || item.saleVisible) && accountConfig[item.slot].required);
   return (
     <>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -72,6 +112,94 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
           />
         </Field>
       </div>
+
+      {settlementType === "cash" && (
+        <div className="space-y-3 rounded-xl border border-border p-3">
+          <Field id="cd-cash-method" name="cash_method" label="روش تسویه نقدی" required>
+            <Select
+              id="cd-cash-method"
+              value={cashMethod}
+              onValueChange={(v) => {
+                const next = v as "cash_bank" | "cheque";
+                setCashMethod(next);
+                if (next === "cheque" && !chequeDueDate && issueDate) {
+                  setChequeDueDate(issueDate);
+                }
+                clearClientError("cash_account_id", "cheque_account_id", "cheque_number", "cheque_due_date");
+              }}
+              options={[
+                { value: "cash_bank", label: "حواله بانکی / صندوق (وجه نقد و بانک)" },
+                { value: "cheque", label: "چک روز" },
+              ]}
+            />
+          </Field>
+          {cashMethod === "cheque" && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field id="cd-cheque-number" name="cheque_number" label="شماره چک" required>
+                <Input
+                  id="cd-cheque-number"
+                  dir="ltr"
+                  maxLength={100}
+                  value={chequeNumber}
+                  onChange={(e) => {
+                    setChequeNumber(e.target.value);
+                    clearClientError("cheque_number");
+                  }}
+                />
+              </Field>
+              <Field id="cd-cheque-due-date" name="cheque_due_date" label="سررسید چک" required>
+                <PersianDatePicker
+                  id="cd-cheque-due-date"
+                  label="سررسید چک"
+                  value={chequeDueDate}
+                  onChange={(v) => {
+                    setChequeDueDate(v);
+                    clearClientError("cheque_due_date");
+                  }}
+                />
+              </Field>
+              <Field id="cd-cheque-sayad" name="cheque_sayad_id" label="شناسه صیادی (۱۶ رقم)">
+                <Input
+                  id="cd-cheque-sayad"
+                  dir="ltr"
+                  inputMode="numeric"
+                  maxLength={16}
+                  placeholder="شناسه ۱۶ رقمی صیادی"
+                  value={chequeSayadId}
+                  onChange={(e) => setChequeSayadId(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-bank" name="cheque_bank_name" label="نام بانک">
+                <Input
+                  id="cd-cheque-bank"
+                  maxLength={120}
+                  placeholder="نام بانک"
+                  value={chequeBankName}
+                  onChange={(e) => setChequeBankName(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-branch" name="cheque_branch_name" label="نام شعبه">
+                <Input
+                  id="cd-cheque-branch"
+                  maxLength={120}
+                  placeholder="نام شعبه"
+                  value={chequeBranchName}
+                  onChange={(e) => setChequeBranchName(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-issuer" name="cheque_issuer_name" label="صاحب / صادرکننده چک">
+                <Input
+                  id="cd-cheque-issuer"
+                  maxLength={150}
+                  placeholder="نام صاحب چک"
+                  value={chequeIssuerName}
+                  onChange={(e) => setChequeIssuerName(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+      )}
 
       {settlementType === "mixed" && (
         <div className="space-y-3 rounded-xl border border-border p-3">
@@ -151,6 +279,44 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
                   }}
                 />
               </Field>
+              <Field id="cd-cheque-sayad" name="cheque_sayad_id" label="شناسه صیادی (۱۶ رقم)">
+                <Input
+                  id="cd-cheque-sayad"
+                  dir="ltr"
+                  inputMode="numeric"
+                  maxLength={16}
+                  placeholder="شناسه ۱۶ رقمی صیادی"
+                  value={chequeSayadId}
+                  onChange={(e) => setChequeSayadId(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-bank" name="cheque_bank_name" label="نام بانک">
+                <Input
+                  id="cd-cheque-bank"
+                  maxLength={120}
+                  placeholder="نام بانک"
+                  value={chequeBankName}
+                  onChange={(e) => setChequeBankName(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-branch" name="cheque_branch_name" label="نام شعبه">
+                <Input
+                  id="cd-cheque-branch"
+                  maxLength={120}
+                  placeholder="نام شعبه"
+                  value={chequeBranchName}
+                  onChange={(e) => setChequeBranchName(e.target.value)}
+                />
+              </Field>
+              <Field id="cd-cheque-issuer" name="cheque_issuer_name" label="صاحب / صادرکننده چک">
+                <Input
+                  id="cd-cheque-issuer"
+                  maxLength={150}
+                  placeholder="نام صاحب چک"
+                  value={chequeIssuerName}
+                  onChange={(e) => setChequeIssuerName(e.target.value)}
+                />
+              </Field>
             </div>
           )}
         </div>
@@ -158,36 +324,13 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
 
       {accounts.error && <ErrorState message={accounts.error.message} />}
 
-      {!isSale && (
+      {visibleAccountFields.length > 0 && (
         <div className="space-y-3 rounded-xl border border-border bg-canvas/50 p-3">
-          <span className="block text-sm font-medium">حساب‌های معین و تسویه سند</span>
+          <span className="block text-sm font-medium">
+            {isSale ? "حساب تسویه سند" : "حساب‌های معین و تسویه سند"}
+          </span>
           <div className="grid gap-3 sm:grid-cols-2">
-            {(
-              [
-                {
-                  slot: "expense_account_id",
-                  id: "cd-expense-account",
-                  label: "حساب هزینه خدمات",
-                },
-                {
-                  slot: "counterparty_account_id",
-                  id: "cd-counterparty-account",
-                  label: "حساب پرداختنی تجاری (طرف حساب)",
-                },
-                {
-                  slot: "cash_account_id",
-                  id: "cd-cash-account",
-                  label: "حساب وجه نقد / بانک",
-                },
-                {
-                  slot: "cheque_account_id",
-                  id: "cd-cheque-account",
-                  label: "حساب اسناد پرداختنی (چک)",
-                },
-              ] as const
-            )
-              .filter((item) => accountConfig[item.slot].required)
-              .map((item) => {
+            {visibleAccountFields.map((item) => {
                 const cfg = accountConfig[item.slot];
                 const options = cfg.allowedAccounts.map((a) => ({
                   value: a.id,

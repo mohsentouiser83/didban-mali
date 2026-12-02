@@ -1261,6 +1261,34 @@ def create_payroll_operation_draft(
         "net_pay": d(run.total_net),
     }
 
+    slips = list(
+        db.scalars(
+            select(PayrollSlip).where(PayrollSlip.company_id == company, PayrollSlip.payroll_run_id == run.id)
+        )
+    )
+    emp_ids = [s.employee_id for s in slips]
+    emp_map = (
+        {
+            e.id: e
+            for e in db.scalars(select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids)))
+        }
+        if emp_ids
+        else {}
+    )
+    employee_payables = [
+        {
+            "party_id": (emp_map[s.employee_id].counterparty_id or emp_map[s.employee_id].employee_code)
+            if s.employee_id in emp_map
+            else s.employee_id,
+            "name": f"{emp_map[s.employee_id].first_name} {emp_map[s.employee_id].last_name}"
+            if s.employee_id in emp_map
+            else s.employee_id,
+            "amount": s.net_pay,
+        }
+        for s in slips
+        if d(s.net_pay) > 0
+    ]
+
     op_data = {
         "kind": "payroll",
         "source_reference": f"payroll-run-{run.id}-v{run.version}",
@@ -1273,6 +1301,7 @@ def create_payroll_operation_draft(
         "unit": "IRR",
         "amounts": amounts,
         "accounts": accounts,
+        "employee_payables": employee_payables,
     }
 
     res = create_operation(db, company, user, op_data)
@@ -1354,6 +1383,28 @@ def create_payroll_payment_draft(
     require(bool(slips), "no_unpaid_slips", "فیش پرداخت‌نشدهٔ معتبری برای پرداخت یافت نشد.", 409)
     total_pay = sum((d(s.net_pay) for s in slips), Decimal("0"))
     require(total_pay > 0, "zero_payroll_payment", "جمع قابل پرداخت صفر است.", 409)
+    emp_ids = [s.employee_id for s in slips]
+    emp_map = (
+        {
+            e.id: e
+            for e in db.scalars(select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids)))
+        }
+        if emp_ids
+        else {}
+    )
+    employee_payables = [
+        {
+            "party_id": (emp_map[s.employee_id].counterparty_id or emp_map[s.employee_id].employee_code)
+            if s.employee_id in emp_map
+            else s.employee_id,
+            "name": f"{emp_map[s.employee_id].first_name} {emp_map[s.employee_id].last_name}"
+            if s.employee_id in emp_map
+            else s.employee_id,
+            "amount": s.net_pay,
+        }
+        for s in slips
+        if d(s.net_pay) > 0
+    ]
 
     op_data = {
         "kind": "payroll_payment",
@@ -1370,6 +1421,7 @@ def create_payroll_payment_draft(
             "payroll_payable": data["payroll_payable_account_id"],
             "bank_a": data["bank_account_id"],
         },
+        "employee_payables": employee_payables,
     }
     res = create_operation(db, company, user, op_data)
     audit(db, company, user.id, "payroll_run.payment_draft_created", run.id, {"operation_id": res["operation_id"]})

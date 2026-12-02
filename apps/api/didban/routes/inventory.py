@@ -257,3 +257,24 @@ def create_stocktaking(company_id: str, data: StocktakingInput, request: Request
         request, company_id, payload, "write",
         lambda db, user: stocktaking.create_stocktaking(db, company_id, user, payload),
     )
+
+
+@router.get(P + "/kardex")
+def get_kardex(
+    company_id: str,
+    request: Request,
+    warehouse_id: str | None = None,
+    item_id: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
+    with access(request, company_id) as (db, user, _member):
+        return service.kardex(
+            db,
+            company_id,
+            user,
+            warehouse_id=warehouse_id,
+            item_id=item_id,
+            start_date=start_date,
+            end_date=end_date,
+        )

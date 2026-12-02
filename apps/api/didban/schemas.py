@@ -28,6 +28,7 @@ class LoginInput(InputModel):
 class CompanyInput(InputModel):
     name: str = Field(min_length=1, max_length=120)
     business_mode: Literal["trading", "service"] = "trading"
+    allow_negative_inventory: bool = False
 
 
 class UserInput(InputModel):

@@ -56,10 +56,6 @@ function GroupSummary({ item }: { item: GroupMatch }) {
         <div><dt>جمع بانک (ریال)</dt><dd>{amount(item.bank_total)}</dd></div>
         <div><dt>جمع دفتر (ریال)</dt><dd>{amount(item.ledger_total)}</dd></div>
       </dl>
-      {item.dates.length > 1 && <StatusMessage>تاریخ ثبت‌های این گروه یکسان نیست.</StatusMessage>}
-      {item.reason_codes.includes("shared_reference_missing") && (
-        <StatusMessage>مرجع مشترک ندارند؛ برابری جمع روز، ارتباط تراکنش‌ها را ثابت نمی‌کند.</StatusMessage>
-      )}
       <EvidenceList evidence={item.evidence_refs} />
     </>
   );

@@ -9,6 +9,8 @@ export interface TreasuryAccountOption {
   kind: TreasuryAccountKind;
   name: string;
   active: boolean;
+  bank_name?: string | null;
+  account_number?: string | null;
 }
 
 export interface TreasuryAccountOptionsResponse {
@@ -24,12 +26,28 @@ export interface TreasuryAccountItem extends TreasuryAccountOption {
   branch_code: string | null;
   is_official?: boolean;
   custodian_name: string | null;
-  petty_cash_limit_irr: string | null;
   linked_bank_id: string | null;
   linked_bank_name: string | null;
   account_active: boolean | null;
   needs_completion: boolean;
   version: number;
+}
+
+export interface TreasuryChequebookItem {
+  id: string;
+  company_id: string;
+  treasury_account_id: string;
+  bank_account_name: string | null;
+  bank_name: string | null;
+  title: string;
+  series: string | null;
+  start_number: string;
+  end_number: string;
+  leaf_count: number;
+  active: boolean;
+  notes: string | null;
+  version: number;
+  created_at: string;
 }
 
 export const treasuryKindLabels: Record<TreasuryAccountKind, string> = {

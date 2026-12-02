@@ -2,7 +2,6 @@
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { StatusMessage } from "@/components/ui/content-states";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
@@ -63,11 +62,6 @@ export function TreasuryAllocationEditors({ view }: { view: Pick<ReturnType<type
       >
         {allocDoc && (
           <Form onSubmit={(e) => { e.preventDefault(); submitAllocate(); }}>
-            {!(allocDoc.has_payment_proof ?? allocDoc.state === "posted") && (
-              <StatusMessage tone="warning">
-                این سند خزانه پیش‌نویس بدون شاهد پرداخت است؛ ثبت تخصیص فقط پیش‌نویس تخصیص را نگه می‌دارد و تا ثبت شاهد بانکی/وصول چک یا تأیید سند، ماندهٔ فاکتور را تسویه‌شده نشان نمی‌دهد.
-              </StatusMessage>
-            )}
             <Field id="ta-tool" label="ابزار خزانه" required>
               <Select
                 id="ta-tool"

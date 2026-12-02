@@ -426,13 +426,27 @@ export function PayrollDashboardView() {
         footer={<Button className="w-full" onClick={v.handleCreateDraft} disabled={!v.canCreateDraft} busy={v.command.busy}>تهیه پیش‌نویس</Button>}
       >
         {v.accountsLoading ? <LoadingState /> : v.accountsError ? <ErrorState message={v.accountsError} /> : (
-          <div className="space-y-3">
-            {v.roles.map((role) => (
-              <Field key={role.key} id={`payroll-account-${role.key}`} label={role.label}>
-                <Select id={`payroll-account-${role.key}`} searchable value={v.draftAccounts[role.key] ?? ""}
-                  options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} />
-              </Field>
-            ))}
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-3 rounded-control border border-border/70 bg-canvas/40 p-3">
+                <h4 className="text-xs font-medium text-muted">اقلام بدهکار</h4>
+                {v.roles.filter((r) => r.side === "debit").map((role) => (
+                  <Field key={role.key} id={`payroll-account-${role.key}`} label={role.label}>
+                    <Select id={`payroll-account-${role.key}`} searchable value={v.draftAccounts[role.key] ?? ""}
+                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} />
+                  </Field>
+                ))}
+              </div>
+              <div className="space-y-3 rounded-control border border-border/70 bg-canvas/40 p-3">
+                <h4 className="text-xs font-medium text-muted">اقلام بستانکار</h4>
+                {v.roles.filter((r) => r.side === "credit").map((role) => (
+                  <Field key={role.key} id={`payroll-account-${role.key}`} label={role.label}>
+                    <Select id={`payroll-account-${role.key}`} searchable value={v.draftAccounts[role.key] ?? ""}
+                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} />
+                  </Field>
+                ))}
+              </div>
+            </div>
             {v.command.error && <p role="alert" className="text-sm text-danger">{v.command.error.message}</p>}
           </div>
         )}
@@ -816,9 +830,6 @@ export function PayrollDashboardView() {
             <LoadingState label="در حال آماده‌سازی دیسکت بیمه..." />
           ) : v.insuranceDiskData ? (
             <>
-              <div className="rounded-panel border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
-                گزارش کارکرد داخلی کارگاه <bdi>{v.insuranceDiskData.workshop_code}</bdi> — قالب نهایی سامانه تأمین اجتماعی و جدول نرخ دوره پیش از ارسال رسمی باید راستی‌آزمایی شود.
-              </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-panel bg-canvas p-3 text-xs">
                 <div><span className="text-muted">تعداد بیمه‌شدگان:</span> <span className="font-semibold text-foreground">{persian(v.insuranceDiskData.summary.total_insured_employees)} نفر</span></div>
                 <div><span className="text-muted">مجموع روزها:</span> <span className="font-semibold text-foreground">{persian(v.insuranceDiskData.summary.total_days_worked)} روز</span></div>
@@ -898,9 +909,6 @@ export function PayrollDashboardView() {
             <LoadingState label="در حال آماده‌سازی لیست مالیات..." />
           ) : v.taxDiskData ? (
             <>
-              <div className="rounded-panel border border-warning/30 bg-warning/10 p-3 text-xs text-foreground">
-                فایل پیش‌نویس داخلی مالیات حقوق (ماده ۸۶) — پیش از بارگذاری رسمی در درگاه مالیاتی، قالب نسخهٔ دوره و بخشنامه‌های سال جاری بررسی شوند.
-              </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 rounded-panel bg-canvas p-3 text-xs">
                 <div><span className="text-muted">تعداد پرسنل:</span> <span className="font-semibold text-foreground">{persian(v.taxDiskData.summary.total_employees)} نفر</span></div>
                 <div><span className="text-muted">مجموع ناخالص پرداختی:</span> <span className="font-semibold text-foreground">{amount(v.taxDiskData.summary.total_gross_pay, v.workspace.unit)}</span></div>

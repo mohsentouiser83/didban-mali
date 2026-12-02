@@ -276,6 +276,30 @@
       "AccountingModeInput": {
         "additionalProperties": false,
         "properties": {
+          "default_notes_payable_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Notes Payable Account Id"
+          },
+          "default_notes_receivable_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Notes Receivable Account Id"
+          },
           "mode": {
             "enum": [
               "analysis",
@@ -915,6 +939,7 @@
               "deposit",
               "endorse",
               "clear",
+              "bounce",
               "return",
               "cancel"
             ],
@@ -1004,6 +1029,30 @@
             "minLength": 1,
             "title": "Bank Name",
             "type": "string"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "chequebook_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chequebook Id"
           },
           "direction": {
             "enum": [
@@ -1609,6 +1658,42 @@
             ],
             "title": "Cheque Amount"
           },
+          "cheque_bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Bank Name"
+          },
+          "cheque_branch_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Branch Name"
+          },
+          "cheque_chequebook_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Chequebook Id"
+          },
           "cheque_due_date": {
             "anyOf": [
               {
@@ -1621,6 +1706,18 @@
             ],
             "title": "Cheque Due Date"
           },
+          "cheque_issuer_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Issuer Name"
+          },
           "cheque_number": {
             "anyOf": [
               {
@@ -1632,6 +1729,18 @@
               }
             ],
             "title": "Cheque Number"
+          },
+          "cheque_sayad_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Sayad Id"
           },
           "cost_account_id": {
             "anyOf": [
@@ -1944,6 +2053,18 @@
             ],
             "default": 0,
             "title": "Vat Rate Pct"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "required": [
@@ -2868,6 +2989,11 @@
       "CompanyInput": {
         "additionalProperties": false,
         "properties": {
+          "allow_negative_inventory": {
+            "default": false,
+            "title": "Allow Negative Inventory",
+            "type": "boolean"
+          },
           "business_mode": {
             "default": "trading",
             "enum": [
@@ -3298,6 +3424,42 @@
             ],
             "title": "Cheque Amount"
           },
+          "cheque_bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Bank Name"
+          },
+          "cheque_branch_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Branch Name"
+          },
+          "cheque_chequebook_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Chequebook Id"
+          },
           "cheque_due_date": {
             "anyOf": [
               {
@@ -3310,6 +3472,18 @@
             ],
             "title": "Cheque Due Date"
           },
+          "cheque_issuer_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Issuer Name"
+          },
           "cheque_number": {
             "anyOf": [
               {
@@ -3321,6 +3495,18 @@
               }
             ],
             "title": "Cheque Number"
+          },
+          "cheque_sayad_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Sayad Id"
           },
           "cost_account_id": {
             "anyOf": [
@@ -3351,6 +3537,11 @@
             "default": "",
             "title": "Credit Override Reason",
             "type": "string"
+          },
+          "direct_convert": {
+            "default": false,
+            "title": "Direct Convert",
+            "type": "boolean"
           },
           "discount_account_id": {
             "anyOf": [
@@ -3605,6 +3796,16 @@
               }
             ],
             "title": "National Id"
+          },
+          "personnel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonnelDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "phone": {
             "anyOf": [
@@ -3880,6 +4081,34 @@
           "export_id"
         ],
         "title": "DeliverDocumentInput",
+        "type": "object"
+      },
+      "DescriptionTemplateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "body": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "title": "DescriptionTemplateInput",
         "type": "object"
       },
       "DimensionInput": {
@@ -5425,6 +5654,11 @@
             ],
             "title": "Code"
           },
+          "is_vat_subject": {
+            "default": false,
+            "title": "Is Vat Subject",
+            "type": "boolean"
+          },
           "item_kind": {
             "default": "goods",
             "enum": [
@@ -5439,6 +5673,30 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "secondary_unit": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Unit"
+          },
+          "unit_conversion_factor": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Conversion Factor"
           }
         },
         "required": [
@@ -7677,6 +7935,212 @@
         "title": "PermissionInput",
         "type": "object"
       },
+      "PersonnelDetailsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account_number": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "birth_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Birth Date"
+          },
+          "children_count": {
+            "default": 0,
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Children Count",
+            "type": "integer"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "employee_code": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Employee Code"
+          },
+          "father_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Father Name"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "has_disability_charge": {
+            "default": false,
+            "title": "Has Disability Charge",
+            "type": "boolean"
+          },
+          "hire_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hire Date"
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "maxLength": 34,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          },
+          "identity_type": {
+            "default": "national_id",
+            "enum": [
+              "national_id",
+              "foreign_national_id"
+            ],
+            "title": "Identity Type",
+            "type": "string"
+          },
+          "insurance_number": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Insurance Number"
+          },
+          "is_foreign_national": {
+            "default": false,
+            "title": "Is Foreign National",
+            "type": "boolean"
+          },
+          "is_retired": {
+            "default": false,
+            "title": "Is Retired",
+            "type": "boolean"
+          },
+          "is_science_park_staff": {
+            "default": false,
+            "title": "Is Science Park Staff",
+            "type": "boolean"
+          },
+          "is_underdeveloped_region": {
+            "default": false,
+            "title": "Is Underdeveloped Region",
+            "type": "boolean"
+          },
+          "is_veteran_or_child": {
+            "default": false,
+            "title": "Is Veteran Or Child",
+            "type": "boolean"
+          },
+          "job_title": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Title"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "marital_status": {
+            "default": "single",
+            "enum": [
+              "single",
+              "married"
+            ],
+            "title": "Marital Status",
+            "type": "string"
+          }
+        },
+        "title": "PersonnelDetailsInput",
+        "type": "object"
+      },
       "PettyCashExpenseInput": {
         "additionalProperties": false,
         "properties": {
@@ -8280,6 +8744,31 @@
               }
             ],
             "title": "Unit Price"
+          },
+          "vat_rate_pct": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "default": 0,
+            "title": "Vat Rate Pct"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "required": [
@@ -9238,6 +9727,30 @@
             "title": "Reference",
             "type": "string"
           },
+          "shortage_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shortage Account Id"
+          },
+          "surplus_account_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Surplus Account Id"
+          },
           "warehouse_id": {
             "maxLength": 64,
             "minLength": 1,
@@ -9267,6 +9780,21 @@
             "minLength": 1,
             "title": "Item Id",
             "type": "string"
+          },
+          "unit_cost_irr": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost Irr"
           }
         },
         "required": [
@@ -10235,17 +10763,6 @@
             "title": "Needs Completion",
             "type": "boolean"
           },
-          "petty_cash_limit_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Petty Cash Limit Irr"
-          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -10463,21 +10980,6 @@
               }
             ],
             "title": "Parent Account Id"
-          },
-          "petty_cash_limit_irr": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Petty Cash Limit Irr"
           }
         },
         "required": [
@@ -10489,9 +10991,31 @@
       },
       "TreasuryAccountOption": {
         "properties": {
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
           "active": {
             "title": "Active",
             "type": "boolean"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
           },
           "id": {
             "title": "Id",
@@ -10707,6 +11231,191 @@
           "reversal_reason"
         ],
         "title": "TreasuryAllocationResponse",
+        "type": "object"
+      },
+      "TreasuryChequebookInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "end_number": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "End Number",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start_number": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Start Number",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "treasury_account_id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Treasury Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "treasury_account_id",
+          "title",
+          "start_number",
+          "end_number"
+        ],
+        "title": "TreasuryChequebookInput",
+        "type": "object"
+      },
+      "TreasuryChequebookList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TreasuryChequebookResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TreasuryChequebookList",
+        "type": "object"
+      },
+      "TreasuryChequebookResponse": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "bank_account_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Name"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "company_id": {
+            "title": "Company Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_number": {
+            "title": "End Number",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "leaf_count": {
+            "title": "Leaf Count",
+            "type": "integer"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start_number": {
+            "title": "Start Number",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "treasury_account_id": {
+            "title": "Treasury Account Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "company_id",
+          "treasury_account_id",
+          "title",
+          "start_number",
+          "end_number",
+          "leaf_count",
+          "active",
+          "version",
+          "created_at"
+        ],
+        "title": "TreasuryChequebookResponse",
         "type": "object"
       },
       "TreasuryDocumentInput": {
@@ -11017,6 +11726,30 @@
             ],
             "title": "Bank Movement Id"
           },
+          "bank_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
           "cheque_id": {
             "anyOf": [
               {
@@ -11029,6 +11762,30 @@
             ],
             "title": "Cheque Id"
           },
+          "cheque_number": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cheque Number"
+          },
+          "chequebook_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chequebook Id"
+          },
           "due_date": {
             "anyOf": [
               {
@@ -11040,6 +11797,30 @@
               }
             ],
             "title": "Due Date"
+          },
+          "issue_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Date"
+          },
+          "issuer_name": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer Name"
           },
           "point_of_sale_id": {
             "anyOf": [
@@ -11065,6 +11846,18 @@
               }
             ],
             "title": "Reference"
+          },
+          "sayad_id": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sayad Id"
           },
           "tool_kind": {
             "enum": [
@@ -11807,6 +12600,16 @@
             ],
             "title": "National Id"
           },
+          "personnel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonnelDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "phone": {
             "anyOf": [
               {
@@ -11882,6 +12685,50 @@
           }
         },
         "title": "UpdateCounterpartyInput",
+        "type": "object"
+      },
+      "UpdateDescriptionTemplateInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "body": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "UpdateDescriptionTemplateInput",
         "type": "object"
       },
       "UpdateEmployeeInput": {
@@ -12222,6 +13069,17 @@
             ],
             "title": "Code"
           },
+          "is_vat_subject": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Vat Subject"
+          },
           "item_kind": {
             "anyOf": [
               {
@@ -12249,6 +13107,30 @@
               }
             ],
             "title": "Name"
+          },
+          "secondary_unit": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Unit"
+          },
+          "unit_conversion_factor": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Conversion Factor"
           }
         },
         "title": "UpdateInventoryItemInput",
@@ -12481,24 +13363,90 @@
               }
             ],
             "title": "Name"
-          },
-          "petty_cash_limit_irr": {
+          }
+        },
+        "title": "UpdateTreasuryAccountInput",
+        "type": "object"
+      },
+      "UpdateTreasuryChequebookInput": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
             "anyOf": [
               {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "integer"
+                "type": "boolean"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Petty Cash Limit Irr"
+            "title": "Active"
+          },
+          "end_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Number"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "series": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series"
+          },
+          "start_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Number"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 150,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
           }
         },
-        "title": "UpdateTreasuryAccountInput",
+        "title": "UpdateTreasuryChequebookInput",
         "type": "object"
       },
       "UpdateWarehouseInput": {
@@ -12728,6 +13676,21 @@
             "title": "Reference",
             "type": "string"
           },
+          "voucher_type": {
+            "default": "other",
+            "enum": [
+              "purchase",
+              "production",
+              "consignment",
+              "consumption",
+              "waste",
+              "return",
+              "transfer",
+              "other"
+            ],
+            "title": "Voucher Type",
+            "type": "string"
+          },
           "warehouse_id": {
             "maxLength": 36,
             "minLength": 1,
@@ -12785,6 +13748,21 @@
             "title": "Reference",
             "type": "string"
           },
+          "voucher_type": {
+            "default": "other",
+            "enum": [
+              "purchase",
+              "production",
+              "consignment",
+              "consumption",
+              "waste",
+              "return",
+              "transfer",
+              "other"
+            ],
+            "title": "Voucher Type",
+            "type": "string"
+          },
           "warehouse_id": {
             "maxLength": 36,
             "minLength": 1,
@@ -12814,6 +13792,21 @@
             "minimum": 1.0,
             "title": "Quantity",
             "type": "integer"
+          },
+          "unit_cost_irr": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Cost Irr"
           }
         },
         "required": [
@@ -15278,6 +16271,109 @@
           }
         },
         "summary": "Link Item Warehouse"
+      }
+    },
+    "/api/v1/companies/{company_id}/accounting/inventory/kardex": {
+      "get": {
+        "operationId": "get_kardex_api_v1_companies__company_id__accounting_inventory_kardex_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "warehouse_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Warehouse Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Kardex"
       }
     },
     "/api/v1/companies/{company_id}/accounting/inventory/opening-drafts": {
@@ -22005,6 +23101,198 @@
           }
         },
         "summary": "Refund Credit Draft"
+      }
+    },
+    "/api/v1/companies/{company_id}/commercial/description-templates": {
+      "get": {
+        "operationId": "list_description_templates_api_v1_companies__company_id__commercial_description_templates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Description Templates"
+      },
+      "post": {
+        "operationId": "create_description_template_api_v1_companies__company_id__commercial_description_templates_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescriptionTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Description Template"
+      }
+    },
+    "/api/v1/companies/{company_id}/commercial/description-templates/{template_id}": {
+      "delete": {
+        "operationId": "delete_description_template_api_v1_companies__company_id__commercial_description_templates__template_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Description Template"
+      },
+      "patch": {
+        "operationId": "update_description_template_api_v1_companies__company_id__commercial_description_templates__template_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "template_id",
+            "required": true,
+            "schema": {
+              "title": "Template Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDescriptionTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Description Template"
       }
     },
     "/api/v1/companies/{company_id}/commercial/discount-templates": {
@@ -32932,6 +34220,176 @@
           }
         },
         "summary": "Reverse Allocation"
+      }
+    },
+    "/api/v1/companies/{company_id}/treasury/chequebooks": {
+      "get": {
+        "operationId": "list_chequebooks_api_v1_companies__company_id__treasury_chequebooks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "treasury_account_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Treasury Account Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Active Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreasuryChequebookList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Chequebooks"
+      },
+      "post": {
+        "operationId": "create_chequebook_api_v1_companies__company_id__treasury_chequebooks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TreasuryChequebookInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreasuryChequebookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Chequebook"
+      }
+    },
+    "/api/v1/companies/{company_id}/treasury/chequebooks/{chequebook_id}": {
+      "patch": {
+        "operationId": "update_chequebook_api_v1_companies__company_id__treasury_chequebooks__chequebook_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "chequebook_id",
+            "required": true,
+            "schema": {
+              "title": "Chequebook Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTreasuryChequebookInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreasuryChequebookResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chequebook"
       }
     },
     "/api/v1/companies/{company_id}/treasury/documents": {

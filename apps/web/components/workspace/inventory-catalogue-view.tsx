@@ -81,7 +81,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                 <TableRow>
                   <TableHead>نام {singular}</TableHead>
                   <TableHead>کد</TableHead>
-                  {isItem && <><TableHead>نوع</TableHead><TableHead>واحد پایه</TableHead></>}
+                  {isItem && <><TableHead>نوع</TableHead><TableHead>واحد پایه</TableHead><TableHead>واحد فرعی</TableHead></>}
                   <TableHead>وضعیت</TableHead>
                   <TableHead>عملیات</TableHead>
                 </TableRow>
@@ -95,6 +95,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                       <>
                         <TableCell>{"item_kind" in row && row.item_kind === "service" ? "خدمت" : "کالا"}</TableCell>
                         <TableCell>{"base_unit" in row && row.base_unit ? row.base_unit : "عدد"}</TableCell>
+                        <TableCell>{"secondary_unit" in row && row.secondary_unit ? row.secondary_unit : "—"}</TableCell>
                       </>
                     )}
                     <TableCell>
@@ -142,7 +143,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                   </TableRow>
                 )) : (
                   <TableEmptyCell
-                    colSpan={isItem ? 6 : 4}
+                    colSpan={isItem ? 7 : 4}
                     title={isItem ? "کالایی تعریف نشده" : "انباری تعریف نشده"}
                   />
                 )}
@@ -193,8 +194,50 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
               <Field id="inventory-base-unit" name="base_unit" label="واحد پایه" required>
                 <Select id="inventory-base-unit" options={view.unitOptions} value={view.value.base_unit}
                   disabled={view.itemFieldsLocked}
-                  onValueChange={(base_unit) => view.change({ base_unit })} />
+                  onValueChange={(base_unit) =>
+                    view.change({
+                      base_unit,
+                      secondary_unit: view.value.secondary_unit === base_unit ? "" : view.value.secondary_unit,
+                    })
+                  } />
               </Field>
+              <Field id="inventory-secondary-unit" name="secondary_unit" label="واحد فرعی (زیرمجموعه واحد اصلی)">
+                <Select
+                  id="inventory-secondary-unit"
+                  options={view.secondaryUnitOptions}
+                  value={view.value.secondary_unit || "__none__"}
+                  onValueChange={(unit) =>
+                    view.change({
+                      secondary_unit: unit === "__none__" ? "" : unit,
+                      ...(unit === "__none__" ? { unit_conversion_factor: "" } : {}),
+                    })
+                  }
+                />
+              </Field>
+              {view.value.secondary_unit && (
+                <Field
+                  id="inventory-conv-factor"
+                  name="unit_conversion_factor"
+                  label={`هر ۱ ${view.value.base_unit} معادل چند ${view.value.secondary_unit} است؟`}
+                >
+                  <Input
+                    id="inventory-conv-factor"
+                    dir="ltr"
+                    inputMode="decimal"
+                    placeholder="مثلاً 10"
+                    value={view.value.unit_conversion_factor}
+                    onChange={(e) => view.change({ unit_conversion_factor: e.target.value })}
+                  />
+                </Field>
+              )}
+              <div className="flex items-center justify-between gap-3 rounded-control border border-border/70 bg-canvas/40 px-3 py-2.5">
+                <span className="text-sm">مشمول مالیات بر ارزش افزوده (۱۰٪)</span>
+                <Switch
+                  label="مشمول مالیات بر ارزش افزوده"
+                  checked={view.value.is_vat_subject}
+                  onCheckedChange={(is_vat_subject) => view.change({ is_vat_subject })}
+                />
+              </div>
             </>
           )}
           {view.editing && (

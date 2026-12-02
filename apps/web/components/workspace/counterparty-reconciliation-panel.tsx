@@ -652,33 +652,50 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
               )}
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-5">
-              <Input
-                placeholder="تاریخ (YYYY-MM-DD)"
-                value={newRow.date}
-                onChange={(e) => setNewRow({ ...newRow, date: e.target.value })}
-              />
-              <Input
-                placeholder="شماره مدرک"
-                value={newRow.reference}
-                onChange={(e) => setNewRow({ ...newRow, reference: e.target.value })}
-              />
-              <Input
-                placeholder="بدهکار طرف‌حساب"
-                value={newRow.debit}
-                onChange={(e) => setNewRow({ ...newRow, debit: e.target.value })}
-              />
-              <Input
-                placeholder="بستانکار طرف‌حساب"
-                value={newRow.credit}
-                onChange={(e) => setNewRow({ ...newRow, credit: e.target.value })}
-              />
-              <div className="flex gap-2">
+            <div className="grid items-end gap-2 sm:grid-cols-5">
+              <Field id="recon-row-date" label="تاریخ">
                 <Input
-                  placeholder="شرح"
-                  value={newRow.description}
-                  onChange={(e) => setNewRow({ ...newRow, description: e.target.value })}
+                  id="recon-row-date"
+                  placeholder="YYYY-MM-DD"
+                  value={newRow.date}
+                  onChange={(e) => setNewRow({ ...newRow, date: e.target.value })}
                 />
+              </Field>
+              <Field id="recon-row-ref" label="شماره مدرک">
+                <Input
+                  id="recon-row-ref"
+                  placeholder="شماره مدرک"
+                  value={newRow.reference}
+                  onChange={(e) => setNewRow({ ...newRow, reference: e.target.value })}
+                />
+              </Field>
+              <Field id="recon-row-debit" label="بدهکار طرف‌حساب">
+                <Input
+                  id="recon-row-debit"
+                  placeholder="مبلغ بدهکار"
+                  value={newRow.debit}
+                  onChange={(e) => setNewRow({ ...newRow, debit: e.target.value })}
+                />
+              </Field>
+              <Field id="recon-row-credit" label="بستانکار طرف‌حساب">
+                <Input
+                  id="recon-row-credit"
+                  placeholder="مبلغ بستانکار"
+                  value={newRow.credit}
+                  onChange={(e) => setNewRow({ ...newRow, credit: e.target.value })}
+                />
+              </Field>
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <Field id="recon-row-desc" label="شرح">
+                    <Input
+                      id="recon-row-desc"
+                      placeholder="شرح"
+                      value={newRow.description}
+                      onChange={(e) => setNewRow({ ...newRow, description: e.target.value })}
+                    />
+                  </Field>
+                </div>
                 <Button
                   type="button"
                   variant="soft"

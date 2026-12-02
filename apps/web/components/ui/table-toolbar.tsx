@@ -17,6 +17,8 @@ import {
   UploadSimpleIcon,
   FileXlsIcon,
   FilePdfIcon,
+  MagnifyingGlassIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 
@@ -28,6 +30,8 @@ export interface TableToolbarProps {
   onExportPdf: () => void;
   onOpenImport?: () => void;
   toolbarVariant?: "primary" | "secondary" | "soft" | "crimson";
+  searchQuery?: string;
+  onSearchChange?: (value: string) => void;
 }
 
 export function TableToolbar({
@@ -38,6 +42,8 @@ export function TableToolbar({
   onExportPdf,
   onOpenImport,
   toolbarVariant = "primary",
+  searchQuery = "",
+  onSearchChange,
 }: TableToolbarProps) {
   // Button styling harmonized with the Didban Mali design system (primary token #5556DE)
   const actionButtonClass = cn(
@@ -55,7 +61,36 @@ export function TableToolbar({
   );
 
   return (
-    <div className="flex flex-wrap items-center justify-end gap-3 p-3 bg-surface border-b border-border/70 rounded-t-control">
+    <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface border-b border-border/70 rounded-t-control">
+      {onSearchChange ? (
+        <div className="relative min-w-48 flex-1 max-w-xs">
+          <MagnifyingGlassIcon
+            size={15}
+            aria-hidden
+            className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-muted"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="جستجو در تمام ستون‌ها…"
+            aria-label="جستجو در تمام ستون‌های جدول"
+            className="h-9 w-full rounded-xl border border-border bg-canvas pe-7 ps-8 text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => onSearchChange("")}
+              aria-label="پاک کردن جستجو"
+              className="absolute end-2 top-1/2 -translate-y-1/2 text-muted hover:text-foreground"
+            >
+              <XIcon size={13} aria-hidden />
+            </button>
+          )}
+        </div>
+      ) : (
+        <div />
+      )}
       <div className="flex items-center gap-1.5">
         {/* 1. Fullscreen Button */}
         <Tooltip content={isFullscreen ? "خروج از تمام صفحه (Esc)" : "نمایش تمام صفحه جدول"}>

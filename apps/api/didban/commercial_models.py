@@ -9,6 +9,8 @@ from sqlalchemy import (
     Date,
     ForeignKeyConstraint,
     String,
+    Text,
+    String,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -128,4 +130,18 @@ class CommercialAdditionTemplate(Entity, Tenant, Versioned, Base):
     account_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     description: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    actor_id: Mapped[str] = mapped_column(String(36))
+
+
+class CommercialDescriptionTemplate(Entity, Tenant, Versioned, Base):
+    """Reusable text/description template for proforma and invoice descriptions."""
+
+    __tablename__ = "commercial_description_templates"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "title"),
+    )
+    title: Mapped[str] = mapped_column(String(150))
+    body: Mapped[str] = mapped_column(Text, default="", server_default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     actor_id: Mapped[str] = mapped_column(String(36))

@@ -10,9 +10,11 @@ from ..commercial_schemas import (
     CommercialTemplateUpdate,
     ConvertProformaInput,
     CounterpartyInput,
+    DescriptionTemplateInput,
     ProformaCancelInput,
     ProformaInput,
     UpdateCounterpartyInput,
+    UpdateDescriptionTemplateInput,
 )
 from ..http import C, access, expected, mutate
 
@@ -278,5 +280,52 @@ def delete_addition_template(company_id: str, template_id: str, request: Request
         "read",
         lambda db, user: service.delete_commercial_template(
             db, company_id, user, "addition", template_id, expected(request)
+        ),
+    )
+
+
+@router.get(P + "/description-templates")
+def list_description_templates(company_id: str, request: Request, active_only: bool = False):
+    with access(request, company_id) as (db, user, _m):
+        return service.list_description_templates(db, company_id, user, active_only=active_only)
+
+
+@router.post(P + "/description-templates", status_code=201)
+def create_description_template(company_id: str, data: DescriptionTemplateInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_description_template(db, company_id, user, payload),
+    )
+
+
+@router.patch(P + "/description-templates/{template_id}")
+def update_description_template(
+    company_id: str, template_id: str, data: UpdateDescriptionTemplateInput, request: Request
+):
+    payload = data.model_dump(exclude_unset=True)
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.update_description_template(
+            db, company_id, user, template_id, payload, expected(request)
+        ),
+    )
+
+
+@router.delete(P + "/description-templates/{template_id}")
+def delete_description_template(company_id: str, template_id: str, request: Request):
+    return mutate(
+        request,
+        company_id,
+        {"template_id": template_id},
+        "read",
+        lambda db, user: service.delete_description_template(
+            db, company_id, user, template_id, expected(request)
         ),
     )

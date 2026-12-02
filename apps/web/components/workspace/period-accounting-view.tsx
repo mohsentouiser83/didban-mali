@@ -15,6 +15,7 @@ import {
 import { useWorkspace } from "@/hooks/workspace";
 import { usePeriodAccounting } from "@/hooks/use-period-accounting";
 import { usePeriodLock } from "@/hooks/use-period-lock";
+import { accountClosingGroup } from "@/lib/account-catalogue";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, Panel, NoCompany } from "./page-parts";
@@ -216,6 +217,9 @@ function Workspace() {
                 </Field>
               </div>
               <div className="flex gap-2">
+                <Button type="button" variant="secondary" onClick={c.autoSelect}>
+                  انتخاب خودکار
+                </Button>
                 <Button type="button" variant="secondary" onClick={c.selectAll}>
                   انتخاب همه
                 </Button>
@@ -227,20 +231,29 @@ function Workspace() {
             <fieldset className="max-h-80 space-y-3 overflow-y-auto rounded-panel border border-border p-4">
               <legend className="px-2 font-medium">
                 {c.kind === "temporary_closing" || c.kind === "closing"
-                  ? "حساب‌های موقت (درآمد و هزینه) انتخابی"
-                  : "حساب‌های دائم (ترازنامه‌ای) انتخابی"}
+                  ? "حساب‌های موقت (سود و زیان) انتخابی"
+                  : "حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) انتخابی"}
               </legend>
               {!c.visibleAccounts.length && (
                 <p className="text-sm text-muted">حسابی با نقش موردنیاز تعریف نشده است.</p>
               )}
-              {c.visibleAccounts.map((account) => (
-                <Checkbox
-                  key={account.id}
-                  label={`${account.code} · ${account.name}`}
-                  checked={c.selected.includes(account.id)}
-                  onCheckedChange={(checked) => c.toggle(account.id, checked)}
-                />
-              ))}
+              {c.visibleAccounts.map((account) => {
+                const group = accountClosingGroup(c.roleOf(account.id));
+                return (
+                  <div key={account.id} className="flex items-center justify-between gap-3">
+                    <Checkbox
+                      label={`${account.code} · ${account.name}`}
+                      checked={c.selected.includes(account.id)}
+                      onCheckedChange={(checked) => c.toggle(account.id, checked)}
+                    />
+                    {group && (
+                      <Badge tone={group === "سود و زیان" ? "warning" : "neutral"}>
+                        {group}
+                      </Badge>
+                    )}
+                  </div>
+                );
+              })}
             </fieldset>
             <Field id="closing-reason" label="دلیل عملیات" required>
               <Textarea
@@ -260,13 +273,6 @@ function Workspace() {
                   <b className="tabular-nums text-foreground">{amount(String(Math.abs(c.estimatedNetBalance)))} ریال</b>
                 </div>
               </div>
-              {c.prerequisites.length > 0 && (
-                <ul className="list-inside list-disc space-y-1 text-warning pt-1">
-                  {c.prerequisites.map((reqText, i) => (
-                    <li key={i}>{reqText}</li>
-                  ))}
-                </ul>
-              )}
             </div>
             <FormMessage error>{c.command.error?.message}</FormMessage>
             {c.created ? (

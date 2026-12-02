@@ -46,6 +46,8 @@ def setup(db: Session, company: str, user: m.User) -> dict[str, Any]:
     item = db.get(CompanyAccountingSetup, company)
     return {
         "mode": item.mode if item else "analysis",
+        "default_notes_receivable_account_id": item.default_notes_receivable_account_id if item else None,
+        "default_notes_payable_account_id": item.default_notes_payable_account_id if item else None,
         "version": item.version if item else 1,
         "can_manage": member.role == "owner",
         "posting_available": capabilities(db, company, user)["posting_available"],
@@ -55,9 +57,21 @@ def setup(db: Session, company: str, user: m.User) -> dict[str, Any]:
     }
 
 
-def update_mode(db: Session, company: str, user: m.User, mode: str, version: int) -> dict:
+def update_mode(
+    db: Session,
+    company: str,
+    user: m.User,
+    mode: str,
+    version: int,
+    default_notes_receivable_account_id: str | None = None,
+    default_notes_payable_account_id: str | None = None,
+) -> dict:
     membership(db, company, user, "owner")
     require(mode in ("analysis", "primary"), "invalid_accounting_mode", "کاربرد حسابداری معتبر انتخاب کنید.")
+    for acc_id in (default_notes_receivable_account_id, default_notes_payable_account_id):
+        if acc_id:
+            acc = get_entity(db, Account, company, acc_id)
+            require(acc.active, "inactive_account", "حساب پایه انتخاب‌شده غیرفعال است.", 409)
     item = db.get(CompanyAccountingSetup, company)
     before = item.mode if item else "analysis"
     if item:
@@ -68,6 +82,8 @@ def update_mode(db: Session, company: str, user: m.User, mode: str, version: int
         item = CompanyAccountingSetup(company_id=company, version=2)
         db.add(item)
     item.mode = mode
+    item.default_notes_receivable_account_id = default_notes_receivable_account_id or None
+    item.default_notes_payable_account_id = default_notes_payable_account_id or None
     db.flush()
     audit(
         db,

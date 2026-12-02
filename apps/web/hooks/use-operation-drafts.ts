@@ -6,7 +6,7 @@ import { usePagedResource } from "./use-paged-resource";
 import { useCommand } from "./use-command";
 import { useAccountOptions } from "./use-accounting";
 import { isAccountPostable, isTreasuryAccount, treasuryRoleLabel } from "@/lib/account-catalogue";
-import type { TreasuryAccountOptionsResponse } from "@/lib/treasury-documents";
+import type { Counterparty } from "@/lib/commercial";
 export interface OperationTemplate {
   kind: string;
   label: string;
@@ -49,13 +49,12 @@ export function useOperationDrafts(
     point_of_sale_id: "",
   });
   const form = { ...formState, period_id: workspace.periodId };
-  const supportsPointOfSale = form.kind === "receipt" || form.kind === "payment";
-  const terminals = useResource<TreasuryAccountOptionsResponse>(
-    supportsPointOfSale ? workspace.companyPath("treasury/accounts/options?kind=pos&active_only=true") : null,
+  const counterparties = useResource<{ items: Counterparty[] }>(
+    workspace.companyPath("commercial/counterparties?limit=200"),
   );
-  const pointOfSaleOptions = (terminals.data?.items ?? []).map((item) => ({
-    value: item.id,
-    label: `کارت‌خوان · ${item.name}`,
+  const counterpartyOptions = (counterparties.data?.items ?? []).map((cp) => ({
+    value: cp.id,
+    label: `${cp.name} (${cp.code})`,
   }));
   const template = catalogue.data?.items.find(
     (item) => item.kind === form.kind,
@@ -84,11 +83,8 @@ export function useOperationDrafts(
     change({ kind, accounts: {}, amounts: {}, cheque_event_id: "", point_of_sale_id: "" });
   }
   function selectAccount(role: string, value: string) {
-    const isBankSelection = supportsPointOfSale && role === "bank_a";
-    const isTerminal = isBankSelection && pointOfSaleOptions.some((item) => item.value === value);
     change({
-      accounts: { ...form.accounts, [role]: isTerminal ? "" : value },
-      ...(isBankSelection && { point_of_sale_id: isTerminal ? value : "" }),
+      accounts: { ...form.accounts, [role]: value },
     });
   }
   function save() {
@@ -130,8 +126,6 @@ export function useOperationDrafts(
     change,
     choose,
     selectAccount,
-    supportsPointOfSale,
-    pointOfSaleOptions,
     save,
     chequeEvents,
     selectEvent: (id: string) => {
@@ -147,12 +141,22 @@ export function useOperationDrafts(
           endorsee_party_id: event.endorsee_party_id || "",
         });
     },
+    counterpartyOptions,
     accountOptions: accounts.items
       .filter((item) => isAccountPostable(item))
       .map((item) => ({
         value: item.id,
         label: `${item.code} · ${item.name}`,
       })),
+    receivableAccountOptions: (() => {
+      const filtered = accounts.items.filter(
+        (item) => isAccountPostable(item) && (item.role === "trade_receivable" || item.role === "debtors"),
+      );
+      return (filtered.length ? filtered : accounts.items.filter((item) => isAccountPostable(item))).map((item) => ({
+        value: item.id,
+        label: `${item.code} · ${item.name}`,
+      }));
+    })(),
     treasuryAccountOptions: accounts.items
       .filter((item) => isAccountPostable(item) && isTreasuryAccount(item))
       .map((item) => ({

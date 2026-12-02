@@ -13,7 +13,7 @@ ROUTER_MODULES: dict[str, Module] = {
     "accounting_setup": "accounting", "dimensions": "accounting",
     "electronic_ledgers": "accounting", "posting": "accounting",
     "treasury": "treasury", "cheques": "treasury",
-    "commercial": "commercial", "commercial_docs": "commercial",
+    "commercial": "commercial", "commercial_docs": "commercial", "contracts": "commercial",
     "native_invoices": "commercial", "collection_assistant": "commercial",
     "inventory": "inventory",
     "closing": "periods", "period_locks": "periods", "periods": "periods",
@@ -25,10 +25,12 @@ ROUTER_MODULES: dict[str, Module] = {
     "moadian_transmissions": "moadian",
     "bot_extraction": "documents", "bot_intake": "documents", "document_archive": "documents",
     "document_threads": "documents", "processing": "documents", "sources": "documents",
-    "native_reporting": "reports", "report_builder": "reports", "report_studio": "reports",
-    "reporting": "reports",
+    "table_imports": "documents",
+    "native_reporting": "reports", "project_profitability": "reports", "report_builder": "reports",
+    "report_studio": "reports", "reporting": "reports",
     "model_admin": "settings", "numbering": "settings",
     "operations": "assistant",
+    "petty_cash": "treasury",
 }
 
 ENDPOINT_MODULES: dict[tuple[str, str], Module] = {
@@ -63,9 +65,12 @@ POST_ACTIONS: dict[Action, set[tuple[str, str]]] = {
         ("report_builder", "interpret"), ("report_builder", "preview"),
         ("report_studio", "interpret_prompt"), ("report_studio", "preview_dashboard"),
         ("operations", "voice_transcription"), ("operations", "assistant"),
+        ("table_imports", "map_columns"),
     },
     "edit": {
         ("bot_extraction", "review"), ("cheques", "action"),
+        ("contracts", "bill_milestone"), ("contracts", "collect_milestone"),
+        ("contracts", "release_retention"),
         ("inventory", "link_item_warehouse"),
         ("commercial", "convert_proforma"), ("commercial_docs", "decide_quarantine"),
         ("counterparty_reconciliation", "decide_run"), ("group_matches", "decide"),
@@ -82,7 +87,7 @@ POST_ACTIONS: dict[Action, set[tuple[str, str]]] = {
         ("native_invoices", "reverse"), ("native_reporting", "revoke_zero"),
         ("posting", "discard"), ("processing", "cancel"),
         ("report_studio", "reset_active_dashboard"), ("sources", "archive"),
-        ("treasury", "reverse_allocation"),
+        ("treasury", "reverse_allocation"), ("petty_cash", "cancel_expense"),
     },
 }
 

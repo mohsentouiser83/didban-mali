@@ -243,7 +243,14 @@ key = str(uuid4())
 account = command(manager, "POST", base + "/treasury/accounts", payload, key=key)
 assert account.status_code == 201, account.text
 account = account.json()
-expected = {"id": account["id"], "name": account["name"], "kind": "bank", "active": True}
+expected = {
+    "id": account["id"],
+    "name": account["name"],
+    "kind": "bank",
+    "active": True,
+    "bank_name": account["bank_name"],
+    "account_number": account["account_number"],
+}
 for role in ("owner", "finance_manager"):
     client = client_for(role)
     assert client.get(base + "/treasury/accounts/options").json()["items"] == [expected]
@@ -461,10 +468,10 @@ def treasury_account(kind, name, **fields):
 
 first_bank = treasury_account("bank", "بانک اول")
 second_bank = treasury_account("bank", "بانک دوم")
-petty = treasury_account("petty_cash", "تنخواه دفتر", custodian_name="تنخواه‌دار", petty_cash_limit_irr="2500")
+petty = treasury_account("petty_cash", "تنخواه دفتر", custodian_name="تنخواه‌دار")
 assert first_bank["code"] == "001"
 assert second_bank["code"] == "002"
-assert petty["code"] == "003" and petty["petty_cash_limit_irr"] == "2500"
+assert petty["code"] == "003"
 bad_bank = command(owner, "POST", accounts_url, {"kind": "pos", "name": "کارت‌خوان", "linked_bank_id": petty["id"]})
 assert bad_bank.status_code == 422, bad_bank.text
 terminal = treasury_account("pos", "کارت‌خوان فروشگاه", linked_bank_id=first_bank["id"])
@@ -472,7 +479,7 @@ assert terminal["code"] == "POS-001"
 assert terminal["linked_bank_name"] == first_bank["name"]
 assert terminal["account_id"] == first_bank["account_id"]
 options = manager.get(accounts_url + "/options?kind=pos&active_only=true").json()
-assert options["items"] == [{"id": terminal["id"], "name": terminal["name"], "kind": "pos", "active": True}]
+assert options["items"] == [{"id": terminal["id"], "name": terminal["name"], "kind": "pos", "active": True, "bank_name": None, "account_number": None}]
 
 outside = client_for("outsider")
 outside_response = command(outside, "POST", "/api/v1/companies/company-b/treasury/accounts", {

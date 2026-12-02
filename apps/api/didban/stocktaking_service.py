@@ -157,6 +157,9 @@ def create_stocktaking(db: Session, company: str, user: m.User, data: dict) -> d
         diff = counted_quantity - system_quantity
         if diff == 0:
             continue
+        raw_cost = row.get("unit_cost_irr")
+        unit_cost = int(str(raw_cost).strip()) if raw_cost not in (None, "") else 0
+        diff_value = abs(diff) * unit_cost
 
         movements.append({
             "kind": "adjustment",
@@ -175,7 +178,10 @@ def create_stocktaking(db: Session, company: str, user: m.User, data: dict) -> d
             "counted_quantity": counted_quantity,
             "difference": diff,
             "quantity": diff,
-            "value_irr": "0",
+            "unit_cost_irr": str(unit_cost),
+            "value_irr": str(diff_value),
+            "shortage_account_id": data.get("shortage_account_id") if diff < 0 else None,
+            "surplus_account_id": data.get("surplus_account_id") if diff > 0 else None,
             "policy_version": STOCK_POLICY,
         })
 

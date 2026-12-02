@@ -88,6 +88,7 @@ export interface Company {
   id: string;
   name: string;
   business_mode?: "trading" | "service";
+  allow_negative_inventory?: boolean;
   version: number;
   role: "owner" | "finance_manager" | "advisor" | "viewer";
   approve_financial_report: boolean;

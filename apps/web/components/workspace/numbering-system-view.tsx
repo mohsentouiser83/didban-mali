@@ -4,17 +4,15 @@ import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actio
 import {
   HashIcon,
   PencilSimpleIcon,
-  PlusIcon,
   TrashIcon,
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
+import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
-import { DetailField } from "@/components/ui/field-layout";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import {
@@ -29,6 +27,7 @@ import {
 } from "@/components/ui/table";
 import { useNumberingSystem } from "@/hooks/use-numbering-system";
 import { useWorkspace } from "@/hooks/workspace";
+import { moduleAllows } from "@/lib/module-access";
 import { persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
@@ -41,25 +40,37 @@ export function NumberingSystemView() {
   );
 }
 
+const DOCUMENT_NUMBERING_TYPES = new Set([
+  "sales_invoice",
+  "purchase_invoice",
+  "operation",
+  "journal_entry",
+  "proforma_invoice",
+  "inventory_movement",
+]);
+
 function WorkspaceView() {
   const view = useNumberingSystem();
+  const canCreate = moduleAllows(view.workspace.company, "settings", "create", view.workspace.canWrite);
+  const visibleRules = view.rules.filter(
+    (rule) => DOCUMENT_NUMBERING_TYPES.has(rule.entity_type) || !rule.is_system,
+  );
 
   return (
     <>
       <PageHeader
-        title="شماره‌گذاری"
+        title="شماره‌گذاری اسناد"
         icon={HashIcon}
         action={
-          view.workspace.canWrite && (
+          canCreate && (
             <Button onClick={() => view.open(null)}>
-              <PlusIcon size={18} aria-hidden />
-              قاعده سفارشی جدید
+              قاعده شماره‌گذاری جدید
             </Button>
           )
         }
       />
 
-      <Panel title="قواعد شماره‌گذاری موجودیت‌ها و اسناد">
+      <Panel title="قواعد شماره‌گذاری اسناد و فاکتورها">
         {view.resource.loading ? (
           <LoadingState label="در حال دریافت قواعد شماره‌گذاری..." />
         ) : view.resource.error ? (
@@ -70,37 +81,30 @@ function WorkspaceView() {
           <Table title="قواعد شماره‌گذاری">
             <TableHeader>
               <TableRow>
-                <TableHead>موجودیت و کاربرد</TableHead>
-                <TableHead>نوع قاعده</TableHead>
+                <TableHead>عنوان سند</TableHead>
                 <TableHead>پیشوند</TableHead>
                 <TableHead numeric>شمارنده</TableHead>
                 <TableHead numeric>حداقل رقم</TableHead>
                 <TableHead>پسوند</TableHead>
-                <TableHead>شمارهٔ قابل تخصیص / نمونه</TableHead>
+                <TableHead>نمونهٔ الگوی شماره</TableHead>
                 <TableHead>وضعیت</TableHead>
                 <TableHead>عملیات</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {view.rules.length ? (
-                view.rules.map((rule) => (
+              {visibleRules.length ? (
+                visibleRules.map((rule) => (
                   <TableRow key={rule.id}>
                     <TableRowHeader>
                       <div className="flex flex-col gap-0.5">
                         <span className="font-medium text-foreground">
                           {rule.entity_title}
                         </span>
-                        <span className="text-xs text-muted">
-                          {rule.connected_process ||
-                            "سفارشی — متصل به فرایند خودکار نیست"}
-                        </span>
+                        {rule.description && (
+                          <span className="text-xs text-muted">{rule.description}</span>
+                        )}
                       </div>
                     </TableRowHeader>
-                    <TableCell>
-                      <Badge tone={rule.is_system ? "primary" : "neutral"}>
-                        {rule.is_system ? "سیستمی" : "سفارشی"}
-                      </Badge>
-                    </TableCell>
                     <TableCell>
                       {rule.prefix ? (
                         <span dir="ltr" className="font-mono font-medium text-primary">
@@ -164,7 +168,7 @@ function WorkspaceView() {
                 ))
               ) : (
                 <TableEmptyCell
-                  colSpan={9}
+                  colSpan={8}
                   title="موردی در سیستم شماره‌گذاری یافت نشد"
                 />
               )}
@@ -174,11 +178,7 @@ function WorkspaceView() {
       </Panel>
 
       <Drawer
-        title={
-          view.isCreating
-            ? "تعریف قاعده شماره‌گذاری سفارشی"
-            : `جزئیات و ویرایش شماره‌گذاری: ${view.editing?.entity_title || ""}`
-        }
+        title={`تنظیم الگوی شماره‌گذاری: ${view.editing?.entity_title || ""}`}
         open={view.editing !== undefined}
         onOpenChange={(open) => {
           if (!open) view.close();
@@ -199,10 +199,10 @@ function WorkspaceView() {
               <div className="rounded-control border border-border bg-canvas/60 p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-medium text-muted">
-                    نمونهٔ الگوی فرم
+                    پیش‌نمایش الگوی شماره
                   </p>
                   <Badge tone="primary" className="font-mono text-xs">
-                    الگوی خروجی
+                    خروجی الگو
                   </Badge>
                 </div>
                 <div dir="ltr" className="font-mono text-xl font-bold tracking-wider text-primary text-end">
@@ -210,71 +210,29 @@ function WorkspaceView() {
                 </div>
               </div>
 
-              {!view.isCreating && view.editing && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <DetailField
-                    label="شناسه فنی موجودیت"
-                    value={view.editing.entity_type}
-                    icon={HashIcon}
-                  />
-                  <DetailField
-                    label="اتصال به فرایند"
-                    value={
-                      view.editing.connected_process ||
-                      "سفارشی (فقط فراخوانی از API شماره‌گذاری)"
-                    }
-                    icon={HashIcon}
-                  />
-                </div>
-              )}
-
-              {view.isCreating ? (
-                <>
-                  <Badge>فقط API شماره‌گذاری</Badge>
-                  <Field
-                    id="rule-title"
-                    name="entity_title"
-                    label="عنوان موجودیت"
-                    required
-                  >
-                    <Input
-                      id="rule-title"
-                      required
-                      maxLength={120}
-                      value={view.value.entity_title}
-                      onChange={(e) => view.change({ entity_title: e.target.value })}
-                    />
-                  </Field>
-
-                  <Field
-                    id="rule-entity-type"
-                    name="entity_type"
-                    label="شناسه فنی انگلیسی"
-                    required
-                  >
-                    <Input
-                      id="rule-entity-type"
-                      required
-                      dir="ltr"
-                      pattern="^[a-zA-Z0-9_-]+$"
-                      maxLength={60}
-                      placeholder="custom_contract"
-                      value={view.value.entity_type}
-                      onChange={(e) => view.change({ entity_type: e.target.value })}
-                    />
-                  </Field>
-                </>
-              ) : (
-                <Field id="rule-title" name="entity_title" label="عنوان موجودیت" required>
+              {view.editing === null && (
+                <Field id="rule-entity-type" name="entity_type" label="کلید سیستمی (انگلیسی)" required>
                   <Input
-                    id="rule-title"
+                    id="rule-entity-type"
+                    dir="ltr"
                     required
-                    maxLength={120}
-                    value={view.value.entity_title}
-                    onChange={(e) => view.change({ entity_title: e.target.value })}
+                    maxLength={60}
+                    placeholder="مثلاً custom_receipt"
+                    value={view.value.entity_type}
+                    onChange={(e) => view.change({ entity_type: e.target.value })}
                   />
                 </Field>
               )}
+
+              <Field id="rule-title" name="entity_title" label="عنوان" required>
+                <Input
+                  id="rule-title"
+                  required
+                  maxLength={120}
+                  value={view.value.entity_title}
+                  onChange={(e) => view.change({ entity_title: e.target.value })}
+                />
+              </Field>
 
               <Field id="rule-prefix" label="پیشوند (اختیاری)">
                 <Input
@@ -376,22 +334,6 @@ function WorkspaceView() {
                 checked={view.value.active}
                 onCheckedChange={(active) => view.change({ active })}
               />
-
-
-              {view.willDeactivate && view.editing && (
-                <StatusMessage tone="danger">
-                  {view.editing.deactivation_impact ||
-                    (view.editing.connected_process
-                      ? `هشدار: غیرفعالسازی این قاعده، فرایند «${view.editing.connected_process}» را متوقف می‌کند.`
-                      : "غیرفعالسازی این قاعده، تخصیص شماره از مسیر آن را متوقف می‌کند.")}
-                </StatusMessage>
-              )}
-
-              {!view.isCreating && view.editing?.is_system && (
-                <StatusMessage tone="warning">
-                  قاعدهٔ سیستمی قابل حذف نیست.
-                </StatusMessage>
-              )}
             </fieldset>
 
             <FormMessage error>{view.command.error?.message}</FormMessage>
@@ -432,9 +374,7 @@ function WorkspaceView() {
         onConfirm={view.remove}
       >
         <p className="text-sm font-medium text-foreground">
-          قاعده شماره‌گذاری «{view.deleting?.entity_title}» (شناسه:{" "}
-          <span className="font-mono text-primary">{view.deleting?.entity_type}</span>)
-          حذف خواهد شد. آیا مطمئن هستید؟
+          قاعده شماره‌گذاری «{view.deleting?.entity_title}» حذف خواهد شد. آیا مطمئن هستید؟
         </p>
       </ConfirmDialog>
     </>

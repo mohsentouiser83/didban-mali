@@ -32,7 +32,7 @@ export function useWarehouseVouchers(direction: VoucherDirection) {
   };
 }
 
-const blankLine = (id: number) => ({ id, itemId: "", quantity: "" });
+const blankLine = (id: number) => ({ id, itemId: "", quantity: "", unitCostIrr: "" });
 
 export function useWarehouseVoucherForm(
   direction: VoucherDirection,
@@ -49,6 +49,7 @@ export function useWarehouseVoucherForm(
     return {
       date: active && active.start <= today && today <= active.end ? today : today,
       warehouseId: options.warehouses.length === 1 ? options.warehouses[0].value : "",
+      voucherType: direction === "receipts" ? "purchase" : "consumption",
       reference: "",
       description: "",
     };
@@ -66,8 +67,8 @@ export function useWarehouseVoucherForm(
     clearError(field);
   }
 
-  function changeLine(id: number, field: "itemId" | "quantity", value: string) {
-    const normalized = field === "quantity" ? asciiDigits(value).trim() : value;
+  function changeLine(id: number, field: "itemId" | "quantity" | "unitCostIrr", value: string) {
+    const normalized = field === "quantity" || field === "unitCostIrr" ? asciiDigits(value).trim() : value;
     setLines((previous) => previous.map((line) => line.id === id ? { ...line, [field]: normalized } : line));
     clearError(`${field}-${id}`);
   }
@@ -89,11 +90,13 @@ export function useWarehouseVoucherForm(
     const body = {
       date: form.date,
       warehouse_id: form.warehouseId,
+      voucher_type: form.voucherType,
       reference: form.reference.trim(),
       description: form.description.trim(),
       items: lines.map((line) => ({
         item_id: line.itemId,
         quantity: Number(line.quantity),
+        ...(line.unitCostIrr ? { unit_cost_irr: line.unitCostIrr } : {}),
       })),
     };
     const encoded = JSON.stringify(body);

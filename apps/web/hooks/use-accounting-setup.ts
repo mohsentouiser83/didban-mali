@@ -8,6 +8,8 @@ import { accountLevelLabel, validateAccountCodePattern, type AccountLevel } from
 import { accountNatureLabel, type AccountNature } from "@/lib/accounting";
 export interface Setup {
   mode: "analysis" | "primary";
+  default_notes_receivable_account_id?: string | null;
+  default_notes_payable_account_id?: string | null;
   version: number;
   can_manage: boolean;
   posting_available: boolean;
@@ -26,29 +28,53 @@ export function useCompanyAccountingSetup() {
   const resource = useResource<Setup>(
     workspace.companyPath("accounting/setup"),
   );
+  const accounts = useResource<{ items: { id: string; code: string; name: string; active: boolean; is_postable?: boolean }[] }>(
+    workspace.companyPath("accounting/accounts?limit=500"),
+  );
   const command = useCommand();
   const [selected, setSelected] = useState<Setup["mode"] | null>(null);
+  const [notesReceivableId, setNotesReceivableId] = useState<string | null>(null);
+  const [notesPayableId, setNotesPayableId] = useState<string | null>(null);
+  const accountOptions = [
+    { value: "", label: "انتخاب نشده (تعیین خودکار بر اساس نقش)" },
+    ...(accounts.data?.items ?? [])
+      .filter((a) => a.active && a.is_postable !== false)
+      .map((a) => ({ value: a.id, label: `${a.code} · ${a.name}` })),
+  ];
+  const currentNotesReceivable = notesReceivableId ?? resource.data?.default_notes_receivable_account_id ?? "";
+  const currentNotesPayable = notesPayableId ?? resource.data?.default_notes_payable_account_id ?? "";
   return {
     resource,
     command,
+    accountOptions,
     postingStatus: resource.data?.posting_available
       ? "ثبت قطعی در دسترس"
       : "ثبت قطعی ناموجود",
     mode: selected ?? resource.data?.mode ?? "analysis",
     setMode: setSelected,
+    notesReceivableId: currentNotesReceivable,
+    setNotesReceivableId,
+    notesPayableId: currentNotesPayable,
+    setNotesPayableId,
     save: () =>
       command.run(
         workspace.companyPath("accounting/setup"),
         {
           method: "PATCH",
           version: resource.data?.version,
-          body: { mode: selected ?? resource.data?.mode },
+          body: {
+            mode: selected ?? resource.data?.mode,
+            default_notes_receivable_account_id: currentNotesReceivable || null,
+            default_notes_payable_account_id: currentNotesPayable || null,
+          },
         },
         () => {
           setSelected(null);
+          setNotesReceivableId(null);
+          setNotesPayableId(null);
           resource.refresh();
         },
-        "کاربرد حسابداری ذخیره شد.",
+        "تنظیمات حسابداری ذخیره شد.",
       ),
   };
 }

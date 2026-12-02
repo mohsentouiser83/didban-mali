@@ -53,7 +53,12 @@ def create_company(data: s.CompanyInput, request: Request):
             db.execute(
                 text("SELECT set_config('didban.company_id', :company, true)"), {"company": company_id}
             )
-        company = m.Company(id=company_id, name=data.name, business_mode=data.business_mode)
+        company = m.Company(
+            id=company_id,
+            name=data.name,
+            business_mode=data.business_mode,
+            allow_negative_inventory=data.allow_negative_inventory,
+        )
         db.add(company)
         db.flush()
         db.add(
@@ -82,6 +87,7 @@ def update_company(company_id: str, data: s.CompanyInput, request: Request):
         service.check_version(company, expected(request))
         company.name = data.name
         company.business_mode = data.business_mode
+        company.allow_negative_inventory = data.allow_negative_inventory
         company.version = company.version + 1
         audit(
             db,
@@ -89,7 +95,11 @@ def update_company(company_id: str, data: s.CompanyInput, request: Request):
             user.id,
             "company.updated",
             company.id,
-            {"name": data.name, "business_mode": data.business_mode},
+            {
+                "name": data.name,
+                "business_mode": data.business_mode,
+                "allow_negative_inventory": data.allow_negative_inventory,
+            },
         )
         return serialize_fact(company)
 

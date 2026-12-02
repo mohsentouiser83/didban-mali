@@ -7,10 +7,10 @@ import { useCommand } from "./use-command";
 export function useCompanyManagement() {
   const workspace = useWorkspace();
   const command = useCommand();
-  const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [businessMode, setBusinessMode] = useState<"trading" | "service">("trading");
+  const [allowNegativeInventory, setAllowNegativeInventory] = useState(false);
   const [snapshot, setSnapshot] = useState<Company | null>(null);
   const selected = selectedId
     ? (workspace.companies.find((item) => item.id === selectedId) ?? snapshot)
@@ -19,29 +19,20 @@ export function useCompanyManagement() {
   return {
     workspace,
     command,
-    creating,
     selectedId,
     selected,
     name,
     setName,
     businessMode,
     setBusinessMode,
-    openCreate: () => {
-      setName("");
-      setBusinessMode("trading");
-      setSelectedId(null);
-      setCreating(true);
-      command.clearError();
-    },
-    closeCreate: () => {
-      if (!command.busy) setCreating(false);
-    },
+    allowNegativeInventory,
+    setAllowNegativeInventory,
     openCompany: (id: string) => {
       const company = workspace.companies.find((item) => item.id === id);
-      setCreating(false);
       setSnapshot(company || null);
       setName(company?.name || "");
       setBusinessMode(company?.business_mode ?? "trading");
+      setAllowNegativeInventory(company?.allow_negative_inventory ?? false);
       setSelectedId(id);
       command.clearError();
     },
@@ -49,16 +40,19 @@ export function useCompanyManagement() {
       if (!command.busy) setSelectedId(null);
     },
     save: () => {
-      if (!name.trim() || (!creating && !selected)) return;
+      if (!name.trim() || !selected) return;
       void command.run(
-        creating ? "/companies" : `/companies/${selected!.id}`,
+        `/companies/${selected.id}`,
         {
-          method: creating ? "POST" : "PATCH",
-          version: selected?.version,
-          body: { name: name.trim(), business_mode: businessMode },
+          method: "PATCH",
+          version: selected.version,
+          body: {
+            name: name.trim(),
+            business_mode: businessMode,
+            allow_negative_inventory: allowNegativeInventory,
+          },
         },
         () => {
-          setCreating(false);
           setSelectedId(null);
           void workspace.refreshCompanies();
         },

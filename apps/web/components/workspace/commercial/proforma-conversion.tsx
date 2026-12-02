@@ -95,6 +95,26 @@ export function ProformaConversion({ row, onClose, onComplete }: {
                   <PersianDatePicker id="proforma-conversion-cheque-date" value={view.values.cheque_due_date}
                     onChange={(cheque_due_date) => view.setValues((previous) => ({ ...previous, cheque_due_date }))} />
                 </Field>
+                <Field id="proforma-conversion-cheque-sayad" label="شناسه صیادی (۱۶ رقم)">
+                  <Input id="proforma-conversion-cheque-sayad" dir="ltr" inputMode="numeric" maxLength={16}
+                    value={view.values.cheque_sayad_id}
+                    onChange={(event) => view.setValues((previous) => ({ ...previous, cheque_sayad_id: event.target.value }))} />
+                </Field>
+                <Field id="proforma-conversion-cheque-bank" label="نام بانک">
+                  <Input id="proforma-conversion-cheque-bank" maxLength={120}
+                    value={view.values.cheque_bank_name}
+                    onChange={(event) => view.setValues((previous) => ({ ...previous, cheque_bank_name: event.target.value }))} />
+                </Field>
+                <Field id="proforma-conversion-cheque-branch" label="نام شعبه">
+                  <Input id="proforma-conversion-cheque-branch" maxLength={120}
+                    value={view.values.cheque_branch_name}
+                    onChange={(event) => view.setValues((previous) => ({ ...previous, cheque_branch_name: event.target.value }))} />
+                </Field>
+                <Field id="proforma-conversion-cheque-issuer" label="صاحب / صادرکننده چک">
+                  <Input id="proforma-conversion-cheque-issuer" maxLength={150}
+                    value={view.values.cheque_issuer_name}
+                    onChange={(event) => view.setValues((previous) => ({ ...previous, cheque_issuer_name: event.target.value }))} />
+                </Field>
               </>
             )}
             {accountFields.map(([key, label]) => {

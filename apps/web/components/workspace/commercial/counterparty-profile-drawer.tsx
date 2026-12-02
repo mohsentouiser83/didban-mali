@@ -144,11 +144,7 @@ export function CounterpartyProfileDrawer({
             </div>
           </div>
 
-          {!effectiveCanViewReports ? (
-            <StatusMessage tone="primary">
-              مشاهدهٔ مانده‌های مالی و پیوندهای گزارش نیازمند مجوز مشاهدهٔ گزارش‌های شرکت است.
-            </StatusMessage>
-          ) : (
+          {!effectiveCanViewReports ? null : (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2 rounded-control border border-border bg-surface p-3.5">
                 <div className="flex items-center justify-between gap-2">
@@ -203,11 +199,6 @@ export function CounterpartyProfileDrawer({
                         {amount(purchase.remaining, unit)}
                       </span>
                     </div>
-                    {(sale.unknownCount > 0 || purchase.unknownCount > 0) && (
-                      <div className="text-xs text-warning">
-                        {persian(sale.unknownCount + purchase.unknownCount)} فاکتور با ماندهٔ نامشخص مانع محاسبهٔ جمع است.
-                      </div>
-                    )}
                     <div className="border-t border-border/60 pt-1.5 text-xs text-muted">
                       شامل فاکتورهای ثبت‌شده در دفتر بومی تا تاریخ {displayDate(asOfDate)}
                     </div>

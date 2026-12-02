@@ -2,7 +2,7 @@
 
 import { PlusIcon, ReceiptIcon } from "@phosphor-icons/react";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
+import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Dialog } from "@/components/ui/dialog";
 import { FormMessage } from "@/components/ui/field";
 import { CursorPagination } from "@/components/ui/pagination";
@@ -52,9 +52,6 @@ function TransmissionWorkspace() {
             </div>
           }
         >
-          {!data.configured && (
-            <StatusMessage tone="warning">اتصال مؤدیان برای این شرکت تنظیم نشده است (مانع ارسال).</StatusMessage>
-          )}
           {!view.retryTarget && <FormMessage error>{view.rowCommand.error?.message}</FormMessage>}
           <MoadianTransmissionTable
             rows={view.rows}

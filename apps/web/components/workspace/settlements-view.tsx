@@ -3,7 +3,7 @@
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { ArrowsLeftRightIcon, ArrowCounterClockwiseIcon, PlusIcon, TextAaIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { ColumnFilteredTable, type ListColumn } from "@/components/ui/column-filtered-table";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Dialog } from "@/components/ui/dialog";
@@ -55,13 +55,9 @@ function SettlementList() {
       <PageHeader icon={ArrowsLeftRightIcon} title="دریافت و پرداخت" action={
         <div className="flex flex-wrap gap-2">
           {treasury.canCreate && (
-            <Button onClick={() => {
-              treasury.cmd.clearError();
-              treasury.setCreateClientError("");
-              treasury.setCreateOpen(true);
-            }}>
+            <ButtonLink href="/settlements/new">
               <PlusIcon size={18} aria-hidden />ثبت دریافت یا پرداخت
-            </Button>
+            </ButtonLink>
           )}
         </div>
       } />

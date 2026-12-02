@@ -24,7 +24,6 @@ import {
   TableRowHeader,
 } from "@/components/ui/table";
 import { useNativeForecasts } from "@/hooks/use-native-forecasts";
-import { nativeForecastReasons } from "@/lib/native-forecast";
 import { amount, displayDate } from "@/lib/utils";
 import { Panel } from "./page-parts";
 import { NativeForecastQuestionDialog } from "./native-forecast-question-dialog";
@@ -213,22 +212,6 @@ export function NativeForecastWorkspace() {
                   </Button>
                 ))}
             </div>
-          )}
-          {forecast.status === "limited" && (
-            <p className="text-sm text-muted">
-              ماندهٔ کامل پایان افق و کمترین ماندهٔ کامل نامشخص است.
-            </p>
-          )}
-          {forecast.reason_codes.length > 0 && (
-            <StatusMessage tone="warning">
-              {forecast.reason_codes
-                .map(
-                  (code) =>
-                    nativeForecastReasons[code] ||
-                    "بخشی از زمان یا پوشش پیش‌بینی نامشخص است.",
-                )
-                .join(" ")}
-            </StatusMessage>
           )}
           {c.exportHref && (
             <ButtonLink download href={c.exportHref} variant="secondary">

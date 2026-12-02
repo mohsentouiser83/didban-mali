@@ -104,26 +104,23 @@ export function buildAccountTreeRows(
 
 export function accountPostableStatus(
   account: Pick<LedgerAccount, "active" | "level" | "has_children" | "postable">,
-): { postable: boolean; label: string; reason?: string } {
+): { postable: boolean; label: string } {
   if (!account.active) {
     return {
       postable: false,
       label: "غیرقابل ثبت (غیرفعال)",
-      reason: "حساب غیرفعال است و در اسناد جدید قابل انتخاب نیست.",
     };
   }
   if (account.level === "group") {
     return {
       postable: false,
       label: "غیرقابل ثبت (گروه)",
-      reason: "حساب سطح گروه مستقیم سند نمی‌گیرد.",
     };
   }
   if (account.has_children || account.postable === false) {
     return {
       postable: false,
       label: "غیرقابل ثبت (دارای زیرمجموعه)",
-      reason: "حساب دارای زیرمجموعه است؛ ثبت سند روی زیرحساب‌ها انجام می‌شود.",
     };
   }
   return { postable: true, label: "قابل ثبت سند" };
@@ -224,26 +221,80 @@ export function validateAccountCodePattern(
 export const TREASURY_ROLES = ["bank", "cash", "petty_cash", "cash_bank"] as const;
 export type TreasuryRole = (typeof TREASURY_ROLES)[number];
 
+export const TEMPORARY_ACCOUNT_ROLES = new Set([
+  "revenue",
+  "expense",
+  "inventory_nrv_expense",
+  "inventory_nrv_recovery",
+]);
+
+const ASSET_ACCOUNT_ROLES = new Set([
+  "bank",
+  "cash",
+  "petty_cash",
+  "cash_bank",
+  "trade_receivable",
+  "debtors",
+  "notes_receivable",
+  "vat_purchase_receivable",
+  "asset",
+  "other_asset",
+  "inventory_nrv_allowance",
+]);
+
+const LIABILITY_ACCOUNT_ROLES = new Set([
+  "trade_payable",
+  "creditors",
+  "notes_payable",
+  "payroll_payable",
+  "insurance_payable",
+  "payroll_tax_payable",
+  "other_payroll_deductions",
+  "vat_sale_payable",
+  "other_liability",
+]);
+
+export type AccountClosingGroup = "سود و زیان" | "دارایی" | "بدهی" | "حقوق مالکانه" | "حساب‌های انتظامی";
+
+export function accountClosingGroup(role?: string | null): AccountClosingGroup | null {
+  if (!role || role === "unassigned") return null;
+  if (role === "memo") return "حساب‌های انتظامی";
+  if (TEMPORARY_ACCOUNT_ROLES.has(role) || role === "profit_loss") return "سود و زیان";
+  if (ASSET_ACCOUNT_ROLES.has(role)) return "دارایی";
+  if (LIABILITY_ACCOUNT_ROLES.has(role)) return "بدهی";
+  if (role === "equity") return "حقوق مالکانه";
+  return null;
+}
+
 export const ACCOUNT_ROLE_OPTIONS = [
   { value: "unassigned", label: "بدون نقش" },
-  { value: "bank", label: "بانک" },
-  { value: "cash", label: "صندوق" },
-  { value: "petty_cash", label: "تنخواه‌گردان" },
-  { value: "cash_bank", label: "موجودی نقد و بانک" },
-  { value: "trade_receivable", label: "مطالبات تجاری" },
-  { value: "trade_payable", label: "بدهی تجاری" },
-  { value: "revenue", label: "درآمد" },
-  { value: "expense", label: "هزینه" },
-  { value: "other_asset", label: "سایر دارایی‌ها" },
-  { value: "other_liability", label: "سایر بدهی‌ها" },
+  { value: "revenue", label: "درآمد (سود و زیان)" },
+  { value: "expense", label: "هزینه (سود و زیان)" },
+  { value: "profit_loss", label: "سود و زیان جاری (خلاصه سود و زیان)" },
+  { value: "bank", label: "بانک (دارایی)" },
+  { value: "cash", label: "صندوق (دارایی)" },
+  { value: "petty_cash", label: "تنخواه‌گردان (دارایی)" },
+  { value: "cash_bank", label: "موجودی نقد و بانک (دارایی)" },
+  { value: "trade_receivable", label: "مطالبات تجاری (دارایی)" },
+  { value: "debtors", label: "بدهکاران (دارایی)" },
+  { value: "notes_receivable", label: "اسناد دریافتنی (دارایی)" },
+  { value: "vat_purchase_receivable", label: "مالیات بر ارزش افزوده خرید (دارایی)" },
+  { value: "asset", label: "دارایی" },
+  { value: "other_asset", label: "سایر دارایی‌ها (دارایی)" },
+  { value: "trade_payable", label: "بدهی تجاری (بدهی)" },
+  { value: "creditors", label: "بستانکاران (بدهی)" },
+  { value: "notes_payable", label: "اسناد پرداختنی (بدهی)" },
+  { value: "payroll_payable", label: "حقوق پرداختنی (بدهی)" },
+  { value: "insurance_payable", label: "بیمه پرداختنی (بدهی)" },
+  { value: "payroll_tax_payable", label: "مالیات حقوق پرداختنی (بدهی)" },
+  { value: "other_payroll_deductions", label: "سایر کسورات پرداختنی (بدهی)" },
+  { value: "vat_sale_payable", label: "مالیات بر ارزش افزوده فروش (بدهی)" },
+  { value: "other_liability", label: "سایر بدهی‌ها (بدهی)" },
   { value: "equity", label: "حقوق مالکانه" },
-  { value: "payroll_payable", label: "حقوق پرداختنی" },
-  { value: "insurance_payable", label: "بیمه پرداختنی" },
-  { value: "payroll_tax_payable", label: "مالیات حقوق پرداختنی" },
-  { value: "other_payroll_deductions", label: "سایر کسورات پرداختنی" },
-  { value: "inventory_nrv_allowance", label: "ذخیره کاهش ارزش موجودی (D35)" },
-  { value: "inventory_nrv_expense", label: "هزینه کاهش ارزش موجودی (D35)" },
-  { value: "inventory_nrv_recovery", label: "برگشت ذخیره کاهش ارزش موجودی (D35)" },
+  { value: "memo", label: "حساب‌های انتظامی" },
+  { value: "inventory_nrv_allowance", label: "ذخیره کاهش ارزش موجودی (دارایی - D35)" },
+  { value: "inventory_nrv_expense", label: "هزینه کاهش ارزش موجودی (سود و زیان - D35)" },
+  { value: "inventory_nrv_recovery", label: "برگشت ذخیره کاهش ارزش موجودی (سود و زیان - D35)" },
 ];
 
 const INVENTORY_ACCOUNT_ROLES = new Set([

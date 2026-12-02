@@ -7,6 +7,7 @@ import { FormMessage } from "@/components/ui/field";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/content-states";
 import {
+  ArrowsLeftRightIcon,
   BuildingsIcon,
   PackageIcon,
   StorefrontIcon,
@@ -70,6 +71,7 @@ export function CurrentPageHeader() {
     "/reports/dimensions": { title: "گزارش پروژه و مرکز هزینه", icon: FilesIcon },
     "/reports/builder": { title: "گزارش‌ساز", icon: FilesIcon },
     "/employee-reports": { title: "حقوق و دستمزد", icon: UsersThreeIcon },
+    "/settlements/new": { title: "ثبت دریافت یا پرداخت", icon: ArrowsLeftRightIcon },
     "/settlements/plans": { title: "برنامه پرداخت", icon: CalendarBlankIcon },
     "/assistant": { title: "تحلیل با هوش مصنوعی", icon: SparkleIcon },
     "/settings": { title: "تنظیمات", icon: GearIcon },

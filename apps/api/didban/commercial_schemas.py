@@ -11,6 +11,30 @@ CounterpartyType = Literal["supplier", "customer", "employee", "other"]
 CounterpartyEntityKind = Literal["natural_person", "legal_entity", "partnership", "other"]
 
 
+class PersonnelDetailsInput(StrictInput):
+    employee_code: str | None = Field(default=None, max_length=50)
+    first_name: str | None = Field(default=None, max_length=100)
+    last_name: str | None = Field(default=None, max_length=100)
+    identity_type: Literal["national_id", "foreign_national_id"] = "national_id"
+    father_name: str | None = Field(default=None, max_length=100)
+    birth_date: date | None = None
+    hire_date: date | None = None
+    insurance_number: str | None = Field(default=None, max_length=50)
+    iban: str | None = Field(default=None, max_length=34)
+    bank_name: str | None = Field(default=None, max_length=100)
+    account_number: str | None = Field(default=None, max_length=50)
+    job_title: str | None = Field(default=None, max_length=120)
+    department: str | None = Field(default=None, max_length=120)
+    marital_status: Literal["single", "married"] = "single"
+    children_count: int = Field(default=0, ge=0, le=20)
+    is_veteran_or_child: bool = False
+    is_foreign_national: bool = False
+    is_science_park_staff: bool = False
+    has_disability_charge: bool = False
+    is_underdeveloped_region: bool = False
+    is_retired: bool = False
+
+
 class CounterpartyInput(StrictInput):
     type: CounterpartyType | None = None
     entity_kind: CounterpartyEntityKind = "other"
@@ -26,6 +50,7 @@ class CounterpartyInput(StrictInput):
     address: str | None = Field(default=None, max_length=500)
     credit_limit_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
     active: bool = True
+    personnel: PersonnelDetailsInput | None = None
 
     @model_validator(mode="after")
     def require_type_or_roles(self):
@@ -51,6 +76,7 @@ class UpdateCounterpartyInput(StrictInput):
     address: str | None = Field(default=None, max_length=500)
     credit_limit_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
     active: bool | None = None
+    personnel: PersonnelDetailsInput | None = None
 
     @model_validator(mode="after")
     def reject_null_type(self):
@@ -61,12 +87,14 @@ class UpdateCounterpartyInput(StrictInput):
 
 class ProformaLineInput(StrictInput):
     item_id: str | None = Field(default=None, max_length=36)
+    warehouse_id: str | None = Field(default=None, max_length=36)
     line_kind: Literal["goods", "service"] = "goods"
     unit: str | None = Field(default=None, min_length=1, max_length=40)
     description: str = Field(default="", max_length=300)
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
     unit_price: Annotated[str, Field(min_length=1, max_length=80)] | StrictInt
     discount: Annotated[str, Field(max_length=80)] | StrictInt = 0
+    vat_rate_pct: Annotated[str, Field(max_length=20)] | StrictInt = 0
 
 
 class CommercialAdditionItemInput(StrictInput):
@@ -133,6 +161,18 @@ class CommercialTemplateListResponse(BaseModel):
     items: list[CommercialTemplateResponse]
 
 
+class DescriptionTemplateInput(StrictInput):
+    title: str = Field(min_length=1, max_length=150)
+    body: str = Field(min_length=1, max_length=2000)
+    active: bool = True
+
+
+class UpdateDescriptionTemplateInput(StrictInput):
+    title: str | None = Field(default=None, min_length=1, max_length=150)
+    body: str | None = Field(default=None, min_length=1, max_length=2000)
+    active: bool | None = None
+
+
 class ProformaInput(StrictInput):
     number: str | None = Field(default=None, min_length=1, max_length=100)
     direction: Literal["sale"] = "sale"
@@ -172,3 +212,9 @@ class ConvertProformaInput(StrictInput):
     cheque_account_id: str | None = Field(default=None, max_length=36)
     cheque_number: str | None = Field(default=None, max_length=100)
     cheque_due_date: date | None = None
+    cheque_sayad_id: str | None = Field(default=None, max_length=32)
+    cheque_bank_name: str | None = Field(default=None, max_length=120)
+    cheque_branch_name: str | None = Field(default=None, max_length=120)
+    cheque_issuer_name: str | None = Field(default=None, max_length=150)
+    cheque_chequebook_id: str | None = Field(default=None, max_length=36)
+    direct_convert: bool = False

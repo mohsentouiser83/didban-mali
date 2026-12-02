@@ -6,7 +6,6 @@ import { Drawer } from "@/components/ui/drawer";
 import {
   ErrorState,
   LoadingState,
-  StatusMessage,
 } from "@/components/ui/content-states";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
@@ -68,11 +67,6 @@ export function MemberAccessDrawer({
                 disabled={c.command.busy || c.accessCommand.busy}
               />
             )
-          )}
-          {c.selected && c.lastActiveOwnerId === c.selected.id && (c.value.role !== "owner" || !c.value.active) && (
-            <StatusMessage tone="warning">
-              این کاربر تنها مالک فعال شرکت است و تغییر نقش یا غیرفعال‌سازی آن مجاز نیست.
-            </StatusMessage>
           )}
           <MemberModuleFields
             value={c.moduleAccess}
@@ -161,11 +155,6 @@ export function MemberAccessDrawer({
                       c.command.busy
                     }
                   />
-                  {c.membershipDirty && (
-                    <StatusMessage>
-                      ابتدا تغییر عضویت و نقش را ذخیره کنید.
-                    </StatusMessage>
-                  )}
                   <FormMessage error>
                     {c.accessCommand.error?.message}
                   </FormMessage>

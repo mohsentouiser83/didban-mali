@@ -15,7 +15,7 @@ DEFAULT_NUMBERING_ENTITIES = [
     {"entity_type": "account", "entity_title": "حساب دفتر", "description": "کد حساب‌های جدید دفتر"},
     {"entity_type": "treasury_pos", "entity_title": "کارت‌خوان", "description": "کد کارت‌خوان خزانه", "prefix": "POS-"},
     {"entity_type": "employee_contract", "entity_title": "قرارداد کارکنان", "description": "شماره قرارداد کارکنان"},
-    {"entity_type": "operation", "entity_title": "عملیات مالی", "description": "شماره عملیات دریافت، پرداخت و انتقال"},
+    {"entity_type": "operation", "entity_title": "دریافت و پرداخت", "description": "شماره اسناد دریافت و پرداخت"},
     {
         "entity_type": "journal_entry",
         "entity_title": "اسناد حسابداری",

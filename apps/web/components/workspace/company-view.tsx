@@ -9,6 +9,7 @@ import { DetailField, DetailGroup } from "@/components/ui/field-layout";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { useCompanyAccountingSetup } from "@/hooks/use-accounting-setup";
 import { useCompanyManagement } from "@/hooks/use-company-management";
 import { memberRoles } from "@/lib/members";
@@ -75,11 +76,6 @@ export function CompanyView() {
       <PageHeader
         title="شرکت‌ها"
         icon={BuildingsIcon}
-        action={
-          c.workspace.user?.installation_admin && (
-            <Button onClick={c.openCreate}>شرکت جدید</Button>
-          )
-        }
       />
       {c.workspace.companies.length ? (
         <CompanyList
@@ -94,31 +90,28 @@ export function CompanyView() {
         </Panel>
       )}
       <Drawer
-        title={c.creating ? "شرکت جدید" : "مشخصات و مدیریت شرکت"}
-        open={c.creating || !!c.selectedId}
+        title="مشخصات و مدیریت شرکت"
+        open={!!c.selectedId}
         onOpenChange={(open) => {
           if (!open) {
-            c.closeCreate();
             c.closeCompany();
           }
         }}
       >
-        {!c.creating && !c.selected ? (
+        {!c.selected ? (
           <LoadingState label="در حال بارگذاری مشخصات شرکت" />
         ) : (
           <div className="space-y-6">
-            {!c.creating && c.selected && (
-              <DetailGroup>
-                <DetailField
-                  label="وضعیت انتخاب در نشست"
-                  value={isSelectedActive ? "شرکت فعال جاری" : "شرکت غیرفعال در نشست فعلی"}
-                />
-                <DetailField
-                  label="نقش شما در این شرکت"
-                  value={memberRoles.find((r) => r.value === c.selected?.role)?.label ?? c.selected.role}
-                />
-              </DetailGroup>
-            )}
+            <DetailGroup>
+              <DetailField
+                label="وضعیت انتخاب در نشست"
+                value={isSelectedActive ? "شرکت فعال جاری" : "شرکت غیرفعال در نشست فعلی"}
+              />
+              <DetailField
+                label="نقش شما در این شرکت"
+                value={memberRoles.find((r) => r.value === c.selected?.role)?.label ?? c.selected.role}
+              />
+            </DetailGroup>
 
             <Form
               onSubmit={(event) => {
@@ -134,7 +127,7 @@ export function CompanyView() {
                   maxLength={120}
                   value={c.name}
                   onChange={(event) => c.setName(event.target.value)}
-                  disabled={c.command.busy || (!c.creating && !isOwner)}
+                  disabled={c.command.busy || !isOwner}
                 />
               </Field>
               <Field id="company-business-mode" label="نوع فعالیت شرکت">
@@ -142,43 +135,52 @@ export function CompanyView() {
                   id="company-business-mode"
                   value={c.businessMode}
                   onValueChange={(value) => c.setBusinessMode(value as "trading" | "service")}
-                  disabled={c.command.busy || (!c.creating && !isOwner)}
+                  disabled={c.command.busy || !isOwner}
                   options={[
                     { value: "trading", label: "بازرگانی (کالا و انبار)" },
                     { value: "service", label: "خدماتی و پیمانکاری (نرم‌افزار و پروژه)" },
                   ]}
                 />
               </Field>
+              {c.businessMode === "trading" && (
+                <div className="flex items-center justify-between gap-3 rounded-control border border-border/70 bg-canvas/40 px-3 py-2.5">
+                  <span className="text-sm">مجاز بودن ثبت فاکتور با موجودی منفی</span>
+                  <Switch
+                    label="مجاز بودن ثبت فاکتور با موجودی منفی"
+                    checked={c.allowNegativeInventory}
+                    disabled={c.command.busy || !isOwner}
+                    onCheckedChange={c.setAllowNegativeInventory}
+                  />
+                </div>
+              )}
               <FormMessage error>{c.command.error?.message}</FormMessage>
-              {(c.creating || isOwner) && (
+              {isOwner && (
                 <Button
                   type="submit"
                   busy={c.command.busy}
                   disabled={
                     !c.name.trim() ||
-                    (!c.creating &&
-                      c.name.trim() === c.selected?.name &&
-                      c.businessMode === (c.selected?.business_mode ?? "trading"))
+                    (c.name.trim() === c.selected.name &&
+                      c.businessMode === (c.selected.business_mode ?? "trading") &&
+                      c.allowNegativeInventory === (c.selected.allow_negative_inventory ?? false))
                   }
                 >
-                  {c.creating ? "ایجاد شرکت" : "ذخیره مشخصات شرکت"}
+                  ذخیره مشخصات شرکت
                 </Button>
               )}
             </Form>
 
-            {!c.creating && c.selected && (
-              isSelectedActive ? (
-                <ActiveCompanyAccountingMode key={c.selected.id} />
-              ) : (
-                <div className="space-y-3 rounded-control border border-border/70 bg-canvas/40 p-3.5">
-                  <Button
-                    variant="secondary"
-                    onClick={() => c.workspace.setCompany(c.selected!.id)}
-                  >
-                    انتخاب به‌عنوان شرکت فعال
-                  </Button>
-                </div>
-              )
+            {isSelectedActive ? (
+              <ActiveCompanyAccountingMode key={c.selected.id} />
+            ) : (
+              <div className="space-y-3 rounded-control border border-border/70 bg-canvas/40 p-3.5">
+                <Button
+                  variant="secondary"
+                  onClick={() => c.workspace.setCompany(c.selected!.id)}
+                >
+                  انتخاب به‌عنوان شرکت فعال
+                </Button>
+              </div>
             )}
 
           </div>

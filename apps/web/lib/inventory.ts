@@ -21,7 +21,10 @@ export interface InventoryWarehouse {
 export interface InventoryItem extends InventoryWarehouse {
   inventory_account_id: string;
   base_unit?: string;
+  secondary_unit?: string | null;
+  unit_conversion_factor?: string | null;
   item_kind?: InventoryItemKind;
+  is_vat_subject?: boolean;
 }
 
 export interface InventoryBalance {

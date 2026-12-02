@@ -1,12 +1,11 @@
 "use client";
 
 import { PlusIcon } from "@phosphor-icons/react";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { StatusMessage } from "@/components/ui/content-states";
 import { CounterpartyProfileDrawer, CounterpartyQuickDrawer } from "./commercial/counterparty-profile-drawer";
 import { useTreasuryDocuments } from "@/hooks/use-treasury-documents";
 import { TreasuryDocumentTable } from "./treasury-document-table";
-import { TreasuryDocumentEditor } from "./treasury-document-editor";
 import { TreasuryAllocationEditors } from "./treasury-allocation-editors";
 
 export function TreasuryDocumentsPanel() {
@@ -14,9 +13,6 @@ export function TreasuryDocumentsPanel() {
   const {
     canCreate,
     canView,
-    cmd,
-    setCreateOpen,
-    setCreateClientError,
   } = view;
 
   return (
@@ -30,16 +26,10 @@ export function TreasuryDocumentsPanel() {
             </ButtonLink>
           )}
           {canCreate && (
-            <Button
-              onClick={() => {
-                cmd.clearError();
-                setCreateClientError("");
-                setCreateOpen(true);
-              }}
-            >
+            <ButtonLink href="/settlements/new">
               <PlusIcon size={16} aria-hidden />
               ثبت پیش‌نویس سند خزانه
-            </Button>
+            </ButtonLink>
           )}
         </div>
       </div>
@@ -55,8 +45,6 @@ export function TreasuryDocumentDialogs({ view, showNavigation = true }: { view:
   const { counterparties, partyQuickCreateOpen, setPartyQuickCreateOpen, viewingParty, setViewingParty, setPartyId } = view;
   return (
     <>
-      <TreasuryDocumentEditor view={view} />
-
       <TreasuryAllocationEditors view={view} />
 
       <CounterpartyQuickDrawer

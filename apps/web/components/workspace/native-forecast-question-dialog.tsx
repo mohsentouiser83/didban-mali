@@ -7,7 +7,6 @@ import { Form } from "@/components/ui/form";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
 import type { useNativeForecasts } from "@/hooks/use-native-forecasts";
-import { nativeForecastReasons } from "@/lib/native-forecast";
 import { amount } from "@/lib/utils";
 export function NativeForecastQuestionDialog({
   controller: c,
@@ -53,10 +52,6 @@ export function NativeForecastQuestionDialog({
 </Field>
           ) : (
             <>
-              <p className="text-sm text-muted">
-                {nativeForecastReasons[c.question.reason_code] ||
-                  "تاریخ مورد انتظار را مشخص کنید."}
-              </p>
               <Field id="native-forecast-answer-date" label="تاریخ مورد انتظار" required={!c.unknown}>
                 <PersianDatePicker
                   id="native-forecast-answer-date"

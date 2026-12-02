@@ -10,25 +10,17 @@ import { moduleAllows } from "@/lib/module-access";
 import type { NativeInvoice } from "@/lib/native-invoices";
 import { compareInvoiceAmounts, tehranToday } from "@/lib/native-invoices";
 import type { Counterparty } from "@/lib/commercial";
-import type {
-  TreasuryAccountOptionsResponse,
-  TreasuryAllocationItem,
-  TreasuryDirection,
-  TreasuryDocumentItem,
-  TreasuryDocumentListResponse,
-  TreasuryToolKind,
+import {
+  treasuryKindLabels,
+  type TreasuryAccountOptionsResponse,
+  type TreasuryAllocationItem,
+  type TreasuryChequebookItem,
+  type TreasuryDirection,
+  type TreasuryDocumentItem,
+  type TreasuryDocumentListResponse,
+  type TreasuryToolKind,
 } from "@/lib/treasury-documents";
 import { amount } from "@/lib/utils";
-
-interface BankMovementOption {
-  id: string;
-  reference?: string;
-  account?: string;
-  amount: string;
-  kind?: string;
-  remaining?: string;
-  remaining_capacity?: string;
-}
 
 interface ChequeOption {
   id: string;
@@ -50,18 +42,23 @@ export interface ToolInputRow {
   key: number;
   tool_kind: TreasuryToolKind;
   treasury_account_id: string;
-  bank_movement_id: string;
   cheque_id: string;
+  chequebook_id: string;
+  cheque_number: string;
+  sayad_id: string;
+  bank_name: string;
+  branch_name: string;
+  issuer_name: string;
+  issue_date: string;
   due_date: string;
   amount: string;
   reference: string;
 }
 
 export const toolLabel: Record<string, string> = {
-  cash: "نقد / صندوق",
+  cash: "نقد / صندوق / تنخواه",
   bank_transfer: "حواله بانکی",
   cheque: "چک",
-  card: "کارت / کارت‌خوان",
   other: "سایر",
 };
 
@@ -71,7 +68,7 @@ export const stateLabel: Record<string, string> = {
   reversed: "برگشت‌خورده",
 };
 
-export function useTreasuryDocuments() {
+export function useTreasuryDocuments(options?: { creationOnly?: boolean; onCreated?: () => void }) {
   const workspace = useWorkspace();
   const canView = moduleAllows(workspace.company, "treasury", "view");
   const canCreate = moduleAllows(workspace.company, "treasury", "create", workspace.canWrite);
@@ -79,12 +76,12 @@ export function useTreasuryDocuments() {
   const canCreateParty = moduleAllows(workspace.company, "commercial", "create",
     workspace.company?.role === "owner" || workspace.company?.role === "finance_manager",
   );
-  const docs = useResource<TreasuryDocumentListResponse>(canView ? workspace.companyPath("treasury/documents") : null);
+  const docs = useResource<TreasuryDocumentListResponse>(!options?.creationOnly && canView ? workspace.companyPath("treasury/documents") : null);
   const accounts = useResource<TreasuryAccountOptionsResponse>(canView ? workspace.companyPath("treasury/accounts/options?active_only=true") : null);
   const counterparties = useResource<{ items: Counterparty[] }>(workspace.companyPath("commercial/counterparties?limit=100"));
   const invoices = useResource<{ items: NativeInvoice[] }>(workspace.companyPath("accounting/native-invoices?limit=100"));
-  const bankMovements = useResource<{ items: BankMovementOption[] }>(workspace.companyPath("bank-movements?limit=50"));
   const cheques = useResource<{ items: ChequeOption[] }>(workspace.companyPath("cheques?limit=50"));
+  const chequebooks = useResource<{ items: TreasuryChequebookItem[] }>(canView ? workspace.companyPath("treasury/chequebooks?active_only=true") : null);
   const cmd = useCommand();
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -104,8 +101,14 @@ export function useTreasuryDocuments() {
       key: 1,
       tool_kind: "bank_transfer",
       treasury_account_id: "",
-      bank_movement_id: "",
       cheque_id: "",
+      chequebook_id: "",
+      cheque_number: "",
+      sayad_id: "",
+      bank_name: "",
+      branch_name: "",
+      issuer_name: "",
+      issue_date: "",
       due_date: "",
       amount: "",
       reference: "",
@@ -122,30 +125,27 @@ export function useTreasuryDocuments() {
   const cpNames = Object.fromEntries(listItems(counterparties.data).map((c) => [c.id, c.name]));
   const treasuryAccounts = listItems(accounts.data);
   const taOptions = (kind: TreasuryToolKind) => treasuryAccounts
-    .filter((account) => account.kind === "pos" ? kind === "card" : true)
-    .map((account) => ({
-      value: account.id,
-      label: account.kind === "pos" ? `کارت‌خوان · ${account.name}` : account.name,
-    }));
-  const invNames = Object.fromEntries(listItems(invoices.data).map((i) => [i.id, i.reference]));
-
-  const eligibleBankMovements = listItems(bankMovements.data).filter((b) => {
-    if (["opening", "anchor"].includes(b.kind ?? "")) return false;
-    const val = compareInvoiceAmounts(b.amount, "0");
-    if (direction === "receipt" ? val <= 0 : val >= 0) return false;
-    return compareInvoiceAmounts(b.remaining_capacity ?? b.remaining ?? b.amount.replace(/^-/, ""), "0") > 0;
-  });
-  const bankMovementMap = Object.fromEntries(listItems(bankMovements.data).map((b) => [b.id, b]));
-  const bankMovementOptions = [
-    { value: "", label: "بدون اتصال به گردش بانک (فقط پیش‌نویس)" },
-    ...eligibleBankMovements.map((b) => {
-      const cap = b.remaining_capacity ?? b.remaining ?? b.amount.replace(/^-/, "");
+    .filter((account) => {
+      if (account.kind === "pos") return false;
+      if (kind === "bank_transfer" || kind === "cheque") return account.kind === "bank";
+      if (kind === "cash") return account.kind === "cash" || account.kind === "petty_cash";
+      return true;
+    })
+    .map((account) => {
+      const prefix = treasuryKindLabels[account.kind] || "";
+      const detail = account.bank_name
+        ? ` (${account.bank_name}${account.account_number ? ` - ${account.account_number}` : ""})`
+        : "";
       return {
-        value: b.id,
-        label: `${b.reference || b.account || b.id} — مانده قابل استفاده: ${amount(cap)} ریال`,
+        value: account.id,
+        label: `${prefix} · ${account.name}${detail}`,
       };
-    }),
-  ];
+    });
+  const chequebookOptions = listItems(chequebooks.data).map((cb) => ({
+    value: cb.id,
+    label: `${cb.title}${cb.bank_account_name ? ` (${cb.bank_account_name})` : ""} [${cb.start_number}–${cb.end_number}]`,
+  }));
+  const invNames = Object.fromEntries(listItems(invoices.data).map((i) => [i.id, i.reference]));
 
   const eligibleCheques = listItems(cheques.data).filter((ch) =>
     ch.direction === (direction === "receipt" ? "received" : "issued"),
@@ -177,31 +177,37 @@ export function useTreasuryDocuments() {
         }))
     : [];
 
+  function validateCreateDetails() {
+    if (!workspace.periodId) {
+      setCreateClientError("دوره مالی را انتخاب کنید.");
+      return false;
+    }
+    if (!docDate) {
+      setCreateClientError("تاریخ سند را وارد کنید.");
+      return false;
+    }
+    if (!partyId) {
+      setCreateClientError("طرف حساب را انتخاب کنید.");
+      return false;
+    }
+    setCreateClientError("");
+    return true;
+  }
+
   function submitCreate() {
     const periodId = workspace.periodId;
-    if (!periodId || !partyId) return;
+    if (!validateCreateDetails() || !periodId) return;
+    if (
+      tools.length === 0 ||
+      tools.some((t) => {
+        const val = Number(t.amount.trim());
+        return !t.amount.trim() || !Number.isFinite(val) || val <= 0;
+      })
+    ) {
+      setCreateClientError("مبلغ همهٔ اقلام دریافت و پرداخت باید بیشتر از صفر باشد.");
+      return;
+    }
     setCreateClientError("");
-    const bankUsage = new Map<string, string>();
-    for (const t of tools) {
-      if (!t.bank_movement_id) continue;
-      const sum = addExactAmounts(bankUsage.get(t.bank_movement_id) ?? "0", t.amount.trim());
-      if (sum === null) {
-        setCreateClientError("مبلغ ردیف متصل به گردش بانک معتبر نیست.");
-        return;
-      }
-      bankUsage.set(t.bank_movement_id, sum);
-    }
-    for (const [bankId, sumUsed] of bankUsage.entries()) {
-      const bm = bankMovementMap[bankId];
-      if (!bm) continue;
-      const cap = bm.remaining_capacity ?? bm.remaining ?? bm.amount.replace(/^-/, "");
-      if (compareInvoiceAmounts(sumUsed, cap) > 0) {
-        setCreateClientError(
-          `مجموع مبلغ ردیف‌های متصل به گردش بانکی ${bm.reference || bankId} (${amount(String(sumUsed))} ریال) از ظرفیت آزاد آن (${amount(String(cap))} ریال) بیشتر است.`,
-        );
-        return;
-      }
-    }
     void cmd.run<TreasuryDocumentItem>(
       workspace.companyPath("treasury/documents"),
       {
@@ -212,24 +218,29 @@ export function useTreasuryDocuments() {
           party_id: partyId,
           unit: "IRR",
           description: description.trim(),
-          tools: tools.map((t) => {
-            const isTerminal = treasuryAccounts.some((account) => account.id === t.treasury_account_id && account.kind === "pos");
-            return {
-              tool_kind: t.tool_kind,
-              treasury_account_id: isTerminal ? null : t.treasury_account_id || null,
-              ...(isTerminal && { point_of_sale_id: t.treasury_account_id }),
-              bank_movement_id: t.bank_movement_id || null,
-              cheque_id: t.cheque_id || null,
-              due_date: t.due_date || null,
-              amount: t.amount.trim(),
-              reference: t.reference.trim() || null,
-            };
-          }),
+          tools: tools.map((t) => ({
+            tool_kind: t.tool_kind,
+            treasury_account_id: t.treasury_account_id || null,
+            cheque_id: t.cheque_id || null,
+            ...(t.tool_kind === "cheque" && !t.cheque_id && {
+              chequebook_id: t.chequebook_id || null,
+              cheque_number: t.cheque_number.trim() || null,
+              sayad_id: t.sayad_id.trim() || null,
+              bank_name: t.bank_name.trim() || null,
+              branch_name: t.branch_name.trim() || null,
+              issuer_name: t.issuer_name.trim() || null,
+              issue_date: t.issue_date || null,
+            }),
+            due_date: t.due_date || null,
+            amount: t.amount.trim(),
+            reference: t.reference.trim() || null,
+          })),
         },
       },
       () => {
         setCreateOpen(false);
-        docs.refresh();
+        if (!options?.creationOnly) docs.refresh();
+        options?.onCreated?.();
       },
       "پیش‌نویس سند خزانه ثبت شد.",
     );
@@ -346,11 +357,12 @@ export function useTreasuryDocuments() {
     cpOptions,
     cpNames,
     taOptions,
+    chequebookOptions,
     invNames,
-    bankMovementOptions,
     chequeOptions,
     allocInvOptions,
     submitCreate,
+    validateCreateDetails,
     submitAllocate,
     submitReverse,
     isReverseVersionConflict,

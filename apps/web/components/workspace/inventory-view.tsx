@@ -13,6 +13,7 @@ import type { InventoryOperation } from "@/lib/inventory";
 import { inventoryInvoicePath, inventoryTitle } from "@/lib/inventory";
 import { displayDate, persian } from "@/lib/utils";
 import { InventoryDraftDrawer } from "./inventory-draft-drawer";
+import { InventoryKardexPanel } from "./inventory-kardex-panel";
 import { InventoryStockDraftDrawer } from "./inventory-stock-draft-drawer";
 import { InventoryBalanceTable } from "./inventory-stock-tables";
 import { JournalPostingLines } from "./journal-posting-lines";
@@ -105,6 +106,11 @@ function InventoryWorkspace({ initialWarehouse }: { initialWarehouse?: string })
           )}
           <div className="space-y-6">
             <InventoryBalanceTable view={view} />
+            <InventoryKardexPanel
+              items={data.items}
+              warehouses={data.warehouses}
+              initialWarehouse={initialWarehouse}
+            />
           </div>
           {editor && (
             <InventoryDraftDrawer

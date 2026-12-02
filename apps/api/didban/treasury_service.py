@@ -35,6 +35,7 @@ from .services import check_version, get_entity
 from .treasury_models import (
     TreasuryAccount,
     TreasuryAllocation,
+    TreasuryChequebook,
     TreasuryDocument,
     TreasuryPointOfSale,
     TreasuryToolLine,
@@ -126,10 +127,6 @@ def _validate_treasury_fields(kind: str, data: dict[str, Any]) -> None:
             "invalid_bank_account_number",
             "شماره حساب بانکی معتبر نیست.",
         )
-    if kind == "petty_cash" and data.get("petty_cash_limit_irr") is not None:
-        val = Decimal(canonical_money(data["petty_cash_limit_irr"]))
-        require(val >= 0, "invalid_petty_cash_limit", "سقف تنخواه نمی‌تواند منفی باشد.")
-        data["petty_cash_limit_irr"] = canonical_money(val)
 
 
 def _serialize_treasury_account(db: Session, item: TreasuryAccount) -> dict[str, Any]:
@@ -226,7 +223,12 @@ def list_treasury_account_options(
     items = []
     if kind != "pos":
         stmt = _treasury_account_query(company, kind, active_only).with_only_columns(
-            TreasuryAccount.id, TreasuryAccount.name, TreasuryAccount.kind, TreasuryAccount.active,
+            TreasuryAccount.id,
+            TreasuryAccount.name,
+            TreasuryAccount.kind,
+            TreasuryAccount.active,
+            TreasuryAccount.bank_name,
+            TreasuryAccount.account_number,
         )
         items.extend(TreasuryAccountOption.model_validate(dict(row)) for row in db.execute(stmt).mappings())
     if kind in (None, "pos"):
@@ -332,7 +334,6 @@ def create_treasury_account(
         is_official=data.get("is_official", True),
         custodian_name=data.get("custodian_name"),
         custodian_counterparty_id=custodian_cp_id,
-        petty_cash_limit_irr=data.get("petty_cash_limit_irr"),
         needs_completion=False,
     )
     db.add(item)
@@ -392,7 +393,6 @@ def update_treasury_account(
         "is_official",
         "custodian_name",
         "custodian_counterparty_id",
-        "petty_cash_limit_irr",
     ):
         if field in data:
             if field in ("name", "active") and data[field] is None:
@@ -823,6 +823,50 @@ def create_treasury_document(
             if t.get("treasury_account_id"):
                 ta = get_entity(db, TreasuryAccount, company, t["treasury_account_id"])
                 require(ta.active, "inactive_treasury_account", "حساب خزانه غیرفعال است.", 409)
+            if (
+                t["tool_kind"] == "cheque"
+                and not t.get("cheque_id")
+                and (t.get("cheque_number") or t.get("sayad_id") or t.get("chequebook_id"))
+            ):
+                from . import cheque_service
+
+                expected_dir = "received" if data["direction"] == "receipt" else "issued"
+                chq_ta = (
+                    get_entity(db, TreasuryAccount, company, t["treasury_account_id"])
+                    if t.get("treasury_account_id")
+                    else None
+                )
+                chq_number = (t.get("cheque_number") or "").strip()
+                require(bool(chq_number), "cheque_number_required", "شماره چک را وارد کنید.")
+                require(bool(t.get("due_date")), "cheque_due_date_required", "تاریخ سررسید چک را وارد کنید.")
+                created_chq = cheque_service.create(
+                    db,
+                    company,
+                    user,
+                    {
+                        "period_id": period.id,
+                        "direction": expected_dir,
+                        "number": chq_number,
+                        "sayad_id": t.get("sayad_id"),
+                        "sayad_status": "not_verified",
+                        "bank_name": (t.get("bank_name") or (chq_ta.bank_name if chq_ta else None) or "نامشخص").strip(),
+                        "branch_name": t.get("branch_name") or (chq_ta.branch_name if chq_ta else None),
+                        "bank_account": (chq_ta.account_number if chq_ta and chq_ta.account_number else None) or chq_number,
+                        "treasury_account_id": t.get("treasury_account_id"),
+                        "chequebook_id": t.get("chequebook_id"),
+                        "party_id": cp.code,
+                        "issuer_name": t.get("issuer_name") or cp.name,
+                        "amount": str(amt_irr),
+                        "unit": "IRR",
+                        "issue_date": t.get("issue_date") or data["date"],
+                        "received_date": data["date"] if expected_dir == "received" else None,
+                        "due_date": t["due_date"],
+                    },
+                )
+                t = t | {
+                    "cheque_id": created_chq["id"],
+                    "treasury_account_id": created_chq.get("treasury_account_id") or t.get("treasury_account_id"),
+                }
             if t.get("cheque_id"):
                 chq = get_entity(db, Cheque, company, t["cheque_id"])
                 expected_dir = "received" if data["direction"] == "receipt" else "issued"
@@ -1082,8 +1126,32 @@ def prepare_treasury_document_draft(
         if tl.treasury_account_id:
             ta = get_entity(db, TreasuryAccount, company, tl.treasury_account_id)
             tool_acc_id = ta.account_id
-        elif tl.tool_kind == "cheque" and data.get("cheque_account_id"):
-            chq_acc = get_entity(db, Account, company, data["cheque_account_id"])
+        elif tl.tool_kind == "cheque":
+            chq_acc_id = data.get("cheque_account_id")
+            if not chq_acc_id:
+                from .accounting_setup_models import CompanyAccountingSetup
+
+                setup = db.get(CompanyAccountingSetup, company)
+                if setup:
+                    chq_acc_id = (
+                        setup.default_notes_receivable_account_id
+                        if is_receipt
+                        else setup.default_notes_payable_account_id
+                    )
+                if not chq_acc_id:
+                    target_role = "notes_receivable" if is_receipt else "notes_payable"
+                    role_acc_ids = list(
+                        db.scalars(
+                            select(NativeAccountRole.account_id).where(
+                                NativeAccountRole.company_id == company,
+                                NativeAccountRole.role == target_role,
+                            )
+                        )
+                    )
+                    if len(role_acc_ids) == 1:
+                        chq_acc_id = role_acc_ids[0]
+            require(bool(chq_acc_id), "treasury_account_required", "حساب خزانه یا حساب پایه اسناد برای ردیف چک مشخص نیست.")
+            chq_acc = get_entity(db, Account, company, chq_acc_id)
             require(chq_acc.active, "inactive_account", "حساب چک غیرفعال است.", 409)
             tool_acc_id = chq_acc.id
         else:
@@ -1213,3 +1281,191 @@ def list_treasury_documents(db: Session, company: str, user: m.User, direction: 
         stmt = stmt.where(TreasuryDocument.direction == direction)
     docs = list(db.scalars(stmt.order_by(TreasuryDocument.date.desc(), TreasuryDocument.created_at.desc())))
     return {"items": [_serialize_document(db, company, d) for d in docs]}
+
+
+_DIGIT_TRANSLATION = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_CHEQUE_NUM_RE = re.compile(r"^[0-9]{1,30}$")
+
+
+def _normalize_cheque_number(raw: str, field_label: str) -> str:
+    cleaned = str(raw).strip().translate(_DIGIT_TRANSLATION)
+    require(
+        bool(_CHEQUE_NUM_RE.fullmatch(cleaned)),
+        "invalid_chequebook_number",
+        f"{field_label} باید عددی و حداکثر ۳۰ رقم باشد.",
+    )
+    return cleaned
+
+
+def _validate_chequebook_range(
+    db: Session,
+    company: str,
+    treasury_account_id: str,
+    series: str | None,
+    start_raw: str,
+    end_raw: str,
+    *,
+    exclude_id: str | None = None,
+) -> tuple[str, str]:
+    start_str = _normalize_cheque_number(start_raw, "شماره شروع دسته‌چک")
+    end_str = _normalize_cheque_number(end_raw, "شماره پایان دسته‌چک")
+    start_int = int(start_str)
+    end_int = int(end_str)
+    require(
+        end_int >= start_int,
+        "chequebook_range_invalid",
+        "شماره پایان دسته‌چک نمی‌تواند از شماره شروع کوچک‌تر باشد.",
+    )
+    require(
+        end_int - start_int + 1 <= 1000,
+        "chequebook_leaf_limit",
+        "تعداد برگ‌های دسته‌چک در یک بازه نمی‌تواند بیش از ۱۰۰۰ برگ باشد.",
+    )
+    norm_series = series.strip() if series else None
+    existing = db.scalars(
+        select(TreasuryChequebook).where(
+            TreasuryChequebook.company_id == company,
+            TreasuryChequebook.treasury_account_id == treasury_account_id,
+            TreasuryChequebook.active.is_(True),
+        )
+    )
+    for book in existing:
+        if exclude_id and book.id == exclude_id:
+            continue
+        if (book.series or None) != norm_series:
+            continue
+        other_start = int(book.start_number)
+        other_end = int(book.end_number)
+        if not (end_int < other_start or start_int > other_end):
+            raise DomainError(
+                "chequebook_range_overlap",
+                f"بازه شماره چک با دسته‌چک «{book.title}» هم‌پوشانی دارد.",
+                409,
+            )
+    return start_str, end_str
+
+
+def _serialize_chequebook(db: Session, book: TreasuryChequebook) -> dict[str, Any]:
+    bank = db.get(TreasuryAccount, book.treasury_account_id)
+    data = serialize_fact(book)
+    data["bank_account_name"] = bank.name if bank else None
+    data["bank_name"] = bank.bank_name if bank else None
+    data["leaf_count"] = int(book.end_number) - int(book.start_number) + 1
+    return data
+
+
+def list_chequebooks(
+    db: Session,
+    company: str,
+    user: m.User,
+    treasury_account_id: str | None = None,
+    active_only: bool = False,
+) -> dict[str, Any]:
+    membership(db, company, user, "read")
+    stmt = select(TreasuryChequebook).where(TreasuryChequebook.company_id == company)
+    if treasury_account_id:
+        stmt = stmt.where(TreasuryChequebook.treasury_account_id == treasury_account_id)
+    if active_only:
+        stmt = stmt.where(TreasuryChequebook.active.is_(True))
+    books = list(db.scalars(stmt.order_by(TreasuryChequebook.created_at.desc())))
+    return {"items": [_serialize_chequebook(db, b) for b in books]}
+
+
+def create_chequebook(db: Session, company: str, user: m.User, data: dict[str, Any]) -> dict[str, Any]:
+    require(
+        capabilities(db, company, user)["can_manage_accounts"],
+        "permission_denied",
+        "اجازهٔ تعریف دسته‌چک ندارید.",
+        403,
+    )
+    bank = get_entity(db, TreasuryAccount, company, data["treasury_account_id"])
+    require(bank.kind == "bank", "chequebook_bank_required", "دسته‌چک فقط برای حساب بانکی تعریف می‌شود.")
+    require(bank.active, "inactive_treasury_account", "حساب بانکی انتخاب‌شده غیرفعال است.", 409)
+    series = data.get("series").strip() if data.get("series") else None
+    start_str, end_str = _validate_chequebook_range(
+        db,
+        company,
+        bank.id,
+        series,
+        data["start_number"],
+        data["end_number"],
+    )
+    book = TreasuryChequebook(
+        company_id=company,
+        treasury_account_id=bank.id,
+        title=str(data["title"]).strip(),
+        series=series,
+        start_number=start_str,
+        end_number=end_str,
+        active=bool(data.get("active", True)),
+        notes=data.get("notes").strip() if data.get("notes") else None,
+    )
+    db.add(book)
+    db.flush()
+    audit(
+        db,
+        company,
+        user.id,
+        "treasury.chequebook_created",
+        book.id,
+        {"treasury_account_id": bank.id, "start_number": start_str, "end_number": end_str},
+    )
+    return _serialize_chequebook(db, book)
+
+
+def update_chequebook(
+    db: Session,
+    company: str,
+    user: m.User,
+    chequebook_id: str,
+    data: dict[str, Any],
+    expected_version: int,
+) -> dict[str, Any]:
+    require(
+        capabilities(db, company, user)["can_manage_accounts"],
+        "permission_denied",
+        "اجازهٔ ویرایش دسته‌چک ندارید.",
+        403,
+    )
+    book = get_entity(db, TreasuryChequebook, company, chequebook_id)
+    check_version(book, expected_version)
+    next_series = data["series"].strip() if "series" in data and data["series"] else (
+        None if "series" in data else book.series
+    )
+    next_start = data.get("start_number", book.start_number)
+    next_end = data.get("end_number", book.end_number)
+    next_active = bool(data["active"]) if "active" in data else book.active
+    if next_active:
+        start_str, end_str = _validate_chequebook_range(
+            db,
+            company,
+            book.treasury_account_id,
+            next_series,
+            next_start,
+            next_end,
+            exclude_id=book.id,
+        )
+    else:
+        start_str = _normalize_cheque_number(next_start, "شماره شروع دسته‌چک")
+        end_str = _normalize_cheque_number(next_end, "شماره پایان دسته‌چک")
+        require(int(end_str) >= int(start_str), "chequebook_range_invalid", "شماره پایان دسته‌چک نمی‌تواند از شماره شروع کوچک‌تر باشد.")
+    if "title" in data and data["title"] is not None:
+        book.title = str(data["title"]).strip()
+    if "series" in data:
+        book.series = next_series
+    book.start_number = start_str
+    book.end_number = end_str
+    book.active = next_active
+    if "notes" in data:
+        book.notes = data["notes"].strip() if data["notes"] else None
+    book.version += 1
+    db.flush()
+    audit(
+        db,
+        company,
+        user.id,
+        "treasury.chequebook_updated",
+        book.id,
+        {"start_number": start_str, "end_number": end_str, "active": next_active},
+    )
+    return _serialize_chequebook(db, book)

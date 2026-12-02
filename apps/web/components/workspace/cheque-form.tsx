@@ -55,22 +55,72 @@ export function ChequeForm({ c }: { c: ChequeController }) {
             <Input id="cheque-sayad-id" dir="ltr" inputMode="numeric" maxLength={16}
               value={c.form.sayad_id} onChange={(event) => c.change({ sayad_id: event.target.value })} />
           </Field>
-          <Field id="cheque-party" name="party_id" label="طرف حساب">
-            <Input
+          {(c.form.direction === "issued" || c.form.direction === "guarantee_out") &&
+            c.chequebookOptions.length > 0 && (
+              <Field id="cheque-chequebook" name="chequebook_id" label="دسته‌چک شرکت">
+                <Select
+                  id="cheque-chequebook"
+                  searchable
+                  placeholder="انتخاب دسته‌چک"
+                  value={c.form.chequebook_id}
+                  disabled={c.command.busy}
+                  options={[{ value: "", label: "بدون انتخاب دسته‌چک" }, ...c.chequebookOptions]}
+                  onValueChange={(chequebook_id) => c.change({ chequebook_id })}
+                />
+              </Field>
+            )}
+          <Field id="cheque-party" name="party_id" label="طرف حساب" required>
+            <Select
               id="cheque-party"
-              required
-              maxLength={100}
+              searchable
+              placeholder="انتخاب طرف حساب"
               value={c.form.party_id}
-              onChange={(e) => c.change({ party_id: e.target.value })}
+              disabled={c.command.busy}
+              options={c.counterpartyOptions}
+              onValueChange={(party_id) => c.change({ party_id })}
             />
           </Field>
-          <Field id="cheque-bank" name="bank_name" label="بانک صادرکننده">
+          <Field id="cheque-treasury-bank" name="treasury_account_id" label="حساب بانکی خزانه">
+            <Select
+              id="cheque-treasury-bank"
+              searchable
+              placeholder="انتخاب بانک خزانه (اختیاری)"
+              value={c.form.treasury_account_id}
+              disabled={c.command.busy}
+              options={[{ value: "", label: "انتخاب نشده" }, ...c.treasuryBankOptions]}
+              onValueChange={(treasury_account_id) => {
+                const match = c.treasuryBankOptions.find((o) => o.value === treasury_account_id);
+                c.change({
+                  treasury_account_id,
+                  ...(match?.bankName && !c.form.bank_name ? { bank_name: match.bankName } : {}),
+                  ...(match?.accountNumber && !c.form.bank_account ? { bank_account: match.accountNumber } : {}),
+                });
+              }}
+            />
+          </Field>
+          <Field id="cheque-bank" name="bank_name" label="بانک صادرکننده" required>
             <Input
               id="cheque-bank"
               required
               maxLength={120}
               value={c.form.bank_name}
               onChange={(e) => c.change({ bank_name: e.target.value })}
+            />
+          </Field>
+          <Field id="cheque-branch" name="branch_name" label="نام شعبه">
+            <Input
+              id="cheque-branch"
+              maxLength={120}
+              value={c.form.branch_name}
+              onChange={(e) => c.change({ branch_name: e.target.value })}
+            />
+          </Field>
+          <Field id="cheque-issuer" name="issuer_name" label="صاحب / صادرکننده چک">
+            <Input
+              id="cheque-issuer"
+              maxLength={150}
+              value={c.form.issuer_name}
+              onChange={(e) => c.change({ issuer_name: e.target.value })}
             />
           </Field>
           <Field

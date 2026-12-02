@@ -134,6 +134,7 @@ These instructions apply to work in this repository and its subdirectories.
 
 ## Product copy
 
+- Scope update (2026-12-01): do not add inline explanatory microcopy, domain-rule captions, row-level disabled/non-postable/delete-block reason texts (such as «حساب سطح گروه مستقیم سند نمی‌گیرد.»), explanatory `StatusMessage` banners in forms/panels/dialogs, or unavailable-metric/reason-map captions anywhere in the UI. Keep only concise labels, badges, actionable controls, and explicit form validation/API error messages.
 - Scope update (2026-11-26): remove optional explanatory and helper copy throughout the user-facing interface. Keep concise labels, actionable controls, data and user-authored content, validation errors, and material status, permissions, or financial limitations.
 - Keep visible text concise and necessary for the user's immediate task.
 - Do not add unsolicited guidance, explanatory paragraphs, subtitles, subdescriptions, or repetitive helper text.

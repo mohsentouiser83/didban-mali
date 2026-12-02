@@ -226,11 +226,14 @@ export function BlockEditor({
                         ]}
                       />
                     ) : (
-                      <Input
-                        value={String(flt.value ?? "")}
-                        onChange={(e) => handleUpdateFilter(idx, { value: e.target.value })}
-                        placeholder="مقدار شرط"
-                      />
+                      <Field id={`block-filter-val-${idx}`} label="مقدار شرط">
+                        <Input
+                          id={`block-filter-val-${idx}`}
+                          value={String(flt.value ?? "")}
+                          onChange={(e) => handleUpdateFilter(idx, { value: e.target.value })}
+                          placeholder="مقدار شرط"
+                        />
+                      </Field>
                     )}
                   </div>
                 </div>

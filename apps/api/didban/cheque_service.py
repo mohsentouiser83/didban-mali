@@ -16,7 +16,7 @@ from .ingestion import money
 from .period_lock_service import require_open_period
 from .security import membership
 from .services import check_version, get_entity
-from .treasury_models import TreasuryAccount
+from .treasury_models import TreasuryAccount, TreasuryChequebook
 from .treasury_service import bank_movement_used_amount
 from .workflow import audit, serialize_fact
 
@@ -73,9 +73,66 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
             409,
         )
     treasury_account_id = data.get("treasury_account_id")
+    chequebook_id = data.get("chequebook_id")
+    bank_name = data["bank_name"]
+    bank_account = data["bank_account"]
+    branch_name = (data.get("branch_name") or "").strip() or None
+    if chequebook_id:
+        require(
+            data["direction"] in ("issued", "guarantee_out"),
+            "invalid_chequebook_direction",
+            "دسته‌چک فقط برای چک‌های پرداختی شرکت قابل انتخاب است.",
+            409,
+        )
+        cb = get_entity(db, TreasuryChequebook, company, chequebook_id)
+        require(cb.active, "inactive_chequebook", "دسته‌چک انتخاب‌شده غیرفعال است.", 409)
+        ta = get_entity(db, TreasuryAccount, company, cb.treasury_account_id)
+        require(ta.active and ta.kind == "bank", "invalid_cheque_treasury", "حساب بانکی دسته‌چک فعال نیست.", 409)
+        treasury_account_id = ta.id
+        if ta.bank_name:
+            bank_name = ta.bank_name
+        if ta.account_number:
+            bank_account = ta.account_number
+        if not branch_name and ta.branch_name:
+            branch_name = ta.branch_name
+        num_str = str(data["number"]).strip()
+        require(num_str.isdigit(), "invalid_cheque_leaf", "شماره برگه چک باید عددی باشد.")
+        leaf_num = int(num_str)
+        require(
+            cb.start_number <= leaf_num <= cb.end_number,
+            "cheque_leaf_out_of_range",
+            "شماره برگه چک در بازهٔ این دسته‌چک نیست.",
+            422,
+        )
+        require(
+            db.scalar(
+                select(Cheque.id).where(
+                    Cheque.company_id == company,
+                    Cheque.chequebook_id == cb.id,
+                    Cheque.number == num_str,
+                    Cheque.state != "cancelled",
+                )
+            ) is None,
+            "cheque_leaf_already_used",
+            "این برگه چک قبلاً استفاده شده است.",
+            409,
+        )
     if treasury_account_id:
         ta = get_entity(db, TreasuryAccount, company, treasury_account_id)
         require(ta.active and ta.kind == "bank", "invalid_cheque_treasury", "حساب بانکی خزانه معتبر و فعال نیست.", 409)
+    require(
+        db.scalar(
+            select(Cheque.id).where(
+                Cheque.company_id == company,
+                Cheque.direction == data["direction"],
+                Cheque.bank_account == bank_account,
+                Cheque.number == data["number"],
+            )
+        ) is None,
+        "duplicate_cheque_number",
+        "چکی با این شماره و حساب بانکی قبلاً ثبت شده است.",
+        409,
+    )
     cp = resolve_counterparty(db, company, data["party_id"], require_active=True)
     canonical = money(data["amount"], data["unit"])
     require(Decimal(canonical) > 0, "cheque_amount_positive", "مبلغ چک باید مثبت باشد.")
@@ -85,9 +142,11 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
         number=data["number"],
         sayad_id=sayad_id,
         sayad_status=data.get("sayad_status") or "not_verified",
-        bank_name=data["bank_name"],
-        bank_account=data["bank_account"],
+        bank_name=bank_name,
+        branch_name=branch_name,
+        bank_account=bank_account,
         treasury_account_id=treasury_account_id,
+        chequebook_id=chequebook_id,
         party_id=data["party_id"],
         counterparty_id=cp.id if cp else None,
         issuer_name=data.get("issuer_name"),
@@ -217,13 +276,16 @@ def act(db: Session, company: str, user: m.User, cheque_id: str, data: dict, ver
         "تاریخ رویداد نباید پیش از آخرین رویداد باشد.",
     )
     allowed = {
-        "received": {"deposit", "endorse", "clear", "return", "cancel"},
-        "issued": {"clear", "return", "cancel"},
-        "guarantee_in": {"deposit", "clear", "return", "cancel"},
-        "guarantee_out": {"clear", "return", "cancel"},
-        "deposited": {"clear", "return"},
-        "endorsed": {"return"},
-        "cleared": {"return"},
+        "received": {"deposit", "endorse", "clear", "bounce", "return", "cancel"},
+        "issued": {"clear", "bounce", "return", "cancel"},
+        "guarantee_in": {"deposit", "clear", "bounce", "return", "cancel"},
+        "guarantee_out": {"clear", "bounce", "return", "cancel"},
+        "deposited": {"clear", "bounce", "return"},
+        "endorsed": {"bounce", "return"},
+        "cleared": {"bounce", "return"},
+        "bounced": {"return", "deposit", "endorse", "clear", "cancel"}
+        if item.direction in ("received", "guarantee_in")
+        else {"clear", "cancel"},
         "returned": {"deposit", "endorse", "clear", "cancel"}
         if item.direction in ("received", "guarantee_in")
         else {"clear", "cancel"},
@@ -255,6 +317,7 @@ def act(db: Session, company: str, user: m.User, cheque_id: str, data: dict, ver
         "deposit": "deposited",
         "endorse": "endorsed",
         "clear": "cleared",
+        "bounce": "bounced",
         "return": "returned",
         "cancel": "cancelled",
     }[action]

@@ -172,3 +172,22 @@ class TreasuryAllocation(Entity, Tenant, Base):
     reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
     reversed_by: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     reversal_reason: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+
+class TreasuryChequebook(Entity, Tenant, Versioned, Base):
+    """Chequebook range (from start_number to end_number) linked to a bank treasury account."""
+
+    __tablename__ = "treasury_chequebooks"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        ForeignKeyConstraint(
+            ["company_id", "treasury_account_id"], ["treasury_accounts.company_id", "treasury_accounts.id"]
+        ),
+    )
+    treasury_account_id: Mapped[str] = mapped_column(String(36))
+    title: Mapped[str] = mapped_column(String(150))
+    series: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
+    start_number: Mapped[str] = mapped_column(String(40))
+    end_number: Mapped[str] = mapped_column(String(40))
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    notes: Mapped[str | None] = mapped_column(String(300), nullable=True, default=None)

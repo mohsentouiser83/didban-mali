@@ -298,6 +298,37 @@ def _prepare_schema(*, upgrade: bool) -> None:
             column["name"] == "business_mode" for column in inspector.get_columns("companies")
         ):
             conn.execute(text("ALTER TABLE companies ADD COLUMN business_mode VARCHAR(20) NOT NULL DEFAULT 'trading'"))
+        if inspector.has_table("companies") and not any(
+            column["name"] == "allow_negative_inventory" for column in inspector.get_columns("companies")
+        ):
+            bool_false = "0" if engine.dialect.name == "sqlite" else "false"
+            conn.execute(
+                text(f"ALTER TABLE companies ADD COLUMN allow_negative_inventory BOOLEAN NOT NULL DEFAULT {bool_false}")
+            )
+        if inspector.has_table("company_accounting_setup"):
+            setup_cols = {c["name"] for c in inspector.get_columns("company_accounting_setup")}
+            if "default_notes_receivable_account_id" not in setup_cols:
+                conn.execute(
+                    text("ALTER TABLE company_accounting_setup ADD COLUMN default_notes_receivable_account_id VARCHAR(36)")
+                )
+            if "default_notes_payable_account_id" not in setup_cols:
+                conn.execute(
+                    text("ALTER TABLE company_accounting_setup ADD COLUMN default_notes_payable_account_id VARCHAR(36)")
+                )
+        if inspector.has_table("cheques"):
+            chq_cols = {c["name"] for c in inspector.get_columns("cheques")}
+            if "branch_name" not in chq_cols:
+                conn.execute(text("ALTER TABLE cheques ADD COLUMN branch_name VARCHAR(120)"))
+            if "chequebook_id" not in chq_cols:
+                conn.execute(text("ALTER TABLE cheques ADD COLUMN chequebook_id VARCHAR(36)"))
+        if inspector.has_table("employees") and not any(
+            column["name"] == "counterparty_id" for column in inspector.get_columns("employees")
+        ):
+            conn.execute(text("ALTER TABLE employees ADD COLUMN counterparty_id VARCHAR(36)"))
+        if inspector.has_table("commercial_document_lines") and not any(
+            column["name"] == "warehouse_id" for column in inspector.get_columns("commercial_document_lines")
+        ):
+            conn.execute(text("ALTER TABLE commercial_document_lines ADD COLUMN warehouse_id VARCHAR(36)"))
         if inspector.has_table("financial_periods") and not any(
             column["name"] == "payroll_rates" for column in inspector.get_columns("financial_periods")
         ):
@@ -450,6 +481,15 @@ def _prepare_schema(*, upgrade: bool) -> None:
                 default_unit = "'عدد'"
                 conn.execute(
                     text(f"ALTER TABLE inventory_items ADD COLUMN base_unit VARCHAR(40) NOT NULL DEFAULT {default_unit}")
+                )
+            if "secondary_unit" not in cols:
+                conn.execute(text("ALTER TABLE inventory_items ADD COLUMN secondary_unit VARCHAR(40)"))
+            if "unit_conversion_factor" not in cols:
+                conn.execute(text("ALTER TABLE inventory_items ADD COLUMN unit_conversion_factor VARCHAR(40)"))
+            if "is_vat_subject" not in cols:
+                bool_false = "0" if engine.dialect.name == "sqlite" else "false"
+                conn.execute(
+                    text(f"ALTER TABLE inventory_items ADD COLUMN is_vat_subject BOOLEAN NOT NULL DEFAULT {bool_false}")
                 )
             if "item_kind" not in cols:
                 conn.execute(

@@ -5,6 +5,7 @@ import {
   CaretDownIcon,
   CheckIcon,
   MagnifyingGlassIcon,
+  PlusIcon,
 } from "@phosphor-icons/react";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -26,6 +27,8 @@ export function SearchSelect({
   placeholder = "انتخاب کنید",
   searchLabel = "جستجو",
   disabled = false,
+  quickCreateLabel = "جدید",
+  onQuickCreate,
   "aria-invalid": invalid,
   "aria-describedby": describedBy,
   "aria-required": ariaRequired,
@@ -43,6 +46,8 @@ export function SearchSelect({
   placeholder?: string;
   searchLabel?: string;
   disabled?: boolean;
+  quickCreateLabel?: string;
+  onQuickCreate?: () => void;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-required"?: boolean;
@@ -197,6 +202,21 @@ export function SearchSelect({
             <p className="border-t border-border px-3 pt-2 text-xs text-muted">
               برای نتایج بیشتر جستجو کنید.
             </p>
+          )}
+          {onQuickCreate && (
+            <div className="mt-1 border-t border-border pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onQuickCreate();
+                }}
+                className="flex min-h-9 w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary-soft"
+              >
+                <PlusIcon size={14} aria-hidden />
+                <span>{quickCreateLabel}</span>
+              </button>
+            </div>
           )}
         </Popover.Content>
       </Popover.Portal>

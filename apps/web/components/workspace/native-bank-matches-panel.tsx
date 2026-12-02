@@ -22,7 +22,6 @@ import {
   LoadingState,
   ErrorState,
   EmptyState,
-  StatusMessage,
 } from "@/components/ui/content-states";
 import {
   useNativeBankMatches,
@@ -139,10 +138,6 @@ function NativeMatchSelection({ view }: { view: NativeBankController }) {
               <div className="space-y-5">
                 {!view.ledgerAccountChoices.length ? (
                   <div className="space-y-2">
-                    <StatusMessage>
-                      این نسخه ردیف حساب بانکی ندارد؛ نقش حساب‌ها و گزارش را بررسی
-                      کنید.
-                    </StatusMessage>
                     <ButtonLink variant="secondary" href="/settings/accounts">
                       بررسی کدینگ و نقش حساب‌های بانکی
                     </ButtonLink>

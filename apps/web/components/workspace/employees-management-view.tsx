@@ -170,7 +170,7 @@ export function EmployeesManagementView() {
         busy={v.command.busy}
         onConfirm={v.remove}
       >
-        <p>«{v.deleting?.full_name}» حذف می‌شود. در صورت وجود قرارداد یا فیش، پرونده غیرفعال می‌شود.</p>
+        <p>«{v.deleting?.full_name}» حذف می‌شود.</p>
         <FormMessage error>{v.command.error?.message}</FormMessage>
       </ConfirmDialog>
     </>

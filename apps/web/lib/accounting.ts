@@ -47,6 +47,7 @@ export interface JournalDraftLine {
   credit: string;
   party_id: string;
   detail_account_id?: string | null;
+  dimension_ids?: string[];
   original_debit?: string;
   original_credit?: string;
 }
@@ -228,6 +229,7 @@ export function draftPayload(value: DraftFormValue) {
       credit: line.credit || "0",
       party_id: line.party_id?.trim() || "",
       ...(line.detail_account_id ? { detail_account_id: line.detail_account_id } : {}),
+      ...(line.dimension_ids?.length ? { dimension_ids: line.dimension_ids } : {}),
     })),
   };
 }

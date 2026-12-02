@@ -13,12 +13,16 @@ from ..treasury_schemas import (
     TreasuryAccountKind,
     TreasuryAccountOptions,
     TreasuryAllocationInput,
+    TreasuryChequebookInput,
+    TreasuryChequebookList,
+    TreasuryChequebookResponse,
     TreasuryDirection,
     TreasuryDocumentInput,
     TreasuryDocumentListResponse,
     TreasuryDocumentResponse,
     TreasuryPreparedDraftResponse,
     UpdateTreasuryAccountInput,
+    UpdateTreasuryChequebookInput,
 )
 
 router = APIRouter()
@@ -71,6 +75,47 @@ def update_account(
         "manage_accounts",
         lambda db, user: service.update_treasury_account(
             db, company_id, user, treasury_id, payload, expected(request)
+        ),
+    )
+
+
+@router.get(T + "/chequebooks", response_model=TreasuryChequebookList)
+def list_chequebooks(
+    company_id: str,
+    request: Request,
+    treasury_account_id: str | None = None,
+    active_only: bool = False,
+):
+    with access(request, company_id, "manage_accounts") as (db, user, _m):
+        return service.list_chequebooks(
+            db, company_id, user, treasury_account_id=treasury_account_id, active_only=active_only
+        )
+
+
+@router.post(T + "/chequebooks", status_code=201, response_model=TreasuryChequebookResponse)
+def create_chequebook(company_id: str, data: TreasuryChequebookInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "manage_accounts",
+        lambda db, user: service.create_chequebook(db, company_id, user, payload),
+    )
+
+
+@router.patch(T + "/chequebooks/{chequebook_id}", response_model=TreasuryChequebookResponse)
+def update_chequebook(
+    company_id: str, chequebook_id: str, data: UpdateTreasuryChequebookInput, request: Request
+):
+    payload = data.model_dump(exclude_unset=True)
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "manage_accounts",
+        lambda db, user: service.update_chequebook(
+            db, company_id, user, chequebook_id, payload, expected(request)
         ),
     )
 

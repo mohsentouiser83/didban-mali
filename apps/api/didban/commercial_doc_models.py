@@ -86,6 +86,7 @@ class CommercialDocumentLine(Entity, Tenant, Base):
     line_index: Mapped[int] = mapped_column(Integer)
     line_kind: Mapped[str] = mapped_column(String(10))
     item_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    warehouse_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     description: Mapped[str] = mapped_column(String(300))
     unit: Mapped[str] = mapped_column(String(40), default="عدد")
     quantity: Mapped[int] = mapped_column(BigInteger)

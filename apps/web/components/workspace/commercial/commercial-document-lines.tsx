@@ -1,6 +1,6 @@
 import type { useCommercialDocuments } from "@/hooks/use-commercial-documents";
 import { EditableRowList } from "@/components/ui/editable-row-list";
-import { FieldError } from "@/components/ui/field";
+import { Field, FieldError } from "@/components/ui/field";
 import { AmountInput, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { emptyLine } from "@/hooks/use-commercial-documents";
@@ -16,6 +16,9 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
     goodsItems,
     inventory,
     itemOptions,
+    whOptions,
+    effectiveWarehouseId,
+    discountTemplates,
     totals,
     clearClientError,
   } = view;
@@ -44,151 +47,199 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
         const rowNumber = persian(index + 1);
         return (
           <>
-            <div
-              className={
-                isServiceMode
-                  ? "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1.6fr_.65fr_1fr_1fr]"
-                  : "grid gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-[1fr_1.3fr_1.3fr_.65fr_1fr_1fr]"
-              }
-            >
+            <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
                 {!isServiceMode && (
                   <>
-                    <Select
-                      id={`cd-line-${index}-kind`}
-                      label={`نوع ردیف ${rowNumber}`}
-                      value={line.line_kind}
-                      onValueChange={(v) => {
-                        const nextKind = v as "goods" | "service";
-                        setLines((prev) =>
-                          prev.map((r) =>
-                            r.key === line.key
-                              ? { ...r, line_kind: nextKind, item_id: nextKind === "service" ? "" : r.item_id }
-                              : r,
-                          ),
-                        );
-                        setLineErrors((prev) => {
-                          const copy = { ...prev };
-                          delete copy[line.key];
-                          return copy;
-                        });
-                        clearClientError(
-                          "warehouse_id",
-                          "revenue_account_id",
-                          "cost_account_id",
-                          "service_revenue_account_id",
-                          "expense_account_id",
-                        );
-                      }}
-                      options={[
-                        { value: "goods", label: "کالا" },
-                        { value: "service", label: "خدمت" },
-                      ]}
-                    />
-                    {line.line_kind === "goods" ? (
+                    <Field id={`cd-line-${index}-kind`} label={`نوع ردیف ${rowNumber}`}>
                       <Select
-                        id={`cd-line-${index}-item`}
-                        label={`کالای ردیف ${rowNumber}`}
-                        aria-invalid={Boolean(lErr.item_id) || undefined}
-                        searchable
-                        disabled={inventory.loading}
-                        placeholder={inventory.loading ? "در حال دریافت کالاها…" : "انتخاب کالا"}
-                        value={line.item_id}
+                        id={`cd-line-${index}-kind`}
+                        value={line.line_kind}
                         onValueChange={(v) => {
-                          const picked = goodsItems.find((i) => i.id === v);
+                          const nextKind = v as "goods" | "service";
                           setLines((prev) =>
                             prev.map((r) =>
                               r.key === line.key
-                                ? {
-                                    ...r,
-                                    item_id: v,
-                                    description: r.description.trim() ? r.description : picked?.name || "",
-                                  }
+                                ? { ...r, line_kind: nextKind, item_id: nextKind === "service" ? "" : r.item_id }
                                 : r,
                             ),
                           );
-                          setLineErrors((prev) => ({
-                            ...prev,
-                            [line.key]: { ...prev[line.key], item_id: undefined },
-                          }));
+                          setLineErrors((prev) => {
+                            const copy = { ...prev };
+                            delete copy[line.key];
+                            return copy;
+                          });
+                          clearClientError(
+                            "warehouse_id",
+                            "revenue_account_id",
+                            "cost_account_id",
+                            "service_revenue_account_id",
+                            "expense_account_id",
+                          );
                         }}
-                        options={itemOptions}
+                        options={[
+                          { value: "goods", label: "کالا" },
+                          { value: "service", label: "خدمت" },
+                        ]}
                       />
-                    ) : (
-                      <div className="hidden xl:block" aria-hidden />
+                    </Field>
+                    {line.line_kind === "goods" && (
+                      <>
+                        <Field id={`cd-line-${index}-item`} label={`کالای ردیف ${rowNumber}`} required>
+                          <Select
+                            id={`cd-line-${index}-item`}
+                            aria-invalid={Boolean(lErr.item_id) || undefined}
+                            searchable
+                            disabled={inventory.loading}
+                            placeholder={inventory.loading ? "در حال دریافت کالاها…" : "انتخاب کالا"}
+                            value={line.item_id}
+                            onValueChange={(v) => {
+                              const picked = goodsItems.find((i) => i.id === v);
+                              setLines((prev) =>
+                                prev.map((r) =>
+                                  r.key === line.key
+                                    ? {
+                                        ...r,
+                                        item_id: v,
+                                        description: r.description.trim() ? r.description : picked?.name || "",
+                                        vat_rate_pct: picked?.is_vat_subject ? "10" : "",
+                                      }
+                                    : r,
+                                ),
+                              );
+                              setLineErrors((prev) => ({
+                                ...prev,
+                                [line.key]: { ...prev[line.key], item_id: undefined },
+                              }));
+                            }}
+                            options={itemOptions}
+                          />
+                        </Field>
+                        <Field id={`cd-line-${index}-wh`} label="انبار ردیف">
+                          <Select
+                            id={`cd-line-${index}-wh`}
+                            searchable
+                            disabled={inventory.loading}
+                            placeholder="انبار پیش‌فرض فاکتور"
+                            value={line.warehouse_id || effectiveWarehouseId || ""}
+                            onValueChange={(v) => {
+                              setLines((prev) =>
+                                prev.map((r) => (r.key === line.key ? { ...r, warehouse_id: v } : r)),
+                              );
+                              clearClientError("warehouse_id");
+                            }}
+                            options={whOptions}
+                          />
+                        </Field>
+                      </>
                     )}
                   </>
                 )}
-                <Input
-                  id={`cd-line-${index}-desc`}
-                  aria-label={`شرح ردیف ${rowNumber}`}
-                  placeholder="شرح"
-                  value={line.description}
-                  onChange={(e) =>
-                    setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, description: e.target.value } : r)))
-                  }
-                />
-                <Input
-                  id={`cd-line-${index}-qty`}
-                  aria-label={`تعداد ردیف ${rowNumber}`}
-                  aria-invalid={Boolean(lErr.quantity) || undefined}
-                  placeholder="تعداد"
-                  type="number"
-                  min={1}
-                  value={line.quantity}
-                  onChange={(e) => {
-                    setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, quantity: e.target.value } : r)));
-                    setLineErrors((prev) => ({
-                      ...prev,
-                      [line.key]: { ...prev[line.key], quantity: undefined },
-                    }));
-                    clearClientError("invoice_discount", "on_account_amount");
-                  }}
-                />
-                <AmountInput
-                  id={`cd-line-${index}-price`}
-                  aria-label={`فی ردیف ${rowNumber}`}
-                  aria-invalid={Boolean(lErr.unit_price) || undefined}
-                  placeholder="فی (ریال)"
-                  value={line.unit_price}
-                  onValueChange={(v) => {
-                    setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, unit_price: v } : r)));
-                    setLineErrors((prev) => ({
-                      ...prev,
-                      [line.key]: { ...prev[line.key], unit_price: undefined },
-                    }));
-                    clearClientError("invoice_discount", "on_account_amount");
-                  }}
-                />
-                <div className="flex min-w-0 items-center gap-1 [&>input]:min-w-0">
-                  <AmountInput
-                    id={`cd-line-${index}-disc`}
-                    aria-label={`تخفیف ردیف ${rowNumber}`}
-                    aria-invalid={Boolean(lErr.line_discount) || undefined}
-                    placeholder="تخفیف"
-                    value={line.line_discount}
-                    onValueChange={(v) => {
-                      setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, line_discount: v } : r)));
+                <Field id={`cd-line-${index}-desc`} label={`شرح ردیف ${rowNumber}`}>
+                  <Input
+                    id={`cd-line-${index}-desc`}
+                    placeholder="شرح کالا یا خدمت"
+                    value={line.description}
+                    onChange={(e) =>
+                      setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, description: e.target.value } : r)))
+                    }
+                  />
+                </Field>
+                <Field id={`cd-line-${index}-qty`} label={`تعداد ردیف ${rowNumber}`} required>
+                  <Input
+                    id={`cd-line-${index}-qty`}
+                    aria-invalid={Boolean(lErr.quantity) || undefined}
+                    placeholder="تعداد"
+                    type="number"
+                    min={1}
+                    value={line.quantity}
+                    onChange={(e) => {
+                      setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, quantity: e.target.value } : r)));
                       setLineErrors((prev) => ({
                         ...prev,
-                        [line.key]: { ...prev[line.key], line_discount: undefined },
+                        [line.key]: { ...prev[line.key], quantity: undefined },
                       }));
                       clearClientError("invoice_discount", "on_account_amount");
                     }}
                   />
+                </Field>
+                <Field id={`cd-line-${index}-price`} label={`فی ردیف ${rowNumber}`} required>
+                  <AmountInput
+                    id={`cd-line-${index}-price`}
+                    aria-invalid={Boolean(lErr.unit_price) || undefined}
+                    placeholder="مبلغ واحد"
+                    value={line.unit_price}
+                    onValueChange={(v) => {
+                      setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, unit_price: v } : r)));
+                      setLineErrors((prev) => ({
+                        ...prev,
+                        [line.key]: { ...prev[line.key], unit_price: undefined },
+                      }));
+                      clearClientError("invoice_discount", "on_account_amount");
+                    }}
+                  />
+                </Field>
+                <Field id={`cd-line-${index}-disc`} label={`تخفیف ردیف ${rowNumber}`}>
+                  <div className="space-y-1.5">
+                    <AmountInput
+                      id={`cd-line-${index}-disc`}
+                      aria-invalid={Boolean(lErr.line_discount) || undefined}
+                      placeholder="مبلغ تخفیف"
+                      value={line.line_discount}
+                      onValueChange={(v) => {
+                        setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, line_discount: v } : r)));
+                        setLineErrors((prev) => ({
+                          ...prev,
+                          [line.key]: { ...prev[line.key], line_discount: undefined },
+                        }));
+                        clearClientError("invoice_discount", "on_account_amount");
+                      }}
+                    />
+                    {discountTemplates.length > 0 && (
+                      <Select
+                        id={`cd-line-${index}-disc-tpl`}
+                        aria-label={`الگوی تخفیف ردیف ${rowNumber}`}
+                        value=""
+                        placeholder="الگوی تخفیف…"
+                        options={discountTemplates.map((t) => ({
+                          value: t.id,
+                          label:
+                            t.calc_type === "percent"
+                              ? `${t.title} (${persian(t.rate_pct)}٪)`
+                              : `${t.title} (${amount(t.amount_irr)} ریال)`,
+                        }))}
+                        onValueChange={(tplId) => {
+                          const found = discountTemplates.find((t) => t.id === tplId);
+                          if (!found) return;
+                          const qtyNum = Number(line.quantity || "1") || 1;
+                          const priceNum = Number((line.unit_price || "0").replace(/[^\d]/g, "")) || 0;
+                          const grossLine = qtyNum * priceNum;
+                          const discVal =
+                            found.calc_type === "percent"
+                              ? String(Math.round((grossLine * Number(found.rate_pct || 0)) / 100))
+                              : String(found.amount_irr || "");
+                          setLines((prev) =>
+                            prev.map((r) => (r.key === line.key ? { ...r, line_discount: discVal } : r)),
+                          );
+                          clearClientError("invoice_discount", "on_account_amount");
+                        }}
+                      />
+                    )}
+                  </div>
+                </Field>
+                <Field id={`cd-line-${index}-vat`} label="ارزش افزوده (٪)">
                   <Input
                     id={`cd-line-${index}-vat`}
-                    aria-label={`نرخ ارزش افزوده ردیف ${rowNumber} (٪)`}
                     placeholder="VAT ٪"
                     inputMode="decimal"
-                    className="w-20"
-                    value={line.vat_rate_pct ?? "0"}
+                    dir="ltr"
+                    value={line.vat_rate_pct ?? ""}
                     onChange={(e) => {
                       const v = e.target.value;
                       setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, vat_rate_pct: v } : r)));
                       clearClientError("on_account_amount");
                     }}
                   />
-                </div>
+                </Field>
               </div>
               {(lErr.item_id || lErr.quantity || lErr.unit_price || lErr.line_discount) && (
                 <div className="space-y-1">

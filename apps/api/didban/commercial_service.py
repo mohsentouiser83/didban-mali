@@ -3,6 +3,7 @@
 import io
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from reportlab.lib import colors
@@ -19,6 +20,7 @@ from .commercial_models import (
     CommercialAdditionTemplate,
     CommercialCounterparty,
     CommercialCounterpartyRole,
+    CommercialDescriptionTemplate,
     CommercialDiscountTemplate,
     ProformaInvoice,
 )
@@ -88,6 +90,18 @@ def _sync_counterparty_roles(db: Session, company: str, cp: CommercialCounterpar
     db.flush()
 
 
+def is_valid_iranian_national_id(code: str) -> bool:
+    normalized = code.translate(DIGITS).strip()
+    if not normalized.isascii() or not normalized.isdigit() or len(normalized) != 10:
+        return False
+    if len(set(normalized)) == 1:
+        return False
+    total = sum(int(normalized[i]) * (10 - i) for i in range(9))
+    rem = total % 11
+    check = rem if rem < 2 else 11 - rem
+    return int(normalized[9]) == check
+
+
 def _identity_values(data: dict, entity_kind: str, current: CommercialCounterparty | None = None) -> dict:
     stored_kind = "other" if entity_kind == "partnership" else entity_kind
     require(
@@ -118,6 +132,12 @@ def _identity_values(data: dict, entity_kind: str, current: CommercialCounterpar
             "invalid_national_id",
             f"{label} باید {length} رقم باشد." if length else "شناسه یا کد ملی باید ۸ تا ۱۲ رقم باشد.",
         )
+        if entity_kind == "natural_person":
+            require(
+                is_valid_iranian_national_id(national),
+                "invalid_national_id",
+                "کد ملی واردشده معتبر نیست.",
+            )
     prior_economic = current.economic_code if current else None
     economic = values.get("economic_code", prior_economic)
     if entity_kind == "partnership" or (stored_kind == "other" and prior_economic):
@@ -134,10 +154,116 @@ def _identity_values(data: dict, entity_kind: str, current: CommercialCounterpar
     return {"entity_kind": stored_kind, **values}
 
 
-def _serialize_counterparty(cp: CommercialCounterparty) -> dict:
+def _serialize_counterparty(cp: CommercialCounterparty, emp: Any | None = None) -> dict:
     data = serialize_fact(cp)
     data["roles"] = list(cp.roles) if cp.roles else [cp.type]
+    if emp is not None:
+        data["personnel"] = {
+            "employee_id": emp.id,
+            "employee_code": emp.employee_code,
+            "first_name": emp.first_name,
+            "last_name": emp.last_name,
+            "identity_type": emp.identity_type,
+            "father_name": emp.father_name,
+            "birth_date": emp.birth_date.isoformat() if emp.birth_date else None,
+            "hire_date": emp.hire_date.isoformat() if emp.hire_date else None,
+            "insurance_number": emp.insurance_number,
+            "iban": emp.iban,
+            "bank_name": emp.bank_name,
+            "account_number": emp.account_number,
+            "job_title": emp.job_title,
+            "department": emp.department,
+            "marital_status": emp.marital_status,
+            "children_count": emp.children_count,
+            "is_veteran_or_child": emp.is_veteran_or_child,
+            "is_foreign_national": emp.is_foreign_national,
+            "is_science_park_staff": emp.is_science_park_staff,
+            "has_disability_charge": emp.has_disability_charge,
+            "is_underdeveloped_region": emp.is_underdeveloped_region,
+            "is_retired": emp.is_retired,
+        }
+    else:
+        data["personnel"] = None
     return data
+
+
+def _sync_counterparty_employee(
+    db: Session,
+    company: str,
+    cp: CommercialCounterparty,
+    roles: list[str],
+    personnel: dict | None,
+) -> Any | None:
+    from .payroll_models import Employee
+
+    emp = db.scalar(
+        select(Employee).where(Employee.company_id == company, Employee.counterparty_id == cp.id)
+    )
+    if emp is None and cp.national_id:
+        emp = db.scalar(
+            select(Employee).where(Employee.company_id == company, Employee.national_id == cp.national_id)
+        )
+        if emp is not None and emp.counterparty_id is None:
+            emp.counterparty_id = cp.id
+    if "employee" not in roles and not personnel:
+        return emp
+    p = personnel or {}
+    parts = cp.name.strip().split(" ", 1)
+    first_name = (p.get("first_name") or parts[0] or cp.name).strip()
+    last_name = (p.get("last_name") or (parts[1] if len(parts) > 1 else "-")).strip()
+    if emp is None:
+        emp_code = (p.get("employee_code") or "").strip() or cp.code
+        if db.scalar(
+            select(Employee.id).where(Employee.company_id == company, Employee.employee_code == emp_code)
+        ) is not None:
+            emp_code = f"{cp.code}-{cp.id[:4]}"
+        emp = Employee(
+            company_id=company,
+            counterparty_id=cp.id,
+            employee_code=emp_code,
+            first_name=first_name,
+            last_name=last_name,
+            identity_type=p.get("identity_type") or "national_id",
+            national_id=cp.national_id,
+            phone=cp.phone,
+            active=cp.active,
+        )
+        db.add(emp)
+    else:
+        emp.counterparty_id = cp.id
+        if p.get("first_name"):
+            emp.first_name = first_name
+        if p.get("last_name"):
+            emp.last_name = last_name
+        if cp.national_id is not None:
+            emp.national_id = cp.national_id
+        if cp.phone is not None:
+            emp.phone = cp.phone
+        emp.active = cp.active
+    for field in (
+        "identity_type",
+        "father_name",
+        "birth_date",
+        "hire_date",
+        "insurance_number",
+        "iban",
+        "bank_name",
+        "account_number",
+        "job_title",
+        "department",
+        "marital_status",
+        "children_count",
+        "is_veteran_or_child",
+        "is_foreign_national",
+        "is_science_park_staff",
+        "has_disability_charge",
+        "is_underdeveloped_region",
+        "is_retired",
+    ):
+        if field in p and p[field] is not None:
+            setattr(emp, field, p[field])
+    db.flush()
+    return emp
 
 
 def add_counterparty(db: Session, company: str, user: m.User, data: dict) -> dict:
@@ -162,8 +288,9 @@ def add_counterparty(db: Session, company: str, user: m.User, data: dict) -> dic
     db.add(row)
     db.flush()
     _sync_counterparty_roles(db, company, row, roles)
+    emp = _sync_counterparty_employee(db, company, row, roles, data.get("personnel"))
     audit(db, company, user.id, "commercial.counterparty_created", row.id)
-    return _serialize_counterparty(row)
+    return _serialize_counterparty(row, emp)
 
 
 def update_counterparty(
@@ -194,8 +321,10 @@ def update_counterparty(
         cp.active = bool(data["active"])
     cp.version += 1
     db.flush()
+    roles_now = list(cp.roles) if cp.roles else [cp.type]
+    emp = _sync_counterparty_employee(db, company, cp, roles_now, data.get("personnel"))
     audit(db, company, user.id, "commercial.counterparty_updated", cp.id)
-    return _serialize_counterparty(cp)
+    return _serialize_counterparty(cp, emp)
 
 
 def list_counterparties(
@@ -241,14 +370,34 @@ def list_counterparties(
             stmt = stmt.where(field.icontains(term, autoescape=True))
     total = len(list(db.scalars(stmt)))
     rows = list(db.scalars(stmt.order_by(CommercialCounterparty.code).offset(offset).limit(limit)))
+    from .payroll_models import Employee
+
+    cp_ids = [row.id for row in rows]
+    emp_by_cp = (
+        {
+            emp.counterparty_id: emp
+            for emp in db.scalars(
+                select(Employee).where(Employee.company_id == company, Employee.counterparty_id.in_(cp_ids))
+            )
+            if emp.counterparty_id
+        }
+        if cp_ids
+        else {}
+    )
     return {
         "total": total,
-        "items": [_serialize_counterparty(row) for row in rows],
+        "items": [_serialize_counterparty(row, emp_by_cp.get(row.id)) for row in rows],
     }
 
 
 def get_counterparty(db: Session, company: str, counterparty_id: str) -> dict:
-    return _serialize_counterparty(get_entity(db, CommercialCounterparty, company, counterparty_id))
+    from .payroll_models import Employee
+
+    cp = get_entity(db, CommercialCounterparty, company, counterparty_id)
+    emp = db.scalar(
+        select(Employee).where(Employee.company_id == company, Employee.counterparty_id == cp.id)
+    )
+    return _serialize_counterparty(cp, emp)
 
 
 def resolve_counterparty(
@@ -491,11 +640,13 @@ def _process_lines(
                     "line_kind": line.get("line_kind") or ("goods" if line.get("item_id") else "goods"),
                     "unit": line.get("unit"),
                     "item_id": line.get("item_id"),
+                    "warehouse_id": line.get("warehouse_id"),
                     "description": (line.get("description") or "").strip(),
                     "quantity": qty,
                     "unit_price": canonical_money(price),
                     "unit_price_irr": canonical_money(unit_price_irr),
                     "discount": canonical_money(discount),
+                    "vat_rate_pct": str(line.get("vat_rate_pct", 0)),
                     "total": canonical_money(line_total),
                     "total_irr": canonical_money(line_total_irr),
                 }
@@ -790,11 +941,13 @@ def convert_proforma(
             {
                 "line_kind": l_kind,
                 "item_id": line.get("item_id"),
+                "warehouse_id": line.get("warehouse_id"),
                 "description": desc,
                 "unit": line.get("unit"),
                 "quantity": line["quantity"],
                 "unit_price": line["unit_price"],
                 "line_discount": line.get("discount", "0"),
+                "vat_rate_pct": line.get("vat_rate_pct", "0"),
             }
         )
 
@@ -842,6 +995,11 @@ def convert_proforma(
         "cheque_account_id": data.get("cheque_account_id"),
         "cheque_number": data.get("cheque_number"),
         "cheque_due_date": data.get("cheque_due_date"),
+        "cheque_sayad_id": data.get("cheque_sayad_id"),
+        "cheque_bank_name": data.get("cheque_bank_name"),
+        "cheque_branch_name": data.get("cheque_branch_name"),
+        "cheque_issuer_name": data.get("cheque_issuer_name"),
+        "cheque_chequebook_id": data.get("cheque_chequebook_id"),
     }
     res = create_commercial_document_draft(
         db,
@@ -1390,3 +1548,92 @@ def compute_additions(
             }
         )
     return normalized, total_irr
+
+
+def list_description_templates(
+    db: Session,
+    company: str,
+    user: m.User,
+    *,
+    active_only: bool = False,
+) -> dict:
+    membership(db, company, user)
+    stmt = select(CommercialDescriptionTemplate).where(CommercialDescriptionTemplate.company_id == company)
+    if active_only:
+        stmt = stmt.where(CommercialDescriptionTemplate.active.is_(True))
+    rows = list(db.scalars(stmt.order_by(CommercialDescriptionTemplate.title)))
+    return {"total": len(rows), "items": [serialize_fact(r) for r in rows]}
+
+
+def create_description_template(db: Session, company: str, user: m.User, data: dict) -> dict:
+    membership(db, company, user, "manage_accounts", scope=("commercial", "create"))
+    title = data["title"].strip()
+    require(
+        db.scalar(
+            select(CommercialDescriptionTemplate.id).where(
+                CommercialDescriptionTemplate.company_id == company,
+                CommercialDescriptionTemplate.title == title,
+            )
+        )
+        is None,
+        "duplicate_template_title",
+        "الگوی توضیحات با این عنوان قبلاً ثبت شده است.",
+        409,
+    )
+    row = CommercialDescriptionTemplate(
+        company_id=company,
+        title=title,
+        body=data["body"].strip(),
+        active=data.get("active", True),
+        actor_id=user.id,
+    )
+    db.add(row)
+    db.flush()
+    audit(db, company, user.id, "commercial.description_template_created", row.id)
+    return serialize_fact(row)
+
+
+def update_description_template(
+    db: Session, company: str, user: m.User, template_id: str, data: dict, version: int | None = None
+) -> dict:
+    membership(db, company, user, "manage_accounts", scope=("commercial", "edit"))
+    row = get_entity(db, CommercialDescriptionTemplate, company, template_id)
+    if version is not None:
+        check_version(row, version)
+    if "title" in data and data["title"] is not None:
+        title = data["title"].strip()
+        if title != row.title:
+            require(
+                db.scalar(
+                    select(CommercialDescriptionTemplate.id).where(
+                        CommercialDescriptionTemplate.company_id == company,
+                        CommercialDescriptionTemplate.title == title,
+                    )
+                )
+                is None,
+                "duplicate_template_title",
+                "الگوی توضیحات با این عنوان قبلاً ثبت شده است.",
+                409,
+            )
+            row.title = title
+    if "body" in data and data["body"] is not None:
+        row.body = data["body"].strip()
+    if "active" in data and data["active"] is not None:
+        row.active = bool(data["active"])
+    row.version += 1
+    db.flush()
+    audit(db, company, user.id, "commercial.description_template_updated", row.id)
+    return serialize_fact(row)
+
+
+def delete_description_template(
+    db: Session, company: str, user: m.User, template_id: str, version: int | None = None
+) -> dict:
+    membership(db, company, user, "manage_accounts", scope=("commercial", "delete"))
+    row = get_entity(db, CommercialDescriptionTemplate, company, template_id)
+    if version is not None:
+        check_version(row, version)
+    db.delete(row)
+    db.flush()
+    audit(db, company, user.id, "commercial.description_template_deleted", template_id)
+    return {"deleted": True, "id": template_id}

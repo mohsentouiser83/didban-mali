@@ -28,6 +28,7 @@ class Employee(Entity, Tenant, Versioned, Base):
     )
 
     employee_code: Mapped[str] = mapped_column(String(50))
+    counterparty_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     first_name: Mapped[str] = mapped_column(String(100))
     last_name: Mapped[str] = mapped_column(String(100))
     identity_type: Mapped[str] = mapped_column(

@@ -99,16 +99,10 @@ export function StatCard({
           {unit === "IRR" ? "ریال" : "تومان"}
         </span>
       </div>
-      {metric?.value == null ? (
-        <p className="mt-2 text-sm leading-7 text-muted">
-          {metric?.reason || metric?.action || "منبع مالی این شاخص موجود نیست."}
-        </p>
-      ) : !showComparison ? null : metric.comparison?.percent != null ? (
+      {metric?.value != null && showComparison && metric.comparison?.percent != null && (
         <p className="mt-2 text-xs text-muted">
           {amount(metric.comparison.percent)}٪ نسبت به دوره مقایسه
         </p>
-      ) : (
-        <p className="mt-2 text-xs text-muted">دوره مقایسه موجود نیست</p>
       )}
     </MetricCardFrame>
   );

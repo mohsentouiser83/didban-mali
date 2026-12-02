@@ -6,7 +6,7 @@ import {
   type TextareaHTMLAttributes,
 } from "react";
 export const controlClass =
-  "min-h-11 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors duration-200 ease-interface placeholder:text-muted enabled:hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-canvas disabled:opacity-60 aria-invalid:border-danger motion-reduce:transition-none";
+  "min-h-11 w-full rounded-control border border-border bg-surface px-3 py-2 text-sm text-foreground outline-none transition-colors duration-200 ease-interface placeholder:text-muted enabled:hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary/10 disabled:cursor-not-allowed disabled:bg-canvas disabled:opacity-60 disabled:caret-transparent read-only:caret-transparent aria-invalid:border-danger motion-reduce:transition-none";
 export const Input = forwardRef<
   HTMLInputElement,
   InputHTMLAttributes<HTMLInputElement>

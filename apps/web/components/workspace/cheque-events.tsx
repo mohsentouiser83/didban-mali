@@ -11,7 +11,6 @@ import {
   LoadingState,
   ErrorState,
   EmptyState,
-  StatusMessage,
 } from "@/components/ui/content-states";
 import { CursorPagination } from "@/components/ui/pagination";
 import {
@@ -91,24 +90,36 @@ export function ChequeEvents({ c }: { c: ChequeController }) {
                 />
               </Field>
             )}
-            {c.action === "clear" && c.bankPartyKnown === false && (
-              <StatusMessage>
-                طرف حساب در گردش بانک مشخص نیست؛ دلیل تطبیق با این چک را
-                بنویسید.
-              </StatusMessage>
+            {c.action === "deposit" && (
+              <Field
+                id="cheque-deposit-bank"
+                name="treasury_account_id"
+                label="بانک مقصد (خواباندن به حساب)"
+              >
+                <Select
+                  id="cheque-deposit-bank"
+                  searchable
+                  placeholder="انتخاب حساب بانکی"
+                  value={c.depositTreasuryAccountId}
+                  onValueChange={c.setDepositTreasuryAccountId}
+                  options={[{ value: "", label: "انتخاب نشده" }, ...c.treasuryBankOptions]}
+                />
+              </Field>
             )}
             {c.action === "endorse" && (
               <Field
                 id="cheque-endorsee"
                 name="endorsed_to"
                 label="طرف واگذاری"
+                required
               >
-                <Input
+                <Select
                   id="cheque-endorsee"
-                  required
-                  maxLength={100}
+                  searchable
+                  placeholder="انتخاب طرف حساب واگذاری"
                   value={c.endorsedTo}
-                  onChange={(event) => c.setEndorsedTo(event.target.value)}
+                  onValueChange={c.setEndorsedTo}
+                  options={c.counterpartyOptions}
                 />
               </Field>
             )}

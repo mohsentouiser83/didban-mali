@@ -106,6 +106,7 @@ class CommercialDocumentDraftResponse(BaseModel):
 class CommercialDocumentLineInput(StrictInput):
     line_kind: CommercialLineKind = "goods"
     item_id: str | None = Field(default=None, max_length=36)
+    warehouse_id: str | None = Field(default=None, max_length=36)
     description: str = Field(min_length=1, max_length=300)
     unit: str | None = Field(default=None, min_length=1, max_length=40)
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
@@ -142,6 +143,11 @@ class CommercialDocumentInput(StrictInput):
     cheque_account_id: str | None = Field(default=None, max_length=36)
     cheque_number: str | None = Field(default=None, max_length=100)
     cheque_due_date: date | None = None
+    cheque_sayad_id: str | None = Field(default=None, max_length=32)
+    cheque_bank_name: str | None = Field(default=None, max_length=120)
+    cheque_branch_name: str | None = Field(default=None, max_length=120)
+    cheque_issuer_name: str | None = Field(default=None, max_length=150)
+    cheque_chequebook_id: str | None = Field(default=None, max_length=36)
     allow_credit_override: bool = False
     credit_override_reason: str = ""
 

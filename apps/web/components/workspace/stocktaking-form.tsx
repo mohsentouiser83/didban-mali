@@ -50,6 +50,24 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
               <Input value={form.reference} maxLength={120} onChange={(event) => change("reference", event.target.value)} />
             </Field>
           </div>
+          <Field id="stocktaking-shortage-acc" name="shortage_account_id" label="حساب کسری انبار (بهای تمام‌شده)">
+            <Select
+              id="stocktaking-shortage-acc"
+              searchable
+              value={form.shortageAccountId}
+              options={view.accountOptions}
+              onValueChange={(value) => change("shortageAccountId", value)}
+            />
+          </Field>
+          <Field id="stocktaking-surplus-acc" name="surplus_account_id" label="حساب اضافی انبار (بهای تمام‌شده)">
+            <Select
+              id="stocktaking-surplus-acc"
+              searchable
+              value={form.surplusAccountId}
+              options={view.accountOptions}
+              onValueChange={(value) => change("surplusAccountId", value)}
+            />
+          </Field>
         </div>
 
         <div className="space-y-3">
@@ -81,6 +99,7 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
                   <TableHead>کالا</TableHead>
                   <TableHead numeric>موجودی سیستم</TableHead>
                   <TableHead>شمارش فیزیکی</TableHead>
+                  <TableHead>فی بهای تمام‌شده (ریال)</TableHead>
                   <TableHead>مغایرت</TableHead>
                 </TableRow>
               </TableHeader>
@@ -114,6 +133,18 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
                         </div>
                       </TableCell>
                       <TableCell>
+                        <div className="min-w-24">
+                          <Input
+                            aria-label={`فی بهای تمام‌شده ${line.item.item_name}`}
+                            dir="ltr"
+                            inputMode="numeric"
+                            placeholder="فی (ریال)"
+                            value={line.unitCostIrr}
+                            onChange={(event) => view.changeCost(line.item.item_id, event.target.value)}
+                          />
+                        </div>
+                      </TableCell>
+                      <TableCell>
                         {diff < 0 ? (
                           <Badge tone="danger">کسری {persian(Math.abs(diff))}</Badge>
                         ) : diff > 0 ? (
@@ -124,7 +155,7 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
                       </TableCell>
                     </TableRow>
                   );
-                }) : <TableEmptyCell colSpan={4} title="کالایی برای شمارش وجود ندارد." />}
+                }) : <TableEmptyCell colSpan={5} title="کالایی برای شمارش وجود ندارد." />}
               </TableBody>
             </Table>
           )}

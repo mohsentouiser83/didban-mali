@@ -6,7 +6,6 @@ import {
   HashIcon,
 } from "@phosphor-icons/react";
 import { useJournalEntryType } from "@/hooks/use-journal-entry-type";
-import { JournalLinePartyField } from "./journal-line-party-field";
 import { OperationDraftView } from "./operation-draft-view";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { EditableRowList } from "@/components/ui/editable-row-list";
@@ -352,12 +351,19 @@ export function JournalDraftFormBody({
                             })}
                           />
                         </Field>
-                        <JournalLinePartyField
-                          id={`line-${index}-party`}
-                          value={line.party_id}
-                          editable={editable}
-                          onChange={(party_id) => view.line(index, { party_id })}
-                        />
+                        <Field id={`line-${index}-dimension`} label="مرکز هزینه">
+                          <Select
+                            id={`line-${index}-dimension`}
+                            value={line.dimension_ids?.[0] || "none"}
+                            disabled={!editable || view.command.busy}
+                            options={view.dimensionOptions}
+                            searchable
+                            searchPlaceholder="جستجوی کد یا نام مرکز هزینه، پروژه یا شعبه..."
+                            onValueChange={(id) => view.line(index, {
+                              dimension_ids: id === "none" ? [] : [id],
+                            })}
+                          />
+                        </Field>
                       </div>
                     </>
                   )}

@@ -71,12 +71,6 @@ export function ImportedDashboardView() {
                     {unit === "IRR" ? "ریال" : "تومان"}
                   </span>
                 </div>
-                {view.metrics.cash?.value == null && (
-                  <p className="mt-3 text-sm text-muted">
-                    {view.metrics.cash?.reason ||
-                      "مانده معتبر بانک موجود نیست."}
-                  </p>
-                )}
               </div>
               <Badge tone="primary">
                 تا {displayDate(view.metrics.cash?.as_of_date)}

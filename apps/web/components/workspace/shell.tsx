@@ -55,7 +55,7 @@ function QuickCreateMenu({ businessMode }: { businessMode?: "trading" | "service
           { href: "/settlements/petty-cash", label: "ثبت هزینه تنخواه" },
         ]
       : []),
-    { href: "/settlements", label: "دریافت / پرداخت جدید" },
+    { href: "/settlements/new", label: "دریافت / پرداخت جدید" },
   ];
 
   return (

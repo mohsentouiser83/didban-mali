@@ -112,15 +112,21 @@ def create_voucher(db: Session, company: str, user: m.User, kind: str, data: dic
         _stock_date(db, company, data["date"], latest)
         quantity = row["quantity"]
         if not receipt:
-            require(
-                available >= quantity,
-                "inventory_insufficient",
-                f"موجودی کالای «{item.name}» در انبار کافی نیست.",
-                409,
-            )
+            company_row = db.get(m.Company, company)
+            if not (company_row and company_row.allow_negative_inventory):
+                require(
+                    available >= quantity,
+                    "inventory_insufficient",
+                    f"موجودی کالای «{item.name}» در انبار کافی نیست.",
+                    409,
+                )
+        raw_unit_cost = row.get("unit_cost_irr")
+        unit_cost = int(str(raw_unit_cost).strip()) if raw_unit_cost not in (None, "") else 0
+        total_cost = unit_cost * quantity
         movements.append({
             "kind": "adjustment",
             "voucher_kind": kind,
+            "voucher_type": data.get("voucher_type", "other"),
             "line_index": index,
             "item_id": item.id,
             "item_code": item.code,
@@ -132,7 +138,8 @@ def create_voucher(db: Session, company: str, user: m.User, kind: str, data: dic
             "operation_id": identifier,
             "source_reference": source_reference,
             "quantity": quantity if receipt else -quantity,
-            "value_irr": "0",
+            "unit_cost_irr": str(unit_cost),
+            "value_irr": str(total_cost),
             "policy_version": STOCK_POLICY,
         })
 

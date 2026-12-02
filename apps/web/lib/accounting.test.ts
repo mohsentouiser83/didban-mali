@@ -68,6 +68,15 @@ it("reopens a draft in IRR using canonical rial values and sends only editable f
   });
   expect(draftPayload(value)).not.toHaveProperty("reference_number");
   expect(draftPayload(value).lines[0]).not.toHaveProperty("original_debit");
+  expect(draftPayload(value).lines[0]).not.toHaveProperty("dimension_ids");
+});
+it("includes selected dimension_ids in draftPayload", () => {
+  const value = balanced();
+  value.lines[0] = { ...value.lines[0], dimension_ids: ["dim-cost-center"] };
+  value.lines[1] = { ...value.lines[1], dimension_ids: [] };
+  const payload = draftPayload(value);
+  expect(payload.lines[0]).toMatchObject({ dimension_ids: ["dim-cost-center"] });
+  expect(payload.lines[1]).not.toHaveProperty("dimension_ids");
 });
 it("requires explicit period, date, account and nonblank description", () => {
   const value = draftFormValue();

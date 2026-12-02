@@ -19,6 +19,7 @@ import {
   type JournalDraftLine,
 } from "@/lib/accounting";
 import { isAccountPostable } from "@/lib/account-catalogue";
+import { dimensionKinds, type Dimension } from "@/lib/dimensions";
 import { useAccountOptions } from "./use-account-options";
 import { useCommand } from "./use-command";
 import { fetchCursorList } from "./use-paged-resource";
@@ -44,6 +45,9 @@ export function useJournalDrafts(loadList = true, onSaved?: () => void) {
     workspace.companyPath("accounting/capabilities"),
   );
   const accounts = useAccountOptions(workspace.company?.id || "");
+  const dimensions = useResource<{ items: Dimension[] }>(
+    workspace.companyPath("dimensions/options/all"),
+  );
   const command = useCommand();
   const [editing, setEditing] = useState<JournalDraft | null | undefined>();
   const [discarding, setDiscarding] = useState<JournalDraft | null>(null);
@@ -228,6 +232,7 @@ export function useJournalDrafts(loadList = true, onSaved?: () => void) {
       drafts.refresh();
       capabilities.refresh();
       accounts.refresh();
+      dimensions.refresh();
     },
     accountOptions: accounts.items
       .filter((account) => account.level === "subsidiary" && isAccountPostable(account))
@@ -247,6 +252,19 @@ export function useJournalDrafts(loadList = true, onSaved?: () => void) {
           label: `${account.code} — ${account.name}${account.active ? "" : " (غیرفعال)"}`,
           disabled: !account.active,
         })),
+    ],
+    dimensionOptions: [
+      { value: "none", label: "بدون مرکز هزینه" },
+      ...(dimensions.data?.items ?? []).map((dimension) => {
+        const kindLabel =
+          dimensionKinds.find((kind) => kind.value === dimension.kind)?.label ||
+          dimension.kind;
+        return {
+          value: dimension.id,
+          label: `${dimension.code} — ${dimension.name} (${kindLabel})${dimension.active ? "" : " (غیرفعال)"}`,
+          disabled: !dimension.active,
+        };
+      }),
     ],
     open,
     close: () => setEditing(undefined),

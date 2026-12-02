@@ -40,7 +40,10 @@ class InventoryItem(Entity, Tenant, Versioned, Base):
     code: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(150))
     base_unit: Mapped[str] = mapped_column(String(40), default="عدد", server_default="عدد")
+    secondary_unit: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
+    unit_conversion_factor: Mapped[str | None] = mapped_column(String(40), nullable=True, default=None)
     item_kind: Mapped[str] = mapped_column(String(20), default="goods", server_default="goods")
+    is_vat_subject: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     inventory_account_id: Mapped[str] = mapped_column(String(36))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
 

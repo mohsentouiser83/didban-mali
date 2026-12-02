@@ -123,7 +123,6 @@ export function CashChart({
       <EmptyState
         compact
         title="مانده روزانه موجود نیست"
-        description="مانده مبنا و گردش تاریخ‌دار بانک لازم است."
       />
     );
   return (

@@ -88,10 +88,11 @@ export const chequeSayadStatusLabels: Record<string, string> = {
   unknown: "نامشخص",
 };
 export const chequeActionLabels: Record<string, string> = {
-  deposit: "تحویل به بانک",
-  endorse: "واگذاری",
-  clear: "ثبت شاهد وصول یا پرداخت",
-  return: "ثبت برگشت",
+  deposit: "خواباندن به حساب",
+  endorse: "واگذاری بابت بدهی",
+  clear: "ثبت وصولی / پرداخت",
+  bounce: "ثبت برگشتی",
+  return: "عودت به مشتری",
   cancel: "لغو چک",
   registered: "ثبت چک",
 };
@@ -101,8 +102,10 @@ const blank = () => ({
   sayad_id: "",
   sayad_status: "not_verified" as "not_verified" | "registered" | "confirmed" | "rejected" | "unknown",
   bank_name: "",
+  branch_name: "",
   bank_account: "",
   treasury_account_id: "",
+  chequebook_id: "",
   party_id: "",
   issuer_name: "",
   holder_name: "",
@@ -114,13 +117,14 @@ const blank = () => ({
   period_id: "",
 });
 const allowed: Record<string, string[]> = {
-  received: ["deposit", "endorse", "clear", "return", "cancel"],
-  issued: ["clear", "return", "cancel"],
-  guarantee_in: ["deposit", "clear", "return", "cancel"],
-  guarantee_out: ["clear", "return", "cancel"],
-  deposited: ["clear", "return"],
-  endorsed: ["return"],
-  cleared: ["return"],
+  received: ["deposit", "endorse", "clear", "bounce", "return", "cancel"],
+  issued: ["clear", "bounce", "return", "cancel"],
+  guarantee_in: ["deposit", "clear", "bounce", "return", "cancel"],
+  guarantee_out: ["clear", "bounce", "return", "cancel"],
+  deposited: ["clear", "bounce", "return"],
+  endorsed: ["bounce", "return"],
+  cleared: ["bounce", "return"],
+  bounced: ["return", "deposit", "endorse", "clear", "cancel"],
   returned: ["deposit", "endorse", "clear", "cancel"],
   cancelled: [],
 };
@@ -135,6 +139,9 @@ export function useCheques() {
   );
   const treasuryAccounts = useResource<ResourceList<TreasuryBankAccount>>(
     workspace.companyPath("treasury/accounts?active_only=true"),
+  );
+  const chequebooks = useResource<ResourceList<{ id: string; title: string; bank_account_name?: string | null; start_number: string; end_number: string }>>(
+    workspace.companyPath("treasury/chequebooks?active_only=true"),
   );
   const command = useCommand();
   const importing = useRef(false);
@@ -151,6 +158,7 @@ export function useCheques() {
   const eventPeriod = workspace.periodId;
   const [reason, setReason] = useState("");
   const [endorsedTo, setEndorsedTo] = useState("");
+  const [depositTreasuryAccountId, setDepositTreasuryAccountId] = useState("");
   const [bankId, setBankId] = useState("");
   const [bankLabel, setBankLabel] = useState("");
   const [bankPartyKnown, setBankPartyKnown] = useState<boolean | null>(null);
@@ -232,8 +240,10 @@ export function useCheques() {
           sayad_id: sayad_id || null,
           sayad_status: form.sayad_status,
           bank_name: form.bank_name.trim(),
+          branch_name: form.branch_name.trim() || null,
           bank_account: form.bank_account.trim(),
           treasury_account_id: form.treasury_account_id || null,
+          chequebook_id: form.chequebook_id || null,
           party_id: form.party_id,
           issuer_name: form.issuer_name.trim() || null,
           holder_name: form.holder_name.trim() || null,
@@ -269,6 +279,7 @@ export function useCheques() {
           event_date: eventDate,
           reason: reason.trim(),
           bank_id: action === "clear" ? bankId : null,
+          treasury_account_id: action === "deposit" ? depositTreasuryAccountId || null : null,
           endorsed_to: action === "endorse" ? endorsedTo.trim() : null,
         },
       },
@@ -292,6 +303,7 @@ export function useCheques() {
     eventPeriod,
     reason,
     endorsedTo,
+    depositTreasuryAccountId,
     bankId,
     bankLabel,
     bankPartyKnown,
@@ -309,6 +321,7 @@ export function useCheques() {
     setEventDate,
     setReason,
     setEndorsedTo,
+    setDepositTreasuryAccountId,
     setQuery,
     change: (patch: Partial<ReturnType<typeof blank>>) =>
       setForm((old) => ({ ...old, ...patch })),
@@ -347,6 +360,10 @@ export function useCheques() {
         bankName: ta.bank_name || ta.name,
         accountNumber: ta.account_number || "",
       })),
+    chequebookOptions: (chequebooks.data?.items || []).map((cb) => ({
+      value: cb.id,
+      label: `${cb.title}${cb.bank_account_name ? ` (${cb.bank_account_name})` : ""} [${cb.start_number}–${cb.end_number}]`,
+    })),
     importBusy,
     importPreview,
     closeImportPreview: () => { if (!importing.current) setImportPreview(null); },

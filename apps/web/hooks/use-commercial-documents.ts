@@ -13,6 +13,7 @@ import {
   parseNonNegativeInt,
   resolveCommercialAccountConfig,
   type CommercialAccountSlot,
+  type CommercialCashMethod,
   type CommercialDraftAdditionInput,
   type CommercialDraftLineInput,
 } from "@/lib/commercial-doc-accounts";
@@ -96,11 +97,12 @@ export const emptyLine = (key = 1, lineKind: "goods" | "service" = "goods"): Dra
   key,
   line_kind: lineKind,
   item_id: "",
+  warehouse_id: "",
   description: "",
   quantity: "1",
   unit_price: "",
-  line_discount: "0",
-  vat_rate_pct: "0",
+  line_discount: "",
+  vat_rate_pct: "",
 });
 
 export function parseBigIntSafe(raw: string): bigint {
@@ -181,14 +183,19 @@ export function useCommercialDocuments({
   const [dueDate, setDueDate] = useState("");
   const [partyId, setPartyId] = useState("");
   const [warehouseId, setWarehouseId] = useState("");
-  const [invoiceDiscount, setInvoiceDiscount] = useState("0");
+  const [invoiceDiscount, setInvoiceDiscount] = useState("");
   const [additions, setAdditions] = useState<CommercialDraftAdditionInput[]>([]);
   const [settlementType, setSettlementType] = useState<CommercialSettlementType>("on_account");
-  const [cashAmount, setCashAmount] = useState("0");
-  const [chequeAmount, setChequeAmount] = useState("0");
-  const [onAccountAmount, setOnAccountAmount] = useState("0");
+  const [cashMethod, setCashMethod] = useState<CommercialCashMethod>("cash_bank");
+  const [cashAmount, setCashAmount] = useState("");
+  const [chequeAmount, setChequeAmount] = useState("");
+  const [onAccountAmount, setOnAccountAmount] = useState("");
   const [chequeNumber, setChequeNumber] = useState("");
   const [chequeDueDate, setChequeDueDate] = useState("");
+  const [chequeSayadId, setChequeSayadId] = useState("");
+  const [chequeBankName, setChequeBankName] = useState("");
+  const [chequeBranchName, setChequeBranchName] = useState("");
+  const [chequeIssuerName, setChequeIssuerName] = useState("");
   const [accountOverrides, setAccountOverrides] = useState<Partial<Record<CommercialAccountSlot, string>>>({});
   const [docDesc, setDocDesc] = useState("");
   const [rawLines, setLines] = useState<DraftLineState[]>(() => [
@@ -285,6 +292,7 @@ export function useCommercialDocuments({
         hasGoods: totals.hasGoods,
         hasService: totals.hasService,
         settlementType,
+        cashMethod,
         cashAmount: parsedCashAmount,
         chequeAmount: parsedChequeAmount,
         onAccountAmount: parsedOnAccountAmount,
@@ -296,6 +304,7 @@ export function useCommercialDocuments({
       totals.hasGoods,
       totals.hasService,
       settlementType,
+      cashMethod,
       parsedCashAmount,
       parsedChequeAmount,
       parsedOnAccountAmount,
@@ -326,6 +335,7 @@ export function useCommercialDocuments({
     setInvoiceDiscount("0");
     setAdditions([]);
     setSettlementType("on_account");
+    setCashMethod("cash_bank");
     setCashAmount("0");
     setChequeAmount("0");
     setOnAccountAmount("0");
@@ -414,6 +424,15 @@ export function useCommercialDocuments({
       markError("due_date", "سررسید نمی‌تواند پیش از تاریخ صدور باشد.", "cd-due-date");
     }
 
+    if (settlementType === "cash" && cashMethod === "cheque") {
+      if (!chequeNumber.trim()) {
+        markError("cheque_number", "شماره چک برای بخش تسویه با چک الزامی است.", "cd-cheque-number");
+      }
+      if (!chequeDueDate) {
+        markError("cheque_due_date", "تاریخ سررسید چک برای بخش تسویه با چک الزامی است.", "cd-cheque-due-date");
+      }
+    }
+
     if (settlementType === "mixed") {
       if (parsedCashAmount === null) {
         markError("cash_amount", "مبلغ نقد باید عدد صحیح نامنفی باشد.", "cd-cash");
@@ -487,14 +506,15 @@ export function useCommercialDocuments({
       const allowed = cfg.allowedAccounts.some((a) => a.id === chosen);
       if (!chosen || !allowed) {
         const meta = accountMeta[slot];
+        const isVisibleField = !isSale || slot === "cash_account_id" || slot === "cheque_account_id";
         markError(
           slot,
-          isSale
-            ? cfg.status === "ambiguous"
+          isVisibleField
+            ? `${meta.label} را انتخاب کنید.`
+            : cfg.status === "ambiguous"
               ? `چند حساب برای «${meta.label}» در کدینگ وجود دارد.`
-              : `«${meta.label}» در کدینگ حساب فعال ندارد.`
-            : `${meta.label} را انتخاب کنید.`,
-          isSale ? "cd-account-errors" : meta.id,
+              : `«${meta.label}» در کدینگ حساب فعال ندارد.`,
+          isVisibleField ? meta.id : "cd-account-errors",
         );
       }
     });
@@ -529,6 +549,7 @@ export function useCommercialDocuments({
       lines: lines.map((l) => ({
         line_kind: l.line_kind,
         item_id: l.line_kind === "goods" ? l.item_id || null : null,
+        warehouse_id: l.line_kind === "goods" ? l.warehouse_id || effectiveWarehouseId || null : null,
         description: l.description.trim() || "ردیف کالا/خدمت",
         quantity: Number(asciiDigits(l.quantity).trim() || "1"),
         unit_price: asciiDigits(l.unit_price).trim() || "0",
@@ -551,8 +572,20 @@ export function useCommercialDocuments({
 
     if (settlementType === "on_account") {
       body.counterparty_account_id = selectedAccountId("counterparty_account_id");
-    } else if (settlementType === "cash") {
+    } else if (settlementType === "cash" && cashMethod === "cash_bank") {
       body.cash_account_id = selectedAccountId("cash_account_id");
+    } else if (settlementType === "cash" && cashMethod === "cheque") {
+      body.settlement_type = "mixed";
+      body.cash_amount = "0";
+      body.cheque_amount = (totals.payableTotal ?? 0n).toString();
+      body.on_account_amount = "0";
+      body.cheque_account_id = selectedAccountId("cheque_account_id");
+      body.cheque_number = chequeNumber.trim();
+      body.cheque_due_date = chequeDueDate;
+      if (chequeSayadId.trim()) body.cheque_sayad_id = chequeSayadId.trim();
+      if (chequeBankName.trim()) body.cheque_bank_name = chequeBankName.trim();
+      if (chequeBranchName.trim()) body.cheque_branch_name = chequeBranchName.trim();
+      if (chequeIssuerName.trim()) body.cheque_issuer_name = chequeIssuerName.trim();
     } else {
       body.cash_amount = asciiDigits(cashAmount).trim() || "0";
       body.cheque_amount = asciiDigits(chequeAmount).trim() || "0";
@@ -564,6 +597,10 @@ export function useCommercialDocuments({
         body.cheque_account_id = selectedAccountId("cheque_account_id");
         body.cheque_number = chequeNumber.trim();
         body.cheque_due_date = chequeDueDate;
+        if (chequeSayadId.trim()) body.cheque_sayad_id = chequeSayadId.trim();
+        if (chequeBankName.trim()) body.cheque_bank_name = chequeBankName.trim();
+        if (chequeBranchName.trim()) body.cheque_branch_name = chequeBranchName.trim();
+        if (chequeIssuerName.trim()) body.cheque_issuer_name = chequeIssuerName.trim();
       }
       if (parsedOnAccountAmount !== null && parsedOnAccountAmount > 0n) {
         body.counterparty_account_id = selectedAccountId("counterparty_account_id");
@@ -767,6 +804,8 @@ export function useCommercialDocuments({
     },
     settlementType,
     setSettlementType,
+    cashMethod,
+    setCashMethod,
     cashAmount,
     setCashAmount,
     chequeAmount,
@@ -777,6 +816,14 @@ export function useCommercialDocuments({
     setChequeNumber,
     chequeDueDate,
     setChequeDueDate,
+    chequeSayadId,
+    setChequeSayadId,
+    chequeBankName,
+    setChequeBankName,
+    chequeBranchName,
+    setChequeBranchName,
+    chequeIssuerName,
+    setChequeIssuerName,
     accountOverrides,
     setAccountOverrides,
     docDesc,

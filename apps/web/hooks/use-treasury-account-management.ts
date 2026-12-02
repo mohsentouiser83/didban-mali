@@ -6,7 +6,12 @@ import { useResource } from "./use-resource";
 import { useWorkspace } from "./workspace";
 import type { AccountingCapabilities } from "@/lib/accounting";
 import { moduleAllows } from "@/lib/module-access";
-import type { TreasuryAccountItem, TreasuryAccountKind } from "@/lib/treasury-documents";
+import type {
+  TreasuryAccountItem,
+  TreasuryAccountKind,
+  TreasuryChequebookItem,
+} from "@/lib/treasury-documents";
+import { asciiDigits } from "@/lib/utils";
 
 export function useTreasuryAccounts() {
   const workspace = useWorkspace();
@@ -20,8 +25,13 @@ export function useTreasuryAccounts() {
   const resource = useResource<{ items: TreasuryAccountItem[] }>(
     canView ? workspace.companyPath("treasury/accounts") : null,
   );
+  const chequebooks = useResource<{ items: TreasuryChequebookItem[] }>(
+    canView ? workspace.companyPath("treasury/chequebooks") : null,
+  );
   const [toggling, setToggling] = useState<TreasuryAccountItem | null>(null);
   const toggleCommand = useCommand();
+  const [togglingChequebook, setTogglingChequebook] = useState<TreasuryChequebookItem | null>(null);
+  const toggleChequebookCommand = useCommand();
 
   function confirmToggleActive() {
     if (!toggling) return;
@@ -37,7 +47,36 @@ export function useTreasuryAccounts() {
     );
   }
 
-  return { capabilities, canView, canCreate, canEdit, resource, toggling, setToggling, toggleCommand, confirmToggleActive };
+  function confirmToggleChequebookActive() {
+    if (!togglingChequebook) return;
+    const active = !togglingChequebook.active;
+    void toggleChequebookCommand.run(
+      workspace.companyPath(`treasury/chequebooks/${togglingChequebook.id}`),
+      { method: "PATCH", version: togglingChequebook.version, body: { active } },
+      () => {
+        setTogglingChequebook(null);
+        chequebooks.refresh();
+      },
+      active ? "دسته‌چک فعال شد." : "دسته‌چک غیرفعال شد.",
+    );
+  }
+
+  return {
+    capabilities,
+    canView,
+    canCreate,
+    canEdit,
+    resource,
+    chequebooks,
+    toggling,
+    setToggling,
+    toggleCommand,
+    confirmToggleActive,
+    togglingChequebook,
+    setTogglingChequebook,
+    toggleChequebookCommand,
+    confirmToggleChequebookActive,
+  };
 }
 
 export function useTreasuryAccountEditor(
@@ -55,9 +94,7 @@ export function useTreasuryAccountEditor(
     iban: editing?.iban ?? "",
     branch_name: editing?.branch_name ?? "",
     branch_code: editing?.branch_code ?? "",
-    is_official: editing?.is_official ?? true,
     custodian_name: editing?.custodian_name ?? "",
-    petty_cash_limit_irr: editing?.petty_cash_limit_irr ?? "",
     linked_bank_id: editing?.linked_bank_id ?? "",
   });
 
@@ -75,11 +112,9 @@ export function useTreasuryAccountEditor(
       iban: fields.iban.trim() || null,
       branch_name: fields.branch_name.trim() || null,
       branch_code: fields.branch_code.trim() || null,
-      is_official: fields.is_official,
     };
     const pettyFields = {
       custodian_name: fields.custodian_name.trim() || null,
-      petty_cash_limit_irr: fields.petty_cash_limit_irr || null,
     };
     const specificFields = {
       bank: bankFields,
@@ -102,4 +137,59 @@ export function useTreasuryAccountEditor(
   }
 
   return { kind, setKind, fields, change, save, command };
+}
+
+export function useChequebookEditor(
+  editing: TreasuryChequebookItem | null,
+  initialBankId: string,
+  onSaved: () => void,
+) {
+  const workspace = useWorkspace();
+  const command = useCommand();
+  const [fields, setFields] = useState({
+    treasury_account_id: editing?.treasury_account_id ?? initialBankId,
+    title: editing?.title ?? "",
+    series: editing?.series ?? "",
+    start_number: editing?.start_number ?? "",
+    end_number: editing?.end_number ?? "",
+    notes: editing?.notes ?? "",
+    active: editing?.active ?? true,
+  });
+
+  function change<K extends keyof typeof fields>(key: K, value: (typeof fields)[K]) {
+    setFields((previous) => ({ ...previous, [key]: value }));
+    command.clearError();
+  }
+
+  const cleanStart = asciiDigits(fields.start_number).trim();
+  const cleanEnd = asciiDigits(fields.end_number).trim();
+  const validRange =
+    /^\d{1,30}$/.test(cleanStart) &&
+    /^\d{1,30}$/.test(cleanEnd) &&
+    BigInt(cleanEnd) >= BigInt(cleanStart);
+  const leafCount = validRange ? Number(BigInt(cleanEnd) - BigInt(cleanStart) + 1n) : null;
+
+  function save() {
+    const title = fields.title.trim();
+    if (!title || !fields.treasury_account_id || !cleanStart || !cleanEnd) return;
+    const baseBody = {
+      title,
+      series: fields.series.trim() || null,
+      start_number: cleanStart,
+      end_number: cleanEnd,
+      notes: fields.notes.trim() || null,
+      active: fields.active,
+    };
+    const path = editing ? `treasury/chequebooks/${editing.id}` : "treasury/chequebooks";
+    void command.run(
+      workspace.companyPath(path),
+      editing
+        ? { method: "PATCH", version: editing.version, body: baseBody }
+        : { method: "POST", body: { treasury_account_id: fields.treasury_account_id, ...baseBody } },
+      onSaved,
+      editing ? "تغییرات دسته‌چک ذخیره شد." : "دسته‌چک ثبت شد.",
+    );
+  }
+
+  return { fields, change, save, command, leafCount, validRange };
 }

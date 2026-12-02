@@ -25,6 +25,8 @@ class TreasuryAccountOption(BaseModel):
     name: str
     kind: TreasuryAccountKind
     active: bool
+    bank_name: str | None = None
+    account_number: str | None = None
 
 
 class TreasuryAccountOptions(BaseModel):
@@ -48,7 +50,6 @@ class TreasuryAccountDetails(TreasuryAccountOption):
     is_official: bool = True
     custodian_name: str | None = None
     custodian_counterparty_id: str | None = None
-    petty_cash_limit_irr: str | None = None
     needs_completion: bool = False
     version: int
     created_at: datetime
@@ -146,7 +147,6 @@ class TreasuryAccountInput(StrictInput):
     is_official: bool = True
     custodian_name: str | None = Field(default=None, max_length=120)
     custodian_counterparty_id: str | None = Field(default=None, max_length=36)
-    petty_cash_limit_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
 
     @field_validator(
         "account_id",
@@ -160,7 +160,6 @@ class TreasuryAccountInput(StrictInput):
         "branch_code",
         "custodian_name",
         "custodian_counterparty_id",
-        "petty_cash_limit_irr",
         mode="before",
     )
     @classmethod
@@ -180,7 +179,6 @@ class UpdateTreasuryAccountInput(StrictInput):
     is_official: bool | None = None
     custodian_name: str | None = Field(default=None, max_length=120)
     custodian_counterparty_id: str | None = Field(default=None, max_length=36)
-    petty_cash_limit_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
 
     @field_validator(
         "linked_bank_id",
@@ -191,7 +189,6 @@ class UpdateTreasuryAccountInput(StrictInput):
         "branch_code",
         "custodian_name",
         "custodian_counterparty_id",
-        "petty_cash_limit_irr",
         mode="before",
     )
     @classmethod
@@ -204,6 +201,13 @@ class TreasuryToolLineInput(StrictInput):
     treasury_account_id: str | None = Field(default=None, max_length=36)
     point_of_sale_id: str | None = Field(default=None, min_length=1, max_length=36)
     cheque_id: str | None = Field(default=None, max_length=36)
+    chequebook_id: str | None = Field(default=None, max_length=36)
+    cheque_number: str | None = Field(default=None, max_length=100)
+    sayad_id: str | None = Field(default=None, max_length=32)
+    bank_name: str | None = Field(default=None, max_length=120)
+    branch_name: str | None = Field(default=None, max_length=120)
+    issuer_name: str | None = Field(default=None, max_length=150)
+    issue_date: CalendarDate | None = None
     bank_movement_id: str | None = Field(default=None, max_length=36)
     amount: Annotated[str, Field(min_length=1, max_length=80)] | StrictInt
     reference: str | None = Field(default=None, max_length=120)
@@ -240,3 +244,53 @@ class ReverseTreasuryAllocationInput(StrictInput):
 class PrepareTreasuryDraftInput(StrictInput):
     counterparty_account_id: str = Field(min_length=1, max_length=36)
     cheque_account_id: str | None = Field(default=None, max_length=36)
+
+
+class TreasuryChequebookResponse(BaseModel):
+    id: str
+    company_id: str
+    treasury_account_id: str
+    bank_account_name: str | None = None
+    bank_name: str | None = None
+    title: str
+    series: str | None = None
+    start_number: str
+    end_number: str
+    leaf_count: int
+    active: bool
+    notes: str | None = None
+    version: int
+    created_at: datetime
+
+
+class TreasuryChequebookList(BaseModel):
+    items: list[TreasuryChequebookResponse]
+
+
+class TreasuryChequebookInput(StrictInput):
+    treasury_account_id: str = Field(min_length=1, max_length=36)
+    title: str = Field(min_length=1, max_length=150)
+    series: str | None = Field(default=None, max_length=40)
+    start_number: str = Field(min_length=1, max_length=40)
+    end_number: str = Field(min_length=1, max_length=40)
+    active: bool = True
+    notes: str | None = Field(default=None, max_length=300)
+
+    @field_validator("series", "notes", mode="before")
+    @classmethod
+    def normalize_optional(cls, value):
+        return _empty_to_none(value)
+
+
+class UpdateTreasuryChequebookInput(StrictInput):
+    title: str | None = Field(default=None, min_length=1, max_length=150)
+    series: str | None = Field(default=None, max_length=40)
+    start_number: str | None = Field(default=None, min_length=1, max_length=40)
+    end_number: str | None = Field(default=None, min_length=1, max_length=40)
+    active: bool | None = None
+    notes: str | None = Field(default=None, max_length=300)
+
+    @field_validator("series", "notes", mode="before")
+    @classmethod
+    def normalize_optional(cls, value):
+        return _empty_to_none(value)

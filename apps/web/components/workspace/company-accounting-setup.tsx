@@ -43,6 +43,28 @@ export function CompanyAccountingSetup() {
               ]}
             />
           </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="setup-notes-receivable" label="حساب پایه پیش‌فرض اسناد دریافتنی">
+              <Select
+                id="setup-notes-receivable"
+                searchable
+                value={c.notesReceivableId}
+                onValueChange={c.setNotesReceivableId}
+                disabled={!c.resource.data?.can_manage || c.command.busy}
+                options={c.accountOptions}
+              />
+            </Field>
+            <Field id="setup-notes-payable" label="حساب پایه پیش‌فرض اسناد پرداختنی">
+              <Select
+                id="setup-notes-payable"
+                searchable
+                value={c.notesPayableId}
+                onValueChange={c.setNotesPayableId}
+                disabled={!c.resource.data?.can_manage || c.command.busy}
+                options={c.accountOptions}
+              />
+            </Field>
+          </div>
           <StatusMessage>{c.postingStatus}</StatusMessage>
           <FormMessage error>{c.command.error?.message}</FormMessage>
           {c.resource.data?.can_manage && (

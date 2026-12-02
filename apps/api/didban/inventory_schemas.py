@@ -39,12 +39,18 @@ class UpdateWarehouseInput(StrictInput):
 
 class InventoryItemInput(WarehouseInput):
     base_unit: str = Field(default="عدد", min_length=1, max_length=40)
+    secondary_unit: str | None = Field(default=None, max_length=40)
+    unit_conversion_factor: str | None = Field(default=None, max_length=40)
     item_kind: Literal["goods", "service"] = "goods"
+    is_vat_subject: bool = False
 
 
 class UpdateInventoryItemInput(UpdateWarehouseInput):
     base_unit: str | None = Field(default=None, min_length=1, max_length=40)
+    secondary_unit: str | None = Field(default=None, max_length=40)
+    unit_conversion_factor: str | None = Field(default=None, max_length=40)
     item_kind: Literal["goods", "service"] | None = None
+    is_vat_subject: bool | None = None
 
 
 class InventoryDraftInput(StrictInput):
@@ -112,11 +118,15 @@ class OpeningStockInput(StrictInput):
 class WarehouseVoucherLine(StrictInput):
     item_id: str = Field(min_length=1, max_length=36)
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
+    unit_cost_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
 
 
 class WarehouseVoucherInput(StrictInput):
     warehouse_id: str = Field(min_length=1, max_length=36)
     period_id: str | None = Field(default=None, min_length=1, max_length=36)
+    voucher_type: Literal[
+        "purchase", "production", "consignment", "consumption", "waste", "return", "transfer", "other"
+    ] = "other"
     date: date
     reference: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
@@ -165,12 +175,15 @@ class WarehouseVoucherOptions(BaseModel):
 class StocktakingLineInput(StrictInput):
     item_id: str = Field(min_length=1, max_length=64)
     counted_quantity: int = Field(ge=0, le=100_000_000)
+    unit_cost_irr: Annotated[str, Field(max_length=80)] | StrictInt | None = None
 
 
 class StocktakingInput(StrictInput):
     date: date
     period_id: str | None = Field(default=None, min_length=1, max_length=64)
     warehouse_id: str = Field(min_length=1, max_length=64)
+    shortage_account_id: str | None = Field(default=None, max_length=36)
+    surplus_account_id: str | None = Field(default=None, max_length=36)
     reference: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
     items: list[StocktakingLineInput] = Field(min_length=1, max_length=100)

@@ -40,7 +40,6 @@ describe("financial metric availability", () => {
       />,
     );
     expect(screen.getByText("—", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("دفتر حسابداری این دوره موجود نیست.")).toBeInTheDocument();
     expect(screen.queryByText("۰", { exact: true })).not.toBeInTheDocument();
     expect(screen.queryByText("۰٪ نسبت به دوره مقایسه")).not.toBeInTheDocument();
   });

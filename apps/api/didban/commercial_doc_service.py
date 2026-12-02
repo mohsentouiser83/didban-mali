@@ -345,9 +345,15 @@ def create_commercial_document_draft(
     warehouse = None
     if has_goods:
         wh_id = data.get("warehouse_id")
-        require(bool(wh_id), "warehouse_required", "برای فاکتور دارای کالای انباری، انتخاب یک انبار الزامی است (D33).")
-        warehouse = get_entity(db, InventoryWarehouse, company, wh_id)
-        require(warehouse.active, "inactive_warehouse", "انبار انتخاب‌شده غیرفعال است.", 409)
+        if wh_id:
+            warehouse = get_entity(db, InventoryWarehouse, company, wh_id)
+            require(warehouse.active, "inactive_warehouse", "انبار انتخاب‌شده غیرفعال است.", 409)
+        else:
+            missing_line_wh = any(
+                line.get("line_kind", "goods") == "goods" and not line.get("warehouse_id")
+                for line in raw_lines
+            )
+            require(not missing_line_wh, "warehouse_required", "برای هر ردیف کالای انباری، انتخاب انبار الزامی است.")
 
     settlement_type = data.get("settlement_type", "on_account")
     require(settlement_type in ("on_account", "cash", "mixed"), "invalid_settlement_type", "نوع تسویه معتبر نیست.")
@@ -422,7 +428,15 @@ def create_commercial_document_draft(
 
             item = None
             unit_label = line_in.get("unit") or "عدد"
+            line_wh = None
             if l_kind == "goods":
+                line_wh_id = line_in.get("warehouse_id") or (warehouse.id if warehouse else None)
+                require(bool(line_wh_id), "warehouse_required", "برای ردیف کالای انباری، انتخاب انبار الزامی است.")
+                if warehouse and line_wh_id == warehouse.id:
+                    line_wh = warehouse
+                else:
+                    line_wh = get_entity(db, InventoryWarehouse, company, line_wh_id)
+                    require(line_wh.active, "inactive_warehouse", "انبار انتخاب‌شده غیرفعال است.", 409)
                 item_id = line_in.get("item_id")
                 require(bool(item_id), "item_required", "برای ردیف کالایی انتخاب کالا الزامی است.")
                 item = get_entity(db, InventoryItem, company, item_id)
@@ -444,6 +458,8 @@ def create_commercial_document_draft(
                     "line_kind": l_kind,
                     "item": item,
                     "item_id": item.id if item else None,
+                    "warehouse": line_wh,
+                    "warehouse_id": line_wh.id if line_wh else None,
                     "description": line_in["description"].strip(),
                     "unit": unit_label,
                     "quantity": qty,
@@ -583,22 +599,27 @@ def create_commercial_document_draft(
 
             if pl["line_kind"] == "goods":
                 item: InventoryItem = pl["item"]
-                if item.id not in virtual_qty:
-                    available, latest = _warehouse_quantity(db, company, item.id, warehouse.id)
+                line_wh: InventoryWarehouse = pl["warehouse"]
+                vkey = (item.id, line_wh.id)
+                if vkey not in virtual_qty:
+                    available, latest = _warehouse_quantity(db, company, item.id, line_wh.id)
                     _stock_date(db, company, issue_date, latest)
-                    virtual_qty[item.id] = available
-                    latest_dates[item.id] = latest
-                available = virtual_qty[item.id]
+                    virtual_qty[vkey] = available
+                    latest_dates[vkey] = latest
+                available = virtual_qty[vkey]
                 qty = pl["quantity"]
                 if sale:
-                    require(available >= qty, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
-                    virtual_qty[item.id] = available - qty
+                    company_row = db.get(m.Company, company)
+                    if not (company_row and company_row.allow_negative_inventory):
+                        require(available >= qty, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+                    virtual_qty[vkey] = available - qty
                     line_cost_irr = Decimal(0)
                 else:
                     _check_capacity_qty(available, qty)
-                    virtual_qty[item.id] = available + qty
+                    virtual_qty[vkey] = available + qty
                     line_cost_irr = net_line_irr
 
+                doc_line.warehouse_id = line_wh.id
                 doc_line.cost_irr = "0" if sale else _stock_money(line_cost_irr)
                 doc_line.cost_layers = []
                 eff_unit_irr = _unit_money(net_line_irr, qty)
@@ -608,9 +629,9 @@ def create_commercial_document_draft(
                         "item_id": item.id,
                         "item_code": item.code,
                         "item_name": item.name,
-                        "warehouse_id": warehouse.id,
-                        "warehouse_code": warehouse.code,
-                        "warehouse_name": warehouse.name,
+                        "warehouse_id": line_wh.id,
+                        "warehouse_code": line_wh.code,
+                        "warehouse_name": line_wh.name,
                         "operation_id": operation_id,
                         "document_line_id": doc_line.id,
                         "line_index": len(stock_movements),
@@ -659,6 +680,38 @@ def create_commercial_document_draft(
                 db=db,
                 company=company,
             )
+            if cheque_irr > 0 and (
+                data.get("cheque_sayad_id") or data.get("cheque_bank_name") or data.get("cheque_chequebook_id")
+            ):
+                from . import cheque_service
+
+                chq_dir = "received" if sale else "issued"
+                chq_num = (data.get("cheque_number") or "").strip()
+                chq_due = data.get("cheque_due_date")
+                if chq_num and chq_due:
+                    cheque_service.create(
+                        db,
+                        company,
+                        user,
+                        {
+                            "period_id": period.id,
+                            "direction": chq_dir,
+                            "number": chq_num,
+                            "sayad_id": data.get("cheque_sayad_id"),
+                            "sayad_status": "not_verified",
+                            "bank_name": (data.get("cheque_bank_name") or "نامشخص").strip(),
+                            "branch_name": data.get("cheque_branch_name"),
+                            "bank_account": chq_num,
+                            "chequebook_id": data.get("cheque_chequebook_id"),
+                            "party_id": cp.code,
+                            "issuer_name": data.get("cheque_issuer_name") or cp.name,
+                            "amount": _stock_money(cheque_irr),
+                            "unit": "IRR",
+                            "issue_date": issue_date,
+                            "received_date": issue_date if chq_dir == "received" else None,
+                            "due_date": chq_due,
+                        },
+                    )
         else:
             cash_irr = Decimal(0)
             cheque_irr = Decimal(0)
@@ -819,7 +872,7 @@ def create_commercial_document_draft(
                 "kind": f"commercial_{direction}",
                 "operation_id": operation_id,
                 "document_id": doc.id,
-                "warehouse_id": warehouse.id,
+                "warehouse_id": warehouse.id if warehouse else (stock_movements[0]["warehouse_id"] if stock_movements else None),
                 "movements": stock_movements,
             }
             if stock_movements

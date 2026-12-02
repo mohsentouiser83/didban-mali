@@ -100,7 +100,7 @@ export function CounterpartiesView() {
                         {view.canEdit && (
                           <TableRowAction
                             aria-label={`ویرایش ${row.name}`}
-                            onClick={() => view.open(row, false)}
+                            href={`/commercial/counterparties/${row.id}/edit`}
                             kind="edit"
                           >
                             ویرایش

@@ -255,3 +255,9 @@
   from { opacity: 1; transform: translateX(0); }
   to { opacity: 0; transform: translateX(calc(-100% - 16px)); }
 }
+
+:disabled,
+[aria-disabled="true"],
+[readonly] {
+  caret-color: transparent !important;
+}

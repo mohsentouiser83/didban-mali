@@ -11,7 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
+import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -192,11 +192,6 @@ function PeriodWorkspace() {
                                 </TableRowAction>
                               )}
                             </TableRowActions>
-                            {canDelete && deleteReason && (
-                              <span className="text-[11px] text-muted">
-                                {deleteReason}
-                              </span>
-                            )}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -226,16 +221,6 @@ function PeriodWorkspace() {
             save();
           }}
         >
-          {editing?.closed && (
-            <StatusMessage tone="warning">
-              این دوره در سرور قفل شده است؛ برای هرگونه ویرایش ابتدا از صفحه «بستن و افتتاح دوره» بازگشایی کنید.
-            </StatusMessage>
-          )}
-          {editing?.in_use && !editing.closed && (
-            <StatusMessage>
-              در دورهٔ دارای سابقه فقط نام قابل ویرایش است.
-            </StatusMessage>
-          )}
           <Field id="period-name" label="نام دوره" icon={TextAaIcon} required>
             <Input
               id="period-name"

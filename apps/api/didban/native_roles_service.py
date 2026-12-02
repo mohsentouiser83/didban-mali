@@ -19,12 +19,19 @@ ROLE_CATALOG = (
     {"key": "petty_cash", "label": "تنخواه", "balance_side": "debit"},
     {"key": "cash_bank", "label": "موجودی نقد و بانک", "balance_side": "debit"},
     {"key": "trade_receivable", "label": "مطالبات تجاری", "balance_side": "debit"},
+    {"key": "debtors", "label": "بدهکاران", "balance_side": "debit"},
+    {"key": "notes_receivable", "label": "اسناد دریافتنی", "balance_side": "debit"},
     {"key": "trade_payable", "label": "بدهی تجاری", "balance_side": "credit"},
+    {"key": "creditors", "label": "بستانکاران", "balance_side": "credit"},
+    {"key": "notes_payable", "label": "اسناد پرداختنی", "balance_side": "credit"},
     {"key": "revenue", "label": "درآمد", "balance_side": "credit"},
     {"key": "expense", "label": "هزینه", "balance_side": "debit"},
+    {"key": "asset", "label": "دارایی", "balance_side": "debit"},
     {"key": "other_asset", "label": "سایر دارایی‌ها", "balance_side": "debit"},
     {"key": "other_liability", "label": "سایر بدهی‌ها", "balance_side": "credit"},
     {"key": "equity", "label": "حقوق مالکانه", "balance_side": "credit"},
+    {"key": "profit_loss", "label": "سود و زیان", "balance_side": "credit"},
+    {"key": "memo", "label": "حساب‌های انتظامی", "balance_side": "debit"},
     {"key": "payroll_payable", "label": "حقوق پرداختنی", "balance_side": "credit"},
     {"key": "insurance_payable", "label": "بیمه پرداختنی", "balance_side": "credit"},
     {"key": "payroll_tax_payable", "label": "مالیات حقوق پرداختنی", "balance_side": "credit"},
@@ -36,7 +43,9 @@ ROLE_CATALOG = (
     {"key": "vat_purchase_receivable", "label": "مالیات بر ارزش افزوده خرید", "balance_side": "debit"},
 )
 ROLE_KEYS = frozenset(row["key"] for row in ROLE_CATALOG)
-NOMINAL_ROLES = frozenset(("revenue", "expense"))
+NOMINAL_ROLES = frozenset(("revenue", "expense", "inventory_nrv_expense", "inventory_nrv_recovery"))
+MEMO_ROLES = frozenset(("memo",))
+PERMANENT_ROLES = ROLE_KEYS - NOMINAL_ROLES - MEMO_ROLES
 CREDIT_ROLES = frozenset(row["key"] for row in ROLE_CATALOG if row["balance_side"] == "credit")
 
 

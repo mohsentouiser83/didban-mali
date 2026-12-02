@@ -295,6 +295,10 @@ export function useProformaConversion(row: Proforma, onComplete: () => void) {
     cheque_account_id: "",
     cheque_number: "",
     cheque_due_date: "",
+    cheque_sayad_id: "",
+    cheque_bank_name: "",
+    cheque_branch_name: "",
+    cheque_issuer_name: "",
   });
   const values = {
     ...valuesState,
@@ -334,8 +338,15 @@ export function useProformaConversion(row: Proforma, onComplete: () => void) {
       settlement_type: values.settlement_type,
       ...(onAccount ? { counterparty_account_id: values.counterparty_account_id } : {}),
       ...(cash ? { cash_account_id: values.cash_account_id } : {}),
-      ...(cheque ? { cheque_account_id: values.cheque_account_id,
-        cheque_number: values.cheque_number.trim(), cheque_due_date: values.cheque_due_date } : {}),
+      ...(cheque ? {
+        cheque_account_id: values.cheque_account_id,
+        cheque_number: values.cheque_number.trim(),
+        cheque_due_date: values.cheque_due_date,
+        ...(values.cheque_sayad_id.trim() ? { cheque_sayad_id: values.cheque_sayad_id.trim() } : {}),
+        ...(values.cheque_bank_name.trim() ? { cheque_bank_name: values.cheque_bank_name.trim() } : {}),
+        ...(values.cheque_branch_name.trim() ? { cheque_branch_name: values.cheque_branch_name.trim() } : {}),
+        ...(values.cheque_issuer_name.trim() ? { cheque_issuer_name: values.cheque_issuer_name.trim() } : {}),
+      } : {}),
       ...(mixed ? { cash_amount: values.cash_amount || "0", cheque_amount: values.cheque_amount || "0",
         on_account_amount: values.on_account_amount || "0" } : {}),
     };

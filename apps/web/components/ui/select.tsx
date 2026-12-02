@@ -1,6 +1,6 @@
 "use client";
 import { cn } from "@/lib/utils";
-import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon, PlusIcon } from "@phosphor-icons/react";
 import * as Primitive from "@radix-ui/react-select";
 import { useState } from "react";
 import { controlClass } from "./input";
@@ -20,6 +20,8 @@ export function Select({
   className,
   searchable = false,
   searchPlaceholder = "جستجو...",
+  quickCreateLabel = "جدید",
+  onQuickCreate,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   "aria-required": ariaRequired,
@@ -34,6 +36,8 @@ export function Select({
   className?: string;
   searchable?: boolean;
   searchPlaceholder?: string;
+  quickCreateLabel?: string;
+  onQuickCreate?: () => void;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-required"?: boolean;
@@ -140,6 +144,22 @@ export function Select({
               </div>
             )}
           </Primitive.Viewport>
+          {onQuickCreate && (
+            <div className="mt-1 border-t border-border pt-1">
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickCreate();
+                }}
+                className="flex min-h-9 w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary-soft"
+              >
+                <PlusIcon size={14} aria-hidden />
+                <span>{quickCreateLabel}</span>
+              </button>
+            </div>
+          )}
         </Primitive.Content>
       </Primitive.Portal>
     </Primitive.Root>

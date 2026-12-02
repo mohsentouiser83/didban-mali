@@ -144,7 +144,7 @@ describe("New audit remediation web panels (Commercial Docs, Treasury Docs)", ()
   it("renders treasury documents panel and tool allocation action", () => {
     render(<TreasuryDocumentsPanel />);
     expect(screen.getByText("REC-001")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /ثبت پیش‌نویس سند خزانه/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ثبت پیش‌نویس سند خزانه/ })).toHaveAttribute("href", "/settlements/new");
     fireEvent.keyDown(screen.getByRole("button", { name: /^عملیات / }), { key: "ArrowDown" });
     expect(screen.getByRole("menuitem", { name: /تخصیص به فاکتور/ })).toBeInTheDocument();
   });

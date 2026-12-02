@@ -60,10 +60,6 @@ export function PeriodLockPanel({
                 </ButtonLink>
               )}
             </div>
-            <StatusMessage tone="primary">
-              این عملیات فقط دوره را قفل می‌کند؛ سند اختتامیه یا افتتاحیه
-              نمی‌سازد.
-            </StatusMessage>
             {item.errors.length > 0 && (
               <StatusMessage tone="danger">
                 <ul className="list-inside list-disc">

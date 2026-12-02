@@ -17,6 +17,9 @@ import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { useInventoryDraft, type useInventoryOverview } from "@/hooks/use-inventory";
+import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/workspace";
+import type { Counterparty } from "@/lib/commercial";
 import { inventoryTitle, type InventoryOperation, type InventoryState } from "@/lib/inventory";
 
 export function InventoryDraftDrawer({
@@ -34,6 +37,14 @@ export function InventoryDraftDrawer({
   onClose: () => void;
   onCreated: ReturnType<typeof useInventoryOverview>["onDraftCreated"];
 }) {
+  const workspace = useWorkspace();
+  const counterparties = useResource<{ items: Counterparty[] }>(
+    open ? workspace.companyPath("commercial/counterparties?limit=200") : null,
+  );
+  const cpOptions: SelectOption[] = (counterparties.data?.items ?? []).map((cp) => ({
+    value: cp.id,
+    label: `${cp.name} (${cp.code})`,
+  }));
   const view = useInventoryDraft(kind, inventory, (result, operationKind, reference) => {
     onCreated(result, operationKind, reference);
     onClose();
@@ -94,13 +105,14 @@ export function InventoryDraftDrawer({
             />
           </Field>
           
-          <Field id="inventory-party_id" name="party_id" label={view.sale ? "مشتری" : "تأمین‌کننده"} icon={UserIcon}>
-            <Input
+          <Field id="inventory-party_id" name="party_id" label={view.sale ? "مشتری" : "تأمین‌کننده"} icon={UserIcon} required>
+            <Select
               id="inventory-party_id"
-              required
-              maxLength={100}
+              searchable
+              placeholder="انتخاب طرف حساب"
               value={value.party_id}
-              onChange={(event) => change({ party_id: event.target.value })}
+              options={cpOptions}
+              onValueChange={(party_id) => change({ party_id })}
             />
           </Field>
           <Field id="inventory-quantity" label="تعداد" icon={HashIcon}>

@@ -37,6 +37,43 @@ export function Form({
         {...props}
         noValidate
         className={cn("space-y-5", className)}
+        onKeyDown={(event) => {
+          props.onKeyDown?.(event);
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+          const key = event.key;
+          if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(key)) return;
+          const target = event.target as HTMLElement | null;
+          if (!target) return;
+          if (target.closest('[aria-expanded="true"]') || target.getAttribute("aria-expanded") === "true") return;
+          if (target instanceof HTMLTextAreaElement && (key === "ArrowUp" || key === "ArrowDown")) return;
+          const isTextInput =
+            (target instanceof HTMLInputElement && !["checkbox", "radio", "button", "submit"].includes(target.type)) ||
+            target instanceof HTMLTextAreaElement;
+          if (isTextInput && (key === "ArrowLeft" || key === "ArrowRight")) {
+            const len = target.value.length;
+            const start = target.selectionStart ?? 0;
+            const end = target.selectionEnd ?? 0;
+            if (start !== end) return;
+            const dir = getComputedStyle(target).direction || "rtl";
+            const forwardKey = dir === "rtl" ? "ArrowLeft" : "ArrowRight";
+            if (key === forwardKey && start < len) return;
+            if (key !== forwardKey && start > 0) return;
+          }
+          const focusables = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), button[role="combobox"]:not([disabled])',
+            ),
+          ).filter((el) => el.offsetParent !== null);
+          const idx = focusables.indexOf(target);
+          if (idx === -1) return;
+          const dir = getComputedStyle(event.currentTarget).direction || "rtl";
+          const isNext = key === "ArrowDown" || (dir === "rtl" ? key === "ArrowLeft" : key === "ArrowRight");
+          const nextEl = focusables[idx + (isNext ? 1 : -1)];
+          if (nextEl) {
+            event.preventDefault();
+            nextEl.focus();
+          }
+        }}
         onSubmit={(event) => {
           const fields = Array.from(event.currentTarget.elements).filter(
             (node): node is HTMLInputElement | HTMLTextAreaElement =>

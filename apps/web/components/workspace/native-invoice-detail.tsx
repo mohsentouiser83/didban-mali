@@ -6,11 +6,11 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { DetailField } from "@/components/ui/field-layout";
-import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
+import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell, TableRowHeader, TableEmptyCell } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import type { NativeInvoicesController } from "@/hooks/use-native-invoices";
-import { nativeInvoiceReason,expectedDateLabel } from "@/lib/native-invoices";
+import { expectedDateLabel } from "@/lib/native-invoices";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { DocumentDiscussionButton } from "./document-discussion-button";
 export function NativeInvoiceDetail({view, listMode = false}:{view:NativeInvoicesController; listMode?: boolean}) {
@@ -33,7 +33,6 @@ export function NativeInvoiceDetail({view, listMode = false}:{view:NativeInvoice
           />
         </dl>
       )}
-      {invoice.reason&&<StatusMessage>{nativeInvoiceReason(invoice.reason)}</StatusMessage>}
       <div className="flex flex-wrap gap-2"><DocumentDiscussionButton subjectKind="journal" subjectId={invoice.source.journal_id}/>{invoice.original_source&&invoice.original_source.journal_id!==invoice.source.journal_id&&<DocumentDiscussionButton subjectKind="journal" subjectId={invoice.original_source.journal_id} label="سابقهٔ پیگیری سند اولیه"/>}{!listMode && <ButtonLink variant="secondary" href={`/reconciliation/counterparties?party_id=${encodeURIComponent(invoice.party_record_id || invoice.party_id)}`}>تطبیق طرف‌حساب</ButtonLink>}{invoice.direction==="sale"&&view.workspace.canWrite&&<Button variant="secondary" onClick={view.prepareReminder} disabled={view.command.busy||invoice.status!=="available"}>پیش‌نویس یادآوری وصول</Button>}{view.workspace.canWrite&&<>{!goods && <Button variant="secondary" onClick={view.openSourceRevision} disabled={view.command.busy}>پذیرش سند جایگزین</Button>}<Button variant="secondary" onClick={()=>view.openTerms(invoice)} disabled={view.command.busy}>اصلاح موعد و وعدهٔ پرداخت</Button><Button onClick={()=>view.openAllocation()} disabled={view.command.busy||invoice.status!=="available"}>تخصیص دریافت یا پرداخت</Button></>}</div>
       {!listMode && <Tabs
         value={tab}

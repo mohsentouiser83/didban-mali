@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { TEMPORARY_ACCOUNT_ROLES } from "@/lib/account-catalogue";
 import { listItems, type ResourceList } from "@/lib/api";
 import type { JournalDraft } from "@/lib/accounting";
 import { useWorkspace } from "./workspace";
@@ -13,12 +14,20 @@ interface TrialBalanceRow {
   balance: string;
 }
 
+const DEFAULT_REASONS: Record<string, string> = {
+  temporary_closing: "بستن خودکار حساب‌های موقت پایان دوره",
+  closing: "بستن خودکار حساب‌های موقت پایان دوره",
+  permanent_closing: "صدور خودکار سند اختتامیه پایان دوره",
+  opening: "صدور خودکار سند افتتاحیه دوره",
+};
+
 export function usePeriodAccounting() {
   const workspace = useWorkspace();
   const accounts = useAccountOptions(workspace.company?.id || "");
   const roles = useAccountRoles();
   const roleOf = (id: string) =>
-    roles.resource.data?.items.find((item) => item.account_id === id)?.role;
+    roles.resource.data?.items.find((item) => item.account_id === id)?.role ??
+    accounts.items.find((item) => item.id === id)?.role;
   const command = useCommand();
   const [kind, setKind] = useState("temporary_closing");
   const target = workspace.periodId;
@@ -30,10 +39,12 @@ export function usePeriodAccounting() {
   const source = current?.previous_period_id || (adjacent.length === 1 ? adjacent[0].id : "");
   const sourcePeriod = workspace.periods.find((item) => item.id === source);
   const isClosing = kind === "temporary_closing" || kind === "permanent_closing" || kind === "closing";
+  const isTemporaryClosing = kind === "temporary_closing" || kind === "closing";
   const period = isClosing ? target : source;
-  const [resultAccount, setResultAccount] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
-  const [reason, setReason] = useState("");
+  const [manualResultAccount, setManualResultAccount] = useState<string | null>(null);
+  const [manualSelected, setManualSelected] = useState<string[] | null>(null);
+  const [reason, setReason] = useState(DEFAULT_REASONS.temporary_closing);
+  const [reasonEdited, setReasonEdited] = useState(false);
   const [query, setQuery] = useState("");
   const [created, setCreated] = useState(false);
 
@@ -45,6 +56,59 @@ export function usePeriodAccounting() {
   );
 
   const closingPayloadKind = kind === "permanent_closing" ? "permanent_closing" : "closing";
+
+  const balanceByAccount = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of trialBalance.data?.items || []) {
+      map.set(row.account_id, (map.get(row.account_id) ?? 0) + Number(row.balance || 0));
+    }
+    return map;
+  }, [trialBalance.data?.items]);
+
+  const accountOptions = useMemo(() => {
+    const allowed = isTemporaryClosing ? new Set(["profit_loss", "equity"]) : new Set(["equity"]);
+    return accounts.items
+      .filter((item) => item.active && allowed.has(roleOf(item.id) || ""))
+      .map((item) => ({
+        value: item.id,
+        label: `${item.code} · ${item.name}`,
+        role: roleOf(item.id) || "",
+      }));
+  }, [accounts.items, roles.resource.data?.items, isTemporaryClosing]);
+
+  const autoResultAccount = useMemo(() => {
+    if (isTemporaryClosing) {
+      const pl = accountOptions.filter((opt) => opt.role === "profit_loss");
+      if (pl.length === 1) return pl[0].value;
+    }
+    const eq = accountOptions.filter((opt) => opt.role === "equity");
+    if (eq.length === 1) return eq[0].value;
+    return "";
+  }, [accountOptions, isTemporaryClosing]);
+
+  const resultAccount = manualResultAccount ?? autoResultAccount;
+
+  const matchingAccounts = useMemo(
+    () =>
+      accounts.items.filter((item) => {
+        if (!item.active) return false;
+        const r = roleOf(item.id);
+        if (!r) return false;
+        if (isTemporaryClosing) return TEMPORARY_ACCOUNT_ROLES.has(r);
+        return !TEMPORARY_ACCOUNT_ROLES.has(r) && r !== "profit_loss" && item.id !== resultAccount;
+      }),
+    [accounts.items, roles.resource.data?.items, isTemporaryClosing, resultAccount],
+  );
+
+  const autoSelected = useMemo(() => {
+    const nonZero = matchingAccounts
+      .filter((item) => (balanceByAccount.get(item.id) ?? 0) !== 0)
+      .map((item) => item.id);
+    if (nonZero.length > 0) return nonZero;
+    return matchingAccounts.map((item) => item.id);
+  }, [matchingAccounts, balanceByAccount]);
+
+  const selected = manualSelected ?? autoSelected;
 
   function save() {
     if (!reason.trim() || !period || (kind === "opening" && !target)) return;
@@ -90,7 +154,7 @@ export function usePeriodAccounting() {
     prerequisites.push(
       kind === "permanent_closing"
         ? "حساب تراز اختتامیه (با نقش حقوق مالکانه) انتخاب نشده است."
-        : "حساب سود و زیان جاری (با نقش حقوق مالکانه) انتخاب نشده است.",
+        : "حساب سود و زیان جاری (با نقش سود و زیان یا حقوق مالکانه) انتخاب نشده است.",
     );
   }
   if (!selected.length) {
@@ -101,10 +165,6 @@ export function usePeriodAccounting() {
     prerequisites.push("برای برخی حساب‌های انتخابی نقش حساب در صورت‌های مالی تعیین نشده است.");
   }
 
-  const balanceByAccount = new Map<string, number>();
-  for (const row of trialBalance.data?.items || []) {
-    balanceByAccount.set(row.account_id, (balanceByAccount.get(row.account_id) ?? 0) + Number(row.balance || 0));
-  }
   const nonZeroSelectedCount = selected.filter((id) => (balanceByAccount.get(id) ?? 0) !== 0).length;
   const estimatedNetBalance = selected.reduce((sum, id) => sum + (balanceByAccount.get(id) ?? 0), 0);
 
@@ -139,63 +199,53 @@ export function usePeriodAccounting() {
     estimatedNetBalance,
     latestPeriodDoc,
     save,
+    roleOf,
     setResultAccount: (value: string) => {
-      setResultAccount(value);
+      setManualResultAccount(value);
       setCreated(false);
     },
     setReason: (value: string) => {
       setReason(value);
+      setReasonEdited(true);
       setCreated(false);
     },
     setQuery,
     setKind: (value: string) => {
       setKind(value);
-      setSelected([]);
+      setManualSelected(null);
+      setManualResultAccount(null);
+      if (!reasonEdited) setReason(DEFAULT_REASONS[value] || "");
       setCreated(false);
       command.clearError();
     },
     toggle: (id: string, checked: boolean) => {
       setCreated(false);
-      setSelected((old) =>
-        checked
-          ? [...new Set([...old, id])]
-          : old.filter((item) => item !== id),
-      );
+      setManualSelected((old) => {
+        const base = old ?? autoSelected;
+        return checked
+          ? [...new Set([...base, id])]
+          : base.filter((item) => item !== id);
+      });
     },
     selectAll: () => {
-      const allIds = accounts.items
-        .filter(
-          (item) =>
-            item.active &&
-            (kind === "temporary_closing" || kind === "closing"
-              ? ["revenue", "expense"].includes(roleOf(item.id) || "")
-              : !["revenue", "expense"].includes(roleOf(item.id) || "")),
-        )
-        .map((item) => item.id);
-      setSelected(allIds);
+      setManualSelected(matchingAccounts.map((item) => item.id));
+      setCreated(false);
+    },
+    autoSelect: () => {
+      setManualSelected(null);
       setCreated(false);
     },
     deselectAll: () => {
-      setSelected([]);
+      setManualSelected([]);
       setCreated(false);
     },
-    visibleAccounts: accounts.items.filter(
-      (item) =>
-        item.active &&
-        (kind === "temporary_closing" || kind === "closing"
-          ? ["revenue", "expense"].includes(roleOf(item.id) || "")
-          : !["revenue", "expense"].includes(roleOf(item.id) || "")) &&
-        `${item.code} ${item.name}`.includes(query),
+    visibleAccounts: matchingAccounts.filter(
+      (item) => `${item.code} ${item.name}`.includes(query),
     ),
     periodOptions: workspace.periods.map((item) => ({
       value: item.id,
       label: item.name,
     })),
-    accountOptions: accounts.items
-      .filter((item) => item.active && roleOf(item.id) === "equity")
-      .map((item) => ({
-        value: item.id,
-        label: `${item.code} · ${item.name}`,
-      })),
+    accountOptions,
   };
 }

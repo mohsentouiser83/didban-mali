@@ -291,3 +291,25 @@ it("preserves source account codes through the chart import workflow", async () 
     path.endsWith("accounting/accounts") && options?.method === "POST",
   )).toBe(false);
 });
+
+it("loads cost center, project, and branch options for journal lines", async () => {
+  vi.mocked(api).mockImplementation(async (path) => {
+    if (path.endsWith("capabilities")) return { can_prepare: true };
+    if (path.endsWith("dimensions/options/all")) {
+      return {
+        items: [
+          { id: "dim-1", kind: "cost_center", code: "CC01", name: "واحد فنی", active: true, version: 1 },
+          { id: "dim-2", kind: "project", code: "PR01", name: "پروژه آلفا", active: false, version: 1 },
+        ],
+      };
+    }
+    return { items: [] };
+  });
+  const { result } = renderHook(() => useJournalDrafts(false));
+  await waitFor(() => expect(result.current.dimensionOptions).toHaveLength(3));
+  expect(result.current.dimensionOptions).toEqual([
+    { value: "none", label: "بدون مرکز هزینه" },
+    { value: "dim-1", label: "CC01 — واحد فنی (مرکز هزینه)", disabled: false },
+    { value: "dim-2", label: "PR01 — پروژه آلفا (پروژه) (غیرفعال)", disabled: true },
+  ]);
+});

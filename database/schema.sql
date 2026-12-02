@@ -14,6 +14,7 @@ CREATE TABLE companies (
 	name VARCHAR(120) NOT NULL,
 	timezone VARCHAR(50) NOT NULL,
 	business_mode VARCHAR(20) DEFAULT 'trading' NOT NULL,
+	allow_negative_inventory BOOLEAN DEFAULT 'false' NOT NULL,
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	version INTEGER NOT NULL,
@@ -235,6 +236,23 @@ CREATE TABLE commercial_counterparties (
 
 CREATE INDEX ix_commercial_counterparties_company_id ON commercial_counterparties (company_id);
 
+CREATE TABLE commercial_description_templates (
+	title VARCHAR(150) NOT NULL,
+	body TEXT DEFAULT '' NOT NULL,
+	active BOOLEAN DEFAULT 'true' NOT NULL,
+	actor_id VARCHAR(36) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, title),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_commercial_description_templates_company_id ON commercial_description_templates (company_id);
+
 CREATE TABLE commercial_discount_templates (
 	title VARCHAR(150) NOT NULL,
 	scope VARCHAR(10) DEFAULT 'both' NOT NULL,
@@ -263,6 +281,8 @@ CREATE INDEX ix_commercial_discount_templates_company_id ON commercial_discount_
 CREATE TABLE company_accounting_setup (
 	company_id VARCHAR(36) NOT NULL,
 	mode VARCHAR(20) NOT NULL,
+	default_notes_receivable_account_id VARCHAR(36),
+	default_notes_payable_account_id VARCHAR(36),
 	version INTEGER NOT NULL,
 	PRIMARY KEY (company_id),
 	FOREIGN KEY(company_id) REFERENCES companies (id)
@@ -332,6 +352,7 @@ CREATE INDEX ix_counterparty_reconciliation_runs_company_id ON counterparty_reco
 
 CREATE TABLE employees (
 	employee_code VARCHAR(50) NOT NULL,
+	counterparty_id VARCHAR(36),
 	first_name VARCHAR(100) NOT NULL,
 	last_name VARCHAR(100) NOT NULL,
 	identity_type VARCHAR(20) NOT NULL,
@@ -980,7 +1001,10 @@ CREATE TABLE inventory_items (
 	code VARCHAR(100) NOT NULL,
 	name VARCHAR(150) NOT NULL,
 	base_unit VARCHAR(40) DEFAULT 'عدد' NOT NULL,
+	secondary_unit VARCHAR(40),
+	unit_conversion_factor VARCHAR(40),
 	item_kind VARCHAR(20) DEFAULT 'goods' NOT NULL,
+	is_vat_subject BOOLEAN DEFAULT 'false' NOT NULL,
 	inventory_account_id VARCHAR(36) NOT NULL,
 	active BOOLEAN NOT NULL,
 	id VARCHAR(36) NOT NULL,
@@ -1422,8 +1446,10 @@ CREATE TABLE cheques (
 	sayad_id VARCHAR(32),
 	sayad_status VARCHAR(30) DEFAULT 'not_verified' NOT NULL,
 	bank_name VARCHAR(120) NOT NULL,
+	branch_name VARCHAR(120),
 	bank_account VARCHAR(100) NOT NULL,
 	treasury_account_id VARCHAR(36),
+	chequebook_id VARCHAR(36),
 	party_id VARCHAR(100) NOT NULL,
 	counterparty_id VARCHAR(36),
 	issuer_name VARCHAR(150),
@@ -1488,6 +1514,7 @@ CREATE TABLE commercial_document_lines (
 	line_index INTEGER NOT NULL,
 	line_kind VARCHAR(10) NOT NULL,
 	item_id VARCHAR(36),
+	warehouse_id VARCHAR(36),
 	description VARCHAR(300) NOT NULL,
 	unit VARCHAR(40) NOT NULL,
 	quantity BIGINT NOT NULL,
@@ -1857,6 +1884,26 @@ CREATE TABLE source_files (
 CREATE INDEX ix_source_files_company_id ON source_files (company_id);
 
 CREATE INDEX ix_source_files_sha256 ON source_files (sha256);
+
+CREATE TABLE treasury_chequebooks (
+	treasury_account_id VARCHAR(36) NOT NULL,
+	title VARCHAR(150) NOT NULL,
+	series VARCHAR(40),
+	start_number VARCHAR(40) NOT NULL,
+	end_number VARCHAR(40) NOT NULL,
+	active BOOLEAN NOT NULL,
+	notes VARCHAR(300),
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	FOREIGN KEY(company_id, treasury_account_id) REFERENCES treasury_accounts (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_treasury_chequebooks_company_id ON treasury_chequebooks (company_id);
 
 CREATE TABLE treasury_points_of_sale (
 	name VARCHAR(150) NOT NULL,
@@ -3176,6 +3223,14 @@ DROP POLICY IF EXISTS tenant_isolation ON commercial_counterparties;
 
 CREATE POLICY tenant_isolation ON commercial_counterparties USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
+ALTER TABLE commercial_description_templates ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE commercial_description_templates FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON commercial_description_templates;
+
+CREATE POLICY tenant_isolation ON commercial_description_templates USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
 ALTER TABLE commercial_discount_templates ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE commercial_discount_templates FORCE ROW LEVEL SECURITY;
@@ -3727,6 +3782,14 @@ ALTER TABLE source_files FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON source_files;
 
 CREATE POLICY tenant_isolation ON source_files USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE treasury_chequebooks ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE treasury_chequebooks FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON treasury_chequebooks;
+
+CREATE POLICY tenant_isolation ON treasury_chequebooks USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE treasury_points_of_sale ENABLE ROW LEVEL SECURITY;
 

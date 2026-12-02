@@ -8,12 +8,11 @@ import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
 import { DetailField, DetailGroup } from "@/components/ui/field-layout";
 import { Form } from "@/components/ui/form";
-import { AmountInput, Input } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useTreasuryAccountEditor } from "@/hooks/use-treasury-account-management";
 import { useWorkspace } from "@/hooks/workspace";
 import { treasuryKindLabels, type TreasuryAccountItem, type TreasuryAccountKind } from "@/lib/treasury-documents";
-import { amount } from "@/lib/utils";
 
 const bankFields = [
   { key: "bank_name", label: "نام بانک", maxLength: 120 },
@@ -41,24 +40,13 @@ function TreasuryAccountDetails({ account }: { account: TreasuryAccountItem }) {
       <DetailField label="وضعیت" value={account.active ? "فعال" : "غیرفعال"} />
       {account.kind === "bank" && (
         <>
-          <DetailField
-            label="وضعیت رسمی بودن"
-            value={account.is_official === false ? "غیررسمی / عملیاتی" : "رسمی"}
-            icon={BankIcon}
-          />
           {bankFields.map(({ key, label }) => (
             <DetailField key={key} label={label} value={account[key] || "—"} icon={BankIcon} />
           ))}
         </>
       )}
       {account.kind === "petty_cash" && (
-        <>
-          <DetailField label="نام تنخواه‌دار" value={account.custodian_name || "—"} />
-          <DetailField
-            label="سقف ریالی تنخواه"
-            value={account.petty_cash_limit_irr ? `${amount(account.petty_cash_limit_irr)} ریال` : "—"}
-          />
-        </>
+        <DetailField label="نام تنخواه‌دار" value={account.custodian_name || "—"} />
       )}
       {account.kind === "pos" && (
         <DetailField label="حساب بانکی" value={account.linked_bank_name || "—"} icon={CreditCardIcon} />
@@ -138,41 +126,18 @@ export function TreasuryAccountDrawer({ editing, readOnly, bankOptions, onClose,
                   />
                 </Field>
               ))}
-              <Field id="treasury-is-official" name="is_official" label="تگ حساب بانکی">
-                <Select
-                  id="treasury-is-official"
-                  value={fields.is_official ? "official" : "unofficial"}
-                  disabled={command.busy}
-                  onValueChange={(value) => change("is_official", value === "official")}
-                  options={[
-                    { value: "official", label: "رسمی (گزارش‌های مالیاتی)" },
-                    { value: "unofficial", label: "غیررسمی / عملیاتی" },
-                  ]}
-                />
-              </Field>
             </div>
           )}
           {kind === "petty_cash" && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field id="treasury-holder" name="custodian_name" label="نام تنخواه‌دار">
-                <Input
-                  id="treasury-holder"
-                  value={fields.custodian_name}
-                  maxLength={120}
-                  disabled={command.busy}
-                  onChange={(event) => change("custodian_name", event.target.value)}
-                />
-              </Field>
-              <Field id="treasury-petty-limit" name="petty_cash_limit_irr" label="سقف ریالی تنخواه">
-                <AmountInput
-                  id="treasury-petty-limit"
-                  value={fields.petty_cash_limit_irr}
-                  maxLength={80}
-                  disabled={command.busy}
-                  onValueChange={(value) => change("petty_cash_limit_irr", value)}
-                />
-              </Field>
-            </div>
+            <Field id="treasury-holder" name="custodian_name" label="نام تنخواه‌دار">
+              <Input
+                id="treasury-holder"
+                value={fields.custodian_name}
+                maxLength={120}
+                disabled={command.busy}
+                onChange={(event) => change("custodian_name", event.target.value)}
+              />
+            </Field>
           )}
           {kind === "pos" && (
             <Field id="treasury-pos-bank" name="linked_bank_id" label="حساب بانکی" required>

@@ -14,7 +14,7 @@ from .closing_models import PeriodAccountingDraft
 from .errors import DomainError, require
 from .money_type import canonical_money
 from .native_reporting_models import NativeAccountRole
-from .native_roles_service import NOMINAL_ROLES, ROLE_KEYS
+from .native_roles_service import NOMINAL_ROLES, PERMANENT_ROLES
 from .period_lock_service import lock_for, require_open_period
 from .posting_models import JournalCorrectionDraft, NativeJournal
 from .posting_service import trial_balance
@@ -77,19 +77,23 @@ def _role_pins(
             409,
         )
         allowed = (
-            {"equity"}
+            ({"profit_loss", "equity"} if kind == "closing" else {"equity"})
             if account_id == result_id
             else NOMINAL_ROLES
             if kind == "closing"
-            else ROLE_KEYS - NOMINAL_ROLES
+            else PERMANENT_ROLES
         )
         message = (
-            "حساب نتیجه باید نقش حقوق مالکانه داشته باشد."
+            (
+                "حساب نتیجه باید نقش سود و زیان یا حقوق مالکانه داشته باشد."
+                if kind == "closing"
+                else "حساب تراز اختتامیه باید نقش حقوق مالکانه داشته باشد."
+            )
             if account_id == result_id
             else (
-                "فقط حساب درآمد یا هزینه را برای بستن حساب‌های موقت انتخاب کنید."
+                "فقط حساب درآمد یا هزینه (سود و زیانی) را برای بستن حساب‌های موقت انتخاب کنید."
                 if kind == "closing"
-                else "فقط حساب‌های دائم (ترازنامه‌ای) را برای سند اختتامیه یا افتتاحیه انتخاب کنید."
+                else "فقط حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) را برای سند اختتامیه یا افتتاحیه انتخاب کنید."
             )
         )
         require(role.role in allowed, "period_account_role_invalid", message, 409)

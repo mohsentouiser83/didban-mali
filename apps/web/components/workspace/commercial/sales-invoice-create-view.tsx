@@ -68,7 +68,15 @@ function CommercialInvoiceWizard({ direction }: { direction: "sale" | "purchase"
   const { cmd, clientErrors, workspace, totals } = view;
   const details = step === "details";
   const detailsLoading = view.counterparties.loading || (totals.hasGoods && view.inventory.loading);
-  const accountErrors = Object.entries(clientErrors).filter(([key]) => key.endsWith("_account_id"));
+  const hiddenAccountSlots = new Set([
+    "revenue_account_id",
+    "cost_account_id",
+    "service_revenue_account_id",
+    "counterparty_account_id",
+  ]);
+  const accountErrors = isSale
+    ? Object.entries(clientErrors).filter(([key]) => hiddenAccountSlots.has(key))
+    : [];
 
   useEffect(() => {
     active.current = true;

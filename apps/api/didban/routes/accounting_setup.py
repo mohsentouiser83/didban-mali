@@ -28,7 +28,15 @@ def edit_setup(company_id: str, data: AccountingModeInput, request: Request):
         company_id,
         data.model_dump(),
         "owner",
-        lambda db, user: service.update_mode(db, company_id, user, data.mode, expected(request)),
+        lambda db, user: service.update_mode(
+            db,
+            company_id,
+            user,
+            data.mode,
+            expected(request),
+            data.default_notes_receivable_account_id,
+            data.default_notes_payable_account_id,
+        ),
     )
 
 

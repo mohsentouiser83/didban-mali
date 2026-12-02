@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { tehranToday } from "@/lib/native-invoices";
+import { isAccountPostable } from "@/lib/account-catalogue";
+import { useAccountOptions } from "./use-accounting";
 import { useCommand } from "./use-command";
 import { usePagedResource } from "./use-paged-resource";
 import { useResource } from "./use-resource";
@@ -12,6 +14,7 @@ import { asciiDigits } from "@/lib/utils";
 export interface StocktakingCountLine {
   item: StocktakingSheetItem;
   countedQuantity: string;
+  unitCostIrr: string;
 }
 
 export function useStocktaking() {
@@ -47,10 +50,20 @@ export function useStocktakingForm(options: StocktakingOptions, onCreated: () =>
   const [form, setForm] = useState({
     date: tehranToday(),
     warehouseId: options.warehouses[0]?.value ?? "",
+    shortageAccountId: "",
+    surplusAccountId: "",
     reference: "",
     description: "",
   });
   const [edits, setEdits] = useState<Record<string, string>>({});
+  const [costEdits, setCostEdits] = useState<Record<string, string>>({});
+  const accounts = useAccountOptions(workspace.company?.id ?? "");
+  const accountOptions = [
+    { value: "", label: "انتخاب نشده" },
+    ...accounts.items
+      .filter((item) => isAccountPostable(item))
+      .map((item) => ({ value: item.id, label: `${item.code} · ${item.name}` })),
+  ];
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
 
@@ -62,7 +75,13 @@ export function useStocktakingForm(options: StocktakingOptions, onCreated: () =>
   const lines: StocktakingCountLine[] = (sheet.data?.items ?? []).map((item) => ({
     item,
     countedQuantity: edits[`${form.warehouseId}:${item.item_id}`] ?? String(item.system_quantity),
+    unitCostIrr: costEdits[`${form.warehouseId}:${item.item_id}`] ?? "",
   }));
+
+  function changeCost(itemId: string, unitCostIrr: string) {
+    const clean = asciiDigits(unitCostIrr).replace(/[^\d]/g, "");
+    setCostEdits((current) => ({ ...current, [`${form.warehouseId}:${itemId}`]: clean }));
+  }
 
   const command = useCommand();
 
@@ -131,11 +150,14 @@ export function useStocktakingForm(options: StocktakingOptions, onCreated: () =>
       body: {
         date: form.date,
         warehouse_id: form.warehouseId,
+        shortage_account_id: form.shortageAccountId || null,
+        surplus_account_id: form.surplusAccountId || null,
         reference: form.reference.trim(),
         description: form.description.trim(),
         items: lines.map((line) => ({
           item_id: line.item.item_id,
           counted_quantity: Number.parseInt(line.countedQuantity, 10),
+          ...(line.unitCostIrr ? { unit_cost_irr: line.unitCostIrr } : {}),
         })),
       },
     });
@@ -150,8 +172,10 @@ export function useStocktakingForm(options: StocktakingOptions, onCreated: () =>
     command,
     summary,
     submitAttempted,
+    accountOptions,
     change,
     changeCount,
+    changeCost,
     save,
   };
 }

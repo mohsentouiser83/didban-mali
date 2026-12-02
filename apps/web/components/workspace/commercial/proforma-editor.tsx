@@ -1,5 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
+import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/workspace";
 import { Drawer } from "@/components/ui/drawer";
 import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -72,6 +74,11 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
   onClose?: () => void;
   onSave: (form: ProformaForm) => void;
 }) {
+  const workspace = useWorkspace();
+  const descriptionTemplatesRes = useResource<{ items: { id: string; title: string; body: string }[] }>(
+    workspace.companyPath("commercial/description-templates?active_only=true"),
+  );
+  const descriptionTemplates = descriptionTemplatesRes.data?.items ?? [];
   const [form, setForm] = useState(() => proformaForm(row));
   const [step, setStep] = useState<(typeof proformaWizardSteps)[number]["id"]>("details");
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -181,6 +188,7 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
               line={line}
               index={index}
               itemOptions={itemOptions}
+              discountTemplates={discountTemplates}
               isServiceMode={isServiceMode}
               onChange={changeLine}
             />
@@ -299,7 +307,7 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
                 </Field>
               </div>
               <div className="sm:col-span-3">
-                <Field id={`pf-add-type-${idx}`} label="نوع">
+                <Field id={`pf-add-type-${idx}`} label="نوع محاسبه">
                   <Select
                     id={`pf-add-type-${idx}`}
                     value={a.calc_type}
@@ -350,10 +358,27 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
             </div>
           )}
         />
-        <Field id="proforma-terms" label="شرایط">
-          <Textarea id="proforma-terms" value={form.terms} maxLength={1000}
-            onChange={(event) => update("terms", event.target.value)} />
-        </Field>
+        <div className="space-y-2">
+          {descriptionTemplates.length > 0 && (
+            <Field id="proforma-desc-template" label="الگوی آمادهٔ توضیحات">
+              <Select
+                id="proforma-desc-template"
+                searchable
+                value=""
+                placeholder="انتخاب از الگوهای توضیحات…"
+                options={descriptionTemplates.map((t) => ({ value: t.id, label: t.title }))}
+                onValueChange={(tplId) => {
+                  const found = descriptionTemplates.find((t) => t.id === tplId);
+                  if (found) update("terms", found.body);
+                }}
+              />
+            </Field>
+          )}
+          <Field id="proforma-terms" label="توضیحات">
+            <Textarea id="proforma-terms" value={form.terms} maxLength={1000}
+              onChange={(event) => update("terms", event.target.value)} />
+          </Field>
+        </div>
         <div className="grid gap-3 rounded-xl border border-border bg-canvas/60 p-3 text-sm sm:grid-cols-3" aria-live="polite">
           <div>
             <span className="text-xs text-muted">جمع ردیف‌ها: </span>
@@ -386,10 +411,11 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
   );
 }
 
-function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange }: {
+function ProformaLineFields({ line, index, itemOptions, discountTemplates = [], isServiceMode, onChange }: {
   line: ProformaLineForm;
   index: number;
   itemOptions: SelectOption[];
+  discountTemplates?: CommercialTemplate[];
   isServiceMode?: boolean;
   onChange: (line: ProformaLineForm) => void;
 }) {
@@ -417,8 +443,37 @@ function ProformaLineFields({ line, index, itemOptions, isServiceMode, onChange 
             onValueChange={(value) => onChange({ ...line, unit_price: value })} />
         </Field>
         <Field id={`${id}-discount`} label="تخفیف کل ردیف (ریال)">
-          <AmountInput id={`${id}-discount`} value={line.discount} maxLength={80}
-            onValueChange={(value) => onChange({ ...line, discount: value })} />
+          <div className="space-y-1.5">
+            <AmountInput id={`${id}-discount`} value={line.discount} maxLength={80}
+              onValueChange={(value) => onChange({ ...line, discount: value })} />
+            {discountTemplates.length > 0 && (
+              <Select
+                id={`${id}-discount-tpl`}
+                aria-label="الگوی تخفیف ردیف"
+                value=""
+                placeholder="الگوی تخفیف…"
+                options={discountTemplates.map((t) => ({
+                  value: t.id,
+                  label:
+                    t.calc_type === "percent"
+                      ? `${t.title} (${persian(t.rate_pct)}٪)`
+                      : `${t.title} (${amount(t.amount_irr)} ریال)`,
+                }))}
+                onValueChange={(tplId) => {
+                  const found = discountTemplates.find((t) => t.id === tplId);
+                  if (!found) return;
+                  const qtyNum = Number(line.quantity || "1") || 1;
+                  const priceNum = Number((line.unit_price || "0").replace(/[^\d]/g, "")) || 0;
+                  const grossLine = qtyNum * priceNum;
+                  const discVal =
+                    found.calc_type === "percent"
+                      ? String(Math.round((grossLine * Number(found.rate_pct || 0)) / 100))
+                      : String(found.amount_irr || "");
+                  onChange({ ...line, discount: discVal });
+                }}
+              />
+            )}
+          </div>
         </Field>
         <div className="sm:col-span-2">
           <Field id={`${id}-description`} label="شرح (اختیاری)">

@@ -63,7 +63,8 @@ it("creates a counterparty without requesting or sending a manual code", async (
   expect(screen.getByRole("textbox", { name: "شناسه ملی" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("checkbox", { name: "مشتری" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "کارمند" }));
-  fireEvent.click(screen.getByRole("button", { name: /^ذخیره$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /مرحلهٔ بعد/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^ذخیره$/ }));
   await waitFor(() => expect(api).toHaveBeenCalledWith(
     "/companies/c1/commercial/counterparties",
     expect.objectContaining({

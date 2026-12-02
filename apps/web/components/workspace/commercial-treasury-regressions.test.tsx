@@ -316,6 +316,97 @@ describe("Commercial multi-line invoice draft & Treasury allocation reversal reg
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/receivables"));
   });
 
+  it("shows cash/bank selector for cash sales invoice and allows choosing among multiple bank accounts", async () => {
+    installFetchMock(
+      baseCommercialHandler([
+        { id: "acc-cash", code: "11010101", name: "صندوق اصلی", role: "cash" },
+        { id: "acc-bank-2", code: "11010201", name: "بانک ملت", role: "bank" },
+        { id: "acc-rev", code: "41010101", name: "فروش کالا", role: "revenue" },
+        { id: "acc-cogs", code: "51010101", name: "بهای تمام‌شده", role: "expense" },
+      ]),
+    );
+
+    render(<SalesInvoiceCreateView />);
+    await screen.findByRole("heading", { name: "اطلاعات فاکتور" });
+    await waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.includes("/accounting/accounts"))).toBe(true);
+    });
+
+    selectOption(/^طرف حساب$/, /مشتری نمونه/);
+    selectOption("کالای ردیف ۱", /کالای تست/);
+    fireEvent.change(screen.getByLabelText("تعداد ردیف ۱"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("فی ردیف ۱"), { target: { value: "100000" } });
+    fireEvent.click(screen.getByRole("button", { name: "مرحلهٔ بعد" }));
+
+    selectOption(/نحوه تسویه/, "نقدی کامل");
+    expect(screen.getByRole("combobox", { name: /روش تسویه نقدی/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /حساب وجه نقد \/ بانک/ })).toBeInTheDocument();
+
+    selectOption(/حساب وجه نقد \/ بانک/, /بانک ملت/);
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره پیش‌نویس" }));
+
+    await waitFor(() => {
+      const post = fetchCalls.find((c) => c.url.endsWith("/commercial/documents") && c.method === "POST");
+      expect(post).toBeDefined();
+      expect(post!.body).toMatchObject({
+        direction: "sale",
+        settlement_type: "cash",
+        cash_account_id: "acc-bank-2",
+        revenue_account_id: "acc-rev",
+        cost_account_id: "acc-cogs",
+      });
+    });
+  });
+
+  it("supports same-day cheque (چک روز) under cash settlement for sales invoice", async () => {
+    installFetchMock(
+      baseCommercialHandler([
+        { id: "acc-chq", code: "11040101", name: "اسناد دریافتنی", role: "notes_receivable" },
+        { id: "acc-bank", code: "11010101", name: "بانک سامان", role: "bank" },
+        { id: "acc-rev", code: "41010101", name: "فروش کالا", role: "revenue" },
+        { id: "acc-cogs", code: "51010101", name: "بهای تمام‌شده", role: "expense" },
+      ]),
+    );
+
+    render(<SalesInvoiceCreateView />);
+    await screen.findByRole("heading", { name: "اطلاعات فاکتور" });
+    await waitFor(() => {
+      expect(fetchCalls.some((c) => c.url.includes("/accounting/accounts"))).toBe(true);
+    });
+
+    selectOption(/^طرف حساب$/, /مشتری نمونه/);
+    selectOption("کالای ردیف ۱", /کالای تست/);
+    fireEvent.change(screen.getByLabelText("تعداد ردیف ۱"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("فی ردیف ۱"), { target: { value: "100000" } });
+    fireEvent.click(screen.getByRole("button", { name: "مرحلهٔ بعد" }));
+
+    selectOption(/نحوه تسویه/, "نقدی کامل");
+    selectOption(/روش تسویه نقدی/, "چک روز");
+
+    expect(screen.getByLabelText(/شماره چک/)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /حساب اسناد دریافتنی/ })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /حساب وجه نقد \/ بانک/ })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/شماره چک/), { target: { value: "CHK-DAY-1" } });
+    fireEvent.click(screen.getByRole("button", { name: "ذخیره پیش‌نویس" }));
+
+    await waitFor(() => {
+      const post = fetchCalls.find((c) => c.url.endsWith("/commercial/documents") && c.method === "POST");
+      expect(post).toBeDefined();
+      expect(post!.body).toMatchObject({
+        direction: "sale",
+        settlement_type: "mixed",
+        cash_amount: "0",
+        cheque_amount: "200000",
+        on_account_amount: "0",
+        cheque_number: "CHK-DAY-1",
+        cheque_account_id: "acc-chq",
+        revenue_account_id: "acc-rev",
+        cost_account_id: "acc-cogs",
+      });
+    });
+  });
+
   it("reverses treasury allocation using parent document version in If-Match and updates UI state", async () => {
     let currentDoc: {
       id: string;

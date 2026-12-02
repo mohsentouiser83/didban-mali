@@ -5,7 +5,7 @@ import { Drawer } from "@/components/ui/drawer";
 import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import { Input, Textarea } from "@/components/ui/input";
+import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
 import { useWarehouseVoucherForm } from "@/hooks/use-warehouse-vouchers";
@@ -35,6 +35,32 @@ export function WarehouseVoucherForm({ direction, options, open, onClose, onCrea
             <Select value={form.warehouseId} options={options.warehouses} searchable
               onValueChange={(value) => change("warehouseId", value)} />
           </Field>
+          <Field id="voucher-type" name="voucher_type" label={direction === "receipts" ? "نوع رسید انبار" : "نوع حواله خروج"}>
+            <Select
+              id="voucher-type"
+              value={form.voucherType}
+              options={
+                direction === "receipts"
+                  ? [
+                      { value: "purchase", label: "رسید خرید" },
+                      { value: "production", label: "رسید تولید" },
+                      { value: "consignment", label: "رسید امانی" },
+                      { value: "return", label: "برگشت به انبار" },
+                      { value: "transfer", label: "انتقال بین انبار" },
+                      { value: "other", label: "سایر" },
+                    ]
+                  : [
+                      { value: "consumption", label: "حواله مصرف" },
+                      { value: "waste", label: "حواله ضایعات" },
+                      { value: "consignment", label: "حواله امانی" },
+                      { value: "return", label: "برگشت از خرید" },
+                      { value: "transfer", label: "انتقال بین انبار" },
+                      { value: "other", label: "سایر" },
+                    ]
+              }
+              onValueChange={(value) => change("voucherType", value)}
+            />
+          </Field>
           <Field id="voucher-reference" name="reference" label="شماره مرجع">
             <Input value={form.reference} maxLength={120} onChange={(event) => change("reference", event.target.value)} />
           </Field>
@@ -56,11 +82,21 @@ export function WarehouseVoucherForm({ direction, options, open, onClose, onCrea
                   <Select value={line.itemId} options={options.items} searchable
                     onValueChange={(value) => changeLine(line.id, "itemId", value)} />
                 </Field>
-                <Field id={`voucher-quantity-${line.id}`} label={selected ? `مقدار (${selected.unit})` : "مقدار"}
-                  required error={errors[`quantity-${line.id}`]}>
-                  <Input inputMode="numeric" value={persian(line.quantity)}
-                    onChange={(event) => changeLine(line.id, "quantity", event.target.value)} />
-                </Field>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field id={`voucher-quantity-${line.id}`} label={selected ? `مقدار (${selected.unit})` : "مقدار"}
+                    required error={errors[`quantity-${line.id}`]}>
+                    <Input inputMode="numeric" value={persian(line.quantity)}
+                      onChange={(event) => changeLine(line.id, "quantity", event.target.value)} />
+                  </Field>
+                  <Field id={`voucher-cost-${line.id}`} label="فی / قیمت تمام‌شده (ریال)">
+                    <AmountInput
+                      id={`voucher-cost-${line.id}`}
+                      placeholder="فی واحد (اختیاری)"
+                      value={line.unitCostIrr}
+                      onValueChange={(value) => changeLine(line.id, "unitCostIrr", value)}
+                    />
+                  </Field>
+                </div>
               </div>
             );
           }}

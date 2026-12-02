@@ -102,7 +102,7 @@ function ProformasWorkspace() {
                         {view.canPrepare && row.direction === "sale" && ["draft", "issued"].includes(row.status) &&
                           <TableRowAction
                             aria-label={`ویرایش پیش‌فاکتور ${row.number}`}
-                            onClick={() => view.open(row)}
+                            href={`/commercial/proformas/${row.id}/edit`}
                             kind="edit"
                           >
                             ویرایش
@@ -110,7 +110,7 @@ function ProformasWorkspace() {
                         {view.canPrepare && view.capabilities.data?.posting_available &&
                           row.direction === "sale" && row.status === "issued" &&
                           (!row.expiry_date || row.expiry_date >= tehranToday()) && (
-                            <TableRowAction onClick={() => setConversion(row)}>تبدیل به پیش‌نویس فروش</TableRowAction>
+                            <TableRowAction onClick={() => setConversion(row)}>تبدیل به فاکتور فروش</TableRowAction>
                           )}
                         {row.status === "conversion_pending" && row.converted_draft_id && (
                           <TableRowAction
@@ -181,7 +181,7 @@ function ProformasWorkspace() {
           }}
         >
           <p className="text-sm text-muted">
-            آیا از حذف پیش‌فاکتور <bdi>{deleting.number}</bdi> مطمئن هستید؟ پیش‌فاکتورهای تبدیل‌شده یا در انتظار ثبت سند قابل حذف نیستند.
+            آیا از حذف پیش‌فاکتور <bdi>{deleting.number}</bdi> مطمئن هستید؟
           </p>
         </ConfirmDialog>
       )}

@@ -294,7 +294,6 @@ function MoadianContent({ view }: { view: ReturnType<typeof useFinancialView> })
   const summary = reconciliation.summary;
   const loading = view.loading || reconciliation.loading || transmissions.resource.loading;
   const primaryError = view.error || reconciliation.error || transmissions.resource.error;
-  const transConfigured = transmissions.resource.data?.configured ?? reconciliation.configured;
 
   return (
     <>
@@ -352,20 +351,10 @@ function MoadianContent({ view }: { view: ReturnType<typeof useFinancialView> })
           )}
 
           <Panel className="space-y-4">
-            {!transConfigured && (
-              <StatusMessage tone="warning">
-                اتصال سامانه مؤدیان برای این شرکت تنظیم نشده است (ارسال مستقیم غیرفعال است).
-              </StatusMessage>
-            )}
             {summary && summary.untransmitted_count > 0 && (
               <StatusMessage tone="warning">
                 <WarningCircleIcon size={18} aria-hidden />
                 {persian(summary.untransmitted_count)} فاکتور فروش نهایی به سامانه مؤدیان ارسال نشده است.
-              </StatusMessage>
-            )}
-            {!view.workspace.periodId && (
-              <StatusMessage tone="warning">
-                برای ورود اکسل کارپوشه، ابتدا دورهٔ مالی را از هدر انتخاب کنید.
               </StatusMessage>
             )}
             {!transmissions.retryTarget && <FormMessage error>{transmissions.rowCommand.error?.message}</FormMessage>}

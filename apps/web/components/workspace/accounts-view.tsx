@@ -217,20 +217,13 @@ function AccountsWorkspace() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <div className="flex flex-col items-start gap-1">
-                          <div className="flex flex-wrap items-center gap-1">
-                            <Badge tone={account.active ? "success" : "neutral"}>
-                              {account.active ? "فعال" : "غیرفعال"}
-                            </Badge>
-                            <Badge tone={postableInfo.postable ? "primary" : "neutral"}>
-                              {postableInfo.label}
-                            </Badge>
-                          </div>
-                          {!postableInfo.postable && postableInfo.reason && (
-                            <span className="text-[11px] text-muted">
-                              {postableInfo.reason}
-                            </span>
-                          )}
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge tone={account.active ? "success" : "neutral"}>
+                            {account.active ? "فعال" : "غیرفعال"}
+                          </Badge>
+                          <Badge tone={postableInfo.postable ? "primary" : "neutral"}>
+                            {postableInfo.label}
+                          </Badge>
                         </div>
                       </TableCell>
                       <TableCell>

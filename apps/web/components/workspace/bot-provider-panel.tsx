@@ -34,7 +34,6 @@ export function BotProviderPanel({ card, busy, pendingAction, onCreate, onCopy, 
       <div><p className="text-xs text-muted">شناسه حساب متصل</p><p dir="ltr" className="mt-1 font-mono text-sm">{card.active.sender_id}</p></div>
       <Button variant="danger" disabled={busy} onClick={() => onDisconnect(card.active!)}><LinkBreakIcon size={18} aria-hidden />قطع اتصال</Button>
     </div>}
-    {!card.configured && <StatusMessage>اتصال {card.label} باید توسط مدیر نصب تنظیم شود.</StatusMessage>}
     {card.pending ? <PendingPairing card={card} busy={busy} pendingAction={pendingAction} onCreate={onCreate} onCopy={onCopy} onConfirm={onConfirm} onDisconnect={onDisconnect} /> : !card.active && card.configured ? <div className="flex flex-1 flex-col items-start justify-between gap-5">
       <Button busy={pendingAction === "create"} disabled={busy} onClick={onCreate}>اتصال {card.label}</Button>
     </div> : null}
@@ -53,7 +52,6 @@ function PendingPairing({ card, busy, pendingAction, onCreate, onCopy, onConfirm
     </> : pending.state === "awaiting_confirmation" ? <>
       <div role="status" className="space-y-3">
         <h3 className="font-medium">حساب دریافت شد</h3>
-        <p className="text-sm leading-7 text-muted">فقط اگر این حساب متعلق به شماست، اتصال را تأیید کنید.</p>
         <dl className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-control bg-canvas p-4"><dt className="text-xs text-muted">شناسه حساب</dt><dd dir="ltr" className="font-mono text-sm">{pending.sender_id}</dd></dl>
       </div>
       <div className="flex flex-wrap gap-2"><Button busy={pendingAction === "confirm"} disabled={busy || !card.configured} onClick={() => onConfirm(pending)}>تأیید این حساب</Button><Button variant="secondary" disabled={busy} onClick={() => onDisconnect(pending)}>لغو اتصال</Button></div>
@@ -66,9 +64,7 @@ function PendingPairing({ card, busy, pendingAction, onCreate, onCopy, onConfirm
             {card.botUrl && <ButtonLink href={card.botUrl} target="_blank" variant="soft"><ArrowSquareOutIcon size={18} aria-hidden />باز کردن بات</ButtonLink>}
           </div>
         </div>
-        {!card.username && <StatusMessage>نشانی بات تنظیم نشده است.</StatusMessage>}
       </> : <>
-        <p className="text-sm leading-7 text-muted">کد قبلی در این مرورگر موجود نیست.</p>
         <Button busy={pendingAction === "create"} disabled={busy || !card.configured} onClick={onCreate}>کد اتصال جدید</Button>
       </>}
       <Button variant="ghost" disabled={busy} onClick={() => onDisconnect(pending)}>لغو اتصال</Button>

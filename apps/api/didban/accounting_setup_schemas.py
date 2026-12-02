@@ -7,6 +7,8 @@ from .accounting_schemas import AccountFields, StrictInput
 
 class AccountingModeInput(StrictInput):
     mode: Literal["analysis", "primary"]
+    default_notes_receivable_account_id: str | None = Field(default=None, max_length=36)
+    default_notes_payable_account_id: str | None = Field(default=None, max_length=36)
 
 
 class ChartAccountInput(AccountFields):

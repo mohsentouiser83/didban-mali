@@ -157,7 +157,15 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
   const [deleting, setDeleting] = useState<InventoryItem | InventoryWarehouse>();
   const [importRows, setImportRows] = useState<InventoryImportRow[] | null>(null);
   const [importBusy, setImportBusy] = useState(false);
-  const [value, setValue] = useState({ name: "", base_unit: "عدد", item_kind: "goods" as InventoryItemKind, active: true });
+  const [value, setValue] = useState({
+    name: "",
+    base_unit: "عدد",
+    secondary_unit: "",
+    unit_conversion_factor: "",
+    item_kind: "goods" as InventoryItemKind,
+    is_vat_subject: false,
+    active: true,
+  });
   const data = inventory.data;
   const label = isItem ? "کالا" : "انبار";
   const itemWarehouses = useItemWarehouses(data?.warehouses ?? []);
@@ -166,21 +174,37 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
   const referenced = new Set(data?.balances.map((row) => isItem ? row.item_id : row.warehouse_id));
   const itemFieldsLocked = isItem && !!editing && referenced.has(editing.id);
   const canSave = canManage && !!value.name.trim() && (!isItem || itemFieldsLocked || !!value.base_unit.trim());
-  const unitOptions = Array.from(new Set([...(units.data?.items ?? []), value.base_unit]))
+  const unitOptions = Array.from(new Set([...(units.data?.items ?? []), value.base_unit, value.secondary_unit].filter(Boolean)))
     .map((unit) => ({ value: unit, label: unit }));
+  const secondaryUnitOptions = [
+    { value: "__none__", label: "بدون واحد فرعی" },
+    ...unitOptions.filter((option) => option.value !== value.base_unit),
+  ];
   const inventoryPath = `${base}/${entity}`;
   const pageSize = 25;
   const index = Math.min(page, Math.max(0, Math.ceil(items.length / pageSize) - 1));
 
   function save() {
     if (!canSave) return;
+    const secondaryUnit = value.secondary_unit.trim() || null;
+    const convFactor = secondaryUnit ? value.unit_conversion_factor.trim() || null : null;
     const catalogueData = isItem && !itemFieldsLocked
       ? {
           name: value.name.trim(),
           base_unit: value.base_unit.trim(),
+          secondary_unit: secondaryUnit,
+          unit_conversion_factor: convFactor,
           item_kind: value.item_kind,
+          is_vat_subject: value.is_vat_subject,
         }
-      : { name: value.name.trim() };
+      : isItem
+        ? {
+            name: value.name.trim(),
+            secondary_unit: secondaryUnit,
+            unit_conversion_factor: convFactor,
+            is_vat_subject: value.is_vat_subject,
+          }
+        : { name: value.name.trim() };
     void command.run(
       workspace.companyPath(editing ? `${inventoryPath}/${editing.id}` : inventoryPath),
       editing
@@ -212,6 +236,7 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
     units,
     itemWarehouses,
     unitOptions,
+    secondaryUnitOptions,
     itemFieldsLocked,
     canManage,
     canAdd: canManage && (!isItem || !!units.data),
@@ -238,7 +263,10 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
       setValue({
         name: record?.name ?? "",
         base_unit: record && "base_unit" in record && record.base_unit ? record.base_unit : "عدد",
+        secondary_unit: record && "secondary_unit" in record && record.secondary_unit ? record.secondary_unit : "",
+        unit_conversion_factor: record && "unit_conversion_factor" in record && record.unit_conversion_factor ? record.unit_conversion_factor : "",
         item_kind: record && "item_kind" in record ? record.item_kind ?? "goods" : "goods",
+        is_vat_subject: record && "is_vat_subject" in record ? Boolean(record.is_vat_subject) : false,
         active: record?.active ?? true,
       });
       command.clearError();

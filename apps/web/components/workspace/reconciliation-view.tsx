@@ -232,15 +232,6 @@ export function ImportedReconciliationWorkspace() {
         {selected && (
           <div className="space-y-5">
             <StatusBadge status={view.groupDetails(selected).status} />
-            {view.isGrouped(selected) && (
-              <StatusMessage>
-                این گردش در یک گروه{" "}
-                {view.groupDetails(selected).group_basis === "native_book"
-                  ? "دفتر دیدبان "
-                  : ""}
-                پذیرفته شده؛ تغییر تصمیم از همان گروه انجام می‌شود.
-              </StatusMessage>
-            )}
             {view.nativeGroupExport(selected) && (
               <ButtonLink
                 download

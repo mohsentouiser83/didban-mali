@@ -93,6 +93,12 @@ def membership(
 def require_payroll_access(db: Session, company: str, user: User, *, write: bool = False) -> Membership:
     """Enforce company-scoped confidentiality guard (D36) for payroll and employee endpoints."""
     member = membership(db, company, user, "write" if write else "read")
+    view_override = module_override(member, ("payroll", "view"))
+    require(view_override is not False, "module_access_denied", "مجوز این عملیات را ندارید.", 403)
+    if write and has_request_write_grant(db, company, user):
+        return member
+    if not write and view_override is True:
+        return member
     if member.role == "finance_manager":
         return member
     from .accounting_models import AccountingPermission

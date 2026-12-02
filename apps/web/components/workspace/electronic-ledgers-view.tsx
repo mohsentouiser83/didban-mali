@@ -175,9 +175,6 @@ export function ElectronicLedgersView() {
       )}
 
       <Panel title="پارامترها و تنظیمات دفتر">
-        <StatusMessage tone="primary">
-          «خروجی اکسل مدیریتی» برای بررسی و تطبیق کل و معین به تفکیک ماندهٔ ابتدای بازه، گردش و ماندهٔ پایان است؛ «پیش‌نویس بارگذاری دفاتر» یک جدول ستونی استاندارد با تاریخ شمسی، شمارهٔ روزانه و ارقام کامل برای آماده‌سازی ارسال به سامانهٔ دفاتر تجاری الکترونیک تولید می‌کند.
-        </StatusMessage>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 md:grid-cols-4 items-end">
           <Field id="ledger-level" label="سطح دفتر">
             <Select

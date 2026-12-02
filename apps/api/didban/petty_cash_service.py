@@ -94,25 +94,14 @@ def list_expenses(
 
     recorded_total = sum((_dec(e.amount_irr) for e in items if e.status == "recorded"), ZERO)
     settled_total = sum((_dec(e.amount_irr) for e in items if e.status == "settled"), ZERO)
-    limit_irr: str | None = None
-    remaining_limit_irr: str | None = None
-    if treasury_account_id:
-        acc = db.scalar(
-            select(TreasuryAccount).where(
-                TreasuryAccount.company_id == company, TreasuryAccount.id == treasury_account_id
-            )
-        )
-        if acc and acc.petty_cash_limit_irr is not None:
-            limit_irr = acc.petty_cash_limit_irr
-            remaining_limit_irr = canonical_money(max(ZERO, _dec(limit_irr) - recorded_total))
 
     return {
         "items": [_serialize_expense(e) for e in items],
         "summary": {
             "recorded_total_irr": canonical_money(recorded_total),
             "settled_total_irr": canonical_money(settled_total),
-            "petty_cash_limit_irr": limit_irr,
-            "remaining_limit_irr": remaining_limit_irr,
+            "petty_cash_limit_irr": None,
+            "remaining_limit_irr": None,
         },
     }
 
@@ -141,22 +130,6 @@ def record_expense(db: Session, company: str, user: Any, data: dict[str, Any]) -
 
     amount = _dec(data["amount_irr"])
     require(amount > ZERO, "invalid_amount", "مبلغ هزینه باید بیشتر از صفر باشد.", 422)
-
-    if petty_acc.petty_cash_limit_irr is not None:
-        open_expenses = db.scalars(
-            select(PettyCashExpense).where(
-                PettyCashExpense.company_id == company,
-                PettyCashExpense.treasury_account_id == petty_acc.id,
-                PettyCashExpense.status == "recorded",
-            )
-        ).all()
-        open_total = sum((_dec(e.amount_irr) for e in open_expenses), ZERO)
-        require(
-            open_total + amount <= _dec(petty_acc.petty_cash_limit_irr),
-            "petty_cash_limit_exceeded",
-            "جمع هزینه‌های تسویه‌نشده از سقف مجاز تنخواه بیشتر می‌شود.",
-            422,
-        )
 
     expense = PettyCashExpense(
         company_id=company,

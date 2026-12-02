@@ -5,11 +5,13 @@ import { asciiDigits } from "./utils";
 export type CommercialDirection = "sale" | "purchase";
 export type CommercialLineKind = "goods" | "service";
 export type CommercialSettlementType = "on_account" | "cash" | "mixed";
+export type CommercialCashMethod = "cash_bank" | "cheque";
 
 export interface CommercialDraftLineInput {
   key: number;
   line_kind: CommercialLineKind;
   item_id: string;
+  warehouse_id?: string;
   description: string;
   quantity: string;
   unit_price: string;
@@ -275,6 +277,7 @@ export function resolveCommercialAccountConfig({
   hasGoods,
   hasService,
   settlementType,
+  cashMethod = "cash_bank",
   cashAmount,
   chequeAmount,
   onAccountAmount,
@@ -285,6 +288,7 @@ export function resolveCommercialAccountConfig({
   hasGoods: boolean;
   hasService: boolean;
   settlementType: CommercialSettlementType;
+  cashMethod?: CommercialCashMethod;
   cashAmount: bigint | null;
   chequeAmount: bigint | null;
   onAccountAmount: bigint | null;
@@ -293,14 +297,16 @@ export function resolveCommercialAccountConfig({
   const postable = accounts.filter((a) => isAccountPostable(a));
   const sale = direction === "sale";
 
+  const isCashCheque = settlementType === "cash" && cashMethod === "cheque";
   const needsCounterparty =
     settlementType === "on_account" ||
     (settlementType === "mixed" && onAccountAmount !== null && onAccountAmount > 0n);
   const needsCash =
-    settlementType === "cash" ||
+    (settlementType === "cash" && !isCashCheque) ||
     (settlementType === "mixed" && cashAmount !== null && cashAmount > 0n);
   const needsCheque =
-    settlementType === "mixed" && chequeAmount !== null && chequeAmount > 0n;
+    isCashCheque ||
+    (settlementType === "mixed" && chequeAmount !== null && chequeAmount > 0n);
 
   const cpRole = sale ? "trade_receivable" : "trade_payable";
   const cashRoles = Array.from(CASH_ROLES);

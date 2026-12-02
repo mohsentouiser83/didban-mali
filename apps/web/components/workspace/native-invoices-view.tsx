@@ -30,7 +30,7 @@ import { useNativeInvoices } from "@/hooks/use-native-invoices";
 import { useResource } from "@/hooks/use-resource";
 import type { Proforma } from "@/lib/commercial";
 import type { InvoiceDirection } from "@/lib/native-invoices";
-import { nativeInvoiceReason, expectedDateLabel, invoiceHistoryDelayLabel } from "@/lib/native-invoices";
+import { expectedDateLabel, invoiceHistoryDelayLabel } from "@/lib/native-invoices";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { Panel } from "./page-parts";
 import { ProformaConversion } from "./commercial/proforma-conversion";
@@ -223,11 +223,6 @@ export function NativeInvoicesView({
                         </TableCell>
                         <TableCell numeric className="whitespace-nowrap">
                           {amount(invoice.remaining)}
-                          {invoice.reason && (
-                            <span className="block text-xs text-muted">
-                              {nativeInvoiceReason(invoice.reason)}
-                            </span>
-                          )}
                         </TableCell>
                         <TableCell>
                           <Badge

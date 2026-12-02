@@ -34,6 +34,7 @@ import { CommercialTemplatesView } from "@/components/workspace/commercial/comme
 import { PurchaseInvoiceCreateView, SalesInvoiceCreateView } from "@/components/workspace/commercial/sales-invoice-create-view";
 import { ProformaCreateView } from "@/components/workspace/commercial/proforma-create-view";
 import { ProformasView } from "@/components/workspace/commercial/proformas-view";
+import { SettlementCreateView } from "@/components/workspace/settlement-create-view";
 import { notFound, redirect } from "next/navigation";
 export default async function Page({
   params,
@@ -96,6 +97,7 @@ export default async function Page({
     "cashflow/forecast": () => <ForecastView />,
     moadian: () => <MoadianView />,
     settlements: () => <SettlementsView />,
+    "settlements/new": () => <SettlementCreateView />,
     "settlements/plans": () => <PlansView />,
     reports: () => <ReportsView />,
     "settings/profile": () => <ProfileView />,

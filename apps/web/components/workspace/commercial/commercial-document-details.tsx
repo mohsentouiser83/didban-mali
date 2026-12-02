@@ -54,6 +54,8 @@ export function CommercialDocumentDetails({ view }: { view: ReturnType<typeof us
               options={cpOptions}
               disabled={counterparties.loading}
               placeholder={counterparties.loading ? "در حال دریافت طرف‌حساب‌ها…" : "انتخاب طرف‌حساب"}
+              quickCreateLabel="طرف‌حساب جدید"
+              onQuickCreate={() => view.setPartyQuickCreateOpen(true)}
             />
           </Field>
         </div>
@@ -155,7 +157,7 @@ export function CommercialDocumentDetails({ view }: { view: ReturnType<typeof us
         onAdd={addCustomAddition}
         onRemove={(row) => setAdditions((prev) => prev.filter((a) => a.key !== row.key))}
         renderRow={(row, idx) => (
-          <div className="grid items-end gap-2 sm:grid-cols-11">
+          <div className="grid items-start gap-2 sm:grid-cols-12">
             <div className="sm:col-span-5">
               <Field id={`cd-add-title-${idx}`} label="عنوان">
                 <Input
@@ -169,7 +171,7 @@ export function CommercialDocumentDetails({ view }: { view: ReturnType<typeof us
                 />
               </Field>
             </div>
-            <div className="sm:col-span-3">
+            <div className="sm:col-span-4">
               <Field id={`cd-add-type-${idx}`} label="نوع محاسبه">
                 <Select
                   id={`cd-add-type-${idx}`}

@@ -162,8 +162,26 @@ def add_item(db: Session, company: str, user: m.User, data: dict) -> dict:
         None,
     )
     require(default_account is not None, "inventory_account_required", "برای ثبت کالا یا خدمت، یک حساب دارایی قابل ثبت تعریف کنید.")
+    sec_unit = (data.get("secondary_unit") or "").strip() or None
+    base_unit = (data.get("base_unit") or "عدد").strip()
+    require(sec_unit != base_unit, "invalid_secondary_unit", "واحد فرعی نمی‌تواند با واحد پایه یکسان باشد.")
+    conv_factor = (data.get("unit_conversion_factor") or "").strip() or None
+    if conv_factor is not None:
+        require(Decimal(conv_factor) > 0, "invalid_conversion_factor", "ضریب تبدیل واحد باید مثبت باشد.")
     return _add_catalog(
-        db, company, user, data | {"inventory_account_id": default_account}, InventoryItem, "inventory.item_created"
+        db,
+        company,
+        user,
+        data
+        | {
+            "base_unit": base_unit,
+            "secondary_unit": sec_unit,
+            "unit_conversion_factor": conv_factor,
+            "is_vat_subject": bool(data.get("is_vat_subject", False)),
+            "inventory_account_id": default_account,
+        },
+        InventoryItem,
+        "inventory.item_created",
     )
 
 
@@ -229,6 +247,17 @@ def update_item(
             409,
         )
         item.base_unit = data["base_unit"]
+    if "secondary_unit" in data:
+        sec_unit = (data.get("secondary_unit") or "").strip() or None
+        require(sec_unit != item.base_unit, "invalid_secondary_unit", "واحد فرعی نمی‌تواند با واحد پایه یکسان باشد.")
+        item.secondary_unit = sec_unit
+    if "unit_conversion_factor" in data:
+        conv_factor = (data.get("unit_conversion_factor") or "").strip() or None
+        if conv_factor is not None:
+            require(Decimal(conv_factor) > 0, "invalid_conversion_factor", "ضریب تبدیل واحد باید مثبت باشد.")
+        item.unit_conversion_factor = conv_factor
+    if "is_vat_subject" in data and data["is_vat_subject"] is not None:
+        item.is_vat_subject = bool(data["is_vat_subject"])
     if data.get("item_kind") is not None and data["item_kind"] != item.item_kind:
         require(
             not has_movements,
@@ -520,7 +549,9 @@ def _stock_and_lines(
         if purchase:
             _check_capacity_qty(available, quantity)
         else:
-            require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+            company_row = db.get(m.Company, company)
+            if not (company_row and company_row.allow_negative_inventory):
+                require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
         values = [amount, amount]
 
     if settlement_type in ("cash", "mixed"):
@@ -1108,5 +1139,100 @@ def add_posted_movement(db: Session, company: str, journal: NativeJournal, stock
         created.append(row)
     db.flush()
     return created
+
+
+def kardex(
+    db: Session,
+    company: str,
+    user: m.User,
+    *,
+    warehouse_id: str | None = None,
+    item_id: str | None = None,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> dict:
+    membership(db, company, user, scope=("inventory", "view"))
+    stmt = select(InventoryMovement).where(InventoryMovement.company_id == company)
+    if warehouse_id:
+        stmt = stmt.where(InventoryMovement.warehouse_id == warehouse_id)
+    if item_id:
+        stmt = stmt.where(InventoryMovement.item_id == item_id)
+    if start_date:
+        stmt = stmt.where(InventoryMovement.date >= start_date)
+    if end_date:
+        stmt = stmt.where(InventoryMovement.date <= end_date)
+    rows = list(
+        db.scalars(
+            stmt.order_by(
+                InventoryMovement.date.asc(),
+                InventoryMovement.sequence.asc(),
+                InventoryMovement.line_index.asc(),
+            )
+        )
+    )
+    items_map = {
+        i.id: i
+        for i in db.scalars(select(InventoryItem).where(InventoryItem.company_id == company))
+    }
+    wh_map = {
+        w.id: w
+        for w in db.scalars(select(InventoryWarehouse).where(InventoryWarehouse.company_id == company))
+    }
+    bal_qty = 0
+    bal_val = Decimal(0)
+    total_in_qty = 0
+    total_out_qty = 0
+    total_in_val = Decimal(0)
+    total_out_val = Decimal(0)
+    result_rows: list[dict] = []
+    for row in rows:
+        qty = int(row.quantity)
+        val = Decimal(str(row.value_irr or "0"))
+        in_qty = qty if qty > 0 else 0
+        out_qty = abs(qty) if qty < 0 else 0
+        in_val = val if qty > 0 else Decimal(0)
+        out_val = val if qty < 0 else Decimal(0)
+        bal_qty += qty
+        bal_val += in_val - out_val
+        total_in_qty += in_qty
+        total_out_qty += out_qty
+        total_in_val += in_val
+        total_out_val += out_val
+        ev = row.evidence or {}
+        item_obj = items_map.get(row.item_id)
+        wh_obj = wh_map.get(row.warehouse_id)
+        abs_qty = abs(qty)
+        unit_cost = ev.get("unit_cost_irr") or (str(int(val // abs_qty)) if abs_qty > 0 and val > 0 else "0")
+        result_rows.append(
+            {
+                "id": row.id,
+                "date": row.date.isoformat(),
+                "kind": ev.get("voucher_type") or ev.get("voucher_kind") or row.kind,
+                "source_reference": ev.get("source_reference") or row.operation_id,
+                "item_id": row.item_id,
+                "item_code": item_obj.code if item_obj else ev.get("item_code", ""),
+                "item_name": item_obj.name if item_obj else ev.get("item_name", ""),
+                "warehouse_id": row.warehouse_id,
+                "warehouse_name": wh_obj.name if wh_obj else ev.get("warehouse_name", ""),
+                "in_qty": in_qty,
+                "out_qty": out_qty,
+                "balance_qty": bal_qty,
+                "unit_cost_irr": str(unit_cost),
+                "in_value_irr": str(int(in_val)),
+                "out_value_irr": str(int(out_val)),
+                "balance_value_irr": str(int(bal_val)),
+            }
+        )
+    return {
+        "items": result_rows,
+        "totals": {
+            "total_in_qty": total_in_qty,
+            "total_out_qty": total_out_qty,
+            "final_balance_qty": bal_qty,
+            "total_in_value_irr": str(int(total_in_val)),
+            "total_out_value_irr": str(int(total_out_val)),
+            "final_balance_value_irr": str(int(bal_val)),
+        },
+    }
 
 

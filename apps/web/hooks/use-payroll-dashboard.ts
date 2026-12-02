@@ -73,12 +73,12 @@ export function usePayrollDashboard() {
   const accounts = useAccountOptions(draftOpen || paymentDraftOpen ? workspace.company?.id ?? "" : "");
   const selectedRun = runResource.data;
   const roles = [
-    { key: "salary_expense", label: "هزینه حقوق", required: Number(selectedRun?.total_gross) > 0 },
-    { key: "employer_insurance_expense", label: "هزینه بیمه سهم کارفرما", required: Number(selectedRun?.total_employer_insurance) > 0 },
-    { key: "payroll_payable", label: "حقوق پرداختنی", required: Number(selectedRun?.total_net) > 0 },
-    { key: "insurance_payable", label: "بیمه پرداختنی", required: Number(selectedRun?.total_employee_insurance) > 0 || Number(selectedRun?.total_employer_insurance) > 0 },
-    { key: "payroll_tax_payable", label: "مالیات حقوق پرداختنی", required: Number(selectedRun?.total_tax) > 0 },
-    { key: "other_deductions_payable", label: "سایر کسورات پرداختنی", required: Number(selectedRun?.total_other_deductions) > 0 },
+    { key: "salary_expense", side: "debit" as const, label: "ناخالص حقوق (بدهکار)", required: Number(selectedRun?.total_gross) > 0 },
+    { key: "employer_insurance_expense", side: "debit" as const, label: "بیمه سهم کارفرما (بدهکار)", required: Number(selectedRun?.total_employer_insurance) > 0 },
+    { key: "payroll_tax_payable", side: "credit" as const, label: "مالیات حقوق (بستانکار)", required: Number(selectedRun?.total_tax) > 0 },
+    { key: "other_deductions_payable", side: "credit" as const, label: "سایر کسورات (بستانکار)", required: Number(selectedRun?.total_other_deductions) > 0 },
+    { key: "insurance_payable", side: "credit" as const, label: "بیمه پرداختنی (بستانکار)", required: Number(selectedRun?.total_employee_insurance) > 0 || Number(selectedRun?.total_employer_insurance) > 0 },
+    { key: "payroll_payable", side: "credit" as const, label: "خالص حقوق / حقوق پرداختنی (بستانکار)", required: Number(selectedRun?.total_net) > 0 },
   ].filter((role) => role.required);
   const canCreateDraft = roles.length > 0 && roles.every((role) => draftAccounts[role.key]);
   function openDraft() {

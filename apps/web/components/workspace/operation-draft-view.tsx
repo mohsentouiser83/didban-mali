@@ -12,7 +12,6 @@ import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import {
   ErrorState,
   LoadingState,
-  StatusMessage,
 } from "@/components/ui/content-states";
 import {
   useOperationDrafts,
@@ -140,15 +139,14 @@ function Workspace({
                   />
                 </Field>
                 
-                <Field id="op-party" label="طرف حساب">
-                  <Input
+                <Field id="op-party" label="طرف حساب" required={c.form.kind !== "transfer"}>
+                  <Select
                     id="op-party"
-                    required={c.form.kind !== "transfer"}
-                    maxLength={100}
+                    searchable
+                    placeholder="انتخاب طرف حساب"
                     value={c.form.party_id}
-                    onChange={(event) =>
-                      c.change({ party_id: event.target.value })
-                    }
+                    options={c.counterpartyOptions}
+                    onValueChange={(value) => c.change({ party_id: value })}
                   />
                 </Field>
               </div>
@@ -190,14 +188,15 @@ function Workspace({
                 </div>
               )}
               {c.form.kind === "cheque_endorsed" && (
-                <Field id="op-endorsee" label="طرف بدهی که چک به او واگذار شده">
-                  <Input
+                <Field id="op-endorsee" label="طرف بدهی که چک به او واگذار شده" required>
+                  <Select
                     id="op-endorsee"
-                    required
-                    maxLength={100}
+                    searchable
+                    placeholder="انتخاب طرف حساب"
                     value={c.form.endorsee_party_id}
-                    onChange={(event) =>
-                      c.change({ endorsee_party_id: event.target.value })
+                    options={c.counterpartyOptions}
+                    onValueChange={(value) =>
+                      c.change({ endorsee_party_id: value })
                     }
                   />
                 </Field>
@@ -207,12 +206,6 @@ function Workspace({
               {isLinesStep && (
                 <>
               <OperationFields c={c} />
-              {c.form.kind === "payroll" && (
-                <StatusMessage>
-                  مبالغ حقوق و کسورات را صریح وارد کنید؛ نرخ قانونی محاسبه
-                  نمی‌شود.
-                </StatusMessage>
-              )}
               <FormMessage error>{!c.workspace.periodId ? "دوره را از هدر انتخاب کنید." : c.command.error?.message}</FormMessage>
               {c.created && (
                 <FormMessage>
@@ -278,31 +271,36 @@ function OperationFields({ c }: { c: ReturnType<typeof useOperationDrafts> }) {
             role.label.includes("بانک") ||
             role.label.includes("صندوق") ||
             role.label.includes("تنخواه");
-          const canSelectTerminal = c.supportsPointOfSale && role.key === "bank_a";
           const options = isTreasury
             ? c.treasuryAccountOptions.length > 0
               ? c.treasuryAccountOptions
               : c.accountOptions
-            : c.accountOptions;
+            : role.key === "trade_receivable"
+              ? c.receivableAccountOptions
+              : c.accountOptions;
+          const fieldLabel =
+            c.form.kind === "receipt" && role.key === "bank_a"
+              ? "بانک / صندوق مقصد"
+              : role.label;
           return (
             <Field
               key={role.key}
               id={`op-account-${role.key}`}
-              label={canSelectTerminal ? "حساب خزانه یا کارت‌خوان" : role.label}
+              label={fieldLabel}
               required
             >
               <Select
                 id={`op-account-${role.key}`}
-                value={(canSelectTerminal && c.form.point_of_sale_id) || c.form.accounts[role.key] || ""}
+                value={c.form.accounts[role.key] || ""}
                 searchable
                 searchPlaceholder="جستجوی کد یا نام حساب..."
                 placeholder={
-                  isTreasury && c.treasuryAccountOptions.length === 0 && (!canSelectTerminal || !c.pointOfSaleOptions.length)
+                  isTreasury && c.treasuryAccountOptions.length === 0
                     ? "حساب بانک، صندوق یا تنخواه یافت نشد"
                     : "انتخاب حساب"
                 }
                 onValueChange={(value) => c.selectAccount(role.key, value)}
-                options={canSelectTerminal ? [...options, ...c.pointOfSaleOptions] : options}
+                options={options}
               />
             </Field>
           );

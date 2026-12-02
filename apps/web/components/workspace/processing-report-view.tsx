@@ -69,13 +69,6 @@ export function ProcessingReportView({ id }: { id: string }) {
             <StatusMessage tone="danger">{session.error_message}</StatusMessage>
           </div>
         )}
-        {session.state === "waiting_dependency" && (
-          <div className="mt-5">
-            <StatusMessage>
-              سرویس پردازش در دسترس نیست؛ نتیجه هنوز نهایی نشده است.
-            </StatusMessage>
-          </div>
-        )}
         <div className="mt-5 flex flex-wrap gap-3">
           <ButtonLink href="/settings/documents" variant="secondary">
             فایل‌ها و مدارک شرکت

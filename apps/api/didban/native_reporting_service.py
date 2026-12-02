@@ -17,7 +17,7 @@ from .native_opening_service import declare_zero_opening as declare_zero_opening
 from .native_opening_service import revoke_zero_opening as revoke_zero_opening
 from .native_opening_service import zero_openings as zero_openings
 from .native_reporting_models import NativeAccountRole, NativeStatementRun
-from .native_roles_service import CREDIT_ROLES, NOMINAL_ROLES, ROLE_CATALOG, ROLE_KEYS
+from .native_roles_service import CREDIT_ROLES, NOMINAL_ROLES, PERMANENT_ROLES, ROLE_CATALOG, ROLE_KEYS
 from .native_roles_service import list_roles as list_roles
 from .native_roles_service import save_role as save_role
 from .posting_models import NativeJournal
@@ -106,7 +106,7 @@ def calculate_statement(
                 period_role_conflicts.update(
                     line["account_id"]
                     for line in journal.snapshot["lines"]
-                    if role_for.get(line["account_id"]) not in ROLE_KEYS - NOMINAL_ROLES
+                    if role_for.get(line["account_id"]) not in PERMANENT_ROLES
                 )
             elif metadata["kind"] == "closing":
                 selection = metadata.get("selection", {})
@@ -122,7 +122,7 @@ def calculate_statement(
                     if role_for.get(account_id) not in NOMINAL_ROLES
                 )
                 result_id = selection.get("result_account_id")
-                if result_id and role_for.get(result_id) not in ROLE_KEYS - NOMINAL_ROLES:
+                if result_id and role_for.get(result_id) not in PERMANENT_ROLES:
                     period_role_conflicts.add(result_id)
         unknown_balance = sorted(
             {

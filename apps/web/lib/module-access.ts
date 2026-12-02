@@ -64,6 +64,7 @@ const routeModules: [string, AccessModule][] = [
   ["/payroll", "payroll"],
   ["/employee-reports", "payroll"],
   ["/cashflow", "cashflow"],
+  ["/settlements/new", "treasury"],
   ["/settlements/cheques", "treasury"],
   ["/settlements/petty-cash", "treasury"],
   ["/settlements", "cashflow"],

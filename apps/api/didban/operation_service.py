@@ -58,9 +58,9 @@ ROLE_LABELS = {
     "service_expense": "هزینه خدمات",
     "trade_payable": "بدهی تجاری",
     "bank_fee_expense": "هزینه کارمزد",
-    "salary_expense": "هزینه حقوق",
+    "salary_expense": "ناخالص حقوق",
     "employer_insurance_expense": "هزینه بیمه کارفرما",
-    "payroll_payable": "حقوق پرداختنی",
+    "payroll_payable": "خالص حقوق (پرداختنی)",
     "insurance_payable": "بیمه پرداختنی",
     "payroll_tax_payable": "مالیات حقوق پرداختنی",
     "other_deductions_payable": "سایر کسورات پرداختنی",
@@ -89,10 +89,10 @@ def catalogue() -> dict:
                 else [
                     "salary_expense",
                     "employer_insurance_expense",
-                    "payroll_payable",
-                    "insurance_payable",
                     "payroll_tax_payable",
                     "other_deductions_payable",
+                    "insurance_payable",
+                    "payroll_payable",
                 ]
             )
         )
@@ -342,7 +342,14 @@ def build(data: dict) -> list[dict]:
     )
     entries = []
 
-    def line(role: str, value: Decimal, side: str):
+    def line(
+        role: str,
+        value: Decimal,
+        side: str,
+        *,
+        party_override: str | None = None,
+        description_override: str | None = None,
+    ):
         if value == 0:
             return
         account = accounts.get(role, "")
@@ -351,16 +358,21 @@ def build(data: dict) -> list[dict]:
             canonical = canonical_money(value)
         except ValueError as error:
             raise DomainError("invalid_amount", "مبلغ حاصل از جمع از محدوده مجاز بزرگ‌تر است.") from error
-        entries.append(
-            {
-                "account_id": account,
-                "party_id": data["endorsee_party_id"]
+        entry = {
+            "account_id": account,
+            "party_id": party_override
+            if party_override is not None
+            else (
+                data["endorsee_party_id"]
                 if kind == "cheque_endorsed" and role == "trade_payable"
-                else data["party_id"],
-                "debit": canonical if side == "debit" else "0",
-                "credit": canonical if side == "credit" else "0",
-            }
-        )
+                else data["party_id"]
+            ),
+            "debit": canonical if side == "debit" else "0",
+            "credit": canonical if side == "credit" else "0",
+        }
+        if description_override:
+            entry["description"] = description_override
+        entries.append(entry)
 
     with localcontext() as context:
         context.prec = 60
@@ -408,6 +420,16 @@ def build(data: dict) -> list[dict]:
                     },
                     *settle_lines,
                 ]
+        elif kind == "payroll_payment" and data.get("employee_payables"):
+            for ep in data["employee_payables"]:
+                line(
+                    "payroll_payable",
+                    Decimal(canonical_money(ep["amount"])),
+                    "debit",
+                    party_override=ep["party_id"],
+                    description_override=f"پرداخت حقوق {ep['name']}" if ep.get("name") else None,
+                )
+            line("bank_a", amounts["amount"], "credit")
         elif kind in PAIRS:
             left, right = PAIRS[kind]
             line(left, amounts["amount"], "debit")
@@ -431,10 +453,21 @@ def build(data: dict) -> list[dict]:
             )
             line("salary_expense", a["gross"], "debit")
             line("employer_insurance_expense", a["employer_insurance"], "debit")
-            line("payroll_payable", a["net_pay"], "credit")
-            line("insurance_payable", a["employee_insurance"] + a["employer_insurance"], "credit")
             line("payroll_tax_payable", a["payroll_tax"], "credit")
             line("other_deductions_payable", a["other_deductions"], "credit")
+            line("insurance_payable", a["employee_insurance"] + a["employer_insurance"], "credit")
+            emp_payables = data.get("employee_payables")
+            if emp_payables:
+                for ep in emp_payables:
+                    line(
+                        "payroll_payable",
+                        Decimal(canonical_money(ep["amount"])),
+                        "credit",
+                        party_override=ep["party_id"],
+                        description_override=f"حقوق پرداختنی {ep['name']}" if ep.get("name") else None,
+                    )
+            else:
+                line("payroll_payable", a["net_pay"], "credit")
         else:
             raise DomainError("operation_kind_invalid", "نوع عملیات معتبر نیست.")
     allowed = {role["key"] for item in catalogue()["items"] if item["kind"] == kind for role in item["roles"]}

@@ -38,13 +38,7 @@ export function ImportedForecastWorkspace() {
           action={forecast && <StatusBadge status={forecast.status} />}
         >
           {!forecast || forecast.status === "unavailable" ? (
-            <EmptyState
-              title="پیش‌بینی آماده نیست"
-              description={
-                forecast?.reason ||
-                "مانده معتبر بانک و زمان دریافت و پرداخت لازم است."
-              }
-            />
+            <EmptyState title="پیش‌بینی آماده نیست" />
           ) : (
             <>
               <div className="mb-6 flex flex-wrap justify-between gap-4">

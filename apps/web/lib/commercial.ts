@@ -15,6 +15,50 @@ export function counterpartyNationalIdLabel(kind?: string | null) {
   return "شناسه ملی ثبت‌شده";
 }
 
+export function normalizeDigits(value: string): string {
+  return value
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+}
+
+export function isValidIranianNationalId(raw: string): boolean {
+  const code = normalizeDigits(raw).trim();
+  if (!/^\d{10}$/.test(code)) return false;
+  if (/^(\d)\1{9}$/.test(code)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i += 1) {
+    sum += Number(code[i]) * (10 - i);
+  }
+  const rem = sum % 11;
+  const check = rem < 2 ? rem : 11 - rem;
+  return Number(code[9]) === check;
+}
+
+export interface PersonnelDetails {
+  employee_id?: string;
+  employee_code: string;
+  first_name?: string;
+  last_name?: string;
+  identity_type: "national_id" | "foreign_national_id";
+  father_name: string;
+  birth_date: string;
+  hire_date: string;
+  insurance_number: string;
+  iban: string;
+  bank_name: string;
+  account_number: string;
+  job_title: string;
+  department: string;
+  marital_status: "single" | "married";
+  children_count: number;
+  is_veteran_or_child: boolean;
+  is_foreign_national: boolean;
+  is_science_park_staff: boolean;
+  has_disability_charge: boolean;
+  is_underdeveloped_region: boolean;
+  is_retired: boolean;
+}
+
 export const counterpartyTypeOptions = [
   { value: "supplier", label: "تأمین‌کننده" },
   { value: "customer", label: "مشتری" },
@@ -40,11 +84,12 @@ export interface CounterpartyForm {
   address: string;
   credit_limit_irr: string;
   active: boolean;
+  personnel: PersonnelDetails;
 }
 
 export type Counterparty = Omit<
   CounterpartyForm,
-  "type" | "entity_kind" | "roles" | "national_id" | "economic_code" | "registration_number" | "postal_code" | "email" | "phone" | "address" | "credit_limit_irr"
+  "type" | "entity_kind" | "roles" | "national_id" | "economic_code" | "registration_number" | "postal_code" | "email" | "phone" | "address" | "credit_limit_irr" | "personnel"
 > & {
   type: CounterpartyType;
   id: string;
@@ -60,6 +105,7 @@ export type Counterparty = Omit<
   phone: string | null;
   address: string | null;
   credit_limit_irr: string | null;
+  personnel?: Partial<PersonnelDetails> | null;
 };
 
 export function counterpartyFormKind(row?: Counterparty): CounterpartyEntityKind {
@@ -84,15 +130,36 @@ export function counterpartyForm(row?: Counterparty): CounterpartyForm {
     address: row?.address ?? "",
     credit_limit_irr: row?.credit_limit_irr ?? "",
     active: row?.active ?? true,
+    personnel: {
+      employee_code: row?.personnel?.employee_code ?? "",
+      identity_type: row?.personnel?.identity_type ?? "national_id",
+      father_name: row?.personnel?.father_name ?? "",
+      birth_date: row?.personnel?.birth_date ?? "",
+      hire_date: row?.personnel?.hire_date ?? "",
+      insurance_number: row?.personnel?.insurance_number ?? "",
+      iban: row?.personnel?.iban ?? "",
+      bank_name: row?.personnel?.bank_name ?? "",
+      account_number: row?.personnel?.account_number ?? "",
+      job_title: row?.personnel?.job_title ?? "",
+      department: row?.personnel?.department ?? "",
+      marital_status: row?.personnel?.marital_status ?? "single",
+      children_count: row?.personnel?.children_count ?? 0,
+      is_veteran_or_child: row?.personnel?.is_veteran_or_child ?? false,
+      is_foreign_national: row?.personnel?.is_foreign_national ?? false,
+      is_science_park_staff: row?.personnel?.is_science_park_staff ?? false,
+      has_disability_charge: row?.personnel?.has_disability_charge ?? false,
+      is_underdeveloped_region: row?.personnel?.is_underdeveloped_region ?? false,
+      is_retired: row?.personnel?.is_retired ?? false,
+    },
   };
 }
 
 export function normalizeCounterpartyPayload(form: CounterpartyForm, row?: Counterparty) {
-  const { entity_kind, national_id, economic_code, ...fields } = form;
+  const { entity_kind, national_id, economic_code, personnel, ...fields } = form;
   const roles = fields.roles.length ? fields.roles : (fields.type ? [fields.type] : []);
   const type = fields.type || (roles.length === 1 ? roles[0] : "other");
   const kindChanged = !row || entity_kind !== counterpartyFormKind(row);
-  const nationalId = entity_kind === "partnership" ? null : national_id.trim() || null;
+  const nationalId = entity_kind === "partnership" ? null : normalizeDigits(national_id).trim() || null;
   const economicCode = economic_code.trim() || null;
   return {
     ...fields,
@@ -108,6 +175,29 @@ export function normalizeCounterpartyPayload(form: CounterpartyForm, row?: Count
     phone: fields.phone.trim() || null,
     address: fields.address.trim() || null,
     credit_limit_irr: fields.credit_limit_irr || null,
+    ...(roles.includes("employee") && {
+      personnel: {
+        employee_code: personnel.employee_code.trim() || null,
+        identity_type: personnel.identity_type,
+        father_name: personnel.father_name.trim() || null,
+        birth_date: personnel.birth_date || null,
+        hire_date: personnel.hire_date || null,
+        insurance_number: personnel.insurance_number.trim() || null,
+        iban: personnel.iban.trim() || null,
+        bank_name: personnel.bank_name.trim() || null,
+        account_number: personnel.account_number.trim() || null,
+        job_title: personnel.job_title.trim() || null,
+        department: personnel.department.trim() || null,
+        marital_status: personnel.marital_status,
+        children_count: Number(personnel.children_count) || 0,
+        is_veteran_or_child: personnel.is_veteran_or_child,
+        is_foreign_national: personnel.is_foreign_national,
+        is_science_park_staff: personnel.is_science_park_staff,
+        has_disability_charge: personnel.has_disability_charge,
+        is_underdeveloped_region: personnel.is_underdeveloped_region,
+        is_retired: personnel.is_retired,
+      },
+    }),
   };
 }
 

@@ -110,6 +110,7 @@ export function Table({
   const [sortDirection, setSortDirection] = useState<"asc" | "desc" | null>(null);
   const [pinnedColumns, setPinnedColumns] = useState<number[]>([]);
   const [columnFilters, setColumnFilters] = useState<Record<number, ColumnFilterConfig>>({});
+  const [globalSearch, setGlobalSearch] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
 
@@ -155,11 +156,27 @@ export function Table({
       }
     });
 
+    const normalizedSearch = globalSearch
+      .replace(/ي/g, "ی")
+      .replace(/ك/g, "ک")
+      .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+      .trim()
+      .toLowerCase();
+
     let count = 0;
     rows.forEach((tr) => {
-      const visible = Object.entries(columnFilters).every(([index, filter]) =>
+      const colMatch = Object.entries(columnFilters).every(([index, filter]) =>
         matchesColumnFilter(getCellText(tr, Number(index)), filter)
       );
+      const searchMatch =
+        !normalizedSearch ||
+        (tr.textContent || "")
+          .replace(/ي/g, "ی")
+          .replace(/ك/g, "ک")
+          .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
+          .toLowerCase()
+          .includes(normalizedSearch);
+      const visible = colMatch && searchMatch;
       tr.style.display = visible ? "" : "none";
       if (visible) count++;
     });
@@ -183,7 +200,7 @@ export function Table({
     } else if (emptyRow) {
       emptyRow.style.display = "none";
     }
-  }, [columnControls, columnFilters]);
+  }, [columnControls, columnFilters, globalSearch]);
 
   // Sort execution
   const applySort = useCallback((colIdx: number | null, dir: "asc" | "desc" | null) => {
@@ -415,17 +432,15 @@ export function Table({
         {/* Table actions */}
         {toolbar && (
           <TableToolbar
-
-
             isFullscreen={isFullscreen}
             onToggleFullscreen={toggleFullscreen}
             onExportExcel={handleExportExcel}
             onExportCsv={handleExportCsv}
             onExportPdf={handleExportPdf}
             onOpenImport={openImport}
-
-
             toolbarVariant={toolbarVariant}
+            searchQuery={globalSearch}
+            onSearchChange={setGlobalSearch}
           />
         )}
 

@@ -196,9 +196,7 @@ export function CommercialAdjustmentEditors({ view, children }: { children?: Rea
                   ایجاد پیش‌نویس مرجوعی
                 </Button>
               </Form>
-            ) : (
-              <StatusMessage>ثبت مرجوعی فقط پس از ثبت نهایی فاکتور مجاز است.</StatusMessage>
-            )}
+            ) : null}
             {children}
           </div>
         )}

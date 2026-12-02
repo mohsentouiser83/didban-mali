@@ -6,6 +6,9 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import type { ReportBuilderController } from "@/hooks/use-report-builder";
+import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/workspace";
+import type { Counterparty } from "@/lib/commercial";
 import {
   basisOptions,
   invoiceColumns,
@@ -21,6 +24,17 @@ export function ReportBuilderForm({
   controller: ReportBuilderController;
 }) {
   const { spec } = c;
+  const workspace = useWorkspace();
+  const counterparties = useResource<{ items: Counterparty[] }>(
+    workspace.companyPath("commercial/counterparties?limit=200"),
+  );
+  const cpOptions = [
+    { value: "", label: "همه طرف‌ها" },
+    ...(counterparties.data?.items ?? []).map((cp) => ({
+      value: cp.id,
+      label: `${cp.name} (${cp.code})`,
+    })),
+  ];
   return (
     <Panel title="تعریف گزارش">
       <Form
@@ -148,20 +162,21 @@ export function ReportBuilderForm({
                     ]}
                   />
                 </Field>
-                <Field id="builder-party" label="شناسه طرف حساب">
-                  <Input
+                <Field id="builder-party" label="طرف حساب">
+                  <Select
                     id="builder-party"
+                    searchable
                     value={spec.filters.party_id}
-                    onChange={(event) =>
+                    options={cpOptions}
+                    onValueChange={(value) =>
                       c.change({
                         ...spec,
                         filters: {
                           ...spec.filters,
-                          party_id: event.target.value,
+                          party_id: value,
                         },
                       })
                     }
-                    maxLength={100}
                     placeholder="همه طرف‌ها"
                   />
                 </Field>
