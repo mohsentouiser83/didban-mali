@@ -1,5 +1,7 @@
 """Configurable numbering system service with default 001 starting values and deletion restrictions."""
 
+from uuid import uuid4
+
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -260,21 +262,30 @@ def create_rule(
     entity_type = (data.get("entity_type") or "").strip().lower()
     entity_title = (data.get("entity_title") or "").strip()
 
-    require(bool(entity_type), "entity_type_required", "شناسه انگلیسی موجودیت الزامی است.", 422)
     require(bool(entity_title), "entity_title_required", "عنوان موجودیت الزامی است.", 422)
 
-    existing = db.scalar(
-        select(NumberingSystem).where(
-            NumberingSystem.company_id == company_id,
-            NumberingSystem.entity_type == entity_type,
+    if not entity_type:
+        entity_type = f"custom_{uuid4().hex[:12]}"
+        while db.scalar(
+            select(NumberingSystem.id).where(
+                NumberingSystem.company_id == company_id,
+                NumberingSystem.entity_type == entity_type,
+            )
+        ):
+            entity_type = f"custom_{uuid4().hex[:12]}"
+    else:
+        existing = db.scalar(
+            select(NumberingSystem).where(
+                NumberingSystem.company_id == company_id,
+                NumberingSystem.entity_type == entity_type,
+            )
         )
-    )
-    require(
-        existing is None,
-        "duplicate_entity_type",
-        "قاعده شماره‌گذاری برای این موجودیت قبلاً تعریف شده است.",
-        409,
-    )
+        require(
+            existing is None,
+            "duplicate_entity_type",
+            "قاعده شماره‌گذاری برای این موجودیت قبلاً تعریف شده است.",
+            409,
+        )
 
     padding = int(data.get("padding", 3))
     require(1 <= padding <= 10, "invalid_padding", "تعداد ارقام باید بین ۱ تا ۱۰ باشد.", 422)

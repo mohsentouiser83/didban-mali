@@ -8,7 +8,6 @@ import {Select} from "@/components/ui/select";
 import {Form} from "@/components/ui/form";
 import {StatusMessage} from "@/components/ui/content-states";
 import {useBotExtraction} from "@/hooks/use-bot-intakes";
-import {persian} from "@/lib/utils";
 export function BotExtractionReview({view}:{view:ReturnType<typeof useBotExtraction>}){return <Drawer title="بازبینی مدرک" open={!!view.selected} onOpenChange={open=>{if(!open&&!view.command.busy)view.close();}} className="sm:max-w-2xl">{view.proposal&&<Form onSubmit={event=>{event.preventDefault();view.save();}}>{view.unresolved&&<StatusMessage>{view.unresolved}</StatusMessage>}{view.originalLink&&<ButtonLink download href={view.originalLink} variant="secondary">دریافت اصل سند برای تطبیق</ButtonLink>}{view.proposal.proposal.text&&<p className="whitespace-pre-wrap rounded-control bg-canvas p-4">{view.proposal.proposal.text}</p>}
 
 <Field id="media-review-family" label="نوع اطلاعات"><Select id="media-review-family" value={view.form.family} onValueChange={family=>view.change({family})} options={[{value:"unknown",label:"نیازمند تعیین نوع"},{value:"sales",label:"فاکتور فروش"},{value:"purchases",label:"فاکتور خرید"},{value:"bank",label:"گردش بانک"}]}/></Field>

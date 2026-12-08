@@ -406,16 +406,6 @@ def create_commercial_document_draft(
             require(price > 0 and price == price.to_integral_value(), "invalid_unit_price", "قیمت واحد باید عدد صحیح مثبت باشد.")
             l_disc = Decimal(_stock_money(line_in.get("line_discount", 0)))
             require(l_disc >= 0 and l_disc == l_disc.to_integral_value(), "invalid_discount", "تخفیف ردیف باید عدد صحیح نامنفی باشد.")
-            vat_rate_raw = str(line_in.get("vat_rate_pct", "0") or "0").strip()
-            try:
-                vat_rate_pct = Decimal(vat_rate_raw)
-            except Exception as exc:
-                raise DomainError("invalid_vat_rate", "نرخ مالیات بر ارزش افزوده معتبر نیست.") from exc
-            require(
-                vat_rate_pct.is_finite() and Decimal(0) <= vat_rate_pct <= Decimal(100),
-                "invalid_vat_rate",
-                "نرخ مالیات بر ارزش افزوده باید بین ۰ تا ۱۰۰ باشد.",
-            )
 
             gross_orig = price * qty
             require(l_disc <= gross_orig, "line_discount_exceeds_gross", "تخفیف ردیف نمی‌تواند از مبلغ کل ردیف بیشتر باشد.")
@@ -447,6 +437,21 @@ def create_commercial_document_draft(
             elif line_in.get("item_id"):
                 item = get_entity(db, InventoryItem, company, line_in["item_id"])
                 unit_label = line_in.get("unit") or item.base_unit
+
+            raw_vat = line_in.get("vat_rate_pct")
+            if raw_vat is None:
+                vat_rate_raw = "10" if (item is not None and item.is_vat_subject) else "0"
+            else:
+                vat_rate_raw = str(raw_vat or "0").strip()
+            try:
+                vat_rate_pct = Decimal(vat_rate_raw)
+            except Exception as exc:
+                raise DomainError("invalid_vat_rate", "نرخ مالیات بر ارزش افزوده معتبر نیست.") from exc
+            require(
+                vat_rate_pct.is_finite() and Decimal(0) <= vat_rate_pct <= Decimal(100),
+                "invalid_vat_rate",
+                "نرخ مالیات بر ارزش افزوده باید بین ۰ تا ۱۰۰ باشد.",
+            )
 
             line_nets_orig.append(net_before_orig)
             line_nets_irr.append(net_before_irr)
@@ -588,7 +593,7 @@ def create_commercial_document_draft(
                 line_discount_irr=pl["line_discount_irr"],
                 net_before_inv_disc_irr=_stock_money(pl["net_before_irr"]),
                 allocated_invoice_discount_irr=_stock_money(alloc_irr),
-                vat_rate_pct=str(pl["vat_rate_pct"].normalize() if pl["vat_rate_pct"] != 0 else "0"),
+                vat_rate_pct=format(pl["vat_rate_pct"].normalize(), "f") if pl["vat_rate_pct"] != 0 else "0",
                 vat_amount_irr=_stock_money(vat_line_irr),
                 net_amount_irr=_stock_money(net_line_irr),
                 cost_irr="0",

@@ -48,4 +48,12 @@ describe("Drawer", () => {
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
+  it("enforces at least half-screen width on desktop even with smaller max-w classes", () => {
+    render(
+      <Drawer title="کشو نمونه" open onOpenChange={() => {}} className="sm:max-w-xl">
+        <p>محتوا</p>
+      </Drawer>,
+    );
+    expect(screen.getByRole("dialog", { name: "کشو نمونه" })).toHaveClass("md:min-w-1/2");
+  });
 });

@@ -11,15 +11,18 @@
             "type": "string"
           }
         },
-        "required": [
-          "prompt"
-        ],
+        "required": ["prompt"],
         "title": "AIComposeInput",
         "type": "object"
       },
       "AccountCreateInput": {
         "additionalProperties": false,
         "properties": {
+          "accepts_dimension": {
+            "default": false,
+            "title": "Accepts Dimension",
+            "type": "boolean"
+          },
           "active": {
             "default": true,
             "title": "Active",
@@ -45,12 +48,7 @@
           "level": {
             "anyOf": [
               {
-                "enum": [
-                  "group",
-                  "general",
-                  "subsidiary",
-                  "detail"
-                ],
+                "enum": ["group", "general", "subsidiary", "detail"],
                 "type": "string"
               },
               {
@@ -84,12 +82,7 @@
           },
           "nature": {
             "default": "debit",
-            "enum": [
-              "debit",
-              "credit",
-              "floating",
-              "none"
-            ],
+            "enum": ["debit", "credit", "floating", "none"],
             "title": "Nature",
             "type": "string"
           },
@@ -119,9 +112,7 @@
             "title": "Role"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "AccountCreateInput",
         "type": "object"
       },
@@ -158,16 +149,18 @@
             "type": "string"
           }
         },
-        "required": [
-          "detail_account_id",
-          "target_account_id"
-        ],
+        "required": ["detail_account_id", "target_account_id"],
         "title": "AccountDetailLinkInput",
         "type": "object"
       },
       "AccountInput": {
         "additionalProperties": false,
         "properties": {
+          "accepts_dimension": {
+            "default": false,
+            "title": "Accepts Dimension",
+            "type": "boolean"
+          },
           "active": {
             "default": true,
             "title": "Active",
@@ -193,12 +186,7 @@
           "level": {
             "anyOf": [
               {
-                "enum": [
-                  "group",
-                  "general",
-                  "subsidiary",
-                  "detail"
-                ],
+                "enum": ["group", "general", "subsidiary", "detail"],
                 "type": "string"
               },
               {
@@ -232,12 +220,7 @@
           },
           "nature": {
             "default": "debit",
-            "enum": [
-              "debit",
-              "credit",
-              "floating",
-              "none"
-            ],
+            "enum": ["debit", "credit", "floating", "none"],
             "title": "Nature",
             "type": "string"
           },
@@ -267,9 +250,7 @@
             "title": "Role"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "AccountInput",
         "type": "object"
       },
@@ -301,17 +282,12 @@
             "title": "Default Notes Receivable Account Id"
           },
           "mode": {
-            "enum": [
-              "analysis",
-              "primary"
-            ],
+            "enum": ["analysis", "primary"],
             "title": "Mode",
             "type": "string"
           }
         },
-        "required": [
-          "mode"
-        ],
+        "required": ["mode"],
         "title": "AccountingModeInput",
         "type": "object"
       },
@@ -319,12 +295,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "enum": [
-              "comment",
-              "contact",
-              "promise",
-              "document_request"
-            ],
+            "enum": ["comment", "contact", "promise", "document_request"],
             "title": "Kind",
             "type": "string"
           },
@@ -360,18 +331,12 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "kind",
-          "message"
-        ],
+        "required": ["kind", "message"],
         "title": "ActivityCreate",
         "type": "object"
       },
@@ -385,9 +350,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "AllocationReversalInput",
         "type": "object"
       },
@@ -412,10 +375,7 @@
             "title": "Value"
           }
         },
-        "required": [
-          "value",
-          "expected_version"
-        ],
+        "required": ["value", "expected_version"],
         "title": "AnswerInput",
         "type": "object"
       },
@@ -447,11 +407,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "target_document_id",
-          "amount_irr",
-          "date"
-        ],
+        "required": ["target_document_id", "amount_irr", "date"],
         "title": "ApplyCreditInput",
         "type": "object"
       },
@@ -461,10 +417,7 @@
           "context_type": {
             "anyOf": [
               {
-                "enum": [
-                  "imported_manifest",
-                  "native_statement"
-                ],
+                "enum": ["imported_manifest", "native_statement"],
                 "type": "string"
               },
               {
@@ -514,9 +467,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "question"
-        ],
+        "required": ["question"],
         "title": "AssistantInput",
         "type": "object"
       },
@@ -524,10 +475,7 @@
         "additionalProperties": false,
         "properties": {
           "role": {
-            "enum": [
-              "user",
-              "assistant"
-            ],
+            "enum": ["user", "assistant"],
             "title": "Role",
             "type": "string"
           },
@@ -538,10 +486,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "role",
-          "text"
-        ],
+        "required": ["role", "text"],
         "title": "AssistantMessage",
         "type": "object"
       },
@@ -558,9 +503,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "slips"
-        ],
+        "required": ["slips"],
         "title": "BatchTimesheetInput",
         "type": "object"
       },
@@ -617,10 +560,7 @@
             "type": "string"
           },
           "origin": {
-            "enum": [
-              "telegram",
-              "bale"
-            ],
+            "enum": ["telegram", "bale"],
             "title": "Origin",
             "type": "string"
           },
@@ -678,10 +618,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "cap",
-          "period"
-        ],
+        "required": ["cap", "period"],
         "title": "BudgetInput",
         "type": "object"
       },
@@ -713,10 +650,7 @@
             "title": "Due Date"
           },
           "kind": {
-            "enum": [
-              "finding",
-              "invoice"
-            ],
+            "enum": ["finding", "invoice"],
             "title": "Kind",
             "type": "string"
           },
@@ -733,10 +667,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "kind",
-          "subject_id"
-        ],
+        "required": ["kind", "subject_id"],
         "title": "CaseCreate",
         "type": "object"
       },
@@ -780,26 +711,23 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "open",
-              "in_progress",
-              "resolved",
-              "accepted"
-            ],
+            "enum": ["open", "in_progress", "resolved", "accepted"],
             "title": "State",
             "type": "string"
           }
         },
-        "required": [
-          "state",
-          "reason"
-        ],
+        "required": ["state", "reason"],
         "title": "CaseUpdate",
         "type": "object"
       },
       "ChartAccountInput": {
         "additionalProperties": false,
         "properties": {
+          "accepts_dimension": {
+            "default": false,
+            "title": "Accepts Dimension",
+            "type": "boolean"
+          },
           "active": {
             "default": true,
             "title": "Active",
@@ -819,12 +747,7 @@
           "level": {
             "anyOf": [
               {
-                "enum": [
-                  "group",
-                  "general",
-                  "subsidiary",
-                  "detail"
-                ],
+                "enum": ["group", "general", "subsidiary", "detail"],
                 "type": "string"
               },
               {
@@ -841,12 +764,7 @@
           },
           "nature": {
             "default": "debit",
-            "enum": [
-              "debit",
-              "credit",
-              "floating",
-              "none"
-            ],
+            "enum": ["debit", "credit", "floating", "none"],
             "title": "Nature",
             "type": "string"
           },
@@ -889,10 +807,7 @@
             "title": "Role"
           }
         },
-        "required": [
-          "code",
-          "name"
-        ],
+        "required": ["code", "name"],
         "title": "ChartAccountInput",
         "type": "object"
       },
@@ -906,9 +821,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "preview_id"
-        ],
+        "required": ["preview_id"],
         "title": "ChartImportInput",
         "type": "object"
       },
@@ -925,9 +838,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "rows"
-        ],
+        "required": ["rows"],
         "title": "ChartPreviewInput",
         "type": "object"
       },
@@ -1000,12 +911,7 @@
             "title": "Treasury Account Id"
           }
         },
-        "required": [
-          "action",
-          "period_id",
-          "event_date",
-          "reason"
-        ],
+        "required": ["action", "period_id", "event_date", "reason"],
         "title": "ChequeAction",
         "type": "object"
       },
@@ -1055,12 +961,7 @@
             "title": "Chequebook Id"
           },
           "direction": {
-            "enum": [
-              "received",
-              "issued",
-              "guarantee_in",
-              "guarantee_out"
-            ],
+            "enum": ["received", "issued", "guarantee_in", "guarantee_out"],
             "title": "Direction",
             "type": "string"
           },
@@ -1165,10 +1066,7 @@
             "title": "Treasury Account Id"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
@@ -1206,11 +1104,7 @@
           },
           "contract_kind": {
             "default": "fixed_project",
-            "enum": [
-              "fixed_project",
-              "retainer",
-              "time_and_material"
-            ],
+            "enum": ["fixed_project", "retainer", "time_and_material"],
             "title": "Contract Kind",
             "type": "string"
           },
@@ -1304,12 +1198,7 @@
           },
           "status": {
             "default": "active",
-            "enum": [
-              "draft",
-              "active",
-              "completed",
-              "cancelled"
-            ],
+            "enum": ["draft", "active", "completed", "cancelled"],
             "title": "Status",
             "type": "string"
           },
@@ -1369,10 +1258,7 @@
           },
           "kind": {
             "default": "closing",
-            "enum": [
-              "closing",
-              "permanent_closing"
-            ],
+            "enum": ["closing", "permanent_closing"],
             "title": "Kind",
             "type": "string"
           },
@@ -1395,12 +1281,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id",
-          "account_ids",
-          "result_account_id",
-          "reason"
-        ],
+        "required": ["period_id", "account_ids", "result_account_id", "reason"],
         "title": "ClosingInput",
         "type": "object"
       },
@@ -1434,10 +1315,7 @@
           },
           "calc_type": {
             "default": "fixed",
-            "enum": [
-              "percent",
-              "fixed"
-            ],
+            "enum": ["percent", "fixed"],
             "title": "Calc Type",
             "type": "string"
           },
@@ -1473,9 +1351,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "title"
-        ],
+        "required": ["title"],
         "title": "CommercialAdditionItemInput",
         "type": "object"
       },
@@ -1497,10 +1373,7 @@
             "type": "string"
           },
           "calc_type": {
-            "enum": [
-              "percent",
-              "fixed"
-            ],
+            "enum": ["percent", "fixed"],
             "title": "Calc Type",
             "type": "string"
           },
@@ -1525,11 +1398,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "title",
-          "calc_type",
-          "amount_irr"
-        ],
+        "required": ["title", "calc_type", "amount_irr"],
         "title": "CommercialAdditionItemResponse",
         "type": "object"
       },
@@ -1548,11 +1417,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "journal_id",
-          "quantity",
-          "unit_cost_irr"
-        ],
+        "required": ["journal_id", "quantity", "unit_cost_irr"],
         "title": "CommercialCostLayerResponse",
         "type": "object"
       },
@@ -1773,10 +1638,7 @@
           },
           "currency": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Currency",
             "type": "string"
           },
@@ -1787,10 +1649,7 @@
             "type": "string"
           },
           "direction": {
-            "enum": [
-              "sale",
-              "purchase"
-            ],
+            "enum": ["sale", "purchase"],
             "title": "Direction",
             "type": "string"
           },
@@ -1910,11 +1769,7 @@
           },
           "settlement_type": {
             "default": "on_account",
-            "enum": [
-              "on_account",
-              "cash",
-              "mixed"
-            ],
+            "enum": ["on_account", "cash", "mixed"],
             "title": "Settlement Type",
             "type": "string"
           },
@@ -2002,10 +1857,7 @@
           },
           "line_kind": {
             "default": "goods",
-            "enum": [
-              "goods",
-              "service"
-            ],
+            "enum": ["goods", "service"],
             "title": "Line Kind",
             "type": "string"
           },
@@ -2067,11 +1919,7 @@
             "title": "Warehouse Id"
           }
         },
-        "required": [
-          "description",
-          "quantity",
-          "unit_price"
-        ],
+        "required": ["description", "quantity", "unit_price"],
         "title": "CommercialDocumentLineInput",
         "type": "object"
       },
@@ -2159,10 +2007,7 @@
             "type": "integer"
           },
           "line_kind": {
-            "enum": [
-              "goods",
-              "service"
-            ],
+            "enum": ["goods", "service"],
             "title": "Line Kind",
             "type": "string"
           },
@@ -2251,10 +2096,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "total",
-          "items"
-        ],
+        "required": ["total", "items"],
         "title": "CommercialDocumentListResponse",
         "type": "object"
       },
@@ -2316,10 +2158,7 @@
             "type": "string"
           },
           "currency": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Currency",
             "type": "string"
           },
@@ -2328,10 +2167,7 @@
             "type": "string"
           },
           "direction": {
-            "enum": [
-              "sale",
-              "purchase"
-            ],
+            "enum": ["sale", "purchase"],
             "title": "Direction",
             "type": "string"
           },
@@ -2488,11 +2324,7 @@
             "title": "Proforma Id"
           },
           "settlement_type": {
-            "enum": [
-              "on_account",
-              "cash",
-              "mixed"
-            ],
+            "enum": ["on_account", "cash", "mixed"],
             "title": "Settlement Type",
             "type": "string"
           },
@@ -2671,12 +2503,7 @@
             "title": "Return Account Id"
           }
         },
-        "required": [
-          "period_id",
-          "date",
-          "reason",
-          "lines"
-        ],
+        "required": ["period_id", "date", "reason", "lines"],
         "title": "CommercialReturnInput",
         "type": "object"
       },
@@ -2685,10 +2512,7 @@
         "properties": {
           "condition": {
             "default": "healthy",
-            "enum": [
-              "healthy",
-              "defective"
-            ],
+            "enum": ["healthy", "defective"],
             "title": "Condition",
             "type": "string"
           },
@@ -2705,10 +2529,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "document_line_id",
-          "quantity"
-        ],
+        "required": ["document_line_id", "quantity"],
         "title": "CommercialReturnLineInput",
         "type": "object"
       },
@@ -2747,19 +2568,13 @@
           },
           "calc_type": {
             "default": "percent",
-            "enum": [
-              "percent",
-              "fixed"
-            ],
+            "enum": ["percent", "fixed"],
             "title": "Calc Type",
             "type": "string"
           },
           "currency": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Currency",
             "type": "string"
           },
@@ -2784,11 +2599,7 @@
           },
           "scope": {
             "default": "both",
-            "enum": [
-              "sale",
-              "purchase",
-              "both"
-            ],
+            "enum": ["sale", "purchase", "both"],
             "title": "Scope",
             "type": "string"
           },
@@ -2799,9 +2610,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "title"
-        ],
+        "required": ["title"],
         "title": "CommercialTemplateInput",
         "type": "object"
       },
@@ -2849,10 +2658,7 @@
           "calc_type": {
             "anyOf": [
               {
-                "enum": [
-                  "percent",
-                  "fixed"
-                ],
+                "enum": ["percent", "fixed"],
                 "type": "string"
               },
               {
@@ -2863,10 +2669,7 @@
           },
           "currency": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Currency",
             "type": "string"
           },
@@ -2900,11 +2703,7 @@
           "scope": {
             "anyOf": [
               {
-                "enum": [
-                  "sale",
-                  "purchase",
-                  "both"
-                ],
+                "enum": ["sale", "purchase", "both"],
                 "type": "string"
               },
               {
@@ -2980,9 +2779,7 @@
             "title": "Next Cursor"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "CompanyDocumentPage",
         "type": "object"
       },
@@ -2996,10 +2793,7 @@
           },
           "business_mode": {
             "default": "trading",
-            "enum": [
-              "trading",
-              "service"
-            ],
+            "enum": ["trading", "service"],
             "title": "Business Mode",
             "type": "string"
           },
@@ -3010,9 +2804,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "CompanyInput",
         "type": "object"
       },
@@ -3206,11 +2998,7 @@
           },
           "status": {
             "default": "active",
-            "enum": [
-              "draft",
-              "active",
-              "terminated"
-            ],
+            "enum": ["draft", "active", "terminated"],
             "title": "Status",
             "type": "string"
           },
@@ -3280,10 +3068,7 @@
             "title": "Workshop Id"
           }
         },
-        "required": [
-          "employee_id",
-          "start_date"
-        ],
+        "required": ["employee_id", "start_date"],
         "title": "ContractInput",
         "type": "object"
       },
@@ -3339,11 +3124,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "sequence",
-          "title",
-          "amount_irr"
-        ],
+        "required": ["sequence", "title", "amount_irr"],
         "title": "ContractMilestoneInput",
         "type": "object"
       },
@@ -3632,11 +3413,7 @@
           },
           "settlement_type": {
             "default": "on_account",
-            "enum": [
-              "on_account",
-              "cash",
-              "mixed"
-            ],
+            "enum": ["on_account", "cash", "mixed"],
             "title": "Settlement Type",
             "type": "string"
           },
@@ -3667,9 +3444,7 @@
             "title": "Warehouse Id"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "ConvertProformaInput",
         "type": "object"
       },
@@ -3689,10 +3464,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "actual_cost",
-          "evidence_reference"
-        ],
+        "required": ["actual_cost", "evidence_reference"],
         "title": "CostReconciliationInput",
         "type": "object"
       },
@@ -3770,12 +3542,7 @@
           },
           "entity_kind": {
             "default": "other",
-            "enum": [
-              "natural_person",
-              "legal_entity",
-              "partnership",
-              "other"
-            ],
+            "enum": ["natural_person", "legal_entity", "partnership", "other"],
             "title": "Entity Kind",
             "type": "string"
           },
@@ -3847,12 +3614,7 @@
             "anyOf": [
               {
                 "items": {
-                  "enum": [
-                    "supplier",
-                    "customer",
-                    "employee",
-                    "other"
-                  ],
+                  "enum": ["supplier", "customer", "employee", "other"],
                   "type": "string"
                 },
                 "type": "array"
@@ -3866,12 +3628,7 @@
           "type": {
             "anyOf": [
               {
-                "enum": [
-                  "supplier",
-                  "customer",
-                  "employee",
-                  "other"
-                ],
+                "enum": ["supplier", "customer", "employee", "other"],
                 "type": "string"
               },
               {
@@ -3881,9 +3638,7 @@
             "title": "Type"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "CounterpartyInput",
         "type": "object"
       },
@@ -3908,10 +3663,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "run_id",
-          "status"
-        ],
+        "required": ["run_id", "status"],
         "title": "CounterpartyReconciliationDecisionInput",
         "type": "object"
       },
@@ -3985,10 +3737,7 @@
           },
           "format": {
             "default": "xlsx",
-            "enum": [
-              "xlsx",
-              "pdf"
-            ],
+            "enum": ["xlsx", "pdf"],
             "title": "Format",
             "type": "string"
           },
@@ -4029,10 +3778,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "key",
-          "label"
-        ],
+        "required": ["key", "label"],
         "title": "CustomImportFieldInput",
         "type": "object"
       },
@@ -4058,28 +3804,17 @@
             "type": "string"
           },
           "export_type": {
-            "enum": [
-              "report_builder",
-              "native_statement",
-              "financial_report"
-            ],
+            "enum": ["report_builder", "native_statement", "financial_report"],
             "title": "Export Type",
             "type": "string"
           },
           "provider": {
-            "enum": [
-              "telegram",
-              "bale"
-            ],
+            "enum": ["telegram", "bale"],
             "title": "Provider",
             "type": "string"
           }
         },
-        "required": [
-          "provider",
-          "export_type",
-          "export_id"
-        ],
+        "required": ["provider", "export_type", "export_id"],
         "title": "DeliverDocumentInput",
         "type": "object"
       },
@@ -4104,10 +3839,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "title",
-          "body"
-        ],
+        "required": ["title", "body"],
         "title": "DescriptionTemplateInput",
         "type": "object"
       },
@@ -4133,11 +3865,7 @@
             "title": "Code"
           },
           "kind": {
-            "enum": [
-              "project",
-              "branch",
-              "cost_center"
-            ],
+            "enum": ["project", "branch", "cost_center"],
             "title": "Kind",
             "type": "string"
           },
@@ -4148,10 +3876,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "kind",
-          "name"
-        ],
+        "required": ["kind", "name"],
         "title": "DimensionInput",
         "type": "object"
       },
@@ -4165,9 +3890,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "DiscardInput",
         "type": "object"
       },
@@ -4185,10 +3908,7 @@
             "type": "integer"
           },
           "kind": {
-            "enum": [
-              "comment",
-              "document_request"
-            ],
+            "enum": ["comment", "document_request"],
             "title": "Kind",
             "type": "string"
           },
@@ -4355,11 +4075,7 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "open",
-              "in_progress",
-              "resolved"
-            ],
+            "enum": ["open", "in_progress", "resolved"],
             "title": "State",
             "type": "string"
           },
@@ -4434,10 +4150,7 @@
             "title": "Reference Number"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
@@ -4542,11 +4255,7 @@
             "title": "Reference Kind"
           }
         },
-        "required": [
-          "account_id",
-          "debit",
-          "credit"
-        ],
+        "required": ["account_id", "debit", "credit"],
         "title": "DraftLine",
         "type": "object"
       },
@@ -4699,10 +4408,7 @@
             "type": "array"
           },
           "original_unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Original Unit",
             "type": "string"
           },
@@ -4731,11 +4437,7 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "draft",
-              "posted",
-              "discarded"
-            ],
+            "enum": ["draft", "posted", "discarded"],
             "title": "State",
             "type": "string"
           },
@@ -4887,10 +4589,7 @@
           },
           "identity_type": {
             "default": "national_id",
-            "enum": [
-              "national_id",
-              "foreign_national_id"
-            ],
+            "enum": ["national_id", "foreign_national_id"],
             "title": "Identity Type",
             "type": "string"
           },
@@ -4951,10 +4650,7 @@
           },
           "marital_status": {
             "default": "single",
-            "enum": [
-              "single",
-              "married"
-            ],
+            "enum": ["single", "married"],
             "title": "Marital Status",
             "type": "string"
           },
@@ -4983,10 +4679,7 @@
             "title": "Phone"
           }
         },
-        "required": [
-          "first_name",
-          "last_name"
-        ],
+        "required": ["first_name", "last_name"],
         "title": "EmployeeInput",
         "type": "object"
       },
@@ -5165,9 +4858,7 @@
             "title": "Work Hours"
           }
         },
-        "required": [
-          "employee_id"
-        ],
+        "required": ["employee_id"],
         "title": "EmployeeTimesheetInput",
         "type": "object"
       },
@@ -5186,10 +4877,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "event_id",
-          "date"
-        ],
+        "required": ["event_id", "date"],
         "title": "EventShift",
         "type": "object"
       },
@@ -5202,9 +4890,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "expected_version"
-        ],
+        "required": ["expected_version"],
         "title": "ExpectedVersion",
         "type": "object"
       },
@@ -5212,10 +4898,7 @@
         "additionalProperties": false,
         "properties": {
           "decision": {
-            "enum": [
-              "accepted",
-              "rejected"
-            ],
+            "enum": ["accepted", "rejected"],
             "title": "Decision",
             "type": "string"
           },
@@ -5237,12 +4920,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "run_id",
-          "expected_version",
-          "decision",
-          "reason"
-        ],
+        "required": ["run_id", "expected_version", "decision", "reason"],
         "title": "GroupDecisionInput",
         "type": "object"
       },
@@ -5274,10 +4952,7 @@
             "type": "string"
           },
           "direction": {
-            "enum": [
-              "receipt",
-              "payment"
-            ],
+            "enum": ["receipt", "payment"],
             "title": "Direction",
             "type": "string"
           },
@@ -5288,21 +4963,12 @@
             "type": "string"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "label",
-          "date",
-          "direction",
-          "amount",
-          "unit"
-        ],
+        "required": ["label", "date", "direction", "amount", "unit"],
         "title": "HypotheticalEvent",
         "type": "object"
       },
@@ -5316,9 +4982,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "ImportInput",
         "type": "object"
       },
@@ -5350,10 +5014,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period",
-          "cap"
-        ],
+        "required": ["period", "cap"],
         "title": "InstallationBudgetInput",
         "type": "object"
       },
@@ -5374,19 +5035,12 @@
           },
           "source": {
             "default": "imported_manifest",
-            "enum": [
-              "imported_manifest",
-              "native_statement",
-              "native_invoice"
-            ],
+            "enum": ["imported_manifest", "native_statement", "native_invoice"],
             "title": "Source",
             "type": "string"
           }
         },
-        "required": [
-          "question",
-          "period_id"
-        ],
+        "required": ["question", "period_id"],
         "title": "InterpretReportInput",
         "type": "object"
       },
@@ -5514,10 +5168,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "purchase_goods",
-              "sale_goods"
-            ],
+            "enum": ["purchase_goods", "sale_goods"],
             "title": "Kind",
             "type": "string"
           },
@@ -5569,11 +5220,7 @@
           },
           "settlement_type": {
             "default": "on_account",
-            "enum": [
-              "on_account",
-              "cash",
-              "mixed"
-            ],
+            "enum": ["on_account", "cash", "mixed"],
             "title": "Settlement Type",
             "type": "string"
           },
@@ -5590,10 +5237,7 @@
             "title": "Source Reference"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           },
@@ -5661,10 +5305,7 @@
           },
           "item_kind": {
             "default": "goods",
-            "enum": [
-              "goods",
-              "service"
-            ],
+            "enum": ["goods", "service"],
             "title": "Item Kind",
             "type": "string"
           },
@@ -5699,9 +5340,7 @@
             "title": "Unit Conversion Factor"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "InventoryItemInput",
         "type": "object"
       },
@@ -5784,9 +5423,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "InventoryUnitInput",
         "type": "object"
       },
@@ -5804,10 +5441,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items",
-          "can_create"
-        ],
+        "required": ["items", "can_create"],
         "title": "InventoryUnitsResponse",
         "type": "object"
       },
@@ -5891,9 +5525,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "warehouse_id"
-        ],
+        "required": ["warehouse_id"],
         "title": "ItemWarehouseInput",
         "type": "object"
       },
@@ -5911,10 +5543,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "warehouse_ids",
-          "can_link"
-        ],
+        "required": ["warehouse_ids", "can_link"],
         "title": "ItemWarehousesResponse",
         "type": "object"
       },
@@ -5935,10 +5564,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "email",
-          "password"
-        ],
+        "required": ["email", "password"],
         "title": "LoginInput",
         "type": "object"
       },
@@ -5946,10 +5572,7 @@
         "additionalProperties": false,
         "properties": {
           "decision": {
-            "enum": [
-              "accepted",
-              "rejected"
-            ],
+            "enum": ["accepted", "rejected"],
             "title": "Decision",
             "type": "string"
           },
@@ -6011,11 +5634,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "run_id",
-          "bank_ids",
-          "ledger_ids"
-        ],
+        "required": ["run_id", "bank_ids", "ledger_ids"],
         "title": "ManualGroupInput",
         "type": "object"
       },
@@ -6062,10 +5681,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "target_type",
-          "headers"
-        ],
+        "required": ["target_type", "headers"],
         "title": "MapTableColumnsInput",
         "type": "object"
       },
@@ -6073,12 +5689,7 @@
         "additionalProperties": false,
         "properties": {
           "role": {
-            "enum": [
-              "owner",
-              "finance_manager",
-              "advisor",
-              "viewer"
-            ],
+            "enum": ["owner", "finance_manager", "advisor", "viewer"],
             "title": "Role",
             "type": "string"
           },
@@ -6087,10 +5698,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "user_id",
-          "role"
-        ],
+        "required": ["user_id", "role"],
         "title": "MemberInput",
         "type": "object"
       },
@@ -6127,12 +5735,7 @@
                     "type": "boolean"
                   },
                   "propertyNames": {
-                    "enum": [
-                      "view",
-                      "create",
-                      "edit",
-                      "delete"
-                    ]
+                    "enum": ["view", "create", "edit", "delete"]
                   },
                   "type": "object"
                 },
@@ -6164,12 +5767,7 @@
           "role": {
             "anyOf": [
               {
-                "enum": [
-                  "owner",
-                  "finance_manager",
-                  "advisor",
-                  "viewer"
-                ],
+                "enum": ["owner", "finance_manager", "advisor", "viewer"],
                 "type": "string"
               },
               {
@@ -6292,10 +5890,7 @@
             "type": "string"
           },
           "buyer_type": {
-            "enum": [
-              "natural",
-              "legal"
-            ],
+            "enum": ["natural", "legal"],
             "title": "Buyer Type",
             "type": "string"
           },
@@ -6312,12 +5907,7 @@
           },
           "invoice_subject": {
             "default": 1,
-            "enum": [
-              1,
-              2,
-              3,
-              4
-            ],
+            "enum": [1, 2, 3, 4],
             "title": "Invoice Subject",
             "type": "integer"
           },
@@ -6365,10 +5955,7 @@
             "type": "string"
           },
           "vat_treatment": {
-            "enum": [
-              "exempt",
-              "zero_rated"
-            ],
+            "enum": ["exempt", "zero_rated"],
             "title": "Vat Treatment",
             "type": "string"
           }
@@ -6398,10 +5985,7 @@
             "type": "string"
           },
           "buyer_type": {
-            "enum": [
-              "natural",
-              "legal"
-            ],
+            "enum": ["natural", "legal"],
             "title": "Buyer Type",
             "type": "string"
           },
@@ -6413,12 +5997,7 @@
           },
           "invoice_subject": {
             "default": 1,
-            "enum": [
-              1,
-              2,
-              3,
-              4
-            ],
+            "enum": [1, 2, 3, 4],
             "title": "Invoice Subject",
             "type": "integer"
           },
@@ -6466,10 +6045,7 @@
             "type": "string"
           },
           "vat_treatment": {
-            "enum": [
-              "exempt",
-              "zero_rated"
-            ],
+            "enum": ["exempt", "zero_rated"],
             "title": "Vat Treatment",
             "type": "string"
           }
@@ -6493,10 +6069,7 @@
         "additionalProperties": false,
         "properties": {
           "decision": {
-            "enum": [
-              "accepted",
-              "rejected"
-            ],
+            "enum": ["accepted", "rejected"],
             "title": "Decision",
             "type": "string"
           },
@@ -6630,9 +6203,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "question_id"
-        ],
+        "required": ["question_id"],
         "title": "NativeForecastAnswer",
         "type": "object"
       },
@@ -6650,10 +6221,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "native_statement_id",
-          "obligations_complete"
-        ],
+        "required": ["native_statement_id", "obligations_complete"],
         "title": "NativeForecastInput",
         "type": "object"
       },
@@ -6679,9 +6247,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "NativeReportInput",
         "type": "object"
       },
@@ -6714,9 +6280,7 @@
             "title": "Role"
           }
         },
-        "required": [
-          "role"
-        ],
+        "required": ["role"],
         "title": "NativeRoleInput",
         "type": "object"
       },
@@ -6772,10 +6336,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "name",
-          "native_statement_id"
-        ],
+        "required": ["name", "native_statement_id"],
         "title": "NativeScenarioInput",
         "type": "object"
       },
@@ -6801,9 +6362,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "NativeStatementInput",
         "type": "object"
       },
@@ -6815,9 +6374,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "read"
-        ],
+        "required": ["read"],
         "title": "NotificationInput",
         "type": "object"
       },
@@ -6853,11 +6410,18 @@
             "type": "string"
           },
           "entity_type": {
-            "maxLength": 60,
-            "minLength": 2,
-            "pattern": "^[a-zA-Z0-9_-]+$",
-            "title": "Entity Type",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 2,
+                "pattern": "^[a-zA-Z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Type"
           },
           "padding": {
             "default": 3,
@@ -6885,10 +6449,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "entity_type",
-          "entity_title"
-        ],
+        "required": ["entity_title"],
         "title": "NumberingRuleCreateInput",
         "type": "object"
       },
@@ -6980,11 +6541,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "journal_id",
-          "digest",
-          "reason"
-        ],
+        "required": ["journal_id", "digest", "reason"],
         "title": "OpeningEvidenceInput",
         "type": "object"
       },
@@ -7079,10 +6636,7 @@
             "title": "Source Reference"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           },
@@ -7319,11 +6873,7 @@
           "settlement_type": {
             "anyOf": [
               {
-                "enum": [
-                  "on_account",
-                  "cash",
-                  "mixed"
-                ],
+                "enum": ["on_account", "cash", "mixed"],
                 "type": "string"
               },
               {
@@ -7346,10 +6896,7 @@
             "title": "Source Reference"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
@@ -7369,17 +6916,12 @@
       "PairingInput": {
         "properties": {
           "provider": {
-            "enum": [
-              "telegram",
-              "bale"
-            ],
+            "enum": ["telegram", "bale"],
             "title": "Provider",
             "type": "string"
           }
         },
-        "required": [
-          "provider"
-        ],
+        "required": ["provider"],
         "title": "PairingInput",
         "type": "object"
       },
@@ -7464,10 +7006,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "accounts",
-          "expected_version"
-        ],
+        "required": ["accounts", "expected_version"],
         "title": "PayrollPostJournalInput",
         "type": "object"
       },
@@ -7504,13 +7043,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "period_id",
-          "title",
-          "year",
-          "month",
-          "calculation_date"
-        ],
+        "required": ["period_id", "title", "year", "month", "calculation_date"],
         "title": "PayrollRunCreateInput",
         "type": "object"
       },
@@ -7769,10 +7302,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "workshop_code",
-          "employer_name"
-        ],
+        "required": ["workshop_code", "employer_name"],
         "title": "PayrollWorkshopInput",
         "type": "object"
       },
@@ -7831,10 +7361,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "title",
-          "reason"
-        ],
+        "required": ["title", "reason"],
         "title": "PeriodChecklistItemInput",
         "type": "object"
       },
@@ -7870,11 +7397,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "name",
-          "start",
-          "end"
-        ],
+        "required": ["name", "start", "end"],
         "title": "PeriodInput",
         "type": "object"
       },
@@ -7905,9 +7428,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "PeriodLockInput",
         "type": "object"
       },
@@ -7928,10 +7449,7 @@
             "type": "boolean"
           }
         },
-        "required": [
-          "post_journal",
-          "reopen_period"
-        ],
+        "required": ["post_journal", "reopen_period"],
         "title": "PermissionInput",
         "type": "object"
       },
@@ -8060,10 +7578,7 @@
           },
           "identity_type": {
             "default": "national_id",
-            "enum": [
-              "national_id",
-              "foreign_national_id"
-            ],
+            "enum": ["national_id", "foreign_national_id"],
             "title": "Identity Type",
             "type": "string"
           },
@@ -8130,10 +7645,7 @@
           },
           "marital_status": {
             "default": "single",
-            "enum": [
-              "single",
-              "married"
-            ],
+            "enum": ["single", "married"],
             "title": "Marital Status",
             "type": "string"
           }
@@ -8310,11 +7822,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "treasury_account_id",
-          "period_id",
-          "settlement_date"
-        ],
+        "required": ["treasury_account_id", "period_id", "settlement_date"],
         "title": "PettyCashSettlementInput",
         "type": "object"
       },
@@ -8357,12 +7865,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "label",
-          "amount",
-          "due_date",
-          "obligation_id"
-        ],
+        "required": ["label", "amount", "due_date", "obligation_id"],
         "title": "PlanInput",
         "type": "object"
       },
@@ -8379,9 +7882,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "PostingBatch",
         "type": "object"
       },
@@ -8405,11 +7906,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "draft_id",
-          "expected_version",
-          "digest"
-        ],
+        "required": ["draft_id", "expected_version", "digest"],
         "title": "PostingItem",
         "type": "object"
       },
@@ -8435,9 +7932,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "counterparty_account_id"
-        ],
+        "required": ["counterparty_account_id"],
         "title": "PrepareTreasuryDraftInput",
         "type": "object"
       },
@@ -8448,9 +7943,7 @@
             "$ref": "#/components/schemas/ReportSpec"
           }
         },
-        "required": [
-          "spec"
-        ],
+        "required": ["spec"],
         "title": "PreviewInput",
         "type": "object"
       },
@@ -8559,9 +8052,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "ProformaCancelInput",
         "type": "object"
       },
@@ -8578,10 +8069,7 @@
           },
           "currency": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Currency",
             "type": "string"
           },
@@ -8662,11 +8150,7 @@
             "title": "Terms"
           }
         },
-        "required": [
-          "date",
-          "party_id",
-          "lines"
-        ],
+        "required": ["date", "party_id", "lines"],
         "title": "ProformaInput",
         "type": "object"
       },
@@ -8706,10 +8190,7 @@
           },
           "line_kind": {
             "default": "goods",
-            "enum": [
-              "goods",
-              "service"
-            ],
+            "enum": ["goods", "service"],
             "title": "Line Kind",
             "type": "string"
           },
@@ -8771,10 +8252,7 @@
             "title": "Warehouse Id"
           }
         },
-        "required": [
-          "quantity",
-          "unit_price"
-        ],
+        "required": ["quantity", "unit_price"],
         "title": "ProformaLineInput",
         "type": "object"
       },
@@ -8799,11 +8277,7 @@
             "type": "string"
           },
           "decision": {
-            "enum": [
-              "restocked",
-              "repaired",
-              "scrapped"
-            ],
+            "enum": ["restocked", "repaired", "scrapped"],
             "title": "Decision",
             "type": "string"
           },
@@ -8832,12 +8306,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "decision",
-          "period_id",
-          "date",
-          "note"
-        ],
+        "required": ["decision", "period_id", "date", "note"],
         "title": "QuarantineDecisionInput",
         "type": "object"
       },
@@ -8853,10 +8322,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "parent_id",
-          "period_id"
-        ],
+        "required": ["parent_id", "period_id"],
         "title": "RecalculateInput",
         "type": "object"
       },
@@ -8891,10 +8357,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "counterparty_id",
-          "as_of_date"
-        ],
+        "required": ["counterparty_id", "as_of_date"],
         "title": "ReconcileCounterpartyInput",
         "type": "object"
       },
@@ -8922,12 +8385,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "run_id",
-          "expected_version",
-          "decision",
-          "reason"
-        ],
+        "required": ["run_id", "expected_version", "decision", "reason"],
         "title": "ReconciliationDecisionInput",
         "type": "object"
       },
@@ -8947,10 +8405,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "manifest_id",
-          "bank_to_ledger"
-        ],
+        "required": ["manifest_id", "bank_to_ledger"],
         "title": "ReconciliationInput",
         "type": "object"
       },
@@ -9008,10 +8463,7 @@
             "title": "Reference Number"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
@@ -9033,11 +8485,7 @@
         "properties": {
           "direction": {
             "default": "all",
-            "enum": [
-              "all",
-              "sales",
-              "purchases"
-            ],
+            "enum": ["all", "sales", "purchases"],
             "title": "Direction",
             "type": "string"
           },
@@ -9061,12 +8509,7 @@
         "properties": {
           "basis": {
             "default": "ledger",
-            "enum": [
-              "ledger",
-              "bank",
-              "invoice",
-              "comparable_difference"
-            ],
+            "enum": ["ledger", "bank", "invoice", "comparable_difference"],
             "title": "Basis",
             "type": "string"
           },
@@ -9084,10 +8527,7 @@
           },
           "kind": {
             "default": "metrics",
-            "enum": [
-              "metrics",
-              "invoices"
-            ],
+            "enum": ["metrics", "invoices"],
             "title": "Kind",
             "type": "string"
           },
@@ -9107,18 +8547,12 @@
           },
           "source": {
             "default": "imported_manifest",
-            "enum": [
-              "imported_manifest",
-              "native_statement",
-              "native_invoice"
-            ],
+            "enum": ["imported_manifest", "native_statement", "native_invoice"],
             "title": "Source",
             "type": "string"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "ReportSpec",
         "type": "object"
       },
@@ -9131,9 +8565,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "expected_version"
-        ],
+        "required": ["expected_version"],
         "title": "RerunInput",
         "type": "object"
       },
@@ -9147,9 +8579,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "ReverseTreasuryAllocationInput",
         "type": "object"
       },
@@ -9157,21 +8587,12 @@
         "additionalProperties": false,
         "properties": {
           "calendar": {
-            "enum": [
-              "gregorian",
-              "jalali",
-              "unknown"
-            ],
+            "enum": ["gregorian", "jalali", "unknown"],
             "title": "Calendar",
             "type": "string"
           },
           "family": {
-            "enum": [
-              "sales",
-              "purchases",
-              "bank",
-              "unknown"
-            ],
+            "enum": ["sales", "purchases", "bank", "unknown"],
             "title": "Family",
             "type": "string"
           },
@@ -9191,22 +8612,12 @@
             "type": "array"
           },
           "unit": {
-            "enum": [
-              "IRR",
-              "TOMAN",
-              "unknown"
-            ],
+            "enum": ["IRR", "TOMAN", "unknown"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "period_id",
-          "family",
-          "unit",
-          "calendar",
-          "rows"
-        ],
+        "required": ["period_id", "family", "unit", "calendar", "rows"],
         "title": "ReviewInput",
         "type": "object"
       },
@@ -9220,9 +8631,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "reason"
-        ],
+        "required": ["reason"],
         "title": "RevokeOpeningInput",
         "type": "object"
       },
@@ -9230,11 +8639,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "enum": [
-              "project",
-              "branch",
-              "cost_center"
-            ],
+            "enum": ["project", "branch", "cost_center"],
             "title": "Kind",
             "type": "string"
           },
@@ -9265,9 +8670,7 @@
             "title": "Native Statement Id"
           }
         },
-        "required": [
-          "kind"
-        ],
+        "required": ["kind"],
         "title": "RunInput",
         "type": "object"
       },
@@ -9300,9 +8703,7 @@
             "title": "Period Id"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "SaveCustomDefinitionInput",
         "type": "object"
       },
@@ -9358,10 +8759,7 @@
             "$ref": "#/components/schemas/ReportSpec"
           }
         },
-        "required": [
-          "name",
-          "spec"
-        ],
+        "required": ["name", "spec"],
         "title": "SaveReportInput",
         "type": "object"
       },
@@ -9397,10 +8795,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "name",
-          "manifest_id"
-        ],
+        "required": ["name", "manifest_id"],
         "title": "ScenarioInput",
         "type": "object"
       },
@@ -9420,10 +8815,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "dimension_id",
-          "percent"
-        ],
+        "required": ["dimension_id", "percent"],
         "title": "Share",
         "type": "object"
       },
@@ -9449,10 +8841,7 @@
             "title": "Percentage"
           }
         },
-        "required": [
-          "dimension_id",
-          "percentage"
-        ],
+        "required": ["dimension_id", "percentage"],
         "title": "SlipProjectAllocationInput",
         "type": "object"
       },
@@ -9513,10 +8902,7 @@
             "type": "string"
           },
           "origin": {
-            "enum": [
-              "chart",
-              "table"
-            ],
+            "enum": ["chart", "table"],
             "title": "Origin",
             "type": "string"
           },
@@ -9525,14 +8911,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "created_at",
-          "size",
-          "kind",
-          "origin"
-        ],
+        "required": ["id", "name", "created_at", "size", "kind", "origin"],
         "title": "SpreadsheetDocument",
         "type": "object"
       },
@@ -9545,9 +8924,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "digest"
-        ],
+        "required": ["digest"],
         "title": "StatementApprovalInput",
         "type": "object"
       },
@@ -9585,9 +8962,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "date"
-        ],
+        "required": ["date"],
         "title": "StatementRowInput",
         "type": "object"
       },
@@ -9643,10 +9018,7 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           },
@@ -9758,11 +9130,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "date",
-          "warehouse_id",
-          "items"
-        ],
+        "required": ["date", "warehouse_id", "items"],
         "title": "StocktakingInput",
         "type": "object"
       },
@@ -9797,10 +9165,7 @@
             "title": "Unit Cost Irr"
           }
         },
-        "required": [
-          "item_id",
-          "counted_quantity"
-        ],
+        "required": ["item_id", "counted_quantity"],
         "title": "StocktakingLineInput",
         "type": "object"
       },
@@ -9825,10 +9190,7 @@
             "title": "Next Cursor"
           }
         },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
+        "required": ["items", "next_cursor"],
         "title": "StocktakingList",
         "type": "object"
       },
@@ -9846,10 +9208,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "can_create",
-          "warehouses"
-        ],
+        "required": ["can_create", "warehouses"],
         "title": "StocktakingOptions",
         "type": "object"
       },
@@ -9896,12 +9255,7 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "draft",
-              "discarded",
-              "posted",
-              "reversed"
-            ],
+            "enum": ["draft", "discarded", "posted", "reversed"],
             "title": "State",
             "type": "string"
           },
@@ -10003,12 +9357,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "warehouse_id",
-          "warehouse_name",
-          "as_of",
-          "items"
-        ],
+        "required": ["warehouse_id", "warehouse_name", "as_of", "items"],
         "title": "StocktakingSheetResponse",
         "type": "object"
       },
@@ -10017,12 +9366,7 @@
         "properties": {
           "basis": {
             "default": "all",
-            "enum": [
-              "all",
-              "ledger",
-              "invoice",
-              "bank"
-            ],
+            "enum": ["all", "ledger", "invoice", "bank"],
             "title": "Basis",
             "type": "string"
           },
@@ -10067,17 +9411,12 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "period_id"
-        ],
+        "required": ["period_id"],
         "title": "StudioGlobalFilters",
         "type": "object"
       },
@@ -10098,18 +9437,12 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "prompt",
-          "period_id"
-        ],
+        "required": ["prompt", "period_id"],
         "title": "StudioInterpretInput",
         "type": "object"
       },
@@ -10140,9 +9473,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "global_filters"
-        ],
+        "required": ["global_filters"],
         "title": "StudioLayoutSpec",
         "type": "object"
       },
@@ -10153,9 +9484,7 @@
             "$ref": "#/components/schemas/StudioLayoutSpec"
           }
         },
-        "required": [
-          "spec"
-        ],
+        "required": ["spec"],
         "title": "StudioPreviewInput",
         "type": "object"
       },
@@ -10177,10 +9506,7 @@
             "$ref": "#/components/schemas/StudioLayoutSpec"
           }
         },
-        "required": [
-          "name",
-          "spec"
-        ],
+        "required": ["name", "spec"],
         "title": "StudioSaveDefinitionInput",
         "type": "object"
       },
@@ -10247,9 +9573,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "id"
-        ],
+        "required": ["id"],
         "title": "StudioSectionSpec",
         "type": "object"
       },
@@ -10277,10 +9601,7 @@
             "$ref": "#/components/schemas/StudioLayoutSpec"
           }
         },
-        "required": [
-          "name",
-          "spec"
-        ],
+        "required": ["name", "spec"],
         "title": "StudioUpdateDefinitionInput",
         "type": "object"
       },
@@ -10300,11 +9621,7 @@
           },
           "direction": {
             "default": "all",
-            "enum": [
-              "all",
-              "sales",
-              "purchases"
-            ],
+            "enum": ["all", "sales", "purchases"],
             "title": "Direction",
             "type": "string"
           },
@@ -10430,20 +9747,12 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "title",
-          "type",
-          "entity"
-        ],
+        "required": ["id", "title", "type", "entity"],
         "title": "StudioWidgetSpec",
         "type": "object"
       },
@@ -10723,12 +10032,7 @@
             "type": "boolean"
           },
           "kind": {
-            "enum": [
-              "bank",
-              "cash",
-              "petty_cash",
-              "pos"
-            ],
+            "enum": ["bank", "cash", "petty_cash", "pos"],
             "title": "Kind",
             "type": "string"
           },
@@ -10795,9 +10099,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "TreasuryAccountDetailsList",
         "type": "object"
       },
@@ -10924,23 +10226,14 @@
             "type": "boolean"
           },
           "kind": {
-            "enum": [
-              "bank",
-              "cash",
-              "petty_cash",
-              "pos"
-            ],
+            "enum": ["bank", "cash", "petty_cash", "pos"],
             "title": "Kind",
             "type": "string"
           },
           "level": {
             "anyOf": [
               {
-                "enum": [
-                  "general",
-                  "subsidiary",
-                  "detail"
-                ],
+                "enum": ["general", "subsidiary", "detail"],
                 "type": "string"
               },
               {
@@ -10982,10 +10275,7 @@
             "title": "Parent Account Id"
           }
         },
-        "required": [
-          "kind",
-          "name"
-        ],
+        "required": ["kind", "name"],
         "title": "TreasuryAccountInput",
         "type": "object"
       },
@@ -11022,12 +10312,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "bank",
-              "cash",
-              "petty_cash",
-              "pos"
-            ],
+            "enum": ["bank", "cash", "petty_cash", "pos"],
             "title": "Kind",
             "type": "string"
           },
@@ -11036,12 +10321,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "kind",
-          "active"
-        ],
+        "required": ["id", "name", "kind", "active"],
         "title": "TreasuryAccountOption",
         "type": "object"
       },
@@ -11055,9 +10335,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "TreasuryAccountOptions",
         "type": "object"
       },
@@ -11090,11 +10368,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "tool_line_id",
-          "invoice_id",
-          "amount"
-        ],
+        "required": ["tool_line_id", "invoice_id", "amount"],
         "title": "TreasuryAllocationInput",
         "type": "object"
       },
@@ -11126,11 +10400,7 @@
             "type": "integer"
           }
         },
-        "required": [
-          "tool_line_index",
-          "invoice_id",
-          "amount"
-        ],
+        "required": ["tool_line_index", "invoice_id", "amount"],
         "title": "TreasuryAllocationItemInput",
         "type": "object"
       },
@@ -11309,9 +10579,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "TreasuryChequebookList",
         "type": "object"
       },
@@ -11441,10 +10709,7 @@
             "type": "string"
           },
           "direction": {
-            "enum": [
-              "receipt",
-              "payment"
-            ],
+            "enum": ["receipt", "payment"],
             "title": "Direction",
             "type": "string"
           },
@@ -11471,21 +10736,12 @@
           },
           "unit": {
             "default": "IRR",
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Unit",
             "type": "string"
           }
         },
-        "required": [
-          "direction",
-          "date",
-          "period_id",
-          "party_id",
-          "tools"
-        ],
+        "required": ["direction", "date", "period_id", "party_id", "tools"],
         "title": "TreasuryDocumentInput",
         "type": "object"
       },
@@ -11499,9 +10755,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "items"
-        ],
+        "required": ["items"],
         "title": "TreasuryDocumentListResponse",
         "type": "object"
       },
@@ -11571,10 +10825,7 @@
             "type": "string"
           },
           "direction": {
-            "enum": [
-              "receipt",
-              "payment"
-            ],
+            "enum": ["receipt", "payment"],
             "title": "Direction",
             "type": "string"
           },
@@ -11613,10 +10864,7 @@
             "title": "Operation Id"
           },
           "original_unit": {
-            "enum": [
-              "IRR",
-              "TOMAN"
-            ],
+            "enum": ["IRR", "TOMAN"],
             "title": "Original Unit",
             "type": "string"
           },
@@ -11625,11 +10873,7 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "draft",
-              "posted",
-              "reversed"
-            ],
+            "enum": ["draft", "posted", "reversed"],
             "title": "State",
             "type": "string"
           },
@@ -11690,11 +10934,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "document",
-          "draft",
-          "operation_id"
-        ],
+        "required": ["document", "draft", "operation_id"],
         "title": "TreasuryPreparedDraftResponse",
         "type": "object"
       },
@@ -11860,13 +11100,7 @@
             "title": "Sayad Id"
           },
           "tool_kind": {
-            "enum": [
-              "cash",
-              "bank_transfer",
-              "cheque",
-              "card",
-              "other"
-            ],
+            "enum": ["cash", "bank_transfer", "cheque", "card", "other"],
             "title": "Tool Kind",
             "type": "string"
           },
@@ -11883,10 +11117,7 @@
             "title": "Treasury Account Id"
           }
         },
-        "required": [
-          "tool_kind",
-          "amount"
-        ],
+        "required": ["tool_kind", "amount"],
         "title": "TreasuryToolLineInput",
         "type": "object"
       },
@@ -11997,13 +11228,7 @@
             "type": "string"
           },
           "tool_kind": {
-            "enum": [
-              "cash",
-              "bank_transfer",
-              "cheque",
-              "card",
-              "other"
-            ],
+            "enum": ["cash", "bank_transfer", "cheque", "card", "other"],
             "title": "Tool Kind",
             "type": "string"
           },
@@ -12112,12 +11337,7 @@
           "status": {
             "anyOf": [
               {
-                "enum": [
-                  "draft",
-                  "active",
-                  "completed",
-                  "cancelled"
-                ],
+                "enum": ["draft", "active", "completed", "cancelled"],
                 "type": "string"
               },
               {
@@ -12397,11 +11617,7 @@
           "status": {
             "anyOf": [
               {
-                "enum": [
-                  "draft",
-                  "active",
-                  "terminated"
-                ],
+                "enum": ["draft", "active", "terminated"],
                 "type": "string"
               },
               {
@@ -12650,12 +11866,7 @@
             "anyOf": [
               {
                 "items": {
-                  "enum": [
-                    "supplier",
-                    "customer",
-                    "employee",
-                    "other"
-                  ],
+                  "enum": ["supplier", "customer", "employee", "other"],
                   "type": "string"
                 },
                 "type": "array"
@@ -12669,12 +11880,7 @@
           "type": {
             "anyOf": [
               {
-                "enum": [
-                  "supplier",
-                  "customer",
-                  "employee",
-                  "other"
-                ],
+                "enum": ["supplier", "customer", "employee", "other"],
                 "type": "string"
               },
               {
@@ -12882,10 +12088,7 @@
           "identity_type": {
             "anyOf": [
               {
-                "enum": [
-                  "national_id",
-                  "foreign_national_id"
-                ],
+                "enum": ["national_id", "foreign_national_id"],
                 "type": "string"
               },
               {
@@ -12989,10 +12192,7 @@
           "marital_status": {
             "anyOf": [
               {
-                "enum": [
-                  "single",
-                  "married"
-                ],
+                "enum": ["single", "married"],
                 "type": "string"
               },
               {
@@ -13083,10 +12283,7 @@
           "item_kind": {
             "anyOf": [
               {
-                "enum": [
-                  "goods",
-                  "service"
-                ],
+                "enum": ["goods", "service"],
                 "type": "string"
               },
               {
@@ -13516,11 +12713,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "name",
-          "email",
-          "password"
-        ],
+        "required": ["name", "email", "password"],
         "title": "UserInput",
         "type": "object"
       },
@@ -13556,11 +12749,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "loc",
-          "msg",
-          "type"
-        ],
+        "required": ["loc", "msg", "type"],
         "title": "ValidationError",
         "type": "object"
       },
@@ -13575,10 +12764,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "value",
-          "label"
-        ],
+        "required": ["value", "label"],
         "title": "VoucherChoice",
         "type": "object"
       },
@@ -13597,11 +12783,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "value",
-          "label",
-          "unit"
-        ],
+        "required": ["value", "label", "unit"],
         "title": "VoucherItemChoice",
         "type": "object"
       },
@@ -13628,9 +12810,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "name"
-        ],
+        "required": ["name"],
         "title": "WarehouseInput",
         "type": "object"
       },
@@ -13698,11 +12878,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "warehouse_id",
-          "date",
-          "items"
-        ],
+        "required": ["warehouse_id", "date", "items"],
         "title": "WarehouseIssueInput",
         "type": "object"
       },
@@ -13770,11 +12946,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "warehouse_id",
-          "date",
-          "items"
-        ],
+        "required": ["warehouse_id", "date", "items"],
         "title": "WarehouseReceiptInput",
         "type": "object"
       },
@@ -13809,10 +12981,7 @@
             "title": "Unit Cost Irr"
           }
         },
-        "required": [
-          "item_id",
-          "quantity"
-        ],
+        "required": ["item_id", "quantity"],
         "title": "WarehouseVoucherLine",
         "type": "object"
       },
@@ -13837,10 +13006,7 @@
             "title": "Next Cursor"
           }
         },
-        "required": [
-          "items",
-          "next_cursor"
-        ],
+        "required": ["items", "next_cursor"],
         "title": "WarehouseVoucherList",
         "type": "object"
       },
@@ -13865,11 +13031,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "can_create",
-          "items",
-          "warehouses"
-        ],
+        "required": ["can_create", "items", "warehouses"],
         "title": "WarehouseVoucherOptions",
         "type": "object"
       },
@@ -13912,12 +13074,7 @@
             "type": "string"
           },
           "state": {
-            "enum": [
-              "draft",
-              "discarded",
-              "posted",
-              "reversed"
-            ],
+            "enum": ["draft", "discarded", "posted", "reversed"],
             "title": "State",
             "type": "string"
           },
@@ -13955,10 +13112,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id",
-          "reason"
-        ],
+        "required": ["period_id", "reason"],
         "title": "ZeroOpeningInput",
         "type": "object"
       },
@@ -13966,11 +13120,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "enum": [
-              "project",
-              "branch",
-              "cost_center"
-            ],
+            "enum": ["project", "branch", "cost_center"],
             "title": "Kind",
             "type": "string"
           },
@@ -13994,10 +13144,7 @@
             "title": "Manifest Id"
           },
           "method": {
-            "enum": [
-              "direct",
-              "shared"
-            ],
+            "enum": ["direct", "shared"],
             "title": "Method",
             "type": "string"
           },
@@ -14030,13 +13177,7 @@
             "type": "array"
           }
         },
-        "required": [
-          "line_id",
-          "kind",
-          "method",
-          "shares",
-          "review_reason"
-        ],
+        "required": ["line_id", "kind", "method", "shares", "review_reason"],
         "title": "AllocationInput",
         "type": "object"
       },
@@ -14075,11 +13216,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "operation_id",
-          "journal_digest",
-          "amount"
-        ],
+        "required": ["operation_id", "journal_digest", "amount"],
         "title": "AllocationInput",
         "type": "object"
       },
@@ -14104,11 +13241,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "period_id",
-          "date",
-          "reason"
-        ],
+        "required": ["period_id", "date", "reason"],
         "title": "ReversalInput",
         "type": "object"
       },
@@ -14130,11 +13263,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "bank_id",
-          "invoice_id",
-          "amount"
-        ],
+        "required": ["bank_id", "invoice_id", "amount"],
         "title": "AllocationInput",
         "type": "object"
       },
@@ -14153,10 +13282,7 @@
             "type": "string"
           }
         },
-        "required": [
-          "expected_version",
-          "reason"
-        ],
+        "required": ["expected_version", "reason"],
         "title": "ReversalInput",
         "type": "object"
       }
@@ -15361,11 +14487,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "draft",
-                    "posted",
-                    "discarded"
-                  ],
+                  "enum": ["draft", "posted", "discarded"],
                   "type": "string"
                 },
                 {
@@ -15669,10 +14791,7 @@
             "required": false,
             "schema": {
               "default": "general",
-              "enum": [
-                "general",
-                "subsidiary"
-              ],
+              "enum": ["general", "subsidiary"],
               "title": "Level",
               "type": "string"
             }
@@ -15774,10 +14893,7 @@
             "required": false,
             "schema": {
               "default": "general",
-              "enum": [
-                "general",
-                "subsidiary"
-              ],
+              "enum": ["general", "subsidiary"],
               "title": "Level",
               "type": "string"
             }
@@ -15842,10 +14958,7 @@
             "required": false,
             "schema": {
               "default": "management",
-              "enum": [
-                "management",
-                "upload_draft"
-              ],
+              "enum": ["management", "upload_draft"],
               "title": "Export Mode",
               "type": "string"
             }
@@ -16923,10 +16036,7 @@
             "name": "direction",
             "required": true,
             "schema": {
-              "enum": [
-                "receipts",
-                "issues"
-              ],
+              "enum": ["receipts", "issues"],
               "title": "Direction",
               "type": "string"
             }
@@ -17432,10 +16542,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "sale",
-                    "purchase"
-                  ],
+                  "enum": ["sale", "purchase"],
                   "type": "string"
                 },
                 {
@@ -17452,10 +16559,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "amount",
-                    "history"
-                  ],
+                  "enum": ["amount", "history"],
                   "type": "string"
                 },
                 {
@@ -18649,9 +17753,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "file"
-                ],
+                "required": ["file"],
                 "type": "object"
               }
             }
@@ -19166,10 +18268,7 @@
             "required": false,
             "schema": {
               "default": "pdf",
-              "enum": [
-                "pdf",
-                "xlsx"
-              ],
+              "enum": ["pdf", "xlsx"],
               "title": "Format",
               "type": "string"
             }
@@ -19986,9 +19085,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "file"
-                ],
+                "required": ["file"],
                 "type": "object"
               }
             }
@@ -24544,10 +23641,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "finding",
-                    "invoice"
-                  ],
+                  "enum": ["finding", "invoice"],
                   "type": "string"
                 },
                 {
@@ -25463,11 +24557,7 @@
             "name": "kind",
             "required": true,
             "schema": {
-              "enum": [
-                "project",
-                "branch",
-                "cost_center"
-              ],
+              "enum": ["project", "branch", "cost_center"],
               "title": "Kind",
               "type": "string"
             }
@@ -25589,10 +24679,7 @@
             "required": false,
             "schema": {
               "default": "imported_manifest",
-              "enum": [
-                "imported_manifest",
-                "native_statement"
-              ],
+              "enum": ["imported_manifest", "native_statement"],
               "title": "Source",
               "type": "string"
             }
@@ -25694,10 +24781,7 @@
             "required": false,
             "schema": {
               "default": "pdf",
-              "enum": [
-                "pdf",
-                "xlsx"
-              ],
+              "enum": ["pdf", "xlsx"],
               "title": "Format",
               "type": "string"
             }
@@ -25932,9 +25016,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "file"
-                ],
+                "required": ["file"],
                 "type": "object"
               }
             }
@@ -27436,10 +26518,7 @@
             "name": "direction",
             "required": true,
             "schema": {
-              "enum": [
-                "sales",
-                "purchases"
-              ],
+              "enum": ["sales", "purchases"],
               "title": "Direction",
               "type": "string"
             }
@@ -27480,9 +26559,7 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "file"
-                ],
+                "required": ["file"],
                 "type": "object"
               }
             }
@@ -28703,10 +27780,7 @@
             "required": false,
             "schema": {
               "default": "pdf",
-              "enum": [
-                "pdf",
-                "xlsx"
-              ],
+              "enum": ["pdf", "xlsx"],
               "title": "Format",
               "type": "string"
             }
@@ -30788,10 +29862,7 @@
             "name": "side",
             "required": true,
             "schema": {
-              "enum": [
-                "bank",
-                "ledger"
-              ],
+              "enum": ["bank", "ledger"],
               "title": "Side",
               "type": "string"
             }
@@ -31093,10 +30164,7 @@
             "name": "side",
             "required": true,
             "schema": {
-              "enum": [
-                "bank",
-                "ledger"
-              ],
+              "enum": ["bank", "ledger"],
               "title": "Side",
               "type": "string"
             }
@@ -32420,10 +31488,7 @@
             "required": false,
             "schema": {
               "default": "pdf",
-              "enum": [
-                "pdf",
-                "xlsx"
-              ],
+              "enum": ["pdf", "xlsx"],
               "title": "Format",
               "type": "string"
             }
@@ -32832,10 +31897,7 @@
             "required": false,
             "schema": {
               "default": "fixed",
-              "enum": [
-                "fixed",
-                "live"
-              ],
+              "enum": ["fixed", "live"],
               "title": "Mode",
               "type": "string"
             }
@@ -32989,10 +32051,7 @@
             "required": false,
             "schema": {
               "default": "fixed",
-              "enum": [
-                "fixed",
-                "live"
-              ],
+              "enum": ["fixed", "live"],
               "title": "Mode",
               "type": "string"
             }
@@ -33346,13 +32405,7 @@
             "required": false,
             "schema": {
               "default": "full",
-              "enum": [
-                "full",
-                "summary",
-                "invoices",
-                "moadian",
-                "forecast"
-              ],
+              "enum": ["full", "summary", "invoices", "moadian", "forecast"],
               "title": "View",
               "type": "string"
             }
@@ -33937,12 +32990,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "bank",
-                    "cash",
-                    "petty_cash",
-                    "pos"
-                  ],
+                  "enum": ["bank", "cash", "petty_cash", "pos"],
                   "type": "string"
                 },
                 {
@@ -34055,12 +33103,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "bank",
-                    "cash",
-                    "petty_cash",
-                    "pos"
-                  ],
+                  "enum": ["bank", "cash", "petty_cash", "pos"],
                   "type": "string"
                 },
                 {
@@ -34412,10 +33455,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "receipt",
-                    "payment"
-                  ],
+                  "enum": ["receipt", "payment"],
                   "type": "string"
                 },
                 {

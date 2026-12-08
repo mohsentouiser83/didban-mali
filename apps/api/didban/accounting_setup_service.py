@@ -36,8 +36,8 @@ TEMPLATE = [
     {"code": "110101", "name": "بانک", "nature": "debit", "active": True, "level": "subsidiary", "parent_code": "1101"},
     {"code": "120101", "name": "مطالبات تجاری", "nature": "debit", "active": True, "level": "subsidiary", "parent_code": "1201"},
     {"code": "210101", "name": "بدهی تجاری", "nature": "credit", "active": True, "level": "subsidiary", "parent_code": "2101"},
-    {"code": "410101", "name": "درآمد خدمات", "nature": "credit", "active": True, "level": "subsidiary", "parent_code": "4101"},
-    {"code": "510101", "name": "هزینه خدمات", "nature": "debit", "active": True, "level": "subsidiary", "parent_code": "5101"},
+    {"code": "410101", "name": "درآمد خدمات", "nature": "credit", "active": True, "accepts_dimension": True, "level": "subsidiary", "parent_code": "4101"},
+    {"code": "510101", "name": "هزینه خدمات", "nature": "debit", "active": True, "accepts_dimension": True, "level": "subsidiary", "parent_code": "5101"},
 ]
 
 
@@ -98,7 +98,7 @@ def update_mode(
 
 def _digest(db: Session, company: str) -> str:
     rows = [
-        (a.id, a.version, a.code, a.name, a.nature, a.active)
+        (a.id, a.version, a.code, a.name, a.nature, a.active, a.accepts_dimension)
         for a in db.scalars(select(Account).where(Account.company_id == company).order_by(Account.id))
     ]
     structure = list(db.execute(select(AccountHierarchy.account_id, AccountHierarchy.level, AccountHierarchy.parent_id)
@@ -233,6 +233,9 @@ def parse_chart(name: str, content: bytes, column_mapping: dict[str, str] | None
     nature_header = mapping.get("nature") if mapping.get("nature") in sheet.headers else None
     level_header = mapping.get("level") if mapping.get("level") in sheet.headers else None
     active_header = mapping.get("active") if mapping.get("active") in sheet.headers else None
+    accepts_dimension_header = (
+        mapping.get("accepts_dimension") if mapping.get("accepts_dimension") in sheet.headers else None
+    )
     rows = []
     for _, row in sheet.rows:
         raw_active = (row.get(active_header, "true") if active_header else row.get("active", "true")).strip().lower()
@@ -242,7 +245,31 @@ def parse_chart(name: str, content: bytes, column_mapping: dict[str, str] | None
         require(
             active in ("true", "false", "1", "0"), "invalid_account_active", "active باید true یا false باشد."
         )
-        item: dict[str, Any] = {"code": row[code], "name": row[title], "active": active in ("true", "1")}
+        raw_accepts_dimension = (
+            row.get(accepts_dimension_header, "false")
+            if accepts_dimension_header
+            else row.get("accepts_dimension", "false")
+        ).strip().lower()
+        accepts_dimension = (
+            "true"
+            if raw_accepts_dimension in ("فعال", "بله", "دارد", "مرکزپذیر", "مرکز پذیر", "yes", "true", "1")
+            else (
+                "false"
+                if raw_accepts_dimension in ("", "غیرفعال", "خیر", "ندارد", "no", "false", "0")
+                else raw_accepts_dimension
+            )
+        )
+        require(
+            accepts_dimension in ("true", "false"),
+            "invalid_account_accepts_dimension",
+            "مرکزپذیری باید بله یا خیر باشد.",
+        )
+        item: dict[str, Any] = {
+            "code": row[code],
+            "name": row[title],
+            "active": active in ("true", "1"),
+            "accepts_dimension": accepts_dimension == "true",
+        }
         if nature_header and row.get(nature_header):
             item["nature"] = row[nature_header]
         if level_header and row.get(level_header):

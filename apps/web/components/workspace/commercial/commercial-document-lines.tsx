@@ -3,6 +3,7 @@ import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FieldError } from "@/components/ui/field";
 import { AmountInput, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { emptyLine } from "@/hooks/use-commercial-documents";
 import { amount, persian } from "@/lib/utils";
 
@@ -92,6 +93,7 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                             disabled={inventory.loading}
                             placeholder={inventory.loading ? "در حال دریافت کالاها…" : "انتخاب کالا"}
                             value={line.item_id}
+                            {...ENTITY_CREATE_PROPS.item}
                             onValueChange={(v) => {
                               const picked = goodsItems.find((i) => i.id === v);
                               setLines((prev) =>
@@ -101,14 +103,14 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                                         ...r,
                                         item_id: v,
                                         description: r.description.trim() ? r.description : picked?.name || "",
-                                        vat_rate_pct: picked?.is_vat_subject ? "10" : "",
+                                        vat_rate_pct: picked?.is_vat_subject ? "10" : "0",
                                       }
                                     : r,
                                 ),
                               );
                               setLineErrors((prev) => ({
                                 ...prev,
-                                [line.key]: { ...prev[line.key], item_id: undefined },
+                                [line.key]: { ...prev[line.key], item_id: undefined, vat_rate_pct: undefined },
                               }));
                             }}
                             options={itemOptions}
@@ -229,6 +231,7 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                 <Field id={`cd-line-${index}-vat`} label="ارزش افزوده (٪)">
                   <Input
                     id={`cd-line-${index}-vat`}
+                    aria-invalid={Boolean(lErr.vat_rate_pct) || undefined}
                     placeholder="VAT ٪"
                     inputMode="decimal"
                     dir="ltr"
@@ -236,17 +239,22 @@ export function CommercialDocumentLines({ view }: { view: ReturnType<typeof useC
                     onChange={(e) => {
                       const v = e.target.value;
                       setLines((prev) => prev.map((r) => (r.key === line.key ? { ...r, vat_rate_pct: v } : r)));
+                      setLineErrors((prev) => ({
+                        ...prev,
+                        [line.key]: { ...prev[line.key], vat_rate_pct: undefined },
+                      }));
                       clearClientError("on_account_amount");
                     }}
                   />
                 </Field>
               </div>
-              {(lErr.item_id || lErr.quantity || lErr.unit_price || lErr.line_discount) && (
+              {(lErr.item_id || lErr.quantity || lErr.unit_price || lErr.line_discount || lErr.vat_rate_pct) && (
                 <div className="space-y-1">
                   <FieldError>{lErr.item_id}</FieldError>
                   <FieldError>{lErr.quantity}</FieldError>
                   <FieldError>{lErr.unit_price}</FieldError>
                   <FieldError>{lErr.line_discount}</FieldError>
+                  <FieldError>{lErr.vat_rate_pct}</FieldError>
                 </div>
               )}
             </>

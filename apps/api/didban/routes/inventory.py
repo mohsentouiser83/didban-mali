@@ -46,11 +46,13 @@ def units(company_id: str, request: Request):
         return service.list_units(db, company_id, member)
 
 
-@router.post(P + "/units", status_code=201, response_model=InventoryUnitInput)
+@router.post(P + "/units", status_code=201, response_model=InventoryUnitInput, response_model_exclude_none=True)
 def add_unit(company_id: str, data: InventoryUnitInput, request: Request):
     return mutate(
         request, company_id, data.model_dump(), "write",
-        lambda db, user: service.add_unit(db, company_id, user, data.name),
+        lambda db, user: service.add_unit(
+            db, company_id, user, data.name, parent_id=data.parent_id, parent_name=data.parent_name
+        ),
     )
 
 

@@ -5,16 +5,14 @@ import { Field } from "@/components/ui/field";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
-import { moduleAllows } from "@/lib/module-access";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { amount, persian } from "@/lib/utils";
 import { CommercialDocumentLines } from "./commercial-document-lines";
 
 export function CommercialDocumentDetails({ view }: { view: ReturnType<typeof useCommercialDocuments> }) {
   const {
-    workspace,
     counterparties,
     inventory,
-    setPartyQuickCreateOpen,
     issueDate,
     setIssueDate,
     partyId,
@@ -71,6 +69,7 @@ export function CommercialDocumentDetails({ view }: { view: ReturnType<typeof us
                 clearClientError("warehouse_id");
               }}
               options={whOptions}
+              {...ENTITY_CREATE_PROPS.warehouse}
             />
           </Field>
         )}

@@ -77,11 +77,11 @@ def _role_pins(
             409,
         )
         allowed = (
-            ({"profit_loss", "equity"} if kind == "closing" else {"equity"})
+            ({"profit_loss", "equity", "opening_closing"} if kind == "closing" else {"equity", "opening_closing"})
             if account_id == result_id
-            else NOMINAL_ROLES
+            else (NOMINAL_ROLES | {"profit_loss"})
             if kind == "closing"
-            else PERMANENT_ROLES
+            else (PERMANENT_ROLES - {"opening_closing"})
         )
         message = (
             (

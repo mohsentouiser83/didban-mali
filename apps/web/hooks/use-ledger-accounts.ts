@@ -8,6 +8,7 @@ import {
   accountPostableStatus,
   buildAccountTreeRows,
   childAccountLevel,
+  inheritedAccountDefaults,
   parentAccountLevel,
   suggestAccountCode,
   treasuryRoleLabel,
@@ -26,6 +27,7 @@ type AccountForm = {
   name: string;
   nature: AccountNature;
   active: boolean;
+  accepts_dimension: boolean;
   level: AccountLevel | "";
   parent_id: string;
   role: string;
@@ -36,6 +38,7 @@ const blank = (): AccountForm => ({
   name: "",
   nature: "debit",
   active: true,
+  accepts_dimension: false,
   level: "group",
   parent_id: "",
   role: "",
@@ -58,7 +61,9 @@ export function useLedgerAccounts() {
   const [editing, setEditing] = useState<LedgerAccount | null | undefined>();
   const [value, setValue] = useState<AccountForm>(blank);
   const [codeTouched, setCodeTouched] = useState(false);
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [natureTouched, setNatureTouched] = useState(false);
+  const [roleTouched, setRoleTouched] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const parentLevel = parentAccountLevel(value.level);
   const needsParent = Boolean(parentLevel && (value.level !== "detail" || value.parent_id));
@@ -79,8 +84,11 @@ export function useLedgerAccounts() {
   function open(account: LedgerAccount | null) {
     setEditing(account);
     setCodeTouched(!!account);
+    setNatureTouched(!!account);
+    setRoleTouched(!!account);
     setValue(account ? {
       code: account.code, name: account.name, nature: account.nature ?? "debit", active: account.active,
+      accepts_dimension: account.accepts_dimension ?? false,
       level: account.level || "", parent_id: account.parent_id || "", role: account.role || "",
       linked_account_ids: account.linked_account_ids ?? [],
     } : {
@@ -94,14 +102,19 @@ export function useLedgerAccounts() {
     const nextLevel = childAccountLevel(parent.level);
     if (!nextLevel) return;
     const floating = nextLevel === "detail";
+    const defaults = inheritedAccountDefaults(catalogue.items, parent.id);
     setEditing(null);
     setCodeTouched(false);
+    setNatureTouched(false);
+    setRoleTouched(false);
     setValue({
       ...blank(),
       level: nextLevel,
       parent_id: floating ? "" : parent.id,
       linked_account_ids: floating ? [parent.id] : [],
-      nature: parent.nature ?? "debit",
+      nature: defaults.nature,
+      role: defaults.role,
+      accepts_dimension: parent.accepts_dimension ?? false,
       code: suggestAccountCode(catalogue.items, nextLevel, floating ? null : parent.id),
     });
     setErrors({});
@@ -111,16 +124,43 @@ export function useLedgerAccounts() {
     if (patch.code !== undefined) {
       setCodeTouched(true);
     }
+    if (patch.nature !== undefined) {
+      setNatureTouched(true);
+    }
+    if (patch.role !== undefined) {
+      setRoleTouched(true);
+    }
     setValue((previous) => {
       const levelChanged = patch.level !== undefined && patch.level !== previous.level;
       const parentChanged = patch.parent_id !== undefined && patch.parent_id !== previous.parent_id;
       const nextLevel = patch.level ?? previous.level;
       const nextParentId = levelChanged ? "" : (patch.parent_id ?? previous.parent_id);
       let nextCode = patch.code ?? previous.code;
+      let nextNature = patch.nature ?? previous.nature;
+      let nextRole = patch.role ?? previous.role;
       if (!editing && patch.code === undefined && (levelChanged || parentChanged)) {
         const suggested = suggestAccountCode(catalogue.items, nextLevel, nextParentId);
         if (!codeTouched || levelChanged || parentChanged) {
           nextCode = suggested;
+        }
+      }
+      if (!editing) {
+        const addedFirstFloatingTarget =
+          nextLevel === "detail" &&
+          !nextParentId &&
+          previous.linked_account_ids.length === 0 &&
+          (patch.linked_account_ids?.length ?? 0) > 0;
+        if (parentChanged || levelChanged || addedFirstFloatingTarget) {
+          const sourceId = nextParentId || (addedFirstFloatingTarget ? patch.linked_account_ids?.[0] : "");
+          const defaults = sourceId
+            ? inheritedAccountDefaults(catalogue.items, sourceId)
+            : { nature: "debit" as AccountNature, role: "" };
+          if (!natureTouched && patch.nature === undefined) {
+            nextNature = defaults.nature;
+          }
+          if (!roleTouched && patch.role === undefined) {
+            nextRole = defaults.role;
+          }
         }
       }
       return {
@@ -128,6 +168,8 @@ export function useLedgerAccounts() {
         ...patch,
         ...(levelChanged ? { parent_id: "" } : {}),
         ...(nextLevel !== "detail" ? { linked_account_ids: [] } : {}),
+        nature: nextNature,
+        role: nextRole,
         code: nextCode,
       };
     });
@@ -165,7 +207,7 @@ export function useLedgerAccounts() {
     if (value.level !== "detail") delete body.linked_account_ids;
     if (value.role) {
       body.role = value.role;
-    } else if (editing?.role) {
+    } else if (editing?.role || roleTouched) {
       body.role = null;
     } else {
       delete body.role;
@@ -184,7 +226,7 @@ export function useLedgerAccounts() {
     name: (account) => account.name,
     nature: (account) => accountNatureLabel(account.nature),
     role: (account) => account.role ? treasuryRoleLabel(account.role) || accountRoleLabel(account.role) : "—",
-    status: (account) => `${account.active ? "فعال" : "غیرفعال"} · ${accountPostableStatus(account).label}`,
+    status: (account) => `${account.active ? "فعال" : "غیرفعال"}${account.level !== "group" ? ` · ${accountPostableStatus(account).label}` : ""}${account.accepts_dimension ? " · مرکزپذیر" : ""}`,
   });
   const localFiltersActive = filters.active;
   const serverFiltersActive = !localFiltersActive && (levelFilter !== "all" || parentFilter !== "all");
@@ -195,6 +237,10 @@ export function useLedgerAccounts() {
   const rows = localFiltersActive
     ? localRows.slice(page * pageSize, (page + 1) * pageSize)
     : serverFiltersActive ? listItems(resource.data) : catalogue.items;
+  const expandableIds = catalogue.items
+    .filter((item) => catalogue.items.some((child) => child.parent_id === item.id))
+    .map((item) => item.id);
+  const collapsedIds = new Set(expandableIds.filter((id) => !expandedIds.has(id)));
   const treeRows = filtersActive
     ? rows.map((account) => ({
         account,
@@ -205,19 +251,16 @@ export function useLedgerAccounts() {
         childLevel: childAccountLevel(account.level),
       }))
     : buildAccountTreeRows(catalogue.items, collapsedIds);
-  const expandableIds = catalogue.items
-    .filter((item) => catalogue.items.some((child) => child.parent_id === item.id))
-    .map((item) => item.id);
   const toggleExpand = (accountId: string) => {
-    setCollapsedIds((prev) => {
+    setExpandedIds((prev) => {
       const next = new Set(prev);
       if (next.has(accountId)) next.delete(accountId);
       else next.add(accountId);
       return next;
     });
   };
-  const expandAll = () => setCollapsedIds(new Set());
-  const collapseAll = () => setCollapsedIds(new Set(expandableIds));
+  const expandAll = () => setExpandedIds(new Set(expandableIds));
+  const collapseAll = () => setExpandedIds(new Set());
   const suggestedCode = !editing && value.level
     ? suggestAccountCode(catalogue.items, value.level, value.parent_id)
     : "";
@@ -230,7 +273,7 @@ export function useLedgerAccounts() {
     },
     toggleExpand, expandAll, collapseAll,
     hasExpandableNodes: !filtersActive && expandableIds.length > 0,
-    allCollapsed: expandableIds.length > 0 && expandableIds.every((id) => collapsedIds.has(id)),
+    allCollapsed: expandableIds.length > 0 && expandableIds.every((id) => !expandedIds.has(id)),
     close: () => setEditing(undefined),
     columnFilter: (key: Parameters<typeof filters.bind>[0]) => filters.bind(key, () => setLocalPage(0)),
     levelFilter, parentFilter,

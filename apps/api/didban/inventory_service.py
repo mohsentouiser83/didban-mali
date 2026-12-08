@@ -73,25 +73,113 @@ def _require_catalog_permission(db: Session, company: str, user: m.User) -> None
 
 
 def list_units(db: Session, company: str, member: m.Membership) -> dict:
-    names = db.scalars(
-        select(InventoryUnit.name).where(InventoryUnit.company_id == company)
-        .union(select(InventoryItem.base_unit).where(InventoryItem.company_id == company))
-    )
+    rows = db.scalars(
+        select(InventoryUnit).where(InventoryUnit.company_id == company)
+    ).all()
+    legacy_names = db.scalars(
+        select(InventoryItem.base_unit).where(InventoryItem.company_id == company)
+    ).all()
+
+    by_id: dict[str, InventoryUnit] = {row.id: row for row in rows}
+    by_name: dict[str, InventoryUnit] = {row.name: row for row in rows}
+    children_by_parent: dict[str, list[dict]] = {}
+    roots: list[dict] = []
+
+    for row in sorted(rows, key=lambda item: item.name):
+        if row.parent_id and row.parent_id in by_id:
+            children_by_parent.setdefault(row.parent_id, []).append(
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "parent_id": row.parent_id,
+                    "children": [],
+                }
+            )
+
+    seen_root_names: set[str] = set()
+    for row in sorted(rows, key=lambda item: item.name):
+        if not row.parent_id or row.parent_id not in by_id:
+            seen_root_names.add(row.name)
+            roots.append(
+                {
+                    "id": row.id,
+                    "name": row.name,
+                    "parent_id": None,
+                    "children": children_by_parent.get(row.id, []),
+                }
+            )
+
+    all_names = {"عدد", *(row.name for row in rows if row.name.strip()), *(name for name in legacy_names if name.strip())}
+    for name in sorted(all_names):
+        if name not in seen_root_names and name not in by_name:
+            roots.append(
+                {
+                    "id": None,
+                    "name": name,
+                    "parent_id": None,
+                    "children": [],
+                }
+            )
+    roots.sort(key=lambda node: node["name"])
+
     override = module_override(member, ("inventory", "create"))
     return {
-        "items": sorted({"عدد", *(name for name in names if name.strip())}),
+        "items": sorted(all_names),
+        "tree": roots,
         "can_create": override if override is not None else member.role in ("owner", "finance_manager", "advisor"),
     }
 
 
-def add_unit(db: Session, company: str, user: m.User, name: str) -> dict:
+def add_unit(
+    db: Session,
+    company: str,
+    user: m.User,
+    name: str,
+    parent_id: str | None = None,
+    parent_name: str | None = None,
+) -> dict:
     duplicate = DomainError("inventory_unit_exists", "این واحد قبلاً تعریف شده است.", 409)
     existing = db.scalar(
         select(InventoryItem.id).where(InventoryItem.company_id == company, InventoryItem.base_unit == name).limit(1)
     )
     if name == "عدد" or existing is not None:
         raise duplicate
-    unit = InventoryUnit(company_id=company, name=name)
+
+    resolved_parent_id: str | None = None
+    if parent_id:
+        parent = db.scalar(
+            select(InventoryUnit).where(
+                InventoryUnit.company_id == company,
+                InventoryUnit.id == parent_id,
+            )
+        )
+        require(parent is not None, "invalid_parent_unit", "واحد اصلی انتخاب‌شده معتبر نیست.")
+        require(parent.parent_id is None, "invalid_parent_unit", "واحد فرعی فقط می‌تواند زیرمجموعه یک واحد اصلی باشد.")
+        resolved_parent_id = parent.id
+    elif parent_name:
+        clean_parent = parent_name.strip()
+        require(bool(clean_parent), "invalid_parent_unit", "واحد اصلی انتخاب‌شده معتبر نیست.")
+        parent = db.scalar(
+            select(InventoryUnit).where(
+                InventoryUnit.company_id == company,
+                InventoryUnit.name == clean_parent,
+            )
+        )
+        if parent is None:
+            is_known = clean_parent == "عدد" or db.scalar(
+                select(InventoryItem.id).where(
+                    InventoryItem.company_id == company,
+                    InventoryItem.base_unit == clean_parent,
+                ).limit(1)
+            ) is not None
+            require(is_known, "invalid_parent_unit", "واحد اصلی انتخاب‌شده معتبر نیست.")
+            parent = InventoryUnit(company_id=company, name=clean_parent, parent_id=None)
+            db.add(parent)
+            db.flush()
+        require(parent.parent_id is None, "invalid_parent_unit", "واحد فرعی فقط می‌تواند زیرمجموعه یک واحد اصلی باشد.")
+        resolved_parent_id = parent.id
+
+    unit = InventoryUnit(company_id=company, name=name, parent_id=resolved_parent_id)
     try:
         with db.begin_nested():
             db.add(unit)
@@ -99,7 +187,10 @@ def add_unit(db: Session, company: str, user: m.User, name: str) -> dict:
     except IntegrityError as error:
         raise duplicate from error
     audit(db, company, user.id, "inventory.unit_created", unit.id)
-    return {"name": unit.name}
+    result: dict = {"name": unit.name}
+    if unit.parent_id is not None:
+        result["parent_id"] = unit.parent_id
+    return result
 
 
 def _require_account(db: Session, company: str, account_id: str | None, expected_role: str) -> None:

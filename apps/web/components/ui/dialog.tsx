@@ -56,7 +56,7 @@ export function Dialog({
           className={cn(
             "fixed z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col overflow-hidden border border-border bg-surface p-5 shadow-overlay outline-none sm:p-7 motion-reduce:animate-none!",
             sheet
-              ? "inset-y-4 end-4 h-[calc(100dvh-2rem)] max-w-lg rounded-dialog data-[state=open]:animate-drawer-in data-[state=closed]:animate-drawer-out data-[state=closed]:pointer-events-none [&_button[type=submit]]:w-full"
+              ? "inset-y-4 end-4 h-[calc(100dvh-2rem)] max-w-lg md:min-w-1/2 rounded-dialog data-[state=open]:animate-drawer-in data-[state=closed]:animate-drawer-out data-[state=closed]:pointer-events-none [&_button[type=submit]]:w-full"
               : "start-1/2 top-1/2 max-w-xl translate-x-1/2 -translate-y-1/2 rounded-dialog data-[state=open]:animate-dialog-in",
             className,
           )}

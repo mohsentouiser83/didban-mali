@@ -17,7 +17,6 @@ import {
 import { ACCOUNT_NATURE_OPTIONS, type AccountNature } from "@/lib/accounting";
 import { useWorkspace } from "@/hooks/workspace";
 import type { useLedgerAccounts } from "@/hooks/use-ledger-accounts";
-import { AccountDetailTargets } from "./account-detail-targets";
 
 type Controller = ReturnType<typeof useLedgerAccounts>;
 export function AccountEditor({ view, editable }: { view: Controller; editable: boolean }) {
@@ -48,16 +47,7 @@ export function AccountEditor({ view, editable }: { view: Controller; editable: 
             onValueChange={(parent_id) => view.change({ parent_id })} />
         </Field>
       )}
-      {view.value.level === "detail" && (
-        <AccountDetailTargets
-          options={view.detailTargetOptions}
-          targets={view.detailTargets}
-          disabled={disabled || view.catalogue.loading || !!view.catalogue.error}
-          onAdd={view.addDetailTarget}
-          onRemove={view.removeDetailTarget}
-        />
-      )}
-      {view.catalogue.error && (view.needsParent || view.value.level === "detail") && (
+      {view.catalogue.error && view.needsParent && (
         <ErrorState message={view.catalogue.error.message} />
       )}
       <Field
@@ -124,6 +114,8 @@ export function AccountEditor({ view, editable }: { view: Controller; editable: 
       </Field>
       <Checkbox id="ledger-active" label="حساب فعال" checked={view.value.active} disabled={disabled}
         onCheckedChange={(active) => view.change({ active })} />
+      <Checkbox id="ledger-accepts-dimension" label="مرکزپذیری (اتصال به پروژه، شعبه یا مرکز هزینه)" checked={view.value.accepts_dimension} disabled={disabled}
+        onCheckedChange={(accepts_dimension) => view.change({ accepts_dimension })} />
       <FormMessage error>{view.command.error?.message}</FormMessage>
       {editable && <Button type="submit" busy={view.command.busy}>ذخیره حساب</Button>}
     </Form>

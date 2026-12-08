@@ -3,9 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import { Input, Textarea } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { SearchSelect } from "@/components/ui/search-select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import {
   LoadingState,
@@ -94,7 +95,7 @@ export function ChequeEvents({ c }: { c: ChequeController }) {
               <Field
                 id="cheque-deposit-bank"
                 name="treasury_account_id"
-                label="بانک مقصد (خواباندن به حساب)"
+                label="بانک مقصد (واگذاری جهت وصول)"
               >
                 <Select
                   id="cheque-deposit-bank"
@@ -103,6 +104,7 @@ export function ChequeEvents({ c }: { c: ChequeController }) {
                   value={c.depositTreasuryAccountId}
                   onValueChange={c.setDepositTreasuryAccountId}
                   options={[{ value: "", label: "انتخاب نشده" }, ...c.treasuryBankOptions]}
+                  {...ENTITY_CREATE_PROPS.treasuryAccount}
                 />
               </Field>
             )}
@@ -110,7 +112,7 @@ export function ChequeEvents({ c }: { c: ChequeController }) {
               <Field
                 id="cheque-endorsee"
                 name="endorsed_to"
-                label="طرف واگذاری"
+                label="طرف واگذاری (خرج چک)"
                 required
               >
                 <Select
@@ -118,6 +120,7 @@ export function ChequeEvents({ c }: { c: ChequeController }) {
                   searchable
                   placeholder="انتخاب طرف حساب واگذاری"
                   value={c.endorsedTo}
+                  {...ENTITY_CREATE_PROPS.counterparty}
                   onValueChange={c.setEndorsedTo}
                   options={c.counterpartyOptions}
                 />

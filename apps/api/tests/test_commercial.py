@@ -723,3 +723,102 @@ def test_proforma_optional_description_deletion_rules_and_pdf(commercial_env, db
         delete_proforma(db_session, c_id, user, pending_pf["id"], pending_pf["version"])
     assert exc.value.code == "proforma_not_deletable"
     assert exc.value.status == 409
+
+
+def test_item_vat_subject_defaults_and_override_on_sales_invoice(commercial_env, db_session):
+    from didban.commercial_doc_service import create_commercial_document_draft
+    from didban.native_reporting_models import NativeAccountRole
+
+    c_id = commercial_env["company"].id
+    user = commercial_env["user"]
+    period_id = commercial_env["period"].id
+    wh_id = commercial_env["warehouse"]["id"]
+    accs = commercial_env["accounts"]
+
+    vat_sale_acc = Account(company_id=c_id, code="2150", name="مالیات بر ارزش افزوده فروش")
+    db_session.add(vat_sale_acc)
+    db_session.flush()
+    db_session.add(NativeAccountRole(company_id=c_id, role="vat_sale_payable", account_id=vat_sale_acc.id, actor_id=user.id))
+    db_session.flush()
+
+    vat_item = add_item(
+        db_session,
+        c_id,
+        user,
+        {"name": "کالای مشمول ارزش افزوده", "item_kind": "goods", "base_unit": "عدد", "is_vat_subject": True},
+    )
+    non_vat_item = add_item(
+        db_session,
+        c_id,
+        user,
+        {"name": "کالای معاف از ارزش افزوده", "item_kind": "goods", "base_unit": "عدد", "is_vat_subject": False},
+    )
+    cp = add_counterparty(db_session, c_id, user, {"code": "CUST-VAT", "name": "مشتری ارزش افزوده"})
+    today = date.today()
+    for it in (vat_item, non_vat_item):
+        op = create_opening_stock_draft(
+            db_session,
+            c_id,
+            user,
+            {
+                "period_id": period_id,
+                "date": today,
+                "item_id": it["id"],
+                "warehouse_id": wh_id,
+                "quantity": 10,
+                "unit_price": "5000",
+                "equity_account_id": accs["equity"].id,
+            },
+        )
+        post_batch(db_session, c_id, user, [preview(db_session, c_id, user, op["draft"]["id"])])
+
+    # Omit vat_rate_pct: vat_item defaults to 10%, non_vat_item defaults to 0%
+    sale_default = create_commercial_document_draft(
+        db_session,
+        c_id,
+        user,
+        {
+            "direction": "sale",
+            "period_id": period_id,
+            "issue_date": today,
+            "party_id": cp["id"],
+            "warehouse_id": wh_id,
+            "currency": "IRR",
+            "counterparty_account_id": accs["receivable"].id,
+            "revenue_account_id": accs["sales"].id,
+            "cost_account_id": accs["cogs"].id,
+            "lines": [
+                {"line_kind": "goods", "item_id": vat_item["id"], "description": "ردیف مشمول", "quantity": 1, "unit_price": "10000"},
+                {"line_kind": "goods", "item_id": non_vat_item["id"], "description": "ردیف معاف", "quantity": 1, "unit_price": "10000"},
+            ],
+        },
+    )
+    assert sale_default["document"]["lines"][0]["vat_rate_pct"] == "10"
+    assert sale_default["document"]["lines"][1]["vat_rate_pct"] == "0"
+    assert sale_default["document"]["vat_total_irr"] == "1000"
+    assert any(line["account_id"] == vat_sale_acc.id and line["credit"] == "1000" for line in sale_default["draft"]["lines"])
+
+    # Explicit override: 5% on vat_item and 12% on non_vat_item
+    sale_override = create_commercial_document_draft(
+        db_session,
+        c_id,
+        user,
+        {
+            "direction": "sale",
+            "period_id": period_id,
+            "issue_date": today,
+            "party_id": cp["id"],
+            "warehouse_id": wh_id,
+            "currency": "IRR",
+            "counterparty_account_id": accs["receivable"].id,
+            "revenue_account_id": accs["sales"].id,
+            "cost_account_id": accs["cogs"].id,
+            "lines": [
+                {"line_kind": "goods", "item_id": vat_item["id"], "description": "ردیف اصلاح‌شده ۱", "quantity": 1, "unit_price": "10000", "vat_rate_pct": "5"},
+                {"line_kind": "goods", "item_id": non_vat_item["id"], "description": "ردیف اصلاح‌شده ۲", "quantity": 1, "unit_price": "10000", "vat_rate_pct": "12"},
+            ],
+        },
+    )
+    assert sale_override["document"]["lines"][0]["vat_rate_pct"] == "5"
+    assert sale_override["document"]["lines"][1]["vat_rate_pct"] == "12"
+    assert sale_override["document"]["vat_total_irr"] == "1700"

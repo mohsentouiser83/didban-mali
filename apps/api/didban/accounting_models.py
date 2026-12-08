@@ -24,6 +24,7 @@ class Account(Entity, Tenant, Versioned, Base):
     name: Mapped[str] = mapped_column(String(150))
     nature: Mapped[str] = mapped_column(String(20), default="debit")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    accepts_dimension: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 ACCOUNT_HIERARCHY_PARENT_CHECK = (

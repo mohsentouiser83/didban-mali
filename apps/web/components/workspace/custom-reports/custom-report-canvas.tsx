@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useCustomReportBuilder } from "@/hooks/use-custom-report-builder";
@@ -32,12 +33,12 @@ export function CustomReportCanvas() {
             دستیار هوشمند طراحی گزارش (AI Report Composer)
           </h3>
         </div>
-        <form
+        <Form
           onSubmit={(e) => {
             e.preventDefault();
             void c.aiCompose();
           }}
-          className="flex flex-wrap gap-2"
+          className="flex flex-wrap gap-2 space-y-0"
         >
           <div className="flex-1 min-w-[240px]">
             <Input
@@ -52,7 +53,7 @@ export function CustomReportCanvas() {
             <SparkleIcon size={16} />
             تولید هوشمند بلاک
           </Button>
-        </form>
+        </Form>
         {c.aiMessage && (
           <p className="mt-2 text-xs text-primary font-medium">{c.aiMessage}</p>
         )}

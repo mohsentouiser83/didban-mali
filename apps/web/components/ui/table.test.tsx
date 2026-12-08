@@ -416,3 +416,40 @@ it("resolves AI column mappings in TableImportDialog and forwards columnMapping 
     ),
   ).toBe(1);
 });
+
+it("preserves React row order when child rows are dynamically inserted in unsorted tree tables", () => {
+  const { rerender, container } = render(
+    <Table title="درختی">
+      <TableHeader>
+        <TableRow>
+          <TableHead>کد</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow key="g1"><TableCell>1</TableCell></TableRow>
+        <TableRow key="g2"><TableCell>2</TableCell></TableRow>
+        <TableRow key="g3"><TableCell>3</TableCell></TableRow>
+      </TableBody>
+    </Table>,
+  );
+
+  rerender(
+    <Table title="درختی">
+      <TableHeader>
+        <TableRow>
+          <TableHead>کد</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow key="g1"><TableCell>1</TableCell></TableRow>
+        <TableRow key="g1-1"><TableCell>101</TableCell></TableRow>
+        <TableRow key="g1-2"><TableCell>102</TableCell></TableRow>
+        <TableRow key="g2"><TableCell>2</TableCell></TableRow>
+        <TableRow key="g3"><TableCell>3</TableCell></TableRow>
+      </TableBody>
+    </Table>,
+  );
+
+  const cells = Array.from(container.querySelectorAll("tbody td")).map((td) => td.textContent);
+  expect(cells).toEqual(["1", "101", "102", "2", "3"]);
+});

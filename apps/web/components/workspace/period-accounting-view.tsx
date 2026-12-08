@@ -6,6 +6,7 @@ import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input, Textarea } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   LoadingState,
@@ -19,6 +20,7 @@ import { accountClosingGroup } from "@/lib/account-catalogue";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, Panel, NoCompany } from "./page-parts";
+import { JournalRangeLockPanel } from "./journal-range-lock-panel";
 import { PeriodLockPanel } from "./period-lock-panel";
 export function PeriodAccountingView({
   initialPeriodId,
@@ -139,6 +141,24 @@ function Workspace() {
             </StatusMessage>
           )}
         </Panel>
+        <Panel
+          title={
+            activePeriod
+              ? `دائم کردن اسناد (قفل بازهٔ تاریخی و شماره سند): ${activePeriod.name}`
+              : "دائم کردن اسناد (قفل بازهٔ تاریخی و شماره سند)"
+          }
+        >
+          {c.target ? (
+            <JournalRangeLockPanel
+              periodId={c.target}
+              periodClosed={Boolean(lockData?.closed)}
+            />
+          ) : (
+            <StatusMessage tone="warning">
+              ابتدا یک دوره مالی انتخاب کنید.
+            </StatusMessage>
+          )}
+        </Panel>
         <Panel title="پیش‌نویس اسناد بستن و افتتاحیه">
         {c.accounts.loading || c.roles.resource.loading ? (
           <LoadingState />
@@ -191,6 +211,7 @@ function Workspace() {
                     value={c.resultAccount}
                     onValueChange={c.setResultAccount}
                     options={c.accountOptions}
+                    {...ENTITY_CREATE_PROPS.account}
                   />
                 </Field>
               ) : (

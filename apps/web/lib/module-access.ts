@@ -44,7 +44,9 @@ export function moduleAllows(
 
 const routeModules: [string, AccessModule][] = [
   ["/settings/accounts", "accounting"],
+  ["/settings/journal-templates", "accounting"],
   ["/settings/treasury", "treasury"],
+  ["/settings/chequebooks", "treasury"],
   ["/settings/periods", "periods"],
   ["/settings/documents", "documents"],
   ["/settings/company", "settings"],

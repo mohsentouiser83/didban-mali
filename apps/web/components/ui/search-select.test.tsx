@@ -27,3 +27,22 @@ it("lets keyboard users choose a specific remote financial record", () => {
     "false",
   );
 });
+
+it("renders a sticky create link opening in a new tab when createHref is provided", () => {
+  render(
+    <SearchSelect
+      value=""
+      onValueChange={vi.fn()}
+      query=""
+      onQueryChange={vi.fn()}
+      options={[{ value: "p-1", label: "طرف‌حساب نخست" }]}
+      createHref="/commercial/counterparties/new"
+      createLabel="طرف‌حساب جدید"
+    />,
+  );
+  fireEvent.click(screen.getByRole("combobox"));
+  const createLink = screen.getByRole("link", { name: "طرف‌حساب جدید" });
+  expect(createLink).toHaveAttribute("href", "/commercial/counterparties/new");
+  expect(createLink).toHaveAttribute("target", "_blank");
+  expect(createLink).toHaveAttribute("rel", "noopener noreferrer");
+});

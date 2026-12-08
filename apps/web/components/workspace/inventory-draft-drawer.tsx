@@ -10,6 +10,7 @@ import {
   WalletIcon,
 } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
@@ -84,6 +85,7 @@ export function InventoryDraftDrawer({
               options={view.availableItems.map(({ id, code, name }) => ({
                 value: id, label: `${code} · ${name}`,
               }))}
+              {...ENTITY_CREATE_PROPS.item}
             />
           </Field>
           <Field id="inventory-warehouse_id" name="warehouse_id" label="انبار" icon={StorefrontIcon} required>
@@ -95,6 +97,7 @@ export function InventoryDraftDrawer({
               options={view.availableWarehouses.map(({ id, code, name }) => ({
                 value: id, label: `${code} · ${name}`,
               }))}
+              {...ENTITY_CREATE_PROPS.warehouse}
             />
           </Field>
           <Field id="inventory-date" label="تاریخ سند" icon={CalendarBlankIcon} required>
@@ -113,6 +116,7 @@ export function InventoryDraftDrawer({
               value={value.party_id}
               options={cpOptions}
               onValueChange={(party_id) => change({ party_id })}
+              {...ENTITY_CREATE_PROPS.counterparty}
             />
           </Field>
           <Field id="inventory-quantity" label="تعداد" icon={HashIcon}>
@@ -146,6 +150,7 @@ export function InventoryDraftDrawer({
               value={value.counterparty_account_id}
               onValueChange={(counterparty_account_id) => change({ counterparty_account_id })}
               options={accounts.filter((account) => account.value !== item?.inventory_account_id)}
+              {...ENTITY_CREATE_PROPS.account}
             />
           </Field>
           {view.sale && (
@@ -157,6 +162,7 @@ export function InventoryDraftDrawer({
                   value={value.revenue_account_id}
                   onValueChange={(revenue_account_id) => change({ revenue_account_id })}
                   options={accounts}
+                  {...ENTITY_CREATE_PROPS.account}
                 />
               </Field>
               <Field id="inventory-cost_account_id" name="cost_account_id" label="حساب بهای تمام‌شده" icon={WalletIcon} required>
@@ -166,6 +172,7 @@ export function InventoryDraftDrawer({
                   value={value.cost_account_id}
                   onValueChange={(cost_account_id) => change({ cost_account_id })}
                   options={accounts}
+                  {...ENTITY_CREATE_PROPS.account}
                 />
               </Field>
             </>

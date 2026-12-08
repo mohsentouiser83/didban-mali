@@ -20,6 +20,7 @@ export interface ChartRow {
   name: string;
   nature?: AccountNature;
   active: boolean;
+  accepts_dimension?: boolean;
   level?: AccountLevel | null;
   parent_code?: string | null;
 }
@@ -116,6 +117,7 @@ export function useChartSetup(onImported: () => void) {
     parent: (row) => row.parent_code || "—",
     nature: (row) => accountNatureLabel(row.nature ?? "debit"),
     active: (row) => row.active ? "فعال" : "غیرفعال",
+    accepts_dimension: (row) => row.accepts_dimension ? "مرکزپذیر" : "خیر",
     status: (row) => row.error ? "خطادار" : (previewId ? "آماده ورود" : "آماده بررسی"),
   });
   const filteredRows = filters.rows;

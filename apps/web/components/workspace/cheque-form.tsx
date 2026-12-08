@@ -5,6 +5,7 @@ import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input, AmountInput } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import type { ChequeController } from "@/hooks/use-cheques";
 export function ChequeForm({ c }: { c: ChequeController }) {
@@ -65,7 +66,19 @@ export function ChequeForm({ c }: { c: ChequeController }) {
                   value={c.form.chequebook_id}
                   disabled={c.command.busy}
                   options={[{ value: "", label: "بدون انتخاب دسته‌چک" }, ...c.chequebookOptions]}
-                  onValueChange={(chequebook_id) => c.change({ chequebook_id })}
+                  {...ENTITY_CREATE_PROPS.chequebook}
+                  onValueChange={(chequebook_id) => {
+                    const cb = c.chequebookOptions.find((o) => o.value === chequebook_id);
+                    const bankMatch = cb ? c.treasuryBankOptions.find((o) => o.value === cb.treasury_account_id) : undefined;
+                    c.change({
+                      chequebook_id,
+                      ...(bankMatch ? {
+                        treasury_account_id: bankMatch.value,
+                        ...(bankMatch.bankName && !c.form.bank_name ? { bank_name: bankMatch.bankName } : {}),
+                        ...(bankMatch.accountNumber && !c.form.bank_account ? { bank_account: bankMatch.accountNumber } : {}),
+                      } : {}),
+                    });
+                  }}
                 />
               </Field>
             )}
@@ -78,6 +91,7 @@ export function ChequeForm({ c }: { c: ChequeController }) {
               disabled={c.command.busy}
               options={c.counterpartyOptions}
               onValueChange={(party_id) => c.change({ party_id })}
+              {...ENTITY_CREATE_PROPS.counterparty}
             />
           </Field>
           <Field id="cheque-treasury-bank" name="treasury_account_id" label="حساب بانکی خزانه">
@@ -88,6 +102,7 @@ export function ChequeForm({ c }: { c: ChequeController }) {
               value={c.form.treasury_account_id}
               disabled={c.command.busy}
               options={[{ value: "", label: "انتخاب نشده" }, ...c.treasuryBankOptions]}
+              {...ENTITY_CREATE_PROPS.treasuryAccount}
               onValueChange={(treasury_account_id) => {
                 const match = c.treasuryBankOptions.find((o) => o.value === treasury_account_id);
                 c.change({

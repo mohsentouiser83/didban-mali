@@ -10,10 +10,23 @@ from .accounting_schemas import StrictInput
 
 class InventoryUnitInput(StrictInput):
     name: str = Field(min_length=1, max_length=40)
+    parent_id: str | None = Field(default=None, min_length=1, max_length=36)
+    parent_name: str | None = Field(default=None, min_length=1, max_length=40)
+
+
+class InventoryUnitNode(BaseModel):
+    id: str | None = None
+    name: str
+    parent_id: str | None = None
+    children: list["InventoryUnitNode"] = []
+
+
+InventoryUnitNode.model_rebuild()
 
 
 class InventoryUnitsResponse(BaseModel):
     items: list[str]
+    tree: list[InventoryUnitNode]
     can_create: bool
 
 

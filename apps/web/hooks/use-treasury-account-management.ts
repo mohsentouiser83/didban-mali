@@ -13,20 +13,20 @@ import type {
 } from "@/lib/treasury-documents";
 import { asciiDigits } from "@/lib/utils";
 
-export function useTreasuryAccounts() {
+export function useTreasuryAccounts(enabled = true) {
   const workspace = useWorkspace();
   const capabilities = useResource<AccountingCapabilities>(
-    workspace.companyPath("accounting/capabilities"),
+    enabled ? workspace.companyPath("accounting/capabilities") : null,
   );
   const roleAllows = capabilities.data?.can_manage_accounts === true;
   const canView = moduleAllows(workspace.company, "treasury", "view", roleAllows);
   const canCreate = moduleAllows(workspace.company, "treasury", "create", roleAllows);
   const canEdit = moduleAllows(workspace.company, "treasury", "edit", roleAllows);
   const resource = useResource<{ items: TreasuryAccountItem[] }>(
-    canView ? workspace.companyPath("treasury/accounts") : null,
+    enabled && canView ? workspace.companyPath("treasury/accounts") : null,
   );
   const chequebooks = useResource<{ items: TreasuryChequebookItem[] }>(
-    canView ? workspace.companyPath("treasury/chequebooks") : null,
+    enabled && canView ? workspace.companyPath("treasury/chequebooks") : null,
   );
   const [toggling, setToggling] = useState<TreasuryAccountItem | null>(null);
   const toggleCommand = useCommand();
@@ -47,7 +47,7 @@ export function useTreasuryAccounts() {
     );
   }
 
-  function confirmToggleChequebookActive() {
+  function confirmToggleChequebookActive(onChanged?: () => void) {
     if (!togglingChequebook) return;
     const active = !togglingChequebook.active;
     void toggleChequebookCommand.run(
@@ -56,6 +56,7 @@ export function useTreasuryAccounts() {
       () => {
         setTogglingChequebook(null);
         chequebooks.refresh();
+        onChanged?.();
       },
       active ? "دسته‌چک فعال شد." : "دسته‌چک غیرفعال شد.",
     );

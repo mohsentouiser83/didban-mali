@@ -250,3 +250,19 @@ def test_api_numbering_endpoints(auth_context):
         headers=headers(),
     )
     assert del_custom.status_code == 200
+
+    # 8. Create custom numbering rule without entity_type (auto-generated)
+    auto_res = client.post(
+        f"/api/v1/companies/{cid}/numbering",
+        json={
+            "entity_title": "رسید دستی",
+            "prefix": "REC-",
+        },
+        headers=headers(),
+    )
+    assert auto_res.status_code == 201, auto_res.text
+    auto_created = auto_res.json()
+    assert auto_created["entity_type"].startswith("custom_")
+    assert auto_created["entity_title"] == "رسید دستی"
+    assert auto_created["sample"] == "REC-001"
+    assert auto_created["is_system"] is False

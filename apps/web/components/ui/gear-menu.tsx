@@ -361,7 +361,7 @@ export function GearMenu({
                   key={category.key}
                   variant="ghost"
                   onClick={() => setSelectedCategoryKey(category.key)}
-                  className={cn("h-auto min-h-0 shadow-none", className)}
+                  className={cn("h-auto min-h-0 text-foreground shadow-none", className)}
                 >
                   {content}
                 </Button>

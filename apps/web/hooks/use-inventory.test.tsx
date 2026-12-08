@@ -49,6 +49,19 @@ it("imports goods and services without an account even when the spreadsheet has 
   ]);
 });
 
+it("imports is_vat_subject when the VAT column is provided", () => {
+  const rows = previewInventoryCatalogue({
+    headers: ["نام کالا", "نوع", "واحد پایه", "ارزش افزوده"],
+    rows: [["کالای مشمول", "کالا", "عدد", "مشمول"], ["کالای معاف", "کالا", "عدد", "غیرمشمول"]],
+    totalRows: 2,
+  }, "items", []);
+
+  expect(rows.map((row) => row.body)).toEqual([
+    { name: "کالای مشمول", item_kind: "goods", base_unit: "عدد", is_vat_subject: true },
+    { name: "کالای معاف", item_kind: "goods", base_unit: "عدد", is_vat_subject: false },
+  ]);
+});
+
 it("creates only a purchase draft using normalized whole quantities and an exact original unit price", async () => {
   const onCreated = vi.fn();
   const { result } = renderHook(() => useInventoryDraft("purchase_goods", inventory, onCreated));

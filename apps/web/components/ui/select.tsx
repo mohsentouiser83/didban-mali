@@ -2,6 +2,7 @@
 import { cn } from "@/lib/utils";
 import { CaretDownIcon, CheckIcon, MagnifyingGlassIcon, PlusIcon } from "@phosphor-icons/react";
 import * as Primitive from "@radix-ui/react-select";
+import Link from "next/link";
 import { useState } from "react";
 import { controlClass } from "./input";
 export interface SelectOption {
@@ -22,6 +23,8 @@ export function Select({
   searchPlaceholder = "جستجو...",
   quickCreateLabel = "جدید",
   onQuickCreate,
+  createHref,
+  createLabel = "جدید",
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
   "aria-required": ariaRequired,
@@ -38,6 +41,8 @@ export function Select({
   searchPlaceholder?: string;
   quickCreateLabel?: string;
   onQuickCreate?: () => void;
+  createHref?: string;
+  createLabel?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-required"?: boolean;
@@ -92,7 +97,7 @@ export function Select({
         <Primitive.Content
           position="popper"
           sideOffset={6}
-          className="z-80 max-h-72 min-w-(--radix-select-trigger-width) overflow-hidden rounded-control border border-border bg-surface p-1.5 text-sm shadow-overlay motion-safe:animate-fade-in"
+          className="z-80 flex max-h-72 min-w-(--radix-select-trigger-width) flex-col overflow-hidden rounded-control border border-border bg-surface p-1.5 text-sm shadow-overlay motion-safe:animate-fade-in"
         >
           {searchable && (
             <div className="sticky top-0 z-10 mb-1 border-b border-border/80 bg-surface pb-1.5 pt-0.5">
@@ -119,7 +124,7 @@ export function Select({
               </div>
             </div>
           )}
-          <Primitive.Viewport className="max-h-60 overflow-y-auto">
+          <Primitive.Viewport className="min-h-0 flex-1 overflow-y-auto">
             {filteredOptions.length > 0 ? (
               filteredOptions.map((option) => (
                 <Primitive.Item
@@ -144,20 +149,35 @@ export function Select({
               </div>
             )}
           </Primitive.Viewport>
-          {onQuickCreate && (
-            <div className="mt-1 border-t border-border pt-1">
-              <button
-                type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onQuickCreate();
-                }}
-                className="flex min-h-9 w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary-soft"
-              >
-                <PlusIcon size={14} aria-hidden />
-                <span>{quickCreateLabel}</span>
-              </button>
+          {(onQuickCreate || createHref) && (
+            <div className="sticky bottom-0 z-10 mt-1 border-t border-border/80 bg-surface pt-1">
+              {createHref && (
+                <Link
+                  href={createHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  prefetch={false}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className="relative flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg py-2 ps-8 pe-3 text-sm font-medium text-primary outline-none transition-colors duration-200 ease-interface hover:bg-primary-soft focus-visible:bg-primary-soft motion-reduce:transition-none"
+                >
+                  <PlusIcon size={16} aria-hidden className="absolute start-2 shrink-0" />
+                  <span>{createLabel}</span>
+                </Link>
+              )}
+              {onQuickCreate && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuickCreate();
+                  }}
+                  className="relative flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg py-2 ps-8 pe-3 text-sm font-medium text-primary outline-none transition-colors duration-200 ease-interface hover:bg-primary-soft focus-visible:bg-primary-soft motion-reduce:transition-none"
+                >
+                  <PlusIcon size={16} aria-hidden className="absolute start-2 shrink-0" />
+                  <span>{quickCreateLabel}</span>
+                </button>
+              )}
             </div>
           )}
         </Primitive.Content>

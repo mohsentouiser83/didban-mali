@@ -50,6 +50,45 @@ def capabilities(db: Session, company: str, user: m.User) -> dict[str, Any]:
     }
 
 
+def _inherited_account_defaults(
+    db: Session,
+    company: str,
+    parent_id: str | None,
+    target_ids: list[str] | None,
+) -> tuple[str | None, str | None]:
+    """Walk up parent hierarchy (or first detail link) for default nature and role."""
+    from .native_reporting_models import NativeAccountRole
+
+    current_id = parent_id or (target_ids[0] if target_ids else None)
+    visited: set[str] = set()
+    nature: str | None = None
+    role: str | None = None
+    while current_id and current_id not in visited:
+        visited.add(current_id)
+        acc = db.scalar(select(Account).where(Account.company_id == company, Account.id == current_id))
+        if acc is None:
+            break
+        if nature is None and acc.nature:
+            nature = acc.nature
+        if role is None:
+            role_row = db.scalar(
+                select(NativeAccountRole).where(
+                    NativeAccountRole.company_id == company, NativeAccountRole.account_id == current_id
+                )
+            )
+            if role_row and role_row.role:
+                role = role_row.role
+        if nature is not None and role is not None:
+            break
+        hierarchy = db.scalar(
+            select(AccountHierarchy).where(
+                AccountHierarchy.company_id == company, AccountHierarchy.account_id == current_id
+            )
+        )
+        current_id = hierarchy.parent_id if hierarchy else None
+    return nature, role
+
+
 def save_account(
     db: Session,
     company: str,
@@ -105,11 +144,17 @@ def save_account(
         item,
         preserve_legacy=hierarchy_unchanged,
     )
+    if item is None and ("nature" not in data or "role" not in data):
+        inherited_nature, inherited_role = _inherited_account_defaults(db, company, parent_id, target_ids)
+        if "nature" not in data and inherited_nature is not None:
+            data = {**data, "nature": inherited_nature}
+        if "role" not in data and inherited_role is not None:
+            data = {**data, "role": inherited_role}
     if item:
         item.version += 1
     else:
         item = Account(company_id=company, code=code)
-    for key in ("name", "nature", "active"):
+    for key in ("name", "nature", "active", "accepts_dimension"):
         if key in data:
             setattr(item, key, data[key])
     db.add(item)
@@ -201,6 +246,12 @@ def validate_lines(
                     "بُعد مدیریتی انتخاب‌شده معتبر یا فعال نیست.",
                     409,
                 )
+                require(
+                    bool(account.accepts_dimension),
+                    "dimension_not_allowed_for_account",
+                    "این حساب مرکزپذیر نیست؛ برای انتخاب مرکز، گزینه «مرکزپذیری» را در کدینگ حساب فعال کنید.",
+                    409,
+                )
                 acc_role = db.scalar(
                     select(NativeAccountRole.role).where(
                         NativeAccountRole.company_id == company,
@@ -275,12 +326,14 @@ def save_draft(
     allow_non_leaf: bool = False,
     scope: tuple[Module, Action] | None = None,
 ) -> dict[str, Any]:
+    from .journal_lock_service import require_unlocked_date
     from .period_lock_service import require_open_period
 
     membership(db, company, user, "write", scope=scope)
     period = get_entity(db, m.Period, company, data["period_id"])
     require_open_period(db, company, period.id)
     require(period.start <= data["date"] <= period.end, "date_outside_period", "تاریخ سند خارج از دوره است.")
+    require_unlocked_date(db, company, data["date"])
     lines = validate_lines(db, company, data, allow_non_leaf=allow_non_leaf)
     item = (
         get_entity(db, Draft, company, draft_id) if draft_id else Draft(company_id=company, actor_id=user.id)
@@ -288,6 +341,7 @@ def save_draft(
     if draft_id:
         check_version(item, version)
         require(item.state == "draft", "draft_not_editable", "پیش‌نویس قابل تغییر نیست.", 409)
+        require_unlocked_date(db, company, item.date)
         require(
             draft_id not in inventory_draft_ids(db, company, [draft_id]),
             "inventory_draft_changed",
@@ -328,6 +382,185 @@ def next_draft_numbers(db: Session, company: str, user: m.User) -> dict[str, str
             filters=(NumberingAssignment.entity_type == "journal_entry",),
         ),
     }
+
+
+def _aggregate_merge_lines(drafts: list[Draft], fallback_description: str) -> list[dict[str, Any]]:
+    """Aggregate draft lines by account, detail, counterparty, party, and dimensions."""
+    buckets: dict[tuple, dict[str, Any]] = {}
+    with localcontext() as context:
+        context.prec = 60
+        for draft in drafts:
+            for line in draft.lines:
+                dims = tuple(sorted(line.get("dimension_ids") or []))
+                party_id = str(line.get("party_id") or "")
+                key = (
+                    line["account_id"],
+                    line.get("detail_account_id"),
+                    line.get("counterparty_id"),
+                    party_id,
+                    dims,
+                )
+                bucket = buckets.setdefault(
+                    key,
+                    {
+                        "account_id": line["account_id"],
+                        "detail_account_id": line.get("detail_account_id"),
+                        "counterparty_id": line.get("counterparty_id"),
+                        "party_id": party_id,
+                        "dimension_ids": list(dims),
+                        "debit": Decimal(0),
+                        "credit": Decimal(0),
+                        "descriptions": set(),
+                    },
+                )
+                bucket["debit"] += Decimal(canonical_money(line["debit"]))
+                bucket["credit"] += Decimal(canonical_money(line["credit"]))
+                desc = str(line.get("description") or "").strip()
+                if desc:
+                    bucket["descriptions"].add(desc)
+
+    merged_lines: list[dict[str, Any]] = []
+    for bucket in buckets.values():
+        descs = bucket["descriptions"]
+        line_desc = next(iter(descs)) if len(descs) == 1 else fallback_description
+        base = {
+            "account_id": bucket["account_id"],
+            "detail_account_id": bucket["detail_account_id"],
+            "counterparty_id": bucket["counterparty_id"],
+            "party_id": bucket["party_id"],
+            "dimension_ids": bucket["dimension_ids"],
+            "description": line_desc[:500],
+        }
+        if bucket["debit"] > 0:
+            merged_lines.append(base | {"debit": canonical_money(bucket["debit"]), "credit": "0"})
+        if bucket["credit"] > 0:
+            merged_lines.append(base | {"debit": "0", "credit": canonical_money(bucket["credit"])})
+    return merged_lines
+
+
+def merge_drafts(db: Session, company: str, user: m.User, data: dict[str, Any]) -> dict[str, Any]:
+    """Combine multiple unposted drafts into one aggregated draft and discard the sources."""
+    from .closing_models import PeriodAccountingDraft
+    from .operation_models import OperationDraft
+    from .payroll_service import payroll_run_for_draft
+    from .period_lock_service import require_open_period
+    from .posting_models import JournalCorrectionDraft
+
+    require(
+        capabilities(db, company, user)["can_prepare"],
+        "permission_denied",
+        "اجازهٔ ادغام پیش‌نویس ندارید.",
+        403,
+    )
+    items = data["items"]
+    require(2 <= len(items) <= 100, "merge_batch_size", "بین ۲ تا ۱۰۰ پیش‌نویس انتخاب کنید.")
+    draft_ids = [item["draft_id"] for item in items]
+    require(len(draft_ids) == len(set(draft_ids)), "duplicate_draft", "یک پیش‌نویس دوبار انتخاب شده است.")
+
+    period = get_entity(db, m.Period, company, data["period_id"])
+    require_open_period(db, company, period.id)
+    require(period.start <= data["date"] <= period.end, "date_outside_period", "تاریخ سند خارج از دوره است.")
+
+    drafts: list[Draft] = []
+    for item in items:
+        draft = get_entity(db, Draft, company, item["draft_id"])
+        check_version(draft, item["expected_version"])
+        require(draft.state == "draft", "draft_not_editable", "فقط پیش‌نویس‌های ثبت‌نشده قابل ادغام هستند.", 409)
+        require(
+            draft.period_id == period.id,
+            "draft_period_mismatch",
+            "تمام پیش‌نویس‌های انتخاب‌شده باید در همین دورهٔ مالی باشند.",
+            409,
+        )
+        require(
+            payroll_run_for_draft(db, company, draft) is None,
+            "payroll_draft_merge_not_allowed",
+            "پیش‌نویس‌های حقوق و دستمزد قابل ادغام نیستند.",
+            409,
+        )
+        drafts.append(draft)
+
+    require(
+        not inventory_draft_ids(db, company, draft_ids),
+        "inventory_draft_merge_not_allowed",
+        "پیش‌نویس‌های مرتبط با انبار و حواله کالا قابل ادغام نیستند.",
+        409,
+    )
+    has_correction = db.scalar(
+        select(JournalCorrectionDraft.id).where(
+            JournalCorrectionDraft.company_id == company,
+            JournalCorrectionDraft.draft_id.in_(draft_ids),
+        )
+    )
+    require(
+        has_correction is None,
+        "correction_draft_merge_not_allowed",
+        "پیش‌نویس‌های برگشت یا جایگزین قابل ادغام نیستند.",
+        409,
+    )
+    has_period_draft = db.scalar(
+        select(PeriodAccountingDraft.id).where(
+            PeriodAccountingDraft.company_id == company,
+            PeriodAccountingDraft.draft_id.in_(draft_ids),
+        )
+    )
+    require(
+        has_period_draft is None,
+        "period_draft_merge_not_allowed",
+        "پیش‌نویس‌های بستن یا افتتاحیه دوره قابل ادغام نیستند.",
+        409,
+    )
+    has_commercial = db.scalar(
+        select(OperationDraft.id).where(
+            OperationDraft.company_id == company,
+            OperationDraft.draft_id.in_(draft_ids),
+            OperationDraft.kind.in_(("commercial_sale", "commercial_purchase")),
+        )
+    )
+    require(
+        has_commercial is None,
+        "commercial_draft_merge_not_allowed",
+        "پیش‌نویس‌های مرتبط با فاکتورهای بازرگانی قابل ادغام نیستند.",
+        409,
+    )
+
+    merged_lines = _aggregate_merge_lines(drafts, data["description"])
+    merged = save_draft(
+        db,
+        company,
+        user,
+        {
+            "period_id": period.id,
+            "date": data["date"],
+            "description": data["description"],
+            "document_number": data.get("document_number"),
+            "unit": "IRR",
+            "lines": merged_lines,
+        },
+    )
+
+    discard_reason = f"ادغام در سند {merged['document_number']}"
+    for draft in drafts:
+        draft.state = "discarded"
+        draft.version += 1
+        audit(
+            db,
+            company,
+            user.id,
+            "accounting.draft_discarded",
+            draft.id,
+            {"reason": discard_reason, "merged_into_draft_id": merged["id"], "version": draft.version},
+        )
+    db.flush()
+    audit(
+        db,
+        company,
+        user.id,
+        "accounting.drafts_merged",
+        merged["id"],
+        {"source_draft_ids": draft_ids, "merged_document_number": merged["document_number"]},
+    )
+    return merged | {"discarded_draft_ids": draft_ids}
 
 
 def draft_list_filters(company: str, state: str | None, search: str) -> list:

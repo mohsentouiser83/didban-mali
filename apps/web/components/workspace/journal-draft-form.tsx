@@ -6,8 +6,9 @@ import {
   HashIcon,
 } from "@phosphor-icons/react";
 import { useJournalEntryType } from "@/hooks/use-journal-entry-type";
-import { OperationDraftView } from "./operation-draft-view";
+import { JournalTemplateDraftForm } from "./journal-template-draft-form";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FieldError, FormMessage } from "@/components/ui/field";
@@ -18,7 +19,7 @@ import { Select } from "@/components/ui/select";
 import { ErrorState } from "@/components/ui/content-states";
 import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import type { useJournalDrafts } from "@/hooks/use-accounting";
-import { amount, persian } from "@/lib/utils";
+import { amount } from "@/lib/utils";
 
 export function JournalDraftForm({
   view,
@@ -127,8 +128,15 @@ export function JournalDraftFormBody({
                 searchable
                 searchPlaceholder="جستجوی نوع سند..."
               />
+              {showNavigation && view.capabilities.data?.can_prepare && (
+                <div className="mt-1">
+                  <ButtonLink variant="ghost" href="/settings/journal-templates">
+                    مدیریت الگوهای سند شرکت
+                  </ButtonLink>
+                </div>
+              )}
               {entry.catalogue.loading && (
-                <FormMessage>در حال دریافت انواع سند…</FormMessage>
+                <FormMessage>در حال دریافت الگوهای سند…</FormMessage>
               )}
               {entry.catalogue.error && (
                 <ErrorState
@@ -138,11 +146,10 @@ export function JournalDraftFormBody({
             </Field>
           )}
           <div key={entry.kind} className="space-y-5 motion-safe:animate-fade-in">
-            {entry.kind !== "manual" && !view.editing && !view.replacement ? (
-              <OperationDraftView
-                key={entry.kind}
-                initialKind={entry.kind}
-                embedded
+            {entry.selectedTemplate && !view.editing && !view.replacement ? (
+              <JournalTemplateDraftForm
+                key={entry.selectedTemplate.id}
+                template={entry.selectedTemplate}
                 wizard={isWizardMode}
                 step={step}
                 onNextStep={() => goToStep("lines")}
@@ -284,7 +291,10 @@ export function JournalDraftFormBody({
                       </ButtonLink>
                     ) : undefined
                   }
-                  renderRow={(line, index) => (
+                  renderRow={(line, index) => {
+                    const selectedAccount = view.accounts?.items?.find((a) => a.id === line.account_id);
+                    const acceptsDimension = Boolean(selectedAccount?.accepts_dimension);
+                    return (
                     <>
                       <Field
                         id={`line-${index}-account`}
@@ -302,9 +312,14 @@ export function JournalDraftFormBody({
                           ]}
                           searchable
                           searchPlaceholder="جستجوی کد یا نام حساب..."
-                          onValueChange={(id) =>
-                            view.line(index, { account_id: id })
-                          }
+                          {...ENTITY_CREATE_PROPS.account}
+                          onValueChange={(id) => {
+                            const nextAccount = view.accounts?.items?.find((a) => a.id === id);
+                            view.line(index, {
+                              account_id: id,
+                              ...(!nextAccount?.accepts_dimension ? { dimension_ids: [] } : {}),
+                            });
+                          }}
                         />
                       </Field>
                       <div className="grid gap-4 sm:grid-cols-2">
@@ -354,9 +369,13 @@ export function JournalDraftFormBody({
                         <Field id={`line-${index}-dimension`} label="مرکز هزینه">
                           <Select
                             id={`line-${index}-dimension`}
-                            value={line.dimension_ids?.[0] || "none"}
-                            disabled={!editable || view.command.busy}
-                            options={view.dimensionOptions}
+                            value={acceptsDimension ? (line.dimension_ids?.[0] || "none") : "none"}
+                            disabled={!editable || view.command.busy || !acceptsDimension}
+                            options={
+                              acceptsDimension
+                                ? view.dimensionOptions
+                                : [{ value: "none", label: "این حساب مرکزپذیر نیست" }]
+                            }
                             searchable
                             searchPlaceholder="جستجوی کد یا نام مرکز هزینه، پروژه یا شعبه..."
                             onValueChange={(id) => view.line(index, {
@@ -366,7 +385,8 @@ export function JournalDraftFormBody({
                         </Field>
                       </div>
                     </>
-                  )}
+                    );
+                  }}
                 />
                 <div
                   aria-live="polite"

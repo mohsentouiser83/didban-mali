@@ -10,6 +10,7 @@ import { DetailField, DetailGroup } from "@/components/ui/field-layout";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { useTreasuryAccountEditor } from "@/hooks/use-treasury-account-management";
 import { useWorkspace } from "@/hooks/workspace";
 import { treasuryKindLabels, type TreasuryAccountItem, type TreasuryAccountKind } from "@/lib/treasury-documents";
@@ -149,6 +150,7 @@ export function TreasuryAccountDrawer({ editing, readOnly, bankOptions, onClose,
                 disabled={command.busy || !bankOptions.length}
                 searchable
                 onValueChange={(value) => change("linked_bank_id", value)}
+                {...ENTITY_CREATE_PROPS.treasuryAccount}
               />
             </Field>
           )}

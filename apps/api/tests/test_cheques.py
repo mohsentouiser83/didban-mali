@@ -67,16 +67,22 @@ def test_clearance_exact_capacity_history_and_no_financial_effects(workspace):
     bank(db)
     first = create(db, "c", user, data())
     second = create(db, "c", user, data("002"))
-    result = act(db, "c", user, first["id"], action(), 1)
+    # Received cheques must be deposited to bank for collection before clearing.
+    with pytest.raises(DomainError) as direct_err:
+        act(db, "c", user, first["id"], action(), 1)
+    assert direct_err.value.code == "cheque_transition_invalid"
+    first = act(db, "c", user, first["id"], action(action="deposit", bank_id=None), 1)
+    second = act(db, "c", user, second["id"], action(action="deposit", bank_id=None), 1)
+    result = act(db, "c", user, first["id"], action(), first["version"])
     assert result["state"] == "cleared" and result["amount"] == "60" and result["financial_effect"] is False
     with pytest.raises(DomainError) as error:
-        act(db, "c", user, second["id"], action(), 1)
+        act(db, "c", user, second["id"], action(), second["version"])
     assert error.value.code == "cheque_bank_capacity"
-    act(db, "c", user, first["id"], action(action="return", bank_id=None), 2)
+    act(db, "c", user, first["id"], action(action="return", bank_id=None), result["version"])
     with pytest.raises(DomainError):
-        act(db, "c", user, second["id"], action(), 1)
+        act(db, "c", user, second["id"], action(), second["version"])
     assert db.scalar(select(func.count()).select_from(ChequeClearance)) == 1
-    assert db.scalar(select(func.count()).select_from(ChequeEvent)) == 4
+    assert db.scalar(select(func.count()).select_from(ChequeEvent)) == 6
     assert db.scalar(select(m.JournalLine.id)) is None
     assert db.scalar(select(m.Settlement.id)) is None
     assert db.get(m.Invoice, "i0").amount == "100"
@@ -88,24 +94,38 @@ def test_clearance_rejects_wrong_party_anchor_sign_company_and_stale_version(wor
     user = db.get(m.User, "owner")
     evidence = bank(db, party_id="other")
     item = create(db, "c", user, data())
+    item = act(db, "c", user, item["id"], action(action="deposit", bank_id=None), 1)
     with pytest.raises(DomainError) as error:
-        act(db, "c", user, item["id"], action(), 1)
+        act(db, "c", user, item["id"], action(), item["version"])
     assert error.value.code == "cheque_bank_party"
     evidence.party_id = "customer"
     evidence.amount = "-100"
     with pytest.raises(DomainError):
-        act(db, "c", user, item["id"], action(), 1)
+        act(db, "c", user, item["id"], action(), item["version"])
     evidence.amount = "100"
     evidence.kind = "opening"
     with pytest.raises(DomainError):
-        act(db, "c", user, item["id"], action(), 1)
+        act(db, "c", user, item["id"], action(), item["version"])
     evidence.kind = "movement"
     with pytest.raises(DomainError):
-        act(db, "c", user, item["id"], action(), 2)
+        act(db, "c", user, item["id"], action(), item["version"] + 1)
     with pytest.raises(DomainError):
-        act(db, "other", db.get(m.User, "outsider"), item["id"], action(), 1)
+        act(db, "other", db.get(m.User, "outsider"), item["id"], action(), item["version"])
     with pytest.raises(DomainError):
-        act(db, "c", db.get(m.User, "viewer"), item["id"], action(), 1)
+        act(db, "c", db.get(m.User, "viewer"), item["id"], action(), item["version"])
+
+
+def test_guarantee_cheque_rejects_deposit_and_endorse(workspace):
+    db = workspace
+    user = db.get(m.User, "owner")
+    g_in = create(db, "c", user, data("G-001", direction="guarantee_in"))
+    assert g_in["state"] == "guarantee_in"
+    for forbidden in ("deposit", "endorse"):
+        with pytest.raises(DomainError) as err:
+            act(db, "c", user, g_in["id"], action(action=forbidden, bank_id=None, endorsed_to="p2" if forbidden == "endorse" else None), g_in["version"])
+        assert err.value.code == "cheque_transition_invalid"
+    returned = act(db, "c", user, g_in["id"], action(action="return", bank_id=None), g_in["version"])
+    assert returned["state"] == "returned"
 
 
 @pytest.mark.parametrize(

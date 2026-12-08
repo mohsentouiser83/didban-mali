@@ -19,7 +19,6 @@ import { EmptyState } from "./content-states";
 import { TableToolbar } from "./table-toolbar";
 import {
   TableImportDialog,
-  resolveImportedColumnIndex,
   type ParsedTableImport,
   type TableImportFieldDef,
   type TableImportTarget,
@@ -108,6 +107,7 @@ export function Table({
 
   const [sortColumn, setSortColumn] = useState<number | null>(null);
   const [sortDirection, setSortDirection] = useState<"asc" | "desc" | null>(null);
+  const wasSortedRef = useRef(false);
   const [pinnedColumns, setPinnedColumns] = useState<number[]>([]);
   const [columnFilters, setColumnFilters] = useState<Record<number, ColumnFilterConfig>>({});
   const [globalSearch, setGlobalSearch] = useState("");
@@ -149,12 +149,12 @@ export function Table({
         !tr.querySelector("[colspan]")
     );
 
-    // Attach original index for sorting reset
-    rows.forEach((tr, idx) => {
-      if (!tr.hasAttribute("data-original-index")) {
+    // Keep original index synced to React order while unsorted
+    if (sortColumn === null || sortDirection === null) {
+      rows.forEach((tr, idx) => {
         tr.setAttribute("data-original-index", String(idx));
-      }
-    });
+      });
+    }
 
     const normalizedSearch = globalSearch
       .replace(/ي/g, "ی")
@@ -200,13 +200,20 @@ export function Table({
     } else if (emptyRow) {
       emptyRow.style.display = "none";
     }
-  }, [columnControls, columnFilters, globalSearch]);
+  }, [columnControls, columnFilters, globalSearch, sortColumn, sortDirection]);
 
   // Sort execution
   const applySort = useCallback((colIdx: number | null, dir: "asc" | "desc" | null) => {
     if (!tableRef.current) return;
     const tbody = tableRef.current.querySelector("tbody");
     if (!tbody) return;
+
+    if (dir === null || colIdx === null) {
+      if (!wasSortedRef.current) return;
+      wasSortedRef.current = false;
+    } else {
+      wasSortedRef.current = true;
+    }
 
     const rows = Array.from(tbody.querySelectorAll<HTMLTableRowElement>(":scope > tr")).filter(
       (tr) =>

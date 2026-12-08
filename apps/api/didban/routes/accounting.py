@@ -86,6 +86,18 @@ def create_draft(company_id: str, data: s.DraftInput, request: Request):
     )
 
 
+@router.post(A + "/drafts/merge", status_code=201)
+def merge_drafts(company_id: str, data: s.MergeDraftsInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.merge_drafts(db, company_id, user, payload),
+    )
+
+
 @router.patch(A + "/drafts/{draft_id}")
 def update_draft(company_id: str, draft_id: str, data: s.DraftInput, request: Request):
     return mutate(

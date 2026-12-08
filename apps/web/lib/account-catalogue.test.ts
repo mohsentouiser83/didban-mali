@@ -86,15 +86,30 @@ describe("4-level account coding catalogue", () => {
     ]);
   });
 
-  it("hides inventory NRV roles in service mode unless currently selected", () => {
-    const tradingRoles = visibleAccountRoleOptions("trading").map((o) => o.value);
-    expect(tradingRoles).toContain("inventory_nrv_allowance");
+  it("exposes the 7 standard accounting roles and preserves legacy roles when editing", () => {
+    const tradingRoles = visibleAccountRoleOptions("trading").map((o) => o.label);
+    expect(tradingRoles).toEqual([
+      "بدون نقش",
+      "سود و زیانی (موقت)",
+      "بدهکاران",
+      "بستانکاران",
+      "دارایی جاری",
+      "دارایی ثابت",
+      "حقوق صاحبان سرمایه",
+      "افتتاحیه و اختتامیه",
+    ]);
 
     const serviceRoles = visibleAccountRoleOptions("service").map((o) => o.value);
-    expect(serviceRoles).not.toContain("inventory_nrv_allowance");
-    expect(serviceRoles).not.toContain("inventory_nrv_expense");
-    expect(serviceRoles).not.toContain("inventory_nrv_recovery");
-    expect(serviceRoles).toContain("revenue");
+    expect(serviceRoles).toEqual([
+      "unassigned",
+      "profit_loss",
+      "debtors",
+      "creditors",
+      "current_asset",
+      "fixed_asset",
+      "equity",
+      "opening_closing",
+    ]);
 
     const editingLegacy = visibleAccountRoleOptions("service", "inventory_nrv_allowance").map((o) => o.value);
     expect(editingLegacy).toContain("inventory_nrv_allowance");

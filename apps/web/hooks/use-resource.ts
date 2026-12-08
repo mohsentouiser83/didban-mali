@@ -1,5 +1,6 @@
 "use client";
 import { api, ApiError } from "@/lib/api";
+import { subscribeTabSync } from "@/lib/tab-sync";
 import { useCallback, useEffect, useState } from "react";
 export function useResource<T>(
   path: string | null,
@@ -21,6 +22,7 @@ export function useResource<T>(
   }>({ path: null, loaded: false });
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  useEffect(() => subscribeTabSync(path, refresh), [path, refresh]);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();

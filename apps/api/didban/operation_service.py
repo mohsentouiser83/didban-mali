@@ -25,12 +25,17 @@ PAIRS = {
     "expense": ("service_expense", "bank_a"),
     "payroll_payment": ("payroll_payable", "bank_a"),
     "cheque_received": ("notes_receivable", "trade_receivable"),
-    "cheque_collected": ("bank_a", "notes_receivable"),
+    "cheque_deposited": ("notes_in_collection", "notes_receivable"),
+    "cheque_collected": ("bank_a", "notes_in_collection"),
     "cheque_received_return": ("trade_receivable", "notes_receivable"),
     "cheque_issued": ("trade_payable", "notes_payable"),
     "cheque_paid": ("notes_payable", "bank_a"),
     "cheque_issued_return": ("notes_payable", "trade_payable"),
     "cheque_endorsed": ("trade_payable", "notes_receivable"),
+    "cheque_guarantee_in": ("memo", "memo_contra"),
+    "cheque_guarantee_in_return": ("memo_contra", "memo"),
+    "cheque_guarantee_out": ("memo_contra", "memo"),
+    "cheque_guarantee_out_return": ("memo", "memo_contra"),
 }
 LABELS = {
     "sale_service": "فروش خدمات",
@@ -42,12 +47,17 @@ LABELS = {
     "payroll": "شناسایی حقوق",
     "payroll_payment": "پرداخت حقوق",
     "cheque_received": "دریافت چک",
-    "cheque_collected": "وصول چک دریافتی",
-    "cheque_received_return": "برگشت چک دریافتی پیش از وصول",
+    "cheque_deposited": "واگذاری چک به بانک جهت وصول",
+    "cheque_collected": "وصول چک واگذار شده به بانک",
+    "cheque_received_return": "برگشت چک دریافتنی پیش از وصول",
     "cheque_issued": "صدور چک",
-    "cheque_paid": "پرداخت چک صادرشده",
+    "cheque_paid": "وصول چک پرداختنی",
     "cheque_issued_return": "برگشت چک پرداختنی پیش از برداشت",
-    "cheque_endorsed": "واگذاری چک بابت بدهی",
+    "cheque_endorsed": "خرج چک دریافتنی",
+    "cheque_guarantee_in": "دریافت چک تضمین (انتظامی)",
+    "cheque_guarantee_in_return": "عودت چک تضمین دریافتی (انتظامی)",
+    "cheque_guarantee_out": "صدور چک تضمین (انتظامی)",
+    "cheque_guarantee_out_return": "عودت چک تضمین پرداختی (انتظامی)",
 }
 ROLE_LABELS = {
     "bank_a": "بانک مبدأ",
@@ -65,7 +75,17 @@ ROLE_LABELS = {
     "payroll_tax_payable": "مالیات حقوق پرداختنی",
     "other_deductions_payable": "سایر کسورات پرداختنی",
     "notes_receivable": "چک دریافتنی",
+    "notes_in_collection": "اسناد در جریان وصول",
     "notes_payable": "چک پرداختنی",
+    "memo": "حساب‌های انتظامی",
+    "memo_contra": "طرف حساب‌های انتظامی",
+    "vat_sale_payable": "مالیات بر ارزش افزوده فروش",
+    "vat_purchase_receivable": "مالیات بر ارزش افزوده خرید",
+}
+VAT_ROLES = {
+    "sale_service": "vat_sale_payable",
+    "purchase_service": "vat_purchase_receivable",
+    "expense": "vat_purchase_receivable",
 }
 PAYROLL_FIELDS = (
     "gross",
@@ -99,14 +119,23 @@ def catalogue() -> dict:
         amounts = (
             list(PAYROLL_FIELDS)
             if kind == "payroll"
-            else (["amount", "fee"] if kind == "transfer" else ["amount"])
+            else (
+                ["amount", "fee"]
+                if kind == "transfer"
+                else (["amount", "vat_amount"] if kind in VAT_ROLES else ["amount"])
+            )
         )
+        role_items = [{"key": key, "label": ROLE_LABELS[key]} for key in roles]
+        if kind in VAT_ROLES:
+            vat_role = VAT_ROLES[kind]
+            role_items.append({"key": vat_role, "label": ROLE_LABELS[vat_role], "optional": True})
         items.append(
             {
                 "kind": kind,
                 "label": label,
-                "roles": [{"key": key, "label": ROLE_LABELS[key]} for key in roles],
+                "roles": role_items,
                 "amounts": amounts,
+                "optional_amounts": ["vat_amount"] if kind in VAT_ROLES else [],
                 "cheque_event_required": kind.startswith("cheque_"),
             }
         )
@@ -320,7 +349,13 @@ def build(data: dict) -> list[dict]:
             not data.get("endorsee_party_id"), "unexpected_endorsee", "طرف واگذاری فقط برای واگذاری چک است."
         )
     expected = set(
-        PAYROLL_FIELDS if kind == "payroll" else ["amount", "fee"] if kind == "transfer" else ["amount"]
+        PAYROLL_FIELDS
+        if kind == "payroll"
+        else ["amount", "fee"]
+        if kind == "transfer"
+        else ["amount", "vat_amount"]
+        if kind in VAT_ROLES
+        else ["amount"]
     )
     # If mixed settlement amounts are passed inside raw amounts, allow them
     if settlement_type == "mixed":
@@ -376,11 +411,13 @@ def build(data: dict) -> list[dict]:
 
     with localcontext() as context:
         context.prec = 60
+        vat_amount = amounts.get("vat_amount", Decimal(0)) if kind in VAT_ROLES else Decimal(0)
+        total_amount = amounts.get("amount", Decimal(0)) + vat_amount
         if kind in ("sale_service", "purchase_service") and settlement_type in ("cash", "mixed"):
             is_sale = kind == "sale_service"
             settle_lines = validate_and_build_settlement_lines(
                 direction="sale" if is_sale else "purchase",
-                total_amount=amounts["amount"],
+                total_amount=total_amount,
                 settlement_type=settlement_type,
                 cash_amount=data.get("cash_amount", raw.get("cash_amount", 0)),
                 cheque_amount=data.get("cheque_amount", raw.get("cheque_amount", 0)),
@@ -408,6 +445,8 @@ def build(data: dict) -> list[dict]:
                         "credit": canonical_money(amounts["amount"]),
                     },
                 ]
+                if vat_amount > 0:
+                    line("vat_sale_payable", vat_amount, "credit")
             else:
                 exp_acc = accounts.get("service_expense")
                 require(bool(exp_acc), "operation_account_missing", "حساب هزینه خدمات را انتخاب کنید.")
@@ -418,8 +457,10 @@ def build(data: dict) -> list[dict]:
                         "debit": canonical_money(amounts["amount"]),
                         "credit": "0",
                     },
-                    *settle_lines,
                 ]
+                if vat_amount > 0:
+                    line("vat_purchase_receivable", vat_amount, "debit")
+                entries.extend(settle_lines)
         elif kind == "payroll_payment" and data.get("employee_payables"):
             for ep in data["employee_payables"]:
                 line(
@@ -430,6 +471,18 @@ def build(data: dict) -> list[dict]:
                     description_override=f"پرداخت حقوق {ep['name']}" if ep.get("name") else None,
                 )
             line("bank_a", amounts["amount"], "credit")
+        elif kind == "sale_service":
+            line("trade_receivable", total_amount, "debit")
+            line("service_revenue", amounts["amount"], "credit")
+            line("vat_sale_payable", vat_amount, "credit")
+        elif kind == "purchase_service":
+            line("service_expense", amounts["amount"], "debit")
+            line("vat_purchase_receivable", vat_amount, "debit")
+            line("trade_payable", total_amount, "credit")
+        elif kind == "expense":
+            line("service_expense", amounts["amount"], "debit")
+            line("vat_purchase_receivable", vat_amount, "debit")
+            line("bank_a", total_amount, "credit")
         elif kind in PAIRS:
             left, right = PAIRS[kind]
             line(left, amounts["amount"], "debit")
@@ -521,6 +574,10 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
         require(
             not data.get("cheque_event_id"), "unexpected_cheque_event", "این عملیات به رویداد چک مربوط نیست."
         )
+    total_amount = canonical_money(
+        Decimal(canonical_money(data["amounts"]["amount"]))
+        + Decimal(canonical_money(data["amounts"].get("vat_amount", "0") or "0"))
+    ) if data["kind"] in VAT_ROLES and "amount" in data["amounts"] else data["amounts"].get("amount", "0")
     if data.get("settlement_type") in ("cash", "mixed") and data["kind"] in (
         "sale_service",
         "purchase_service",
@@ -528,7 +585,7 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
         is_sale = data["kind"] == "sale_service"
         validate_and_build_settlement_lines(
             direction="sale" if is_sale else "purchase",
-            total_amount=data["amounts"]["amount"],
+            total_amount=total_amount,
             settlement_type=data["settlement_type"],
             cash_amount=data.get("cash_amount", data["amounts"].get("cash_amount", 0)),
             cheque_amount=data.get("cheque_amount", data["amounts"].get("cheque_amount", 0)),
@@ -550,7 +607,7 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
     if data["kind"] == "sale_service":
         from .commercial_service import check_credit_limit, sale_credit_amount
 
-        check_credit_limit(db, company, user, data["party_id"], sale_credit_amount(data, data["amounts"]["amount"]))
+        check_credit_limit(db, company, user, data["party_id"], sale_credit_amount(data, total_amount))
     result = save_draft(
         db,
         company,
@@ -586,6 +643,23 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
     return {"operation_id": origin.id, "draft": result, "source_reference": data["source_reference"], "financial_effect": False, "policy_version": POLICY}
 
 
+CHEQUE_EVENT_MAP = {
+    "cheque_received": ("received", "registered"),
+    "cheque_deposited": ("received", "deposit"),
+    "cheque_collected": ("received", "clear"),
+    "cheque_received_return": ("received", "return"),
+    "cheque_issued": ("issued", "registered"),
+    "cheque_paid": ("issued", "clear"),
+    "cheque_issued_return": ("issued", "return"),
+    "cheque_endorsed": ("received", "endorse"),
+    "cheque_guarantee_in": ("guarantee_in", "registered"),
+    "cheque_guarantee_in_return": ("guarantee_in", "return"),
+    "cheque_guarantee_out": ("guarantee_out", "registered"),
+    "cheque_guarantee_out_return": ("guarantee_out", "return"),
+}
+CHEQUE_ORIGIN_KINDS = ("cheque_received", "cheque_issued", "cheque_guarantee_in", "cheque_guarantee_out")
+
+
 def _validate_cheque(db: Session, company: str, data: dict) -> None:
     from .cheque_models import Cheque, ChequeEvent
     from .ingestion import money
@@ -593,16 +667,7 @@ def _validate_cheque(db: Session, company: str, data: dict) -> None:
 
     event = get_entity(db, ChequeEvent, company, data.get("cheque_event_id") or "")
     cheque = get_entity(db, Cheque, company, event.cheque_id)
-    expected = {
-        "cheque_received": ("received", "registered"),
-        "cheque_issued": ("issued", "registered"),
-        "cheque_collected": ("received", "clear"),
-        "cheque_paid": ("issued", "clear"),
-        "cheque_received_return": ("received", "return"),
-        "cheque_issued_return": ("issued", "return"),
-        "cheque_endorsed": ("received", "endorse"),
-    }
-    direction, action = expected[data["kind"]]
+    direction, action = CHEQUE_EVENT_MAP[data["kind"]]
     require(
         cheque.direction == direction and event.action == action and event.event_date == data["date"],
         "cheque_operation_mismatch",
@@ -704,11 +769,16 @@ def validate_posting(db: Session, company: str, draft) -> str | None:
     )
     if event.action == "registered":
         return
+    expected_origins = (
+        ["cheque_guarantee_in", "cheque_guarantee_out"]
+        if origin.kind in ("cheque_guarantee_in_return", "cheque_guarantee_out_return")
+        else ["cheque_received", "cheque_issued"]
+    )
     prior = []
     for candidate in db.scalars(
         select(OperationDraft).where(
             OperationDraft.company_id == company,
-            OperationDraft.kind.in_(["cheque_received", "cheque_issued"]),
+            OperationDraft.kind.in_(expected_origins),
         )
     ):
         source = db.get(ChequeEvent, candidate.payload.get("cheque_event_id"))
@@ -733,6 +803,35 @@ def validate_posting(db: Session, company: str, draft) -> str | None:
         "سند دریافت یا صدور چک برگشت خورده است.",
         409,
     )
+    if origin.kind == "cheque_collected":
+        deposited_active = False
+        for dep in db.scalars(
+            select(OperationDraft).where(
+                OperationDraft.company_id == company,
+                OperationDraft.kind == "cheque_deposited",
+            )
+        ):
+            source = db.get(ChequeEvent, dep.payload.get("cheque_event_id"))
+            if not source or source.cheque_id != event.cheque_id:
+                continue
+            posted = db.scalar(
+                select(NativeJournal).where(
+                    NativeJournal.company_id == company, NativeJournal.draft_id == dep.draft_id
+                )
+            )
+            if posted and not db.scalar(
+                select(NativeJournal.id).where(
+                    NativeJournal.company_id == company, NativeJournal.reversal_of == posted.id
+                )
+            ):
+                deposited_active = True
+                break
+        require(
+            deposited_active,
+            "cheque_deposit_not_posted",
+            "ابتدا سند واگذاری چک به بانک جهت وصول را ثبت نهایی کنید.",
+            409,
+        )
     for other in db.scalars(
         select(OperationDraft).where(
             OperationDraft.company_id == company,
@@ -740,7 +839,9 @@ def validate_posting(db: Session, company: str, draft) -> str | None:
             OperationDraft.id != origin.id,
         )
     ):
-        if other.kind in ("cheque_received", "cheque_issued"):
+        if other.kind in CHEQUE_ORIGIN_KINDS:
+            continue
+        if origin.kind == "cheque_collected" and other.kind == "cheque_deposited":
             continue
         source = db.get(ChequeEvent, other.payload.get("cheque_event_id"))
         if not source or source.cheque_id != event.cheque_id:
@@ -805,7 +906,7 @@ def _validate_current_bank_proof(db: Session, company: str, event) -> None:
         409,
     )
     require(
-        (Decimal(bank.amount) > 0 if cheque.direction == "received" else Decimal(bank.amount) < 0),
+        (Decimal(bank.amount) > 0 if cheque.direction in ("received", "guarantee_in") else Decimal(bank.amount) < 0),
         "cheque_bank_direction",
         "جهت شاهد بانک با چک سازگار نیست.",
         409,
@@ -828,17 +929,8 @@ def cheque_options(db: Session, company: str, kind: str, limit: int = 25, cursor
     from .cheque_models import Cheque, ChequeEvent
     from .http import paginate
 
-    expected = {
-        "cheque_received": ("received", "registered"),
-        "cheque_issued": ("issued", "registered"),
-        "cheque_collected": ("received", "clear"),
-        "cheque_paid": ("issued", "clear"),
-        "cheque_received_return": ("received", "return"),
-        "cheque_issued_return": ("issued", "return"),
-        "cheque_endorsed": ("received", "endorse"),
-    }
-    require(kind in expected, "operation_kind_invalid", "نوع عملیات چک معتبر نیست.")
-    direction, action = expected[kind]
+    require(kind in CHEQUE_EVENT_MAP, "operation_kind_invalid", "نوع عملیات چک معتبر نیست.")
+    direction, action = CHEQUE_EVENT_MAP[kind]
 
     def public(event):
         cheque = db.get(Cheque, event.cheque_id)

@@ -4,6 +4,7 @@ import { Field } from "@/components/ui/field";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { accountRoleLabel } from "@/lib/account-catalogue";
 import { amount } from "@/lib/utils";
 
@@ -357,6 +358,7 @@ export function CommercialDocumentPayment({ view }: { view: ReturnType<typeof us
                         clearClientError(item.slot);
                       }}
                       options={options}
+                      {...ENTITY_CREATE_PROPS.account}
                     />
                   </Field>
                 );

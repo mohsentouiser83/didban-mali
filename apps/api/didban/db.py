@@ -616,6 +616,13 @@ def _prepare_schema(*, upgrade: bool) -> None:
                         "ALTER TABLE accounting_accounts ADD COLUMN nature VARCHAR(20) NOT NULL DEFAULT 'debit'"
                     )
                 )
+            if "accepts_dimension" not in cols:
+                bool_false = "0" if engine.dialect.name == "sqlite" else "false"
+                conn.execute(
+                    text(
+                        f"ALTER TABLE accounting_accounts ADD COLUMN accepts_dimension BOOLEAN NOT NULL DEFAULT {bool_false}"
+                    )
+                )
         if inspect(conn).has_table("commercial_counterparties"):
             cols = {c["name"] for c in inspect(conn).get_columns("commercial_counterparties")}
             if "type" not in cols:
@@ -983,6 +990,10 @@ def _prepare_schema(*, upgrade: bool) -> None:
                 conn.execute(
                     text("ALTER TABLE accounting_drafts ADD COLUMN document_number VARCHAR(64) NOT NULL DEFAULT ''")
                 )
+        if inspect(conn).has_table("inventory_units"):
+            cols = {c["name"] for c in inspect(conn).get_columns("inventory_units")}
+            if "parent_id" not in cols:
+                conn.execute(text("ALTER TABLE inventory_units ADD COLUMN parent_id VARCHAR(36)"))
         _upgrade_commercial_line_net(conn)
         _upgrade_commercial_vat(conn)
         _upgrade_commercial_additions(conn)

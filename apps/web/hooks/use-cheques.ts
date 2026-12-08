@@ -74,9 +74,9 @@ export const chequeStateLabels: Record<string, string> = {
   issued: "صادرشده",
   guarantee_in: "تضمین نزد ما",
   guarantee_out: "تضمین نزد دیگران",
-  deposited: "تحویل بانک",
-  endorsed: "واگذارشده",
-  cleared: "وصول یا پرداخت بانکی",
+  deposited: "واگذارشده به بانک جهت وصول",
+  endorsed: "خرج‌شده",
+  cleared: "وصول‌شده",
   returned: "برگشتی",
   cancelled: "لغوشده",
 };
@@ -88,14 +88,22 @@ export const chequeSayadStatusLabels: Record<string, string> = {
   unknown: "نامشخص",
 };
 export const chequeActionLabels: Record<string, string> = {
-  deposit: "خواباندن به حساب",
-  endorse: "واگذاری بابت بدهی",
-  clear: "ثبت وصولی / پرداخت",
+  deposit: "واگذاری به بانک جهت وصول",
+  endorse: "خرج چک دریافتنی",
+  clear: "وصول چک",
   bounce: "ثبت برگشتی",
-  return: "عودت به مشتری",
+  return: "عودت چک",
   cancel: "لغو چک",
   registered: "ثبت چک",
 };
+function actionLabelForCheque(actionValue: string, direction?: string): string {
+  if (actionValue === "clear") {
+    if (direction === "received") return "وصول چک واگذار شده به بانک";
+    if (direction === "issued") return "وصول چک پرداختنی";
+    if (direction === "guarantee_in" || direction === "guarantee_out") return "وصول چک تضمین";
+  }
+  return chequeActionLabels[actionValue] || actionValue;
+}
 const blank = () => ({
   direction: "received" as "received" | "issued" | "guarantee_in" | "guarantee_out",
   number: "",
@@ -117,9 +125,9 @@ const blank = () => ({
   period_id: "",
 });
 const allowed: Record<string, string[]> = {
-  received: ["deposit", "endorse", "clear", "bounce", "return", "cancel"],
+  received: ["deposit", "endorse", "bounce", "return", "cancel"],
   issued: ["clear", "bounce", "return", "cancel"],
-  guarantee_in: ["deposit", "clear", "bounce", "return", "cancel"],
+  guarantee_in: ["clear", "bounce", "return", "cancel"],
   guarantee_out: ["clear", "bounce", "return", "cancel"],
   deposited: ["clear", "bounce", "return"],
   endorsed: ["bounce", "return"],
@@ -128,6 +136,16 @@ const allowed: Record<string, string[]> = {
   returned: ["deposit", "endorse", "clear", "cancel"],
   cancelled: [],
 };
+function allowedActionsForCheque(cheque: Cheque | null): string[] {
+  if (!cheque) return [];
+  return (allowed[cheque.state] || []).filter((value) => {
+    if (cheque.direction !== "received" && ["deposit", "endorse"].includes(value)) return false;
+    if (cheque.direction === "received" && cheque.state !== "deposited" && cheque.state !== "cleared" && value === "clear") {
+      return false;
+    }
+    return true;
+  });
+}
 export function useCheques() {
   const workspace = useWorkspace();
   const [directionFilter, setDirectionFilter] = useState<string>("all");
@@ -140,7 +158,7 @@ export function useCheques() {
   const treasuryAccounts = useResource<ResourceList<TreasuryBankAccount>>(
     workspace.companyPath("treasury/accounts?active_only=true"),
   );
-  const chequebooks = useResource<ResourceList<{ id: string; title: string; bank_account_name?: string | null; start_number: string; end_number: string }>>(
+  const chequebooks = useResource<ResourceList<{ id: string; treasury_account_id: string; title: string; bank_account_name?: string | null; start_number: string; end_number: string }>>(
     workspace.companyPath("treasury/chequebooks?active_only=true"),
   );
   const command = useCommand();
@@ -171,13 +189,10 @@ export function useCheques() {
       ? base + `/bank-options?q=${encodeURIComponent(query)}`
       : null,
   );
-  const actionOptions = (selected ? allowed[selected.state] || [] : [])
-    .filter(
-      (value) =>
-        selected?.direction !== "issued" ||
-        !["deposit", "endorse"].includes(value),
-    )
-    .map((value) => ({ value, label: chequeActionLabels[value] }));
+  const actionOptions = allowedActionsForCheque(selected).map((value) => ({
+    value,
+    label: actionLabelForCheque(value, selected?.direction),
+  }));
   function showCreate() {
     setCreating(true);
     setForm({
@@ -189,13 +204,7 @@ export function useCheques() {
   }
   function inspect(item: Cheque) {
     setSelected(item);
-    setAction(
-      (allowed[item.state] || []).filter(
-        (value) =>
-          item.direction !== "issued" ||
-          !["deposit", "endorse"].includes(value),
-      )[0] || "",
-    );
+    setAction(allowedActionsForCheque(item)[0] || "");
     setEventDate("");
     setReason("");
     setEndorsedTo("");
@@ -363,6 +372,7 @@ export function useCheques() {
     chequebookOptions: (chequebooks.data?.items || []).map((cb) => ({
       value: cb.id,
       label: `${cb.title}${cb.bank_account_name ? ` (${cb.bank_account_name})` : ""} [${cb.start_number}–${cb.end_number}]`,
+      treasury_account_id: cb.treasury_account_id,
     })),
     importBusy,
     importPreview,

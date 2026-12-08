@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { TEMPORARY_ACCOUNT_ROLES } from "@/lib/account-catalogue";
 import { listItems, type ResourceList } from "@/lib/api";
 import type { JournalDraft } from "@/lib/accounting";
@@ -25,9 +25,12 @@ export function usePeriodAccounting() {
   const workspace = useWorkspace();
   const accounts = useAccountOptions(workspace.company?.id || "");
   const roles = useAccountRoles();
-  const roleOf = (id: string) =>
-    roles.resource.data?.items.find((item) => item.account_id === id)?.role ??
-    accounts.items.find((item) => item.id === id)?.role;
+  const roleOf = useCallback(
+    (id: string) =>
+      roles.resource.data?.items.find((item) => item.account_id === id)?.role ??
+      accounts.items.find((item) => item.id === id)?.role,
+    [roles.resource.data?.items, accounts.items],
+  );
   const command = useCommand();
   const [kind, setKind] = useState("temporary_closing");
   const target = workspace.periodId;
@@ -66,7 +69,9 @@ export function usePeriodAccounting() {
   }, [trialBalance.data?.items]);
 
   const accountOptions = useMemo(() => {
-    const allowed = isTemporaryClosing ? new Set(["profit_loss", "equity"]) : new Set(["equity"]);
+    const allowed = isTemporaryClosing
+      ? new Set(["profit_loss", "equity", "opening_closing"])
+      : new Set(["equity", "opening_closing"]);
     return accounts.items
       .filter((item) => item.active && allowed.has(roleOf(item.id) || ""))
       .map((item) => ({
@@ -74,14 +79,14 @@ export function usePeriodAccounting() {
         label: `${item.code} · ${item.name}`,
         role: roleOf(item.id) || "",
       }));
-  }, [accounts.items, roles.resource.data?.items, isTemporaryClosing]);
+  }, [accounts.items, roleOf, isTemporaryClosing]);
 
   const autoResultAccount = useMemo(() => {
     if (isTemporaryClosing) {
       const pl = accountOptions.filter((opt) => opt.role === "profit_loss");
       if (pl.length === 1) return pl[0].value;
     }
-    const eq = accountOptions.filter((opt) => opt.role === "equity");
+    const eq = accountOptions.filter((opt) => opt.role === "equity" || opt.role === "opening_closing");
     if (eq.length === 1) return eq[0].value;
     return "";
   }, [accountOptions, isTemporaryClosing]);
@@ -94,10 +99,10 @@ export function usePeriodAccounting() {
         if (!item.active) return false;
         const r = roleOf(item.id);
         if (!r) return false;
-        if (isTemporaryClosing) return TEMPORARY_ACCOUNT_ROLES.has(r);
-        return !TEMPORARY_ACCOUNT_ROLES.has(r) && r !== "profit_loss" && item.id !== resultAccount;
+        if (isTemporaryClosing) return (TEMPORARY_ACCOUNT_ROLES.has(r) || r === "profit_loss") && item.id !== resultAccount;
+        return !TEMPORARY_ACCOUNT_ROLES.has(r) && r !== "profit_loss" && r !== "opening_closing" && item.id !== resultAccount;
       }),
-    [accounts.items, roles.resource.data?.items, isTemporaryClosing, resultAccount],
+    [accounts.items, roleOf, isTemporaryClosing, resultAccount],
   );
 
   const autoSelected = useMemo(() => {

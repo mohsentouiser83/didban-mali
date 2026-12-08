@@ -118,5 +118,6 @@ export function usePosting(onPosted: () => void) {
           ? [...new Set([...prev, id])]
           : prev.filter((value) => value !== id),
       ),
+    clearSelected: () => setSelected([]),
   };
 }

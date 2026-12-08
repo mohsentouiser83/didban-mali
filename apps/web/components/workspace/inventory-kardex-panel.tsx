@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import {
   Table,
   TableBody,
@@ -95,6 +96,7 @@ export function InventoryKardexPanel({
             value={warehouseId}
             options={whOptions}
             onValueChange={setWarehouseId}
+            {...ENTITY_CREATE_PROPS.warehouse}
           />
         </Field>
         <Field id="kardex-item" label="فیلتر کالا">
@@ -104,6 +106,7 @@ export function InventoryKardexPanel({
             value={itemId}
             options={itemOptions}
             onValueChange={setItemId}
+            {...ENTITY_CREATE_PROPS.item}
           />
         </Field>
       </div>

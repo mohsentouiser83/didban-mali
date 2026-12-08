@@ -7,6 +7,7 @@ import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { stockOperations, useInventoryStockDraft, type InventoryStockOperation } from "@/hooks/use-inventory-stock-draft";
 import type { InventoryState } from "@/lib/inventory";
 
@@ -39,11 +40,13 @@ export function InventoryStockDraftDrawer({ inventory, accounts, onClose }: {
             </Field>
             <Field id="stock-item" name="item_id" label="کالا" required error={view.errors.itemId}>
               <Select id="stock-item" value={form.itemId} options={view.itemOptions} searchable
+                {...ENTITY_CREATE_PROPS.item}
                 onValueChange={(itemId) => change({ itemId })} />
             </Field>
             <Field id="stock-warehouse" name={view.transfer ? "source_warehouse_id" : "warehouse_id"}
               label={view.transfer ? "انبار مبدأ" : "انبار"} required error={view.errors.warehouseId}>
               <Select id="stock-warehouse" value={form.warehouseId} options={view.warehouseOptions} searchable
+                {...ENTITY_CREATE_PROPS.warehouse}
                 onValueChange={(warehouseId) => change({ warehouseId, destinationId: "" })} />
             </Field>
             {view.transfer && (
@@ -51,6 +54,7 @@ export function InventoryStockDraftDrawer({ inventory, accounts, onClose }: {
                 error={view.errors.destinationId}>
                 <Select id="stock-destination" value={form.destinationId} searchable
                   options={view.warehouseOptions.filter((option) => option.value !== form.warehouseId)}
+                  {...ENTITY_CREATE_PROPS.warehouse}
                   onValueChange={(destinationId) => change({ destinationId })} />
               </Field>
             )}
@@ -69,6 +73,7 @@ export function InventoryStockDraftDrawer({ inventory, accounts, onClose }: {
                 <Field id="stock-account" name={view.opening ? "equity_account_id" : "adjustment_account_id"}
                   label={view.opening ? "حساب سرمایه" : "حساب تعدیل"} required error={view.errors.accountId}>
                   <Select id="stock-account" value={form.accountId} options={accounts} searchable
+                    {...ENTITY_CREATE_PROPS.account}
                     onValueChange={(accountId) => change({ accountId })} />
                 </Field>
               </>

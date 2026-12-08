@@ -25,6 +25,7 @@ class InventoryUnit(Entity, Tenant, Base):
     __table_args__ = (UniqueConstraint("company_id", "name"),)
 
     name: Mapped[str] = mapped_column(String(40))
+    parent_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
 
 
 class InventoryItem(Entity, Tenant, Versioned, Base):

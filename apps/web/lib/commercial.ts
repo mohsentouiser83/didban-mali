@@ -208,6 +208,8 @@ export interface ProformaLineForm {
   quantity: string;
   unit_price: string;
   discount: string;
+  discount_calc_type?: "fixed" | "percent";
+  discount_rate_pct?: string;
 }
 
 export interface ProformaAdditionForm {
@@ -227,6 +229,8 @@ export interface ProformaForm {
   party_id: string;
   currency: "IRR" | "TOMAN";
   invoice_discount: string;
+  invoice_discount_calc_type?: "fixed" | "percent";
+  invoice_discount_rate_pct?: string;
   additions?: ProformaAdditionForm[];
   terms: string;
   lines: ProformaLineForm[];

@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { useProformaConversion } from "@/hooks/use-commercial";
 import type { Proforma } from "@/lib/commercial";
 import { amount } from "@/lib/utils";
@@ -61,7 +63,7 @@ export function ProformaConversion({ row, onClose, onComplete }: {
       {loading ? <LoadingState /> : error ? (
         <ErrorState message={error.message} />
       ) : (
-        <form id="proforma-conversion" className="space-y-4" onSubmit={(event) => {
+        <Form id="proforma-conversion" className="space-y-4" onSubmit={(event) => {
           event.preventDefault();
           view.save();
         }}>
@@ -118,13 +120,14 @@ export function ProformaConversion({ row, onClose, onComplete }: {
               </>
             )}
             {accountFields.map(([key, label]) => {
-              const options =
-                key === "cash_account_id" && view.accounts.treasuryOptions.length > 0
-                  ? view.accounts.treasuryOptions
-                  : view.accounts.options;
+              const isTreasury = key === "cash_account_id" && view.accounts.treasuryOptions.length > 0;
+              const options = isTreasury
+                ? view.accounts.treasuryOptions
+                : view.accounts.options;
               return (
                 <Field key={key} id={`proforma-conversion-${key}`} label={label} required>
                   <Select id={`proforma-conversion-${key}`} value={view.values[key]} options={options}
+                    {...(isTreasury ? ENTITY_CREATE_PROPS.treasuryAccount : ENTITY_CREATE_PROPS.account)}
                     onValueChange={(value) => view.setValues((previous) => ({ ...previous, [key]: value }))} />
                 </Field>
               );
@@ -133,6 +136,7 @@ export function ProformaConversion({ row, onClose, onComplete }: {
               <Field id="proforma-conversion-discount_account_id" label="حساب تخفیفات فروش (اختیاری)">
                 <Select id="proforma-conversion-discount_account_id" value={view.values.discount_account_id}
                   options={view.accounts.options}
+                  {...ENTITY_CREATE_PROPS.account}
                   onValueChange={(value) => view.setValues((previous) => ({ ...previous, discount_account_id: value }))} />
               </Field>
             )}
@@ -142,7 +146,7 @@ export function ProformaConversion({ row, onClose, onComplete }: {
               ? "مجموع مبالغ تسویه باید دقیقاً برابر مبلغ فاکتور باشد."
               : view.command.error?.message}
           </FormMessage>
-        </form>
+        </Form>
       )}
     </Drawer>
   );

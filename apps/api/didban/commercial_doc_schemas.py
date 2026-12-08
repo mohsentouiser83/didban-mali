@@ -112,7 +112,7 @@ class CommercialDocumentLineInput(StrictInput):
     quantity: StrictInt = Field(ge=1, le=1_000_000_000)
     unit_price: Annotated[str, Field(min_length=1, max_length=80)] | StrictInt
     line_discount: Annotated[str, Field(max_length=80)] | StrictInt = 0
-    vat_rate_pct: Annotated[str, Field(max_length=20)] | StrictInt = 0
+    vat_rate_pct: Annotated[str, Field(max_length=20)] | StrictInt | None = None
 
 
 class CommercialDocumentInput(StrictInput):

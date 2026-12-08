@@ -11,6 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
@@ -81,7 +82,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                 <TableRow>
                   <TableHead>نام {singular}</TableHead>
                   <TableHead>کد</TableHead>
-                  {isItem && <><TableHead>نوع</TableHead><TableHead>واحد پایه</TableHead><TableHead>واحد فرعی</TableHead></>}
+                  {isItem && <><TableHead>نوع</TableHead><TableHead>واحد پایه</TableHead><TableHead>واحد فرعی</TableHead><TableHead>ارزش افزوده</TableHead></>}
                   <TableHead>وضعیت</TableHead>
                   <TableHead>عملیات</TableHead>
                 </TableRow>
@@ -96,6 +97,11 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                         <TableCell>{"item_kind" in row && row.item_kind === "service" ? "خدمت" : "کالا"}</TableCell>
                         <TableCell>{"base_unit" in row && row.base_unit ? row.base_unit : "عدد"}</TableCell>
                         <TableCell>{"secondary_unit" in row && row.secondary_unit ? row.secondary_unit : "—"}</TableCell>
+                        <TableCell>
+                          <Badge tone={"is_vat_subject" in row && row.is_vat_subject ? "primary" : "neutral"}>
+                            {"is_vat_subject" in row && row.is_vat_subject ? "مشمول (۱۰٪)" : "غیرمشمول"}
+                          </Badge>
+                        </TableCell>
                       </>
                     )}
                     <TableCell>
@@ -143,7 +149,7 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                   </TableRow>
                 )) : (
                   <TableEmptyCell
-                    colSpan={isItem ? 7 : 4}
+                    colSpan={isItem ? 8 : 4}
                     title={isItem ? "کالایی تعریف نشده" : "انباری تعریف نشده"}
                   />
                 )}
@@ -194,18 +200,15 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
               <Field id="inventory-base-unit" name="base_unit" label="واحد پایه" required>
                 <Select id="inventory-base-unit" options={view.unitOptions} value={view.value.base_unit}
                   disabled={view.itemFieldsLocked}
-                  onValueChange={(base_unit) =>
-                    view.change({
-                      base_unit,
-                      secondary_unit: view.value.secondary_unit === base_unit ? "" : view.value.secondary_unit,
-                    })
-                  } />
+                  {...ENTITY_CREATE_PROPS.inventoryUnit}
+                  onValueChange={(base_unit) => view.change({ base_unit })} />
               </Field>
               <Field id="inventory-secondary-unit" name="secondary_unit" label="واحد فرعی (زیرمجموعه واحد اصلی)">
                 <Select
                   id="inventory-secondary-unit"
                   options={view.secondaryUnitOptions}
                   value={view.value.secondary_unit || "__none__"}
+                  {...ENTITY_CREATE_PROPS.inventoryUnit}
                   onValueChange={(unit) =>
                     view.change({
                       secondary_unit: unit === "__none__" ? "" : unit,

@@ -1,6 +1,7 @@
 "use client";
 
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import {
   UsersThreeIcon,
   PlusIcon,
@@ -433,7 +434,7 @@ export function PayrollDashboardView() {
                 {v.roles.filter((r) => r.side === "debit").map((role) => (
                   <Field key={role.key} id={`payroll-account-${role.key}`} label={role.label}>
                     <Select id={`payroll-account-${role.key}`} searchable value={v.draftAccounts[role.key] ?? ""}
-                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} />
+                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} {...ENTITY_CREATE_PROPS.account} />
                   </Field>
                 ))}
               </div>
@@ -442,7 +443,7 @@ export function PayrollDashboardView() {
                 {v.roles.filter((r) => r.side === "credit").map((role) => (
                   <Field key={role.key} id={`payroll-account-${role.key}`} label={role.label}>
                     <Select id={`payroll-account-${role.key}`} searchable value={v.draftAccounts[role.key] ?? ""}
-                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} />
+                      options={v.accountOptions} onValueChange={(value) => v.setDraftAccount(role.key, value)} {...ENTITY_CREATE_PROPS.account} />
                   </Field>
                 ))}
               </div>
@@ -482,6 +483,7 @@ export function PayrollDashboardView() {
                 searchable
                 value={v.paymentForm.bank_account_id}
                 options={v.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
                 onValueChange={(bank_account_id) =>
                   v.setPaymentForm({ ...v.paymentForm, bank_account_id })
                 }
@@ -493,6 +495,7 @@ export function PayrollDashboardView() {
                 searchable
                 value={v.paymentForm.payroll_payable_account_id}
                 options={v.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
                 onValueChange={(payroll_payable_account_id) =>
                   v.setPaymentForm({ ...v.paymentForm, payroll_payable_account_id })
                 }

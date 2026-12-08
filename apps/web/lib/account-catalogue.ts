@@ -37,6 +37,31 @@ export const childAccountLevel = (level?: string | null): AccountLevel | null =>
         ? "detail"
         : null;
 
+export function inheritedAccountDefaults(
+  accounts: Pick<LedgerAccount, "id" | "parent_id" | "nature" | "role">[],
+  startAccountId?: string | null,
+): { nature: AccountNature; role: string } {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  const visited = new Set<string>();
+  let nature: AccountNature | undefined;
+  let role = "";
+  let currentId = startAccountId || "";
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const current = byId.get(currentId);
+    if (!current) break;
+    if (nature === undefined && current.nature) {
+      nature = current.nature;
+    }
+    if (!role && current.role) {
+      role = current.role;
+    }
+    if (nature !== undefined && role) break;
+    currentId = current.parent_id || "";
+  }
+  return { nature: nature ?? "debit", role };
+}
+
 export interface AccountTreeRow {
   account: LedgerAccount;
   depth: number;
@@ -238,6 +263,8 @@ const ASSET_ACCOUNT_ROLES = new Set([
   "notes_receivable",
   "vat_purchase_receivable",
   "asset",
+  "current_asset",
+  "fixed_asset",
   "other_asset",
   "inventory_nrv_allowance",
 ]);
@@ -254,63 +281,77 @@ const LIABILITY_ACCOUNT_ROLES = new Set([
   "other_liability",
 ]);
 
-export type AccountClosingGroup = "سود و زیان" | "دارایی" | "بدهی" | "حقوق مالکانه" | "حساب‌های انتظامی";
+export type AccountClosingGroup =
+  | "سود و زیان"
+  | "دارایی"
+  | "بدهی"
+  | "حقوق صاحبان سرمایه"
+  | "افتتاحیه و اختتامیه"
+  | "حساب‌های انتظامی";
 
 export function accountClosingGroup(role?: string | null): AccountClosingGroup | null {
   if (!role || role === "unassigned") return null;
   if (role === "memo") return "حساب‌های انتظامی";
+  if (role === "opening_closing") return "افتتاحیه و اختتامیه";
   if (TEMPORARY_ACCOUNT_ROLES.has(role) || role === "profit_loss") return "سود و زیان";
   if (ASSET_ACCOUNT_ROLES.has(role)) return "دارایی";
   if (LIABILITY_ACCOUNT_ROLES.has(role)) return "بدهی";
-  if (role === "equity") return "حقوق مالکانه";
+  if (role === "equity") return "حقوق صاحبان سرمایه";
   return null;
 }
 
 export const ACCOUNT_ROLE_OPTIONS = [
   { value: "unassigned", label: "بدون نقش" },
-  { value: "revenue", label: "درآمد (سود و زیان)" },
-  { value: "expense", label: "هزینه (سود و زیان)" },
-  { value: "profit_loss", label: "سود و زیان جاری (خلاصه سود و زیان)" },
-  { value: "bank", label: "بانک (دارایی)" },
-  { value: "cash", label: "صندوق (دارایی)" },
-  { value: "petty_cash", label: "تنخواه‌گردان (دارایی)" },
-  { value: "cash_bank", label: "موجودی نقد و بانک (دارایی)" },
-  { value: "trade_receivable", label: "مطالبات تجاری (دارایی)" },
-  { value: "debtors", label: "بدهکاران (دارایی)" },
-  { value: "notes_receivable", label: "اسناد دریافتنی (دارایی)" },
-  { value: "vat_purchase_receivable", label: "مالیات بر ارزش افزوده خرید (دارایی)" },
-  { value: "asset", label: "دارایی" },
-  { value: "other_asset", label: "سایر دارایی‌ها (دارایی)" },
-  { value: "trade_payable", label: "بدهی تجاری (بدهی)" },
-  { value: "creditors", label: "بستانکاران (بدهی)" },
-  { value: "notes_payable", label: "اسناد پرداختنی (بدهی)" },
-  { value: "payroll_payable", label: "حقوق پرداختنی (بدهی)" },
-  { value: "insurance_payable", label: "بیمه پرداختنی (بدهی)" },
-  { value: "payroll_tax_payable", label: "مالیات حقوق پرداختنی (بدهی)" },
-  { value: "other_payroll_deductions", label: "سایر کسورات پرداختنی (بدهی)" },
-  { value: "vat_sale_payable", label: "مالیات بر ارزش افزوده فروش (بدهی)" },
-  { value: "other_liability", label: "سایر بدهی‌ها (بدهی)" },
-  { value: "equity", label: "حقوق مالکانه" },
-  { value: "memo", label: "حساب‌های انتظامی" },
-  { value: "inventory_nrv_allowance", label: "ذخیره کاهش ارزش موجودی (دارایی - D35)" },
-  { value: "inventory_nrv_expense", label: "هزینه کاهش ارزش موجودی (سود و زیان - D35)" },
-  { value: "inventory_nrv_recovery", label: "برگشت ذخیره کاهش ارزش موجودی (سود و زیان - D35)" },
+  { value: "profit_loss", label: "سود و زیانی (موقت)" },
+  { value: "debtors", label: "بدهکاران" },
+  { value: "creditors", label: "بستانکاران" },
+  { value: "current_asset", label: "دارایی جاری" },
+  { value: "fixed_asset", label: "دارایی ثابت" },
+  { value: "equity", label: "حقوق صاحبان سرمایه" },
+  { value: "opening_closing", label: "افتتاحیه و اختتامیه" },
 ];
 
-const INVENTORY_ACCOUNT_ROLES = new Set([
-  "inventory_nrv_allowance",
-  "inventory_nrv_expense",
-  "inventory_nrv_recovery",
-]);
+const LEGACY_ACCOUNT_ROLE_LABELS: Record<string, string> = {
+  revenue: "درآمد (سود و زیان)",
+  expense: "هزینه (سود و زیان)",
+  bank: "بانک (دارایی)",
+  cash: "صندوق (دارایی)",
+  petty_cash: "تنخواه‌گردان (دارایی)",
+  cash_bank: "موجودی نقد و بانک (دارایی)",
+  trade_receivable: "مطالبات تجاری (دارایی)",
+  notes_receivable: "اسناد دریافتنی (دارایی)",
+  vat_purchase_receivable: "مالیات بر ارزش افزوده خرید (دارایی)",
+  asset: "دارایی",
+  other_asset: "سایر دارایی‌ها (دارایی)",
+  trade_payable: "بدهی تجاری (بدهی)",
+  notes_payable: "اسناد پرداختنی (بدهی)",
+  payroll_payable: "حقوق پرداختنی (بدهی)",
+  insurance_payable: "بیمه پرداختنی (بدهی)",
+  payroll_tax_payable: "مالیات حقوق پرداختنی (بدهی)",
+  other_payroll_deductions: "سایر کسورات پرداختنی (بدهی)",
+  vat_sale_payable: "مالیات بر ارزش افزوده فروش (بدهی)",
+  other_liability: "سایر بدهی‌ها (بدهی)",
+  memo: "حساب‌های انتظامی",
+  inventory_nrv_allowance: "ذخیره کاهش ارزش موجودی (دارایی - D35)",
+  inventory_nrv_expense: "هزینه کاهش ارزش موجودی (سود و زیان - D35)",
+  inventory_nrv_recovery: "برگشت ذخیره کاهش ارزش موجودی (سود و زیان - D35)",
+};
 
 export function visibleAccountRoleOptions(
-  businessMode?: "trading" | "service",
+  _businessMode?: "trading" | "service",
   currentRole?: string | null,
 ) {
-  if (businessMode !== "service") return ACCOUNT_ROLE_OPTIONS;
-  return ACCOUNT_ROLE_OPTIONS.filter(
-    (opt) => !INVENTORY_ACCOUNT_ROLES.has(opt.value) || opt.value === currentRole,
-  );
+  if (
+    currentRole &&
+    currentRole !== "unassigned" &&
+    !ACCOUNT_ROLE_OPTIONS.some((opt) => opt.value === currentRole)
+  ) {
+    return [
+      ...ACCOUNT_ROLE_OPTIONS,
+      { value: currentRole, label: accountRoleLabel(currentRole) },
+    ];
+  }
+  return ACCOUNT_ROLE_OPTIONS;
 }
 
 export function treasuryRoleLabel(role?: string | null): string {
@@ -324,7 +365,7 @@ export function treasuryRoleLabel(role?: string | null): string {
 export function accountRoleLabel(role?: string | null): string {
   if (!role || role === "unassigned") return "بدون نقش";
   const match = ACCOUNT_ROLE_OPTIONS.find((opt) => opt.value === role);
-  return match?.label || role;
+  return match?.label || LEGACY_ACCOUNT_ROLE_LABELS[role] || role;
 }
 
 export function isTreasuryAccount(account: { role?: string | null; name: string; code?: string }): boolean {

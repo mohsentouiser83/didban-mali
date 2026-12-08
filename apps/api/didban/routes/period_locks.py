@@ -1,8 +1,14 @@
 from fastapi import APIRouter, Request
 
+from .. import journal_lock_service
 from .. import period_lock_service as service
 from ..http import C, access, expected, mutate
-from ..period_lock_schemas import PeriodChecklistItemInput, PeriodLockInput
+from ..period_lock_schemas import (
+    JournalRangeLockInput,
+    JournalRangeUnlockInput,
+    PeriodChecklistItemInput,
+    PeriodLockInput,
+)
 
 router = APIRouter()
 P = C + "/financial-periods/{period_id}"
@@ -80,4 +86,39 @@ def update_item(
         data.model_dump() | {"version": version},
         "write",
         lambda db, user: save(db, company_id, user, period_id, data.model_dump(), item_id, version),
+    )
+
+
+@router.get(P + "/journal-locks")
+def list_journal_locks(company_id: str, period_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return journal_lock_service.list_range_locks(db, company_id, period_id, user)
+
+
+@router.post(P + "/journal-locks", status_code=201)
+def lock_journals(company_id: str, period_id: str, data: JournalRangeLockInput, request: Request):
+    return mutate(
+        request,
+        company_id,
+        data.model_dump(mode="json"),
+        "read",
+        lambda db, user: journal_lock_service.create_range_lock(
+            db, company_id, user, period_id, data.model_dump()
+        ),
+    )
+
+
+@router.post(P + "/journal-locks/{lock_id}/unlock")
+def unlock_journals(
+    company_id: str, period_id: str, lock_id: str, data: JournalRangeUnlockInput, request: Request
+):
+    version = expected(request)
+    return mutate(
+        request,
+        company_id,
+        data.model_dump() | {"expected_version": version},
+        "read",
+        lambda db, user: journal_lock_service.unlock_range_lock(
+            db, company_id, user, period_id, lock_id, data.reason, version
+        ),
     )

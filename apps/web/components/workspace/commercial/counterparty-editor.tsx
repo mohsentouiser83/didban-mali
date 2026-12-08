@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
@@ -48,6 +48,7 @@ export function CounterpartyFormBody({
   const [step, setStep] = useState<(typeof wizardSteps)[number]["id"]>("identity");
   const [clientError, setClientError] = useState("");
   const isNaturalPerson = form.entity_kind === "natural_person";
+  const isLegalEntity = form.entity_kind === "legal_entity";
   const isPartnership = form.entity_kind === "partnership";
   const isEmployee = form.roles.includes("employee");
   const originalKind = counterpartyFormKind(row);
@@ -109,8 +110,7 @@ export function CounterpartyFormBody({
   const canProceed = Boolean(form.name.trim() && form.roles.length);
 
   return (
-    <form
-      className="space-y-5"
+    <Form
       onSubmit={(event) => {
         event.preventDefault();
         if (readOnly) return;
@@ -148,7 +148,7 @@ export function CounterpartyFormBody({
         {step === "identity" ? (
           <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="party-name" label="نام" required>
+              <Field id="party-name" label={isLegalEntity ? "نام شرکت" : "نام"} required>
                 <Input
                   id="party-name"
                   value={form.name}
@@ -475,7 +475,7 @@ export function CounterpartyFormBody({
           submitDisabled={!canProceed}
         />
       )}
-    </form>
+    </Form>
   );
 }
 

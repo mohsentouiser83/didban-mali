@@ -74,6 +74,9 @@ function SettingsDestinationCards({
         <Link
           key={destination.key}
           href={destination.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          prefetch={false}
           className="group flex min-h-20 items-center justify-between gap-3 rounded-panel border border-border bg-surface p-5 outline-none transition-[background-color,border-color,box-shadow] duration-200 ease-interface hover:border-primary/25 hover:bg-primary-soft/40 hover:shadow-action focus-visible:border-primary/25 focus-visible:bg-primary-soft/40 focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none"
         >
           <span className="flex min-w-0 items-center gap-3">

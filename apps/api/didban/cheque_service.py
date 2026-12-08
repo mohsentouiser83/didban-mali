@@ -99,7 +99,7 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
         require(num_str.isdigit(), "invalid_cheque_leaf", "شماره برگه چک باید عددی باشد.")
         leaf_num = int(num_str)
         require(
-            cb.start_number <= leaf_num <= cb.end_number,
+            int(cb.start_number) <= leaf_num <= int(cb.end_number),
             "cheque_leaf_out_of_range",
             "شماره برگه چک در بازهٔ این دسته‌چک نیست.",
             422,
@@ -276,18 +276,18 @@ def act(db: Session, company: str, user: m.User, cheque_id: str, data: dict, ver
         "تاریخ رویداد نباید پیش از آخرین رویداد باشد.",
     )
     allowed = {
-        "received": {"deposit", "endorse", "clear", "bounce", "return", "cancel"},
+        "received": {"deposit", "endorse", "bounce", "return", "cancel"},
         "issued": {"clear", "bounce", "return", "cancel"},
-        "guarantee_in": {"deposit", "clear", "bounce", "return", "cancel"},
+        "guarantee_in": {"clear", "bounce", "return", "cancel"},
         "guarantee_out": {"clear", "bounce", "return", "cancel"},
         "deposited": {"clear", "bounce", "return"},
         "endorsed": {"bounce", "return"},
         "cleared": {"bounce", "return"},
-        "bounced": {"return", "deposit", "endorse", "clear", "cancel"}
-        if item.direction in ("received", "guarantee_in")
+        "bounced": {"return", "deposit", "endorse", "cancel"}
+        if item.direction == "received"
         else {"clear", "cancel"},
-        "returned": {"deposit", "endorse", "clear", "cancel"}
-        if item.direction in ("received", "guarantee_in")
+        "returned": {"deposit", "endorse", "cancel"}
+        if item.direction == "received"
         else {"clear", "cancel"},
         "cancelled": set(),
     }

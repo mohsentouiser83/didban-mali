@@ -10,6 +10,7 @@ import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
 import { useCommand } from "@/hooks/use-command";
 import { useResource } from "@/hooks/use-resource";
@@ -244,6 +245,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={pettyId}
               onValueChange={setPettyId}
               options={pettyAccounts.map((a) => ({ value: a.id, label: a.name }))}
+              {...ENTITY_CREATE_PROPS.treasuryAccount}
             />
           </Field>
           <Field id="pe-period" label="دوره مالی" required>
@@ -252,6 +254,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={periodId}
               onValueChange={setPeriodId}
               options={(periods.data?.items ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              {...ENTITY_CREATE_PROPS.period}
             />
           </Field>
           <Field id="pe-exp-acc" label="سرفصل حساب هزینه" required>
@@ -260,6 +263,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={expAccountId}
               onValueChange={setExpAccountId}
               options={(accounts.data?.items ?? []).map((a) => ({ value: a.id, label: `${a.code} — ${a.name}` }))}
+              {...ENTITY_CREATE_PROPS.account}
             />
           </Field>
           <Field id="pe-project" label="پروژه (اختیاری)">
@@ -268,6 +272,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={dimensionId}
               onValueChange={setDimensionId}
               options={[{ value: "", label: "هزینه عمومی / سربار" }, ...projectOptions.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))]}
+              {...ENTITY_CREATE_PROPS.dimension}
             />
           </Field>
           <Field id="pe-cat" label="دسته‌بندی">
@@ -320,6 +325,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={pettyId}
               onValueChange={setPettyId}
               options={pettyAccounts.map((a) => ({ value: a.id, label: a.name }))}
+              {...ENTITY_CREATE_PROPS.treasuryAccount}
             />
           </Field>
           <Field id="ps-period" label="دوره مالی" required>
@@ -328,6 +334,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={periodId}
               onValueChange={setPeriodId}
               options={(periods.data?.items ?? []).map((p) => ({ value: p.id, label: p.name }))}
+              {...ENTITY_CREATE_PROPS.period}
             />
           </Field>
           <Field id="ps-date" label="تاریخ تسویه (YYYY-MM-DD)" required>
@@ -339,6 +346,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               value={bankId}
               onValueChange={setBankId}
               options={[{ value: "", label: "فقط تسویه از مانده تنخواه" }, ...bankAccounts.map((b) => ({ value: b.id, label: b.name }))]}
+              {...ENTITY_CREATE_PROPS.treasuryAccount}
             />
           </Field>
           <FormMessage error>{command.error?.message}</FormMessage>

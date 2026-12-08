@@ -210,20 +210,6 @@ function WorkspaceView() {
                 </div>
               </div>
 
-              {view.editing === null && (
-                <Field id="rule-entity-type" name="entity_type" label="کلید سیستمی (انگلیسی)" required>
-                  <Input
-                    id="rule-entity-type"
-                    dir="ltr"
-                    required
-                    maxLength={60}
-                    placeholder="مثلاً custom_receipt"
-                    value={view.value.entity_type}
-                    onChange={(e) => view.change({ entity_type: e.target.value })}
-                  />
-                </Field>
-              )}
-
               <Field id="rule-title" name="entity_title" label="عنوان" required>
                 <Input
                   id="rule-title"

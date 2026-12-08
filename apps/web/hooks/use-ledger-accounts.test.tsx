@@ -98,9 +98,14 @@ it("creates independent detail records with multiple target levels", async () =>
   })));
 });
 
-it("builds hierarchical tree rows, supports expand/collapse, and opens child creation pre-filled", async () => {
+it("builds hierarchical tree rows collapsed by default, supports expand/collapse, and opens child creation pre-filled", async () => {
   const { result } = renderHook(useLedgerAccounts);
   await waitFor(() => expect(result.current.catalogue.loading).toBe(false));
+  expect(result.current.allCollapsed).toBe(true);
+  expect(result.current.treeRows.map((row) => [row.account.code, row.depth])).toEqual([
+    ["11", 0],
+  ]);
+  act(() => result.current.expandAll());
   expect(result.current.treeRows.map((row) => [row.account.code, row.depth])).toEqual([
     ["11", 0],
     ["1101", 1],
@@ -109,8 +114,6 @@ it("builds hierarchical tree rows, supports expand/collapse, and opens child cre
   ]);
   act(() => result.current.toggleExpand("g"));
   expect(result.current.treeRows.map((row) => row.account.code)).toEqual(["11", "1101"]);
-  act(() => result.current.expandAll());
-  expect(result.current.treeRows).toHaveLength(4);
   act(() => result.current.collapseAll());
   expect(result.current.treeRows.map((row) => row.account.code)).toEqual(["11"]);
   act(() => result.current.openChild(accounts[1])); // child under general "1101" -> subsidiary "110102"
@@ -130,4 +133,47 @@ it("searches the full chart while a server level filter is selected", async () =
   act(() => result.current.columnFilter("code").onApply({ textCondition: "110101" }));
   expect(result.current.rows.map((row) => row.id)).toEqual(["s"]);
   expect(result.current.serverFiltersActive).toBe(false);
+});
+
+it("inherits default nature and role from parent or ancestor group while allowing overrides", async () => {
+  const hierarchicalAccounts: LedgerAccount[] = [
+    { id: "grp-exp", code: "51", name: "هزینه‌ها", nature: "debit", role: "expense", active: true, version: 1, level: "group" },
+    { id: "gen-exp", code: "5101", name: "هزینه‌های عملیاتی", nature: "debit", role: null, active: true, version: 1, level: "general", parent_id: "grp-exp" },
+    { id: "grp-liab", code: "21", name: "بدهی‌ها", nature: "credit", role: "trade_payable", active: true, version: 1, level: "group" },
+  ];
+  vi.mocked(api).mockImplementation(async (path) =>
+    path.endsWith("capabilities") ? { can_manage_accounts: true } : { items: hierarchicalAccounts },
+  );
+  const { result } = renderHook(useLedgerAccounts);
+  await waitFor(() => expect(result.current.catalogue.loading).toBe(false));
+
+  // openChild on general account without direct role inherits role from ancestor group & nature from parent
+  act(() => result.current.openChild(hierarchicalAccounts[1]));
+  expect(result.current.value.nature).toBe("debit");
+  expect(result.current.value.role).toBe("expense");
+
+  // User can override nature and role explicitly
+  act(() => result.current.change({ name: "هزینه تغییر یافته", nature: "credit", role: "profit_loss" }));
+  expect(result.current.value.nature).toBe("credit");
+  expect(result.current.value.role).toBe("profit_loss");
+
+  // Changing parent via select inherits nature & role when not touched
+  act(() => result.current.open(null));
+  act(() => result.current.change({ level: "general" }));
+  act(() => result.current.change({ parent_id: "grp-liab" }));
+  expect(result.current.value.nature).toBe("credit");
+  expect(result.current.value.role).toBe("trade_payable");
+
+  // Clearing role explicitly sends role: null so backend does not re-inherit
+  act(() => result.current.change({ name: "بدهی بدون نقش", role: "" }));
+  act(() => result.current.save());
+  await waitFor(() =>
+    expect(api).toHaveBeenCalledWith(
+      "/companies/c/accounting/accounts",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({ nature: "credit", role: null }),
+      }),
+    ),
+  );
 });

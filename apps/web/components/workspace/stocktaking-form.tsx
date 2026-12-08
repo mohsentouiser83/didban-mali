@@ -9,6 +9,7 @@ import { Form } from "@/components/ui/form";
 import { Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Table, TableBody, TableCell, TableEmptyCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
 import { useStocktakingForm } from "@/hooks/use-stocktaking";
 import type { StocktakingOptions } from "@/lib/stocktaking";
@@ -42,6 +43,7 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
               value={form.warehouseId}
               options={options.warehouses}
               searchable
+              {...ENTITY_CREATE_PROPS.warehouse}
               onValueChange={(value) => change("warehouseId", value)}
             />
           </Field>
@@ -56,6 +58,7 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
               searchable
               value={form.shortageAccountId}
               options={view.accountOptions}
+              {...ENTITY_CREATE_PROPS.account}
               onValueChange={(value) => change("shortageAccountId", value)}
             />
           </Field>
@@ -65,6 +68,7 @@ export function StocktakingForm({ options, open, onClose, onCreated }: {
               searchable
               value={form.surplusAccountId}
               options={view.accountOptions}
+              {...ENTITY_CREATE_PROPS.account}
               onValueChange={(value) => change("surplusAccountId", value)}
             />
           </Field>

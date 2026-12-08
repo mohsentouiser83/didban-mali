@@ -1,5 +1,6 @@
 "use client";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { useState } from "react";
 import { AccountEditor } from "./account-editor";
 import { TableColumnSelect } from "@/components/ui/table-column-select";
@@ -12,7 +13,6 @@ import {
 } from "@/lib/account-catalogue";
 import {
   BooksIcon,
-  CaretDownIcon,
   CaretLeftIcon,
   PlusIcon,
 } from "@phosphor-icons/react";
@@ -35,7 +35,7 @@ import {
 import { ChartSetupPanel } from "./chart-setup-panel";
 import { useLedgerAccounts } from "@/hooks/use-accounting";
 import { useWorkspace } from "@/hooks/workspace";
-import { cn, persian } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { accountNatureLabel } from "@/lib/accounting";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
@@ -49,6 +49,10 @@ export function AccountsView() {
 function AccountsWorkspace() {
   const view = useLedgerAccounts();
   const [importOpen, setImportOpen] = useState(false);
+  const [treeBodyRef] = useAutoAnimate<HTMLTableSectionElement>({
+    duration: 100,
+    easing: "cubic-bezier(0.2, 0.7, 0.2, 1)",
+  });
   const managesAccounts = !!view.capabilities.data?.can_manage_accounts;
   const canCreate = moduleAllows(view.workspace.company, "accounting", "create", managesAccounts);
   const canEdit = moduleAllows(view.workspace.company, "accounting", "edit", managesAccounts);
@@ -114,27 +118,16 @@ function AccountsWorkspace() {
                   <TableHead>عملیات</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
+              <TableBody ref={treeBodyRef}>
                 {view.treeRows.length ? (
-                  view.treeRows.map(({ account, depth, hasChildren, childCount, expanded, childLevel }) => {
+                  view.treeRows.map(({ account, depth, hasChildren, expanded, childLevel }) => {
                     const postableInfo = accountPostableStatus(account);
                     return (
-                    <TableRow
-                      key={account.id}
-                      className={cn(
-                        depth === 0 && account.level === "group" && "bg-canvas/70",
-                      )}
-                    >
+                    <TableRow key={account.id}>
                       <TableRowHeader>
                         <div
                           className={cn("flex items-center gap-1.5", depthPadding[depth])}
                         >
-                          {depth > 0 && (
-                            <span
-                              aria-hidden
-                              className="inline-block h-4 w-2.5 shrink-0 border-b border-s border-border"
-                            />
-                          )}
                           {!view.filtersActive && hasChildren ? (
                             <Button
                               variant="ghost"
@@ -143,11 +136,15 @@ function AccountsWorkspace() {
                               onClick={() => view.toggleExpand(account.id)}
                               className="size-6 min-h-0 rounded-md p-0"
                             >
-                              {expanded ? (
-                                <CaretDownIcon size={14} weight="bold" aria-hidden />
-                              ) : (
-                                <CaretLeftIcon size={14} weight="bold" aria-hidden />
-                              )}
+                              <CaretLeftIcon
+                                size={14}
+                                weight="bold"
+                                aria-hidden
+                                className={cn(
+                                  "transition-transform duration-200 ease-interface motion-reduce:transition-none",
+                                  expanded && "-rotate-90",
+                                )}
+                              />
                             </Button>
                           ) : (
                             <span className="inline-block size-6 shrink-0" aria-hidden />
@@ -164,16 +161,9 @@ function AccountsWorkspace() {
                         </div>
                       </TableRowHeader>
                       <TableCell>
-                        <div className="flex items-center gap-2">
-                          <span className={cn(depth <= 1 && "font-medium text-foreground")}>
-                            {account.name}
-                          </span>
-                          {!view.filtersActive && hasChildren && (
-                            <span className="rounded-full bg-canvas px-2 py-0.5 text-[11px] text-muted tabular-nums">
-                              {persian(childCount)} زیرمجموعه
-                            </span>
-                          )}
-                        </div>
+                        <span className={cn(depth <= 1 && "font-medium text-foreground")}>
+                          {account.name}
+                        </span>
                       </TableCell>
                       <TableCell>
                         <Badge tone={levelTone(account.level)}>
@@ -182,7 +172,9 @@ function AccountsWorkspace() {
                             : accountLevelLabel(account.level)}
                         </Badge>
                       </TableCell>
-                      <TableCell>{account.parent_code ? <><bdi>{account.parent_code}</bdi> — {account.parent_name}</> : "—"}</TableCell>
+                      <TableCell>
+                        {account.parent_code ? <><bdi>{account.parent_code}</bdi> — {account.parent_name}</> : "—"}
+                      </TableCell>
                       <TableCell>
                         <Badge
                           tone={
@@ -221,9 +213,14 @@ function AccountsWorkspace() {
                           <Badge tone={account.active ? "success" : "neutral"}>
                             {account.active ? "فعال" : "غیرفعال"}
                           </Badge>
-                          <Badge tone={postableInfo.postable ? "primary" : "neutral"}>
-                            {postableInfo.label}
-                          </Badge>
+                          {account.level !== "group" && (
+                            <Badge tone={postableInfo.postable ? "primary" : "neutral"}>
+                              {postableInfo.label}
+                            </Badge>
+                          )}
+                          {account.accepts_dimension && (
+                            <Badge tone="warning">مرکزپذیر</Badge>
+                          )}
                         </div>
                       </TableCell>
                       <TableCell>

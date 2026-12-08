@@ -9,7 +9,9 @@ import { FormMessage } from "@/components/ui/field";
 import { useJournalDetails } from "@/hooks/use-journal-details";
 import { JournalDetailsDrawer } from "./journal-details-drawer";
 import { usePosting } from "@/hooks/use-posting";
+import { useMergeDrafts } from "@/hooks/use-merge-drafts";
 import { PostingReviewDialog } from "./posting-review-dialog";
+import { MergeDraftsDialog } from "./merge-drafts-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
@@ -46,8 +48,14 @@ export function AccountingView({ reviewDraftId }: { reviewDraftId?: string } = {
 function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
   const view = useJournalDrafts();
   const posting = usePosting(view.refresh);
+  const merge = useMergeDrafts(() => {
+    posting.clearSelected();
+    view.refresh();
+  });
   const details = useJournalDetails(view.refresh);
-  const canSelect = !!view.capabilities.data?.can_post && view.capabilities.data.posting_available;
+  const canPost = !!view.capabilities.data?.can_post && view.capabilities.data.posting_available;
+  const canSelect = canPost || view.canPrepare;
+  const selectedDrafts = view.rows.filter((draft) => posting.selected.includes(draft.id));
 
   type Row = (typeof view.rows)[number];
   const statusLabel = (draft: Row) => draft.state === "posted" ? "ثبت‌شده"
@@ -82,24 +90,31 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
       />
 
       <Panel>
-        {(reviewDraftId && canSelect || canSelect && posting.selected.length > 0) && (
+        {(reviewDraftId && canPost || canSelect && posting.selected.length > 0) && (
           <div className="mb-4 flex flex-wrap gap-2">
-            {reviewDraftId && canSelect && (
+            {reviewDraftId && canPost && (
               <Button variant="secondary" busy={posting.loading} onClick={() => void posting.review([reviewDraftId])}>
                 بررسی پیش‌نویس
               </Button>
             )}
-            {view.capabilities.data?.can_post &&
-              view.capabilities.data.posting_available &&
-              posting.selected.length > 0 && (
-                <Button
-                  disabled={!posting.selected.length}
-                  busy={posting.loading}
-                  onClick={() => void posting.review(posting.selected)}
-                >
-                  بررسی و ثبت منتخب‌ها ({persian(posting.selected.length)})
-                </Button>
-              )}
+            {canPost && posting.selected.length > 0 && (
+              <Button
+                disabled={!posting.selected.length}
+                busy={posting.loading}
+                onClick={() => void posting.review(posting.selected)}
+              >
+                بررسی و ثبت منتخب‌ها ({persian(posting.selected.length)})
+              </Button>
+            )}
+            {view.canPrepare && selectedDrafts.length >= 2 && (
+              <Button
+                variant="secondary"
+                disabled={posting.loading}
+                onClick={() => merge.openDialog(selectedDrafts)}
+              >
+                ادغام اسناد منتخب ({persian(selectedDrafts.length)})
+              </Button>
+            )}
           </div>
         )}
 
@@ -119,18 +134,16 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
               <TableRow key={draft.id}>
                 {canSelect && (
                   <TableCell>
-                    {draft.state === "draft" &&
-                      view.capabilities.data?.can_post &&
-                      view.capabilities.data.posting_available && (
-                        <Checkbox
-                          hideLabel
-                          label={`انتخاب ${draft.description}`}
-                          checked={posting.selected.includes(draft.id)}
-                          onCheckedChange={(checked) =>
-                            posting.toggle(draft.id, checked)
-                          }
-                        />
-                      )}
+                    {draft.state === "draft" && (
+                      <Checkbox
+                        hideLabel
+                        label={`انتخاب ${draft.description}`}
+                        checked={posting.selected.includes(draft.id)}
+                        onCheckedChange={(checked) =>
+                          posting.toggle(draft.id, checked)
+                        }
+                      />
+                    )}
                   </TableCell>
                 )}
                 <TableCell><bdi>{draft.reference_number || "—"}</bdi></TableCell>
@@ -198,6 +211,7 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
         showNavigation={false}
       />
       <PostingReviewDialog view={posting} />
+      <MergeDraftsDialog merge={merge} drafts={selectedDrafts} />
       <JournalDetailsDrawer view={details} drafts={view} />
       <ConfirmDialog
         title="حذف پیش‌نویس سند"

@@ -21,17 +21,22 @@ ROLE_CATALOG = (
     {"key": "trade_receivable", "label": "مطالبات تجاری", "balance_side": "debit"},
     {"key": "debtors", "label": "بدهکاران", "balance_side": "debit"},
     {"key": "notes_receivable", "label": "اسناد دریافتنی", "balance_side": "debit"},
+    {"key": "notes_in_collection", "label": "اسناد در جریان وصول", "balance_side": "debit"},
     {"key": "trade_payable", "label": "بدهی تجاری", "balance_side": "credit"},
     {"key": "creditors", "label": "بستانکاران", "balance_side": "credit"},
     {"key": "notes_payable", "label": "اسناد پرداختنی", "balance_side": "credit"},
     {"key": "revenue", "label": "درآمد", "balance_side": "credit"},
     {"key": "expense", "label": "هزینه", "balance_side": "debit"},
     {"key": "asset", "label": "دارایی", "balance_side": "debit"},
+    {"key": "current_asset", "label": "دارایی جاری", "balance_side": "debit"},
+    {"key": "fixed_asset", "label": "دارایی ثابت", "balance_side": "debit"},
     {"key": "other_asset", "label": "سایر دارایی‌ها", "balance_side": "debit"},
     {"key": "other_liability", "label": "سایر بدهی‌ها", "balance_side": "credit"},
-    {"key": "equity", "label": "حقوق مالکانه", "balance_side": "credit"},
-    {"key": "profit_loss", "label": "سود و زیان", "balance_side": "credit"},
+    {"key": "equity", "label": "حقوق صاحبان سرمایه", "balance_side": "credit"},
+    {"key": "profit_loss", "label": "سود و زیانی (موقت)", "balance_side": "credit"},
+    {"key": "opening_closing", "label": "افتتاحیه و اختتامیه", "balance_side": "credit"},
     {"key": "memo", "label": "حساب‌های انتظامی", "balance_side": "debit"},
+    {"key": "memo_contra", "label": "طرف حساب‌های انتظامی", "balance_side": "credit"},
     {"key": "payroll_payable", "label": "حقوق پرداختنی", "balance_side": "credit"},
     {"key": "insurance_payable", "label": "بیمه پرداختنی", "balance_side": "credit"},
     {"key": "payroll_tax_payable", "label": "مالیات حقوق پرداختنی", "balance_side": "credit"},
@@ -44,7 +49,7 @@ ROLE_CATALOG = (
 )
 ROLE_KEYS = frozenset(row["key"] for row in ROLE_CATALOG)
 NOMINAL_ROLES = frozenset(("revenue", "expense", "inventory_nrv_expense", "inventory_nrv_recovery"))
-MEMO_ROLES = frozenset(("memo",))
+MEMO_ROLES = frozenset(("memo", "memo_contra"))
 PERMANENT_ROLES = ROLE_KEYS - NOMINAL_ROLES - MEMO_ROLES
 CREDIT_ROLES = frozenset(row["key"] for row in ROLE_CATALOG if row["balance_side"] == "credit")
 

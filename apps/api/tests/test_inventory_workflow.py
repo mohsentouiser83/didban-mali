@@ -443,7 +443,10 @@ migrate_schema()
 initialize()
 
 units = stock + "/units"
-assert checked(owner.get(units)) == {"items": ["بسته", "عدد"], "can_create": True}
+initial_units = checked(owner.get(units))
+assert initial_units["items"] == ["بسته", "عدد"]
+assert initial_units["can_create"] is True
+assert [node["name"] for node in initial_units["tree"]] == ["بسته", "عدد"]
 assert checked(viewer.get(units))["can_create"] is False
 rejected(command(viewer, "POST", units, {"name": "متر"}), 403, "permission_denied")
 assert outsider.get(units).status_code == 404
@@ -457,6 +460,15 @@ assert checked(command(owner, "POST", units, payload, key=key), 201) == payload
 rejected(command(owner, "POST", units, payload), 409, "inventory_unit_exists")
 assert checked(owner.get(units))["items"] == ["بسته", "عدد", "متر"]
 assert checked(outsider.get(units.replace("company-a", "company-b")))["items"] == ["عدد"]
+
+meter_node = next(n for n in checked(owner.get(units))["tree"] if n["name"] == "متر")
+sub_res = checked(command(owner, "POST", units, {"name": "سانتی‌متر", "parent_id": meter_node["id"]}), 201)
+assert sub_res == {"name": "سانتی‌متر", "parent_id": meter_node["id"]}
+tree_after = checked(owner.get(units))["tree"]
+meter_after = next(n for n in tree_after if n["name"] == "متر")
+assert [c["name"] for c in meter_after["children"]] == ["سانتی‌متر"]
+sub_id = meter_after["children"][0]["id"]
+rejected(command(owner, "POST", units, {"name": "میلی‌متر", "parent_id": sub_id}), 422, "invalid_parent_unit")
 
 created = checked(command(owner, "POST", stock + "/items", {"name": "پارچه", "base_unit": "متر"}), 201)
 assert created["base_unit"] == "متر" and created["inventory_account_id"] == "stock"

@@ -6,6 +6,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { SearchSelect } from "@/components/ui/search-select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { CursorPagination, Pagination } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/badge";
 import {
@@ -173,6 +174,7 @@ function NativeMatchSelection({ view }: { view: NativeBankController }) {
                           }
                           options={view.ledgerAccountChoices}
                           disabled={view.command.busy}
+                          {...ENTITY_CREATE_PROPS.account}
                         />
                       </Field>
                     </div>

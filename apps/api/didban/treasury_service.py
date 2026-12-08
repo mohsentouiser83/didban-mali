@@ -1103,14 +1103,14 @@ def prepare_treasury_document_draft(
 
     cp_acc = get_entity(db, Account, company, data["counterparty_account_id"])
     require(cp_acc.active, "inactive_account", "حساب طرف‌حساب غیرفعال است.", 409)
-    expected_cp_role = "trade_receivable" if doc.direction == "receipt" else "trade_payable"
+    expected_cp_roles = ("trade_receivable", "debtors") if doc.direction == "receipt" else ("trade_payable", "creditors")
     cp_role = db.scalar(
         select(NativeAccountRole.role).where(
             NativeAccountRole.company_id == company, NativeAccountRole.account_id == cp_acc.id
         )
     )
     if cp_role is not None:
-        require(cp_role == expected_cp_role, "invalid_account_role", "نقش حساب طرف‌حساب با نوع سند خزانه سازگار نیست.", 409)
+        require(cp_role in expected_cp_roles, "invalid_account_role", "نقش حساب طرف‌حساب با نوع سند خزانه سازگار نیست.", 409)
 
     tools = list(
         db.scalars(

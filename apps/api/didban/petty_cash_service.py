@@ -229,6 +229,9 @@ def settle_petty_cash(db: Session, company: str, user: Any, data: dict[str, Any]
         }
     )
 
+    from .journal_lock_service import require_unlocked_date
+
+    require_unlocked_date(db, company, data["settlement_date"])
     draft = Draft(
         company_id=company,
         period_id=period.id,

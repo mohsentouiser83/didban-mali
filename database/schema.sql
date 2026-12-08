@@ -62,6 +62,7 @@ CREATE TABLE accounting_accounts (
 	name VARCHAR(150) NOT NULL,
 	nature VARCHAR(20) NOT NULL,
 	active BOOLEAN NOT NULL,
+	accepts_dimension BOOLEAN DEFAULT false NOT NULL,
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	company_id VARCHAR(36) NOT NULL,

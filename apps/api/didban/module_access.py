@@ -10,6 +10,7 @@ Action = Literal["view", "create", "edit", "delete"]
 
 ROUTER_MODULES: dict[str, Module] = {
     "accounting": "accounting", "accounting_operations": "accounting",
+    "journal_templates": "accounting",
     "accounting_setup": "accounting", "dimensions": "accounting",
     "electronic_ledgers": "accounting", "posting": "accounting",
     "treasury": "treasury", "cheques": "treasury",
@@ -79,6 +80,7 @@ POST_ACTIONS: dict[Action, set[tuple[str, str]]] = {
         ("native_forecasts", "answer"), ("numbering", "get_next"),
         ("operations", "budget"), ("payroll_routes", "batch_update_timesheets"),
         ("period_locks", "close"), ("period_locks", "reopen"),
+        ("period_locks", "lock_journals"), ("period_locks", "unlock_journals"),
         ("processing", "answer"), ("processing", "retry"), ("reconciliation", "decide"),
         ("report_studio", "set_active_dashboard"), ("report_studio", "set_official_report_as_dashboard"),
     },

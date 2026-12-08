@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { PencilSimpleIcon, PercentIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,8 +10,10 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Tabs } from "@/components/ui/tabs";
 import { useAccountOptions } from "@/hooks/use-accounting";
 import { useCommand } from "@/hooks/use-command";
@@ -87,7 +90,9 @@ function CommercialTemplatesInner({
   const cmd = useCommand();
 
   const [editing, setEditing] = useState<{ kind: TemplateKind; row?: CommercialTemplate } | null>(null);
-  const [form, setForm] = useState<TemplateFormState>(() => emptyForm("discount"));
+  const methods = useForm<TemplateFormState>({ defaultValues: emptyForm("discount") });
+  const calcType = useWatch({ control: methods.control, name: "calc_type" });
+  const titleValue = useWatch({ control: methods.control, name: "title" });
   const [deleting, setDeleting] = useState<{ kind: TemplateKind; row: CommercialTemplate } | null>(null);
 
   const postableAccounts = accounts.items.filter((a) => isAccountPostable(a));
@@ -101,29 +106,29 @@ function CommercialTemplatesInner({
 
   function openCreate(targetKind: TemplateKind) {
     cmd.clearError();
-    setForm(emptyForm(targetKind));
+    methods.reset(emptyForm(targetKind));
     setEditing({ kind: targetKind });
   }
 
   function openEdit(targetKind: TemplateKind, row: CommercialTemplate) {
     cmd.clearError();
-    setForm(emptyForm(targetKind, row));
+    methods.reset(emptyForm(targetKind, row));
     setEditing({ kind: targetKind, row });
   }
 
-  function save() {
+  function save(values: TemplateFormState) {
     if (!editing) return;
     const endpoint = editing.kind === "discount" ? "commercial/discount-templates" : "commercial/addition-templates";
     const body = {
-      title: form.title.trim(),
-      scope: form.scope,
-      calc_type: form.calc_type,
-      rate_pct: form.calc_type === "percent" ? asciiDigits(form.rate_pct).trim() || "0" : "0",
-      amount: form.calc_type === "fixed" ? asciiDigits(form.amount).trim() || "0" : "0",
+      title: values.title.trim(),
+      scope: values.scope,
+      calc_type: values.calc_type,
+      rate_pct: values.calc_type === "percent" ? asciiDigits(values.rate_pct).trim() || "0" : "0",
+      amount: values.calc_type === "fixed" ? asciiDigits(values.amount).trim() || "0" : "0",
       currency: "IRR",
-      account_id: form.account_id || null,
-      active: form.active,
-      description: form.description.trim(),
+      account_id: values.account_id || null,
+      active: values.active,
+      description: values.description.trim(),
     };
     const url = editing.row
       ? workspace.companyPath(`${endpoint}/${editing.row.id}`)
@@ -261,99 +266,127 @@ function CommercialTemplatesInner({
               : `تعریف ${editing.kind === "discount" ? "الگوی تخفیف" : "الگوی اضافات"}`
           }
         >
-          <form
+          <Form
             className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              save();
-            }}
+            methods={methods}
+            onSubmit={methods.handleSubmit(save)}
           >
-            <Field id="tpl-title" label="عنوان الگو" required>
+            <Field id="tpl-title" name="title" label="عنوان الگو" required>
               <Input
                 id="tpl-title"
-                required
                 maxLength={150}
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                {...methods.register("title", {
+                  validate: (v) => Boolean(v.trim()) || "این مورد را وارد کنید.",
+                })}
               />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field id="tpl-scope" label="دامنه کاربرد" required>
-                <Select
-                  id="tpl-scope"
-                  value={form.scope}
-                  onValueChange={(v) => setForm((f) => ({ ...f, scope: v as CommercialTemplateScope }))}
-                  options={[
-                    { value: "both", label: "فروش و خرید" },
-                    { value: "sale", label: "فقط فروش" },
-                    { value: "purchase", label: "فقط خرید" },
-                  ]}
+              <Field id="tpl-scope" name="scope" label="دامنه کاربرد" required>
+                <Controller
+                  control={methods.control}
+                  name="scope"
+                  render={({ field }) => (
+                    <Select
+                      id="tpl-scope"
+                      value={field.value}
+                      onValueChange={(v) => field.onChange(v as CommercialTemplateScope)}
+                      options={[
+                        { value: "both", label: "فروش و خرید" },
+                        { value: "sale", label: "فقط فروش" },
+                        { value: "purchase", label: "فقط خرید" },
+                      ]}
+                    />
+                  )}
                 />
               </Field>
-              <Field id="tpl-calc" label="نوع محاسبه" required>
-                <Select
-                  id="tpl-calc"
-                  value={form.calc_type}
-                  onValueChange={(v) => setForm((f) => ({ ...f, calc_type: v as CommercialTemplateCalcType }))}
-                  options={[
-                    { value: "percent", label: "درصدی (٪)" },
-                    { value: "fixed", label: "مبلغ ثابت (ریال)" },
-                  ]}
+              <Field id="tpl-calc" name="calc_type" label="نوع محاسبه" required>
+                <Controller
+                  control={methods.control}
+                  name="calc_type"
+                  render={({ field }) => (
+                    <Select
+                      id="tpl-calc"
+                      value={field.value}
+                      onValueChange={(v) => field.onChange(v as CommercialTemplateCalcType)}
+                      options={[
+                        { value: "percent", label: "درصدی (٪)" },
+                        { value: "fixed", label: "مبلغ ثابت (ریال)" },
+                      ]}
+                    />
+                  )}
                 />
               </Field>
             </div>
-            {form.calc_type === "percent" ? (
-              <Field id="tpl-rate" label="درصد (۰ تا ۱۰۰)" required>
+            {calcType === "percent" ? (
+              <Field id="tpl-rate" name="rate_pct" label="درصد (۰ تا ۱۰۰)" required>
                 <Input
                   id="tpl-rate"
                   inputMode="decimal"
-                  required
-                  value={form.rate_pct}
-                  onChange={(e) => setForm((f) => ({ ...f, rate_pct: e.target.value }))}
+                  {...methods.register("rate_pct", {
+                    validate: (v) => Boolean(v.trim()) || "این مورد را وارد کنید.",
+                  })}
                 />
               </Field>
             ) : (
-              <Field id="tpl-amount" label="مبلغ ثابت (ریال)" required>
-                <AmountInput
-                  id="tpl-amount"
-                  value={form.amount}
-                  onValueChange={(v) => setForm((f) => ({ ...f, amount: v }))}
+              <Field id="tpl-amount" name="amount" label="مبلغ ثابت (ریال)" required>
+                <Controller
+                  control={methods.control}
+                  name="amount"
+                  render={({ field }) => (
+                    <AmountInput
+                      id="tpl-amount"
+                      value={field.value}
+                      onValueChange={field.onChange}
+                    />
+                  )}
                 />
               </Field>
             )}
-            <Field id="tpl-account" label="حساب پیش‌فرض در کدینگ (اختیاری)">
-              <Select
-                id="tpl-account"
-                searchable
-                value={form.account_id || "none"}
-                onValueChange={(v) => setForm((f) => ({ ...f, account_id: v === "none" ? "" : v }))}
-                options={accountOptions}
+            <Field id="tpl-account" name="account_id" label="حساب پیش‌فرض در کدینگ (اختیاری)">
+              <Controller
+                control={methods.control}
+                name="account_id"
+                render={({ field }) => (
+                  <Select
+                    id="tpl-account"
+                    searchable
+                    value={field.value || "none"}
+                    onValueChange={(v) => field.onChange(v === "none" ? "" : v)}
+                    options={accountOptions}
+                    {...ENTITY_CREATE_PROPS.account}
+                  />
+                )}
               />
             </Field>
-            <Field id="tpl-active" label="وضعیت">
-              <Select
-                id="tpl-active"
-                value={form.active ? "active" : "inactive"}
-                onValueChange={(v) => setForm((f) => ({ ...f, active: v === "active" }))}
-                options={[
-                  { value: "active", label: "فعال" },
-                  { value: "inactive", label: "غیرفعال" },
-                ]}
+            <Field id="tpl-active" name="active" label="وضعیت">
+              <Controller
+                control={methods.control}
+                name="active"
+                render={({ field }) => (
+                  <Select
+                    id="tpl-active"
+                    value={field.value ? "active" : "inactive"}
+                    onValueChange={(v) => field.onChange(v === "active")}
+                    options={[
+                      { value: "active", label: "فعال" },
+                      { value: "inactive", label: "غیرفعال" },
+                    ]}
+                  />
+                )}
               />
             </Field>
-            <Field id="tpl-desc" label="توضیحات (اختیاری)">
+            <Field id="tpl-desc" name="description" label="توضیحات (اختیاری)">
               <Input
                 id="tpl-desc"
                 maxLength={300}
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                {...methods.register("description")}
               />
             </Field>
             <FormMessage error>{cmd.error?.message}</FormMessage>
-            <Button type="submit" busy={cmd.busy} disabled={!form.title.trim()}>
+            <Button type="submit" busy={cmd.busy} disabled={!titleValue?.trim()}>
               {editing.row ? "ذخیره تغییرات" : "ثبت الگو"}
             </Button>
-          </form>
+          </Form>
         </Drawer>
       )}
 

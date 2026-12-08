@@ -174,11 +174,21 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
   const referenced = new Set(data?.balances.map((row) => isItem ? row.item_id : row.warehouse_id));
   const itemFieldsLocked = isItem && !!editing && referenced.has(editing.id);
   const canSave = canManage && !!value.name.trim() && (!isItem || itemFieldsLocked || !!value.base_unit.trim());
-  const unitOptions = Array.from(new Set([...(units.data?.items ?? []), value.base_unit, value.secondary_unit].filter(Boolean)))
+  const treeRoots = units.data?.tree ?? [];
+  const rootUnitNames = treeRoots.length
+    ? treeRoots.map((node) => node.name)
+    : (units.data?.items ?? []);
+  const unitOptions = Array.from(new Set([...rootUnitNames, value.base_unit].filter(Boolean)))
     .map((unit) => ({ value: unit, label: unit }));
+  const selectedRoot = treeRoots.find((node) => node.name === value.base_unit);
+  const secondaryCandidates = selectedRoot
+    ? selectedRoot.children.map((child) => child.name)
+    : [];
   const secondaryUnitOptions = [
     { value: "__none__", label: "بدون واحد فرعی" },
-    ...unitOptions.filter((option) => option.value !== value.base_unit),
+    ...Array.from(new Set([...secondaryCandidates, value.secondary_unit].filter(Boolean)))
+      .filter((unit) => unit !== value.base_unit)
+      .map((unit) => ({ value: unit, label: unit })),
   ];
   const inventoryPath = `${base}/${entity}`;
   const pageSize = 25;
@@ -283,7 +293,23 @@ export function useInventoryCatalogue(entity: InventoryCatalogue) {
       if (!command.busy) setOpen(false);
     },
     change: (patch: Partial<typeof value>) => {
-      setValue((previous) => ({ ...previous, ...patch }));
+      setValue((previous) => {
+        const next = { ...previous, ...patch };
+        if (patch.base_unit !== undefined) {
+          const nextRoot = treeRoots.find((node) => node.name === patch.base_unit);
+          const allowedChildren = new Set(
+            (nextRoot?.children ?? []).map((child) => child.name),
+          );
+          if (
+            next.secondary_unit === patch.base_unit ||
+            (next.secondary_unit && !allowedChildren.has(next.secondary_unit))
+          ) {
+            next.secondary_unit = "";
+            next.unit_conversion_factor = "";
+          }
+        }
+        return next;
+      });
       command.clearError();
     },
     save,

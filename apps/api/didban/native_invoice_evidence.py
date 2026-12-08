@@ -30,6 +30,8 @@ ACCOUNT_ROLES = {
     "service_revenue": "revenue",
     "service_expense": "expense",
     "bank_a": "bank",
+    "vat_sale_payable": "vat_sale_payable",
+    "vat_purchase_receivable": "vat_purchase_receivable",
 }
 
 
@@ -175,7 +177,14 @@ def _proof(db: Session, company: str, operation_id: str, as_of: date, journal_id
         )
         # Profile equality proves an account-only correction, not the meaning
         # of its actual approved account. Known semantics must still agree.
-        for template_role, line in zip(PAIRS[op.kind], journal.snapshot["lines"], strict=True):
+        vat_amt = Decimal(data["amounts"].get("vat_amount") or 0)
+        if op.kind == "sale_service" and vat_amt > 0:
+            expected_roles = ("trade_receivable", "service_revenue", "vat_sale_payable")
+        elif op.kind == "purchase_service" and vat_amt > 0:
+            expected_roles = ("service_expense", "vat_purchase_receivable", "trade_payable")
+        else:
+            expected_roles = PAIRS[op.kind]
+        for template_role, line in zip(expected_roles, journal.snapshot["lines"], strict=True):
             assignment = db.scalar(
                 select(NativeAccountRole).where(
                     NativeAccountRole.company_id == company,
@@ -190,7 +199,7 @@ def _proof(db: Session, company: str, operation_id: str, as_of: date, journal_id
                 "نقش صریح حساب سند با نوع عملیات برابر نیست.",
                 409,
             )
-        amount = canonical_money(Decimal(data["amounts"]["amount"]) * factor)
+        amount = canonical_money((Decimal(data["amounts"]["amount"]) + vat_amt) * factor)
     return _source(op, journal, data, amount)
 
 

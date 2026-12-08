@@ -1,6 +1,7 @@
 "use client";
 import { TextAaIcon, type Icon } from "@phosphor-icons/react";
 import { cloneElement, isValidElement, useId, type ReactNode } from "react";
+import { useFormContext } from "react-hook-form";
 import { useFormErrors } from "./form";
 export function Field({
   id,
@@ -37,8 +38,17 @@ export function Field({
         child?.props["aria-required"] === "true",
     );
   const validation = useFormErrors();
-  const fieldName = name || id.split("-").at(-1) || id;
-  const message = error || validation[id] || validation[fieldName];
+  const rhf = useFormContext();
+  const fieldName = child?.props.name || name || id.split("-").at(-1) || id;
+  const rhfRawError = rhf?.formState?.errors?.[fieldName];
+  const rhfMessage =
+    rhfRawError &&
+    typeof rhfRawError === "object" &&
+    "message" in rhfRawError &&
+    typeof rhfRawError.message === "string"
+      ? rhfRawError.message
+      : undefined;
+  const message = error || validation[id] || validation[fieldName] || rhfMessage;
   const descriptions = [
     message ? `${id}-error` : null,
     child?.props["aria-describedby"],

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { ArrowRightIcon, BooksIcon, PlusIcon, PencilSimpleIcon, CheckCircleIcon } from "@phosphor-icons/react";
 import { useContracts } from "@/hooks/use-contracts";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableRowHeader, TableCell, TableEmptyCell } from "@/components/ui/table";
@@ -241,6 +242,7 @@ function ContractFormWizard({ v }: { v: ReturnType<typeof useContracts> }) {
                     label: `${e.full_name} (${e.employee_code})`,
                   }))}
                   disabled={!!v.editing}
+                  {...ENTITY_CREATE_PROPS.employee}
                 />
               </Field>
               <Field id="con-workshop" label="کارگاه">

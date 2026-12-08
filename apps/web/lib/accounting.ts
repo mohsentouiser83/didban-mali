@@ -39,6 +39,7 @@ export interface LedgerAccount {
   nature: AccountNature;
   role?: string | null;
   active: boolean;
+  accepts_dimension?: boolean;
   version: number;
 }
 export interface JournalDraftLine {
@@ -218,6 +219,7 @@ export function draftValidation(value: DraftValidationInput) {
   };
 }
 export function draftPayload(value: DraftFormValue) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { reference_number: _ref, ...rest } = value;
   return {
     ...rest,

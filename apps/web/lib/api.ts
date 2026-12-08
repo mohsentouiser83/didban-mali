@@ -1,5 +1,6 @@
 import type { ModuleAccess } from "@/lib/module-access";
 import { randomId } from "@/lib/random-id";
+import { broadcastMutation } from "@/lib/tab-sync";
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -58,7 +59,10 @@ export async function api<T>(
       "network_error",
     );
   }
-  if (response.status === 204) return undefined as T;
+  if (response.status === 204) {
+    if (!["GET", "HEAD"].includes(method)) broadcastMutation(path);
+    return undefined as T;
+  }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok)
     throw new ApiError(
@@ -70,6 +74,7 @@ export async function api<T>(
       payload.code || "request_failed",
       payload.field_errors || {},
     );
+  if (!["GET", "HEAD"].includes(method)) broadcastMutation(path);
   return payload as T;
 }
 export function listItems<T>(data: { items: T[] } | T[] | undefined): T[] {
@@ -470,7 +475,7 @@ export interface NumberingRuleInput {
   active?: boolean;
 }
 export interface NumberingRuleCreateInput {
-  entity_type: string;
+  entity_type?: string;
   entity_title: string;
   prefix?: string;
   start_number?: number;

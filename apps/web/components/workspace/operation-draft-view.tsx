@@ -5,9 +5,10 @@ import { WizardActions, WizardStepPanel } from "@/components/ui/wizard";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import { Input, AmountInput, Textarea } from "@/components/ui/input";
+import { AmountInput, Textarea } from "@/components/ui/input";
 import { CursorPagination } from "@/components/ui/pagination";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import {
   ErrorState,
@@ -147,6 +148,7 @@ function Workspace({
                     value={c.form.party_id}
                     options={c.counterpartyOptions}
                     onValueChange={(value) => c.change({ party_id: value })}
+                    {...ENTITY_CREATE_PROPS.counterparty}
                   />
                 </Field>
               </div>
@@ -188,7 +190,7 @@ function Workspace({
                 </div>
               )}
               {c.form.kind === "cheque_endorsed" && (
-                <Field id="op-endorsee" label="طرف بدهی که چک به او واگذار شده" required>
+                <Field id="op-endorsee" label="طرف حساب دریافت‌کننده (خرج چک)" required>
                   <Select
                     id="op-endorsee"
                     searchable
@@ -198,6 +200,7 @@ function Workspace({
                     onValueChange={(value) =>
                       c.change({ endorsee_party_id: value })
                     }
+                    {...ENTITY_CREATE_PROPS.counterparty}
                   />
                 </Field>
               )}
@@ -244,25 +247,31 @@ function Workspace({
   );
 }
 function OperationFields({ c }: { c: ReturnType<typeof useOperationDrafts> }) {
+  const hasVat = Number(c.form.amounts.vat_amount || 0) > 0;
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
-        {c.template?.amounts.map((key) => (
-          <Field
-            key={key}
-            id={`op-amount-${key}`}
-            label={`${operationAmountLabels[key] || key} (ریال)`}
-          >
-            <AmountInput
+        {c.template?.amounts.map((key) => {
+          const isOptional = c.template?.optional_amounts?.includes(key) ?? false;
+          return (
+            <Field
+              key={key}
               id={`op-amount-${key}`}
-              required
-              value={c.form.amounts[key] || ""}
-              onValueChange={(value) =>
-                c.change({ amounts: { ...c.form.amounts, [key]: value } })
-              }
-            />
-          </Field>
-        ))}
+              label={`${operationAmountLabels[key] || key} (ریال)`}
+              required={!isOptional}
+            >
+              <AmountInput
+                id={`op-amount-${key}`}
+                required={!isOptional}
+                placeholder={isOptional ? "۰" : undefined}
+                value={c.form.amounts[key] || ""}
+                onValueChange={(value) =>
+                  c.change({ amounts: { ...c.form.amounts, [key]: value } })
+                }
+              />
+            </Field>
+          );
+        })}
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         {c.template?.roles.map((role) => {
@@ -277,17 +286,22 @@ function OperationFields({ c }: { c: ReturnType<typeof useOperationDrafts> }) {
               : c.accountOptions
             : role.key === "trade_receivable"
               ? c.receivableAccountOptions
-              : c.accountOptions;
+              : role.key === "vat_sale_payable"
+                ? c.vatSaleAccountOptions
+                : role.key === "vat_purchase_receivable"
+                  ? c.vatPurchaseAccountOptions
+                  : c.accountOptions;
           const fieldLabel =
             c.form.kind === "receipt" && role.key === "bank_a"
               ? "بانک / صندوق مقصد"
               : role.label;
+          const isRequired = role.optional ? hasVat : true;
           return (
             <Field
               key={role.key}
               id={`op-account-${role.key}`}
               label={fieldLabel}
-              required
+              required={isRequired}
             >
               <Select
                 id={`op-account-${role.key}`}
@@ -301,6 +315,7 @@ function OperationFields({ c }: { c: ReturnType<typeof useOperationDrafts> }) {
                 }
                 onValueChange={(value) => c.selectAccount(role.key, value)}
                 options={options}
+                {...(isTreasury ? ENTITY_CREATE_PROPS.treasuryAccount : ENTITY_CREATE_PROPS.account)}
               />
             </Field>
           );

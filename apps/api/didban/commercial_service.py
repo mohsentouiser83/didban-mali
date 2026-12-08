@@ -602,7 +602,13 @@ def validate_posting_credit(db: Session, company: str, user: m.User, drafts: lis
             addition = Decimal(
                 payload["amounts"].get("on_account_amount_irr")
                 if sale.kind == "commercial_sale"
-                else sale_credit_amount(payload, payload["amounts"]["amount"])
+                else sale_credit_amount(
+                    payload,
+                    str(
+                        Decimal(payload["amounts"]["amount"])
+                        + Decimal(payload["amounts"].get("vat_amount") or 0)
+                    ),
+                )
             )
             if not addition:
                 continue

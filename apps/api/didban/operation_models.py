@@ -1,9 +1,9 @@
 """Immutable origin for operations which create human-reviewable drafts."""
 
-from sqlalchemy import JSON, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .models import Base, Entity, Tenant
+from .models import Base, Entity, Tenant, Versioned
 
 
 class OperationDraft(Entity, Tenant, Base):
@@ -31,3 +31,15 @@ class OperationDraft(Entity, Tenant, Base):
         ):
             return self.payload.get("source_reference", self.source_reference)
         return self.source_reference
+
+
+class JournalTemplate(Entity, Tenant, Versioned, Base):
+    __tablename__ = "accounting_journal_templates"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "name"),
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(String(500), default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    lines: Mapped[list[dict]] = mapped_column(JSON, default=list)

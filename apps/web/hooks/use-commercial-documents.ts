@@ -216,6 +216,7 @@ export function useCommercialDocuments({
     quantity?: string;
     unit_price?: string;
     line_discount?: string;
+    vat_rate_pct?: string;
   }>>({});
 
   // Return form state
@@ -391,6 +392,7 @@ export function useCommercialDocuments({
           else if (computedLine.errors.quantity) firstInvalidId = `cd-line-${index}-qty`;
           else if (computedLine.errors.unit_price) firstInvalidId = `cd-line-${index}-price`;
           else if (computedLine.errors.line_discount) firstInvalidId = `cd-line-${index}-disc`;
+          else if (computedLine.errors.vat_rate_pct) firstInvalidId = `cd-line-${index}-vat`;
         }
       }
     });

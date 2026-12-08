@@ -5,10 +5,12 @@ import { useWorkspace } from "@/hooks/workspace";
 import { Drawer } from "@/components/ui/drawer";
 import { EditableRowList } from "@/components/ui/editable-row-list";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { SearchSelect } from "@/components/ui/search-select";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { emptyProformaLine, proformaForm } from "@/hooks/use-commercial";
 import type { Counterparty, Proforma, ProformaAdditionForm, ProformaForm, ProformaLineForm } from "@/lib/commercial";
@@ -23,6 +25,43 @@ function parseBigIntDigits(raw: string): bigint {
   } catch {
     return BigInt(0);
   }
+}
+
+function isValidPercent(raw: string): boolean {
+  const normalized = asciiDigits(raw || "").trim();
+  if (!normalized) return true;
+  if (!/^\d+(\.\d+)?$/.test(normalized)) return false;
+  const num = Number(normalized);
+  return Number.isFinite(num) && num >= 0 && num <= 100;
+}
+
+function computePercentAmount(base: bigint, ratePctRaw: string): bigint {
+  const normalized = asciiDigits(ratePctRaw || "0").trim();
+  const pct = Number(normalized || "0");
+  if (!Number.isFinite(pct) || pct <= 0 || base <= BigInt(0)) return BigInt(0);
+  const clamped = Math.min(pct, 100);
+  const bps = BigInt(Math.round(clamped * 100));
+  return (base * bps + BigInt(5000)) / BigInt(10000);
+}
+
+function resolveLineGross(line: ProformaLineForm): bigint {
+  const qty = parseBigIntDigits(line.quantity || "0");
+  const price = parseBigIntDigits(line.unit_price || "0");
+  return qty * price;
+}
+
+function resolveLineDiscount(line: ProformaLineForm): bigint {
+  if (line.discount_calc_type === "percent") {
+    return computePercentAmount(resolveLineGross(line), line.discount_rate_pct || "0");
+  }
+  return parseBigIntDigits(line.discount || "0");
+}
+
+function resolveInvoiceDiscount(form: ProformaForm, lineSubtotal: bigint): bigint {
+  if (form.invoice_discount_calc_type === "percent") {
+    return computePercentAmount(lineSubtotal, form.invoice_discount_rate_pct || "0");
+  }
+  return parseBigIntDigits(form.invoice_discount || "0");
 }
 
 const proformaWizardSteps = [
@@ -94,33 +133,37 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
     }));
   }
   const lineSubtotal = form.lines.reduce((sum, line) => {
-    const qty = parseBigIntDigits(line.quantity || "0");
-    const price = parseBigIntDigits(line.unit_price || "0");
-    const disc = parseBigIntDigits(line.discount || "0");
-    const gross = qty * price;
+    const gross = resolveLineGross(line);
+    const disc = resolveLineDiscount(line);
     return sum + (gross > disc ? gross - disc : BigInt(0));
   }, BigInt(0));
-  const invDisc = parseBigIntDigits(form.invoice_discount || "0");
+  const invDiscCalcType = form.invoice_discount_calc_type ?? "fixed";
+  const invDisc = resolveInvoiceDiscount(form, lineSubtotal);
+  const invDiscPctValid = invDiscCalcType !== "percent" || isValidPercent(form.invoice_discount_rate_pct || "");
   const netBeforeAdditions = lineSubtotal > invDisc ? lineSubtotal - invDisc : BigInt(0);
   const additionsList = form.additions ?? [];
   const additionsTotal = additionsList.reduce((sum, a) => {
     if (a.calc_type === "percent") {
-      const pct = Number(asciiDigits(a.rate_pct || "0").trim() || "0");
-      if (Number.isFinite(pct) && pct > 0) {
-        const bps = BigInt(Math.round(pct * 100));
-        return sum + (netBeforeAdditions * bps + BigInt(5000)) / BigInt(10000);
-      }
-      return sum;
+      return sum + computePercentAmount(netBeforeAdditions, a.rate_pct || "0");
     }
     return sum + parseBigIntDigits(a.amount || "0");
   }, BigInt(0));
   const netTotal = netBeforeAdditions + additionsTotal;
   const step1Valid = !!(form.party_id.trim() && form.date) &&
     (!form.expiry_date || form.expiry_date >= form.date) &&
-    form.lines.every((line) => /^[1-9]\d{0,9}$/.test(line.quantity)
-      && Number(line.quantity) <= 1_000_000_000 && /^\d+(\.\d+)?$/.test(line.unit_price) && /[1-9]/.test(line.unit_price)
-      && (!line.discount || /^\d+(\.\d+)?$/.test(line.discount)));
-  const valid = step1Valid && invDisc <= lineSubtotal;
+    form.lines.every((line) => {
+      const baseValid = /^[1-9]\d{0,9}$/.test(line.quantity)
+        && Number(line.quantity) <= 1_000_000_000
+        && /^\d+(\.\d+)?$/.test(line.unit_price)
+        && /[1-9]/.test(line.unit_price);
+      if (!baseValid) return false;
+      if (line.discount_calc_type === "percent") {
+        return isValidPercent(line.discount_rate_pct || "");
+      }
+      const fixedValid = !line.discount || /^\d+(\.\d+)?$/.test(line.discount);
+      return fixedValid && resolveLineDiscount(line) <= resolveLineGross(line);
+    });
+  const valid = step1Valid && invDiscPctValid && invDisc <= lineSubtotal;
 
   function goToStep(next: (typeof proformaWizardSteps)[number]["id"]) {
     setStep(next);
@@ -134,16 +177,24 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
           currentStep={step}
           ariaLabel="مراحل ثبت پیش‌فاکتور"
         />
-        <form
+        <Form
           aria-labelledby="proforma-wizard-step"
-          className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
             if (isDetailsStep) {
               if (step1Valid) goToStep("summary");
               return;
             }
-            if (valid) onSave(form);
+            if (valid) {
+              onSave({
+                ...form,
+                invoice_discount: invDisc.toString(),
+                lines: form.lines.map((line) => ({
+                  ...line,
+                  discount: resolveLineDiscount(line).toString(),
+                })),
+              });
+            }
           }}
         >
           <WizardStepPanel
@@ -166,6 +217,7 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
             <SearchSelect id="proforma-party" value={form.party_id} selectedLabel={partyLabel}
               query={partyQuery} onQueryChange={onPartySearch} options={partyOptions}
               error={partyError} searchLabel="جست‌وجوی نام طرف‌حساب"
+              {...ENTITY_CREATE_PROPS.counterparty}
               onValueChange={(value, label) => { update("party_id", value); setPartyLabel(label); }} />
           </Field>
 
@@ -197,42 +249,92 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
               </>
             ) : (
               <>
-        <Field id="proforma-invoice-discount" label="تخفیف کل پیش‌فاکتور (ریال)">
-          <div className="space-y-2">
-            <AmountInput id="proforma-invoice-discount" value={form.invoice_discount} maxLength={80}
-              onValueChange={(value) => update("invoice_discount", value)} />
-            {discountTemplates.length > 0 && (
-              <Select
-                id="proforma-discount-template"
-                aria-label="اعمال از الگوی تخفیف"
-                value=""
-                placeholder="اعمال از الگوی تخفیف…"
-                options={discountTemplates.map((t) => ({
-                  value: t.id,
-                  label:
-                    t.calc_type === "percent"
-                      ? `${t.title} (${persian(t.rate_pct)}٪)`
-                      : `${t.title} (${amount(t.amount_irr)} ریال)`,
-                }))}
-                onValueChange={(tplId) => {
-                  const found = discountTemplates.find((t) => t.id === tplId);
-                  if (!found) return;
-                  if (found.calc_type === "fixed") {
-                    update("invoice_discount", found.amount_irr || "0");
-                  } else {
-                    const pct = Number(found.rate_pct || "0");
-                    if (Number.isFinite(pct) && pct >= 0 && lineSubtotal > BigInt(0)) {
-                      const bps = BigInt(Math.round(pct * 100));
-                      update("invoice_discount", ((lineSubtotal * bps + BigInt(5000)) / BigInt(10000)).toString());
-                    } else {
-                      update("invoice_discount", "0");
-                    }
+        <div className="space-y-2">
+          <div className="grid items-end gap-2 sm:grid-cols-12">
+            <div className="sm:col-span-4">
+              <Field id="proforma-invoice-discount-type" label="نوع تخفیف کل">
+                <Select
+                  id="proforma-invoice-discount-type"
+                  value={invDiscCalcType}
+                  onValueChange={(v) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      invoice_discount_calc_type: v as "fixed" | "percent",
+                    }))
                   }
-                }}
-              />
-            )}
+                  options={[
+                    { value: "fixed", label: "مبلغ ثابت (ریال)" },
+                    { value: "percent", label: "درصدی (٪)" },
+                  ]}
+                />
+              </Field>
+            </div>
+            <div className="sm:col-span-8">
+              {invDiscCalcType === "percent" ? (
+                <Field
+                  id="proforma-invoice-discount-pct"
+                  label="درصد تخفیف کل (۰ تا ۱۰۰)"
+                  error={!invDiscPctValid ? "درصد تخفیف باید عددی بین ۰ تا ۱۰۰ باشد." : undefined}
+                >
+                  <Input
+                    id="proforma-invoice-discount-pct"
+                    inputMode="decimal"
+                    dir="ltr"
+                    placeholder="مثلاً ۱۰"
+                    value={form.invoice_discount_rate_pct ?? ""}
+                    onChange={(event) => update("invoice_discount_rate_pct", asciiDigits(event.target.value))}
+                  />
+                </Field>
+              ) : (
+                <Field id="proforma-invoice-discount" label="تخفیف کل پیش‌فاکتور (ریال)">
+                  <AmountInput
+                    id="proforma-invoice-discount"
+                    value={form.invoice_discount}
+                    maxLength={80}
+                    onValueChange={(value) => update("invoice_discount", value)}
+                  />
+                </Field>
+              )}
+            </div>
           </div>
-        </Field>
+          {invDiscCalcType === "percent" && invDiscPctValid && invDisc > BigInt(0) && (
+            <p className="text-xs text-muted tabular-nums">
+              مبلغ محاسبه‌شده: {amount(invDisc.toString())} ریال
+            </p>
+          )}
+          {discountTemplates.length > 0 && (
+            <Select
+              id="proforma-discount-template"
+              label="اعمال از الگوی تخفیف"
+              value=""
+              placeholder="اعمال از الگوی تخفیف…"
+              options={discountTemplates.map((t) => ({
+                value: t.id,
+                label:
+                  t.calc_type === "percent"
+                    ? `${t.title} (${persian(t.rate_pct)}٪)`
+                    : `${t.title} (${amount(t.amount_irr)} ریال)`,
+              }))}
+              onValueChange={(tplId) => {
+                const found = discountTemplates.find((t) => t.id === tplId);
+                if (!found) return;
+                if (found.calc_type === "fixed") {
+                  setForm((previous) => ({
+                    ...previous,
+                    invoice_discount_calc_type: "fixed",
+                    invoice_discount: found.amount_irr || "0",
+                  }));
+                } else {
+                  setForm((previous) => ({
+                    ...previous,
+                    invoice_discount_calc_type: "percent",
+                    invoice_discount_rate_pct: found.rate_pct || "0",
+                  }));
+                }
+              }}
+            />
+          )}
+        </div>
         <EditableRowList
           title="اضافات پیش‌فاکتور"
           items={additionsList}
@@ -406,12 +508,12 @@ export function ProformaFormBody({ row, busy, error, partyQuery, partyOptions, p
             nextDisabled={!step1Valid}
             submitDisabled={!valid}
           />
-        </form>
+        </Form>
       </div>
   );
 }
 
-function ProformaLineFields({ line, index, itemOptions, discountTemplates = [], isServiceMode, onChange }: {
+function ProformaLineFields({ line, itemOptions, discountTemplates = [], isServiceMode, onChange }: {
   line: ProformaLineForm;
   index: number;
   itemOptions: SelectOption[];
@@ -431,6 +533,7 @@ function ProformaLineFields({ line, index, itemOptions, discountTemplates = [], 
         {!isServiceMode && (
           <Field id={`${id}-item`} label="کالا">
             <Select id={`${id}-item`} value={line.item_id || "none"} options={options}
+              {...ENTITY_CREATE_PROPS.item}
               onValueChange={(value) => onChange({ ...line, item_id: value === "none" ? "" : value })} />
           </Field>
         )}
@@ -442,39 +545,99 @@ function ProformaLineFields({ line, index, itemOptions, discountTemplates = [], 
           <AmountInput id={`${id}-price`} value={line.unit_price} required maxLength={80}
             onValueChange={(value) => onChange({ ...line, unit_price: value })} />
         </Field>
-        <Field id={`${id}-discount`} label="تخفیف کل ردیف (ریال)">
-          <div className="space-y-1.5">
-            <AmountInput id={`${id}-discount`} value={line.discount} maxLength={80}
-              onValueChange={(value) => onChange({ ...line, discount: value })} />
-            {discountTemplates.length > 0 && (
-              <Select
-                id={`${id}-discount-tpl`}
-                aria-label="الگوی تخفیف ردیف"
-                value=""
-                placeholder="الگوی تخفیف…"
-                options={discountTemplates.map((t) => ({
-                  value: t.id,
-                  label:
-                    t.calc_type === "percent"
-                      ? `${t.title} (${persian(t.rate_pct)}٪)`
-                      : `${t.title} (${amount(t.amount_irr)} ریال)`,
-                }))}
-                onValueChange={(tplId) => {
-                  const found = discountTemplates.find((t) => t.id === tplId);
-                  if (!found) return;
-                  const qtyNum = Number(line.quantity || "1") || 1;
-                  const priceNum = Number((line.unit_price || "0").replace(/[^\d]/g, "")) || 0;
-                  const grossLine = qtyNum * priceNum;
-                  const discVal =
-                    found.calc_type === "percent"
-                      ? String(Math.round((grossLine * Number(found.rate_pct || 0)) / 100))
-                      : String(found.amount_irr || "");
-                  onChange({ ...line, discount: discVal });
-                }}
-              />
-            )}
+        <div className="sm:col-span-2 space-y-2">
+          <div className="grid items-end gap-2 sm:grid-cols-12">
+            <div className="sm:col-span-4">
+              <Field id={`${id}-discount-type`} label="نوع تخفیف ردیف">
+                <Select
+                  id={`${id}-discount-type`}
+                  value={line.discount_calc_type ?? "fixed"}
+                  onValueChange={(v) =>
+                    onChange({ ...line, discount_calc_type: v as "fixed" | "percent" })
+                  }
+                  options={[
+                    { value: "fixed", label: "مبلغ ثابت (ریال)" },
+                    { value: "percent", label: "درصدی (٪)" },
+                  ]}
+                />
+              </Field>
+            </div>
+            <div className="sm:col-span-8">
+              {line.discount_calc_type === "percent" ? (
+                <Field
+                  id={`${id}-discount-pct`}
+                  label="درصد تخفیف ردیف (۰ تا ۱۰۰)"
+                  error={!isValidPercent(line.discount_rate_pct || "") ? "درصد تخفیف باید بین ۰ تا ۱۰۰ باشد." : undefined}
+                >
+                  <Input
+                    id={`${id}-discount-pct`}
+                    inputMode="decimal"
+                    dir="ltr"
+                    placeholder="مثلاً ۱۰"
+                    value={line.discount_rate_pct ?? ""}
+                    onChange={(event) => onChange({ ...line, discount_rate_pct: asciiDigits(event.target.value) })}
+                  />
+                </Field>
+              ) : (
+                <Field
+                  id={`${id}-discount`}
+                  label="تخفیف کل ردیف (ریال)"
+                  error={
+                    resolveLineDiscount(line) > resolveLineGross(line)
+                      ? "تخفیف ردیف نمی‌تواند از مبلغ کل ردیف بیشتر باشد."
+                      : undefined
+                  }
+                >
+                  <AmountInput
+                    id={`${id}-discount`}
+                    value={line.discount}
+                    maxLength={80}
+                    onValueChange={(value) => onChange({ ...line, discount: value })}
+                  />
+                </Field>
+              )}
+            </div>
           </div>
-        </Field>
+          {line.discount_calc_type === "percent" &&
+            isValidPercent(line.discount_rate_pct || "") &&
+            resolveLineDiscount(line) > BigInt(0) && (
+              <p className="text-xs text-muted tabular-nums">
+                مبلغ تخفیف ردیف: {amount(resolveLineDiscount(line).toString())} ریال
+              </p>
+            )}
+          {discountTemplates.length > 0 && (
+            <Select
+              id={`${id}-discount-tpl`}
+              label="الگوی تخفیف ردیف"
+              value=""
+              placeholder="الگوی تخفیف…"
+              options={discountTemplates.map((t) => ({
+                value: t.id,
+                label:
+                  t.calc_type === "percent"
+                    ? `${t.title} (${persian(t.rate_pct)}٪)`
+                    : `${t.title} (${amount(t.amount_irr)} ریال)`,
+              }))}
+              onValueChange={(tplId) => {
+                const found = discountTemplates.find((t) => t.id === tplId);
+                if (!found) return;
+                if (found.calc_type === "percent") {
+                  onChange({
+                    ...line,
+                    discount_calc_type: "percent",
+                    discount_rate_pct: found.rate_pct || "0",
+                  });
+                } else {
+                  onChange({
+                    ...line,
+                    discount_calc_type: "fixed",
+                    discount: String(found.amount_irr || "0"),
+                  });
+                }
+              }}
+            />
+          )}
+        </div>
         <div className="sm:col-span-2">
           <Field id={`${id}-description`} label="شرح (اختیاری)">
             <Input id={`${id}-description`} value={line.description} maxLength={300}

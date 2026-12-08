@@ -2,7 +2,7 @@ from pydantic import BaseModel, Field
 
 
 class NumberingRuleCreateInput(BaseModel):
-    entity_type: str = Field(min_length=2, max_length=60, pattern=r"^[a-zA-Z0-9_-]+$")
+    entity_type: str | None = Field(default=None, min_length=2, max_length=60, pattern=r"^[a-zA-Z0-9_-]+$")
     entity_title: str = Field(min_length=2, max_length=120)
     prefix: str = Field(default="", max_length=30)
     start_number: int = Field(default=1, ge=1)

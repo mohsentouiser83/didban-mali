@@ -111,6 +111,12 @@ export function ReportsView() {
             icon: SquaresFourIcon,
             color: "text-secondary",
           },
+          {
+            title: "مرور و تحلیل فروش",
+            href: "/reports/sales",
+            icon: ChartLineUpIcon,
+            color: "text-primary",
+          },
         ].map((item) => {
           const IconComponent = item.icon;
           return (

@@ -72,11 +72,12 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                 <TableHead columnFilter={c.columnFilter("parent")}>کد حساب بالادست</TableHead>
                 <TableHead columnFilter={c.columnFilter("nature")}>ماهیت حساب <RequiredIndicator /></TableHead>
                 <TableHead columnFilter={c.columnFilter("active")}>فعال</TableHead>
+                <TableHead columnFilter={c.columnFilter("accepts_dimension")}>مرکزپذیری</TableHead>
                 <TableHead columnFilter={c.columnFilter("status")}>اعتبارسنجی</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {c.visibleRows.length === 0 && <TableEmptyCell colSpan={7} title="ردیفی با این فیلترها پیدا نشد" />}
+              {c.visibleRows.length === 0 && <TableEmptyCell colSpan={8} title="ردیفی با این فیلترها پیدا نشد" />}
               {c.visibleRows.map((row) => (
                 <TableRow key={row.index}>
                   <TableRowHeader>
@@ -142,6 +143,18 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                       disabled={c.command.busy}
                       onCheckedChange={(active) =>
                         c.change(row.index, { active })
+                      }
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <Checkbox
+                      id={`chart-accepts-dimension-${row.index}`}
+                      label={`حساب ${row.index + 1} مرکزپذیر`}
+                      hideLabel
+                      checked={!!row.accepts_dimension}
+                      disabled={c.command.busy}
+                      onCheckedChange={(accepts_dimension) =>
+                        c.change(row.index, { accepts_dimension })
                       }
                     />
                   </TableCell>

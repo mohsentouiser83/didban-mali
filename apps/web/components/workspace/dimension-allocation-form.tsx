@@ -7,6 +7,7 @@ import { Field, FormMessage } from '@/components/ui/field';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import type { useDimensionReporting } from '@/hooks/use-dimensions';
+import { ENTITY_CREATE_PROPS } from '@/lib/entity-create-links';
 import { persian } from '@/lib/utils';
 export function DimensionAllocationForm({ view }: {
     view: ReturnType<typeof useDimensionReporting>;
@@ -24,7 +25,7 @@ export function DimensionAllocationForm({ view }: {
   renderRow={(share, index) => (
     <div className="space-y-3">
       <Field id={`share-dimension-${index}`} label={`بُعد ${persian(index + 1)}`} required>
-        <Select id={`share-dimension-${index}`} value={share.dimension_id} options={view.options} onValueChange={dimension_id => view.changeShare(index, { dimension_id })}/>
+        <Select id={`share-dimension-${index}`} value={share.dimension_id} options={view.options} onValueChange={dimension_id => view.changeShare(index, { dimension_id })} {...ENTITY_CREATE_PROPS.dimension}/>
       </Field>
       <Field id={`share-percent-${index}`} label="سهم (درصد)">
         <Input id={`share-percent-${index}`} required inputMode="decimal" value={share.percent} onChange={event => view.changeShare(index, { percent: event.target.value })}/>

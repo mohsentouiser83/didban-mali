@@ -15,6 +15,7 @@ import { useCounterpartyReconciliation } from "@/hooks/use-counterparty-reconcil
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Drawer } from "@/components/ui/drawer";
@@ -119,6 +120,7 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
             <Select
               id="recon-party-select"
               value={recon.selectedPartyId}
+              {...ENTITY_CREATE_PROPS.counterparty}
               onValueChange={(val) => {
                 recon.setSelectedPartyId(val);
                 recon.setActiveRun(null);

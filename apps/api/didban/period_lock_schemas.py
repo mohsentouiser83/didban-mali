@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import Field
 
@@ -18,4 +19,17 @@ class PeriodChecklistItemInput(StrictInput):
     due_date: date | None = None
     active: bool = True
     completed: bool = False
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class JournalRangeLockInput(StrictInput):
+    kind: Literal["date_range", "sequence_range"]
+    from_date: date | None = None
+    to_date: date | None = None
+    from_sequence: int | None = Field(default=None, ge=1)
+    to_sequence: int | None = Field(default=None, ge=1)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class JournalRangeUnlockInput(StrictInput):
     reason: str = Field(min_length=1, max_length=1000)

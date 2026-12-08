@@ -5,8 +5,16 @@ export type InventoryItemKind = "goods" | "service";
 export type InventoryCatalogue = "items" | "warehouses";
 export const inventoryUnitsPath = "accounting/inventory/units";
 
+export interface InventoryUnitNode {
+  id: string | null;
+  name: string;
+  parent_id: string | null;
+  children: InventoryUnitNode[];
+}
+
 export interface InventoryUnits {
   items: string[];
+  tree?: InventoryUnitNode[];
   can_create: boolean;
 }
 

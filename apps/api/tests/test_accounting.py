@@ -278,3 +278,171 @@ def test_account_nature_creation_update_and_validation(workspace):
 
     with pytest.raises(ValidationError):
         AccountInput.model_validate({"code": "13", "name": "تست", "nature": "invalid_nature"})
+
+
+def test_account_inherits_nature_and_role_from_group_when_omitted_and_allows_override(workspace):
+    db = workspace
+    owner = db.get(m.User, "owner")
+
+    group = save_account(
+        db,
+        "c",
+        owner,
+        {"code": "51", "name": "هزینه‌ها", "level": "group", "nature": "debit", "role": "expense", "active": True},
+    )
+    assert group["role"] == "expense"
+
+    # General account omits nature and role -> inherits both from group
+    general = save_account(
+        db,
+        "c",
+        owner,
+        {"code": "5101", "name": "هزینه‌های عملیاتی", "level": "general", "parent_id": group["id"], "active": True},
+    )
+    assert general["nature"] == "debit"
+    assert general["role"] == "expense"
+
+    # Subsidiary explicitly overrides role to profit_loss and nature to credit
+    sub_override = save_account(
+        db,
+        "c",
+        owner,
+        {
+            "code": "510101",
+            "name": "سود و زیان خاص",
+            "level": "subsidiary",
+            "parent_id": general["id"],
+            "nature": "credit",
+            "role": "profit_loss",
+            "active": True,
+        },
+    )
+    assert sub_override["nature"] == "credit"
+    assert sub_override["role"] == "profit_loss"
+
+    # Subsidiary explicitly clears role to None -> stays None (does not re-inherit)
+    sub_cleared = save_account(
+        db,
+        "c",
+        owner,
+        {
+            "code": "510102",
+            "name": "بدون نقش",
+            "level": "subsidiary",
+            "parent_id": general["id"],
+            "role": None,
+            "active": True,
+        },
+    )
+    assert sub_cleared["nature"] == "debit"
+    assert sub_cleared["role"] is None
+
+
+def test_merge_drafts_aggregates_lines_and_discards_sources(workspace):
+    from datetime import date
+
+    from didban.accounting_service import merge_drafts
+
+    db = workspace
+    owner = db.get(m.User, "owner")
+    viewer = db.get(m.User, "viewer")
+    d1_data = draft_data(db)
+    d1_data["document_number"] = "DOC-M1"
+    d1_data["description"] = "سند اول"
+    d1 = save_draft(db, "c", owner, d1_data)
+
+    d2_data = draft_data(db)
+    d2_data["document_number"] = "DOC-M2"
+    d2_data["description"] = "سند دوم"
+    d2_data["lines"][0]["debit"] = "2500"
+    d2_data["lines"][1]["credit"] = "2500"
+    d2 = save_draft(db, "c", owner, d2_data)
+
+    # Viewer cannot merge
+    with pytest.raises(DomainError) as err:
+        merge_drafts(
+            db,
+            "c",
+            viewer,
+            {
+                "items": [
+                    {"draft_id": d1["id"], "expected_version": d1["version"]},
+                    {"draft_id": d2["id"], "expected_version": d2["version"]},
+                ],
+                "period_id": d1["period_id"],
+                "date": date(2026, 9, 15),
+                "description": "سند ادغام‌شده",
+            },
+        )
+    assert err.value.status == 403
+
+    # Merge succeeds and sums matching lines
+    merged = merge_drafts(
+        db,
+        "c",
+        owner,
+        {
+            "items": [
+                {"draft_id": d1["id"], "expected_version": d1["version"]},
+                {"draft_id": d2["id"], "expected_version": d2["version"]},
+            ],
+            "period_id": d1["period_id"],
+            "date": date(2026, 9, 15),
+            "description": "سند ادغام‌شده",
+        },
+    )
+    assert merged["state"] == "draft"
+    assert merged["description"] == "سند ادغام‌شده"
+    assert len(merged["lines"]) == 2
+    debits = {line["debit"] for line in merged["lines"]}
+    credits = {line["credit"] for line in merged["lines"]}
+    assert "90071992547434930" in debits
+    assert "90071992547434930" in credits
+    assert set(merged["discarded_draft_ids"]) == {d1["id"], d2["id"]}
+    assert db.get(Draft, d1["id"]).state == "discarded"
+    assert db.get(Draft, d2["id"]).state == "discarded"
+
+    # Cannot merge already discarded drafts
+    with pytest.raises(DomainError) as err2:
+        merge_drafts(
+            db,
+            "c",
+            owner,
+            {
+                "items": [
+                    {"draft_id": d1["id"], "expected_version": d1["version"] + 1},
+                    {"draft_id": d2["id"], "expected_version": d2["version"] + 1},
+                ],
+                "period_id": d1["period_id"],
+                "date": date(2026, 9, 15),
+                "description": "تکرار",
+            },
+        )
+    assert err2.value.status == 409
+
+
+def test_http_merge_drafts_route(tmp_path):
+    from test_api_delivery import scenario
+
+    scenario(
+        tmp_path,
+        r"""
+owner=client_for("owner")
+path=base+"/accounting"
+accounts=[]
+for code in ("100", "200"):
+    r=command(owner,"POST",path+"/accounts",{"code":code,"name":"حساب","active":True})
+    assert r.status_code==201,r.text
+    accounts.append(r.json())
+d1=command(owner,"POST",path+"/drafts",{"period_id":period_id,"date":"2026-09-15","description":"سند ۱","document_number":"M-1","unit":"IRR","lines":[{"account_id":accounts[0]["id"],"debit":"1000","credit":"0"},{"account_id":accounts[1]["id"],"debit":"0","credit":"1000"}]}).json()
+d2=command(owner,"POST",path+"/drafts",{"period_id":period_id,"date":"2026-09-16","description":"سند ۲","document_number":"M-2","unit":"IRR","lines":[{"account_id":accounts[0]["id"],"debit":"2000","credit":"0"},{"account_id":accounts[1]["id"],"debit":"0","credit":"2000"}]}).json()
+res=command(owner,"POST",path+"/drafts/merge",{"items":[{"draft_id":d1["id"],"expected_version":d1["version"]},{"draft_id":d2["id"],"expected_version":d2["version"]}],"period_id":period_id,"date":"2026-09-16","description":"ادغام ۱ و ۲"})
+assert res.status_code==201,res.text
+body=res.json()
+assert body["description"]=="ادغام ۱ و ۲"
+assert len(body["lines"])==2
+assert body["lines"][0]["debit"]=="3000"
+assert body["lines"][1]["credit"]=="3000"
+assert set(body["discarded_draft_ids"])=={d1["id"],d2["id"]}
+""",
+    )

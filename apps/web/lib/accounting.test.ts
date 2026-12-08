@@ -61,6 +61,7 @@ it("reopens a draft in IRR using canonical rial values and sends only editable f
   const value = draftFormValue(draft);
   expect(value.unit).toBe("IRR");
   expect(value.lines[0].debit).toBe("120000000");
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { reference_number: _ref, ...expectedPayload } = balanced("120000000");
   expect(draftPayload(value)).toEqual({
     ...expectedPayload,

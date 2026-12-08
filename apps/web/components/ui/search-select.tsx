@@ -1,5 +1,6 @@
 "use client";
 import * as Popover from "@radix-ui/react-popover";
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CaretDownIcon,
@@ -29,6 +30,8 @@ export function SearchSelect({
   disabled = false,
   quickCreateLabel = "جدید",
   onQuickCreate,
+  createHref,
+  createLabel = "جدید",
   "aria-invalid": invalid,
   "aria-describedby": describedBy,
   "aria-required": ariaRequired,
@@ -48,6 +51,8 @@ export function SearchSelect({
   disabled?: boolean;
   quickCreateLabel?: string;
   onQuickCreate?: () => void;
+  createHref?: string;
+  createLabel?: string;
   "aria-invalid"?: boolean;
   "aria-describedby"?: string;
   "aria-required"?: boolean;
@@ -203,19 +208,38 @@ export function SearchSelect({
               برای نتایج بیشتر جستجو کنید.
             </p>
           )}
-          {onQuickCreate && (
-            <div className="mt-1 border-t border-border pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onQuickCreate();
-                }}
-                className="flex min-h-9 w-full items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary-soft"
-              >
-                <PlusIcon size={14} aria-hidden />
-                <span>{quickCreateLabel}</span>
-              </button>
+          {(onQuickCreate || createHref) && (
+            <div className="sticky bottom-0 z-10 mt-1 border-t border-border/80 bg-surface pt-1">
+              {createHref && (
+                <Link
+                  href={createHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  prefetch={false}
+                  onClick={() => setOpen(false)}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-start text-sm font-medium text-primary outline-none transition-colors duration-200 ease-interface hover:bg-primary-soft focus-visible:bg-primary-soft motion-reduce:transition-none"
+                >
+                  <span className="grid size-4 shrink-0 place-items-center">
+                    <PlusIcon size={15} aria-hidden />
+                  </span>
+                  <span>{createLabel}</span>
+                </Link>
+              )}
+              {onQuickCreate && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    onQuickCreate();
+                  }}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-start text-sm font-medium text-primary outline-none transition-colors duration-200 ease-interface hover:bg-primary-soft focus-visible:bg-primary-soft motion-reduce:transition-none"
+                >
+                  <span className="grid size-4 shrink-0 place-items-center">
+                    <PlusIcon size={15} aria-hidden />
+                  </span>
+                  <span>{quickCreateLabel}</span>
+                </button>
+              )}
             </div>
           )}
         </Popover.Content>

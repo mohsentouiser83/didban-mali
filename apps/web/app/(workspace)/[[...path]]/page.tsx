@@ -28,9 +28,11 @@ import { ReconciliationView } from "@/components/workspace/reconciliation-view";
 import { NumberingSystemView } from "@/components/workspace/numbering-system-view";
 import { InventoryUnitsView } from "@/components/workspace/inventory-units-view";
 import { TreasuryAccountsView } from "@/components/workspace/treasury-accounts-view";
+import { TreasuryChequebooksView } from "@/components/workspace/treasury-chequebooks-view";
 import { SettingsOverviewView } from "@/components/workspace/settings-overview-view";
 import { CounterpartiesView } from "@/components/workspace/commercial/counterparties-view";
 import { CommercialTemplatesView } from "@/components/workspace/commercial/commercial-templates-view";
+import { JournalTemplatesView } from "@/components/workspace/journal-templates-view";
 import { PurchaseInvoiceCreateView, SalesInvoiceCreateView } from "@/components/workspace/commercial/sales-invoice-create-view";
 import { ProformaCreateView } from "@/components/workspace/commercial/proforma-create-view";
 import { ProformasView } from "@/components/workspace/commercial/proformas-view";
@@ -80,6 +82,7 @@ export default async function Page({
     "": () => <DashboardView />,
     "settings/accounts": () => <AccountsView />,
     "settings/treasury": () => <TreasuryAccountsView />,
+    "settings/chequebooks": () => <TreasuryChequebooksView />,
     reconciliation: () => <ReconciliationView initialTab="bank" />,
     "reconciliation/bank": () => <ReconciliationView initialTab="bank" />,
     "reconciliation/counterparties": () => (
@@ -117,6 +120,7 @@ export default async function Page({
     ),
     "settings/numbering": () => <NumberingSystemView />,
     "settings/commercial-templates": () => <CommercialTemplatesView />,
+    "settings/journal-templates": () => <JournalTemplatesView />,
     "settings/inventory-units": () => <InventoryUnitsView />,
     "settings/periods": () => <PeriodsView />,
     "settings/company": () => <CompanyView />,

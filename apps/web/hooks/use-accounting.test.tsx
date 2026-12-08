@@ -226,6 +226,7 @@ it("manages ledger accounts with nature in creation and editing", async () => {
       name: "بستانکاران",
       nature: "credit",
       active: true,
+      accepts_dimension: false,
       level: "group",
       parent_id: null,
     });
@@ -245,8 +246,8 @@ it("manages ledger accounts with nature in creation and editing", async () => {
   expect(result.current.editing?.id).toBe("acc-1");
   expect(result.current.value.nature).toBe("debit");
 
-  // Change nature to floating and save
-  act(() => result.current.change({ nature: "floating", level: "group" }));
+  // Change nature to floating and enable accepts_dimension, then save
+  act(() => result.current.change({ nature: "floating", level: "group", accepts_dimension: true }));
   act(() => result.current.save());
   await waitFor(() => {
     const patchCall = vi
@@ -261,8 +262,10 @@ it("manages ledger accounts with nature in creation and editing", async () => {
       name: "بانک",
       nature: "floating",
       active: true,
+      accepts_dimension: true,
       level: "group",
       parent_id: null,
+      role: null,
     });
   });
 });

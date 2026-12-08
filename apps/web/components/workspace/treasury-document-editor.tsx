@@ -8,6 +8,7 @@ import { Form } from "@/components/ui/form";
 import { AmountInput, Input } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select, type SelectOption } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import type { ToolInputRow, useTreasuryDocuments } from "@/hooks/use-treasury-documents";
 import type { TreasuryDirection, TreasuryToolKind } from "@/lib/treasury-documents";
 
@@ -87,6 +88,7 @@ export function TreasuryToolRowFields({
             value={tool.treasury_account_id}
             onValueChange={(v) => onUpdate({ treasury_account_id: v })}
             options={taOptions(tool.tool_kind)}
+            {...ENTITY_CREATE_PROPS.treasuryAccount}
           />
         </Field>
         <Field id={`tool-amount-${tool.key}`} label="مبلغ (ریال)" required>
@@ -138,6 +140,7 @@ export function TreasuryToolRowFields({
                     value={tool.chequebook_id}
                     onValueChange={(v) => onUpdate({ chequebook_id: v })}
                     options={[{ value: "", label: "بدون انتخاب دسته‌چک" }, ...chequebookOptions]}
+                    {...ENTITY_CREATE_PROPS.chequebook}
                   />
                 </Field>
               )}
@@ -233,13 +236,10 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
   > }) {
   const {
     workspace,
-    canCreateParty,
-    counterparties,
     cmd,
     createOpen,
     setCreateOpen,
     createClientError,
-    setPartyQuickCreateOpen,
     direction,
     setDirection,
     docDate,
@@ -277,7 +277,7 @@ export function TreasuryDocumentEditor({ view }: { view: Pick<ReturnType<typeof 
               <PersianDatePicker id="tr-date" value={docDate} onChange={setDocDate} />
             </Field>
             <Field id="tr-party" label="طرف حساب" required>
-              <Select id="tr-party" searchable value={partyId} onValueChange={setPartyId} options={cpOptions} />
+              <Select id="tr-party" searchable value={partyId} onValueChange={setPartyId} options={cpOptions} {...ENTITY_CREATE_PROPS.counterparty} />
             </Field>
             <Field id="tr-desc" label="شرح">
               <Input

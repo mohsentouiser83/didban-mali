@@ -1,6 +1,7 @@
 import { Field } from "@/components/ui/field";
 import { SearchSelect } from "@/components/ui/search-select";
 import { useJournalPartyOptions } from "@/hooks/use-journal-party-options";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 
 export function JournalLinePartyField({ id, value, editable, onChange }: {
   id: string;
@@ -18,6 +19,7 @@ export function JournalLinePartyField({ id, value, editable, onChange }: {
         disabled={!editable}
         searchLabel="جست‌وجو در نام یا کد طرف‌حساب"
         placeholder="بدون طرف‌حساب"
+        {...ENTITY_CREATE_PROPS.counterparty}
         {...options}
       />
     </Field>

@@ -47,7 +47,7 @@ def test_reference_j01_to_j08_exact_template_lines(workspace):
 
     for index, (kind, amounts) in enumerate(cases):
         spec = next(item for item in catalogue()["items"] if item["kind"] == kind)
-        mapping = {role["key"]: accounts[role["key"]] for role in spec["roles"]}
+        mapping = {role["key"]: accounts[role["key"]] for role in spec["roles"] if not role.get("optional")}
         # J05 names the specific expense; template uses any explicit expense account.
         if kind == "expense":
             mapping["service_expense"] = accounts["internet_expense"]
@@ -183,7 +183,7 @@ from didban.posting_models import NativeJournal
 owner=client_for('owner');manager=client_for('finance_manager')
 with transaction('company-a') as db:
     db.add(CompanyAccountingSetup(company_id='company-a',mode='primary'))
-    db.add_all([Account(id=key,company_id='company-a',code=key,name=key) for key in ('ar','notes','bank')])
+    db.add_all([Account(id=key,company_id='company-a',code=key,name=key) for key in ('ar','notes','in_coll','bank')])
 cheque=command(owner,'POST',base+'/cheques',{'period_id':period_id,'direction':'received','number':'C1','bank_name':'بانک','bank_account':'drawer','party_id':'customer','amount':'300','unit':'IRR','issue_date':'2026-09-01','due_date':'2026-10-01'}).json()
 event=owner.get(base+'/cheques/'+cheque['id']+'/events').json()['items'][0]
 body={'kind':'cheque_received','period_id':period_id,'date':'2026-09-01','description':'دریافت چک','source_reference':'C1','unit':'IRR','party_id':'customer','accounts':{'notes_receivable':'notes','trade_receivable':'ar'},'amounts':{'amount':'300'},'cheque_event_id':event['id']}
@@ -282,7 +282,7 @@ from didban.posting_models import NativeJournal
 owner=client_for('owner');manager=client_for('finance_manager')
 with transaction('company-a') as db:
     db.add(CompanyAccountingSetup(company_id='company-a',mode='primary'))
-    db.add_all([Account(id=key,company_id='company-a',code=key,name=key) for key in ('ar','notes','bank')])
+    db.add_all([Account(id=key,company_id='company-a',code=key,name=key) for key in ('ar','notes','in_coll','bank')])
     db.add(m.SourceFile(id='bank-file',company_id='company-a',session_id=source_session,name='bank.csv',sha256='x',size=1,storage_key='unused',row_count=1,scan_status='test'));db.flush()
     db.add(m.SourceRow(id='bank-row',company_id='company-a',file_id='bank-file',sheet='bank',row_number=2,values={'amount':'300'}));db.flush()
     db.add(m.BankMovement(id='bank-proof',company_id='company-a',source_row_id='bank-row',session_id=source_session,original_unit='IRR',original_amount='300',account='real-bank',date=date(2026,9,2),amount='300',reference='REAL',kind='movement',party_id='customer'));db.flush()
@@ -295,10 +295,17 @@ created=command(owner,'POST',base+'/accounting/operations',body)
 assert created.status_code==201,created.text
 draft=created.json()['draft'];preview=manager.get(base+'/accounting/drafts/'+draft['id']+'/posting-preview').json()
 assert command(manager,'POST',base+'/accounting/postings',{'items':[{key:preview[key] for key in ('draft_id','expected_version','digest')}]}).status_code==201
-cleared=command(owner,'POST',base+'/cheques/'+cheque['id']+'/actions',{'action':'clear','period_id':period_id,'event_date':'2026-09-02','reason':'گردش بررسی شد','bank_id':'bank-proof'},version=1)
+deposited=command(owner,'POST',base+'/cheques/'+cheque['id']+'/actions',{'action':'deposit','period_id':period_id,'event_date':'2026-09-02','reason':'واگذاری به بانک'},version=1)
+assert deposited.status_code==200,deposited.text
+dep_event=owner.get(base+'/cheques/'+cheque['id']+'/events').json()['items'][0]
+dep_op=command(owner,'POST',base+'/accounting/operations',{**body,'kind':'cheque_deposited','date':'2026-09-02','source_reference':'deposit','accounts':{'notes_in_collection':'in_coll','notes_receivable':'notes'},'cheque_event_id':dep_event['id']})
+assert dep_op.status_code==201,dep_op.text
+dep_draft=dep_op.json()['draft'];dep_preview=manager.get(base+'/accounting/drafts/'+dep_draft['id']+'/posting-preview').json()
+assert command(manager,'POST',base+'/accounting/postings',{'items':[{key:dep_preview[key] for key in ('draft_id','expected_version','digest')}]}).status_code==201
+cleared=command(owner,'POST',base+'/cheques/'+cheque['id']+'/actions',{'action':'clear','period_id':period_id,'event_date':'2026-09-02','reason':'گردش بررسی شد','bank_id':'bank-proof'},version=2)
 assert cleared.status_code==200,cleared.text
 event=owner.get(base+'/cheques/'+cheque['id']+'/events').json()['items'][0]
-created=command(owner,'POST',base+'/accounting/operations',{**body,'kind':'cheque_collected','date':'2026-09-02','source_reference':'clear','accounts':{'bank_a':'bank','notes_receivable':'notes'},'cheque_event_id':event['id']})
+created=command(owner,'POST',base+'/accounting/operations',{**body,'kind':'cheque_collected','date':'2026-09-02','source_reference':'clear','accounts':{'bank_a':'bank','notes_in_collection':'in_coll'},'cheque_event_id':event['id']})
 assert created.status_code==201,created.text
 draft=created.json()['draft'];preview=manager.get(base+'/accounting/drafts/'+draft['id']+'/posting-preview').json()
 # Source replacement after review must prevent financial posting of the old bank proof.
@@ -314,7 +321,7 @@ with transaction('company-a') as db:
 result=command(manager,'POST',base+'/accounting/postings',{'items':[{key:preview[key] for key in ('draft_id','expected_version','digest')}]})
 assert result.status_code==409 and result.json()['code']=='cheque_inactive_bank_evidence',result.text
 with transaction('company-a') as db:
-    assert len(list(db.scalars(select(NativeJournal))))==1
+    assert len(list(db.scalars(select(NativeJournal))))==2
     assert db.scalar(select(m.JournalLine.id)) is None
 """,
     )
@@ -382,3 +389,222 @@ def test_sale_and_purchase_numbers_share_goods_namespace_and_follow_patterns(wor
         "accounts": {"service_expense": accounts[0].id, "trade_payable": accounts[1].id},
     })
     assert purchase["source_reference"] == "BUY-012"
+
+
+def test_service_and_expense_templates_support_optional_vat(workspace):
+    db = workspace
+    ar = Account(company_id="c", code="1201", name="دریافتنی")
+    ap = Account(company_id="c", code="2101", name="پرداختنی")
+    rev = Account(company_id="c", code="4101", name="درآمد")
+    exp = Account(company_id="c", code="5101", name="هزینه")
+    bank = Account(company_id="c", code="1101", name="بانک")
+    vat_out = Account(company_id="c", code="2201", name="مالیات فروش")
+    vat_in = Account(company_id="c", code="1301", name="مالیات خرید")
+    db.add_all([ar, ap, rev, exp, bank, vat_out, vat_in])
+    db.flush()
+
+    sale_lines = build({
+        "kind": "sale_service",
+        "party_id": "p1",
+        "accounts": {"trade_receivable": ar.id, "service_revenue": rev.id, "vat_sale_payable": vat_out.id},
+        "amounts": {"amount": "1000", "vat_amount": "100"},
+    })
+    assert sale_lines == [
+        {"account_id": ar.id, "party_id": "p1", "debit": "1100", "credit": "0"},
+        {"account_id": rev.id, "party_id": "p1", "debit": "0", "credit": "1000"},
+        {"account_id": vat_out.id, "party_id": "p1", "debit": "0", "credit": "100"},
+    ]
+
+    purchase_lines = build({
+        "kind": "purchase_service",
+        "party_id": "p2",
+        "accounts": {"service_expense": exp.id, "trade_payable": ap.id, "vat_purchase_receivable": vat_in.id},
+        "amounts": {"amount": "500", "vat_amount": "50"},
+    })
+    assert purchase_lines == [
+        {"account_id": exp.id, "party_id": "p2", "debit": "500", "credit": "0"},
+        {"account_id": vat_in.id, "party_id": "p2", "debit": "50", "credit": "0"},
+        {"account_id": ap.id, "party_id": "p2", "debit": "0", "credit": "550"},
+    ]
+
+    expense_lines = build({
+        "kind": "expense",
+        "party_id": "p3",
+        "accounts": {"service_expense": exp.id, "bank_a": bank.id, "vat_purchase_receivable": vat_in.id},
+        "amounts": {"amount": "200", "vat_amount": "20"},
+    })
+    assert expense_lines == [
+        {"account_id": exp.id, "party_id": "p3", "debit": "200", "credit": "0"},
+        {"account_id": vat_in.id, "party_id": "p3", "debit": "20", "credit": "0"},
+        {"account_id": bank.id, "party_id": "p3", "debit": "0", "credit": "220"},
+    ]
+
+    cash_sale_lines = build({
+        "kind": "sale_service",
+        "party_id": "p1",
+        "settlement_type": "cash",
+        "accounts": {"cash_bank": bank.id, "service_revenue": rev.id, "vat_sale_payable": vat_out.id},
+        "amounts": {"amount": "1000", "vat_amount": "100"},
+        "cash_amount": "1100",
+    })
+    assert cash_sale_lines == [
+        {"account_id": bank.id, "party_id": "", "debit": "1100", "credit": "0"},
+        {"account_id": rev.id, "party_id": "p1", "debit": "0", "credit": "1000"},
+        {"account_id": vat_out.id, "party_id": "p1", "debit": "0", "credit": "100"},
+    ]
+
+    with pytest.raises(DomainError) as exc_info:
+        build({
+            "kind": "sale_service",
+            "party_id": "p1",
+            "accounts": {"trade_receivable": ar.id, "service_revenue": rev.id},
+            "amounts": {"amount": "1000", "vat_amount": "100"},
+        })
+    assert exc_info.value.code == "operation_account_missing"
+
+
+def test_sayadi_deposit_collection_and_guarantee_cheque_operations(workspace):
+    from didban.accounting_setup_models import CompanyAccountingSetup
+    from didban.cheque_service import act as cheque_act, create as cheque_create
+    from didban.operation_service import validate_posting
+
+    db = workspace
+    owner = db.get(m.User, "owner")
+    db.add(CompanyAccountingSetup(company_id="c", mode="primary"))
+    ar = Account(company_id="c", code="1201", name="مطالبات")
+    nr = Account(company_id="c", code="1202", name="اسناد دریافتنی")
+    nic = Account(company_id="c", code="1203", name="اسناد در جریان وصول")
+    bank = Account(company_id="c", code="1101", name="بانک")
+    memo = Account(company_id="c", code="9101", name="حساب‌های انتظامی")
+    memo_c = Account(company_id="c", code="9201", name="طرف حساب‌های انتظامی")
+    db.add_all([ar, nr, nic, bank, memo, memo_c])
+    db.flush()
+
+    chq = cheque_create(
+        db,
+        "c",
+        owner,
+        {
+            "period_id": "p",
+            "direction": "received",
+            "number": "SAY-01",
+            "bank_name": "ملی",
+            "bank_account": "111",
+            "party_id": "party",
+            "amount": "500",
+            "unit": "IRR",
+            "issue_date": date(2026, 11, 1),
+            "due_date": date(2026, 11, 10),
+        },
+    )
+    dep = cheque_act(
+        db,
+        "c",
+        owner,
+        chq["id"],
+        {"action": "deposit", "period_id": "p", "event_date": date(2026, 11, 2), "reason": "واگذاری به بانک جهت وصول"},
+        chq["version"],
+    )
+    from didban.cheque_models import ChequeEvent
+
+    dep_ev = db.scalar(
+        select(ChequeEvent).where(ChequeEvent.company_id == "c", ChequeEvent.cheque_id == chq["id"], ChequeEvent.action == "deposit")
+    )
+    dep_op = create(
+        db,
+        "c",
+        owner,
+        {
+            "kind": "cheque_deposited",
+            "period_id": "p",
+            "date": date(2026, 11, 2),
+            "description": "واگذاری به بانک جهت وصول",
+            "unit": "IRR",
+            "party_id": "party",
+            "accounts": {"notes_in_collection": nic.id, "notes_receivable": nr.id},
+            "amounts": {"amount": "500"},
+            "cheque_event_id": dep_ev.id,
+        },
+    )
+    assert [(l["account_id"], l["party_id"], l["debit"], l["credit"]) for l in dep_op["draft"]["lines"]] == [
+        (nic.id, "party", "500", "0"),
+        (nr.id, "party", "0", "500"),
+    ]
+
+    # Guarantee cheque accounting uses memo / memo_contra
+    g_in = cheque_create(
+        db,
+        "c",
+        owner,
+        {
+            "period_id": "p",
+            "direction": "guarantee_in",
+            "number": "G-101",
+            "bank_name": "ملت",
+            "bank_account": "222",
+            "party_id": "party",
+            "amount": "1000",
+            "unit": "IRR",
+            "issue_date": date(2026, 11, 1),
+            "due_date": date(2026, 12, 1),
+        },
+    )
+    g_reg_ev = db.scalar(
+        select(ChequeEvent).where(ChequeEvent.company_id == "c", ChequeEvent.cheque_id == g_in["id"], ChequeEvent.action == "registered")
+    )
+    g_op = create(
+        db,
+        "c",
+        owner,
+        {
+            "kind": "cheque_guarantee_in",
+            "period_id": "p",
+            "date": date(2026, 11, 1),
+            "description": "دریافت چک تضمین",
+            "unit": "IRR",
+            "party_id": "party",
+            "accounts": {"memo": memo.id, "memo_contra": memo_c.id},
+            "amounts": {"amount": "1000"},
+            "cheque_event_id": g_reg_ev.id,
+        },
+    )
+    assert [(l["account_id"], l["party_id"], l["debit"], l["credit"]) for l in g_op["draft"]["lines"]] == [
+        (memo.id, "party", "1000", "0"),
+        (memo_c.id, "party", "0", "1000"),
+    ]
+    g_ret = cheque_act(
+        db,
+        "c",
+        owner,
+        g_in["id"],
+        {"action": "return", "period_id": "p", "event_date": date(2026, 11, 5), "reason": "عودت تضمین"},
+        g_in["version"],
+    )
+    assert g_ret["state"] == "returned"
+    g_ret_ev = db.scalar(
+        select(ChequeEvent).where(ChequeEvent.company_id == "c", ChequeEvent.cheque_id == g_in["id"], ChequeEvent.action == "return")
+    )
+    g_ret_op = create(
+        db,
+        "c",
+        owner,
+        {
+            "kind": "cheque_guarantee_in_return",
+            "period_id": "p",
+            "date": date(2026, 11, 5),
+            "description": "عودت چک تضمین",
+            "unit": "IRR",
+            "party_id": "party",
+            "accounts": {"memo_contra": memo_c.id, "memo": memo.id},
+            "amounts": {"amount": "1000"},
+            "cheque_event_id": g_ret_ev.id,
+        },
+    )
+    assert [(l["account_id"], l["party_id"], l["debit"], l["credit"]) for l in g_ret_op["draft"]["lines"]] == [
+        (memo_c.id, "party", "1000", "0"),
+        (memo.id, "party", "0", "1000"),
+    ]
+    # Cannot post guarantee return before guarantee_in origin is posted
+    with pytest.raises(DomainError) as orig_err:
+        validate_posting(db, "c", db.get(Draft, g_ret_op["draft"]["id"]))
+    assert orig_err.value.code == "cheque_origin_not_posted"

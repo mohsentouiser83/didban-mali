@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, type ResourceList } from "@/lib/api";
 import type { LedgerAccount } from "@/lib/accounting";
+import { subscribeTabSync } from "@/lib/tab-sync";
 
 export function useAccountOptions(companyId: string) {
   const [snapshot, setSnapshot] = useState<{
@@ -10,6 +11,14 @@ export function useAccountOptions(companyId: string) {
     error?: ApiError;
   }>({ companyId: "", items: [] });
   const [revision, setRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeTabSync(
+        companyId ? `/companies/${companyId}/accounting/accounts` : null,
+        () => setRevision((value) => value + 1),
+      ),
+    [companyId],
+  );
   useEffect(() => {
     if (!companyId) return;
     const controller = new AbortController();

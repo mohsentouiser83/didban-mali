@@ -175,6 +175,48 @@ it("creates a new numbering rule via POST and refreshes", async () => {
   expect(result.current.editing).toBeUndefined();
 });
 
+it("creates a new numbering rule without entity_type when omitted", async () => {
+  vi.mocked(api).mockResolvedValueOnce({
+    id: "r-5",
+    company_id: "c-1",
+    entity_type: "custom_abc123",
+    entity_title: "رسید دستی",
+    prefix: "REC-",
+    start_number: 1,
+    current_number: 1,
+    padding: 3,
+    suffix: "",
+    sample: "REC-001",
+    description: null,
+    is_system: false,
+    active: true,
+    version: 1,
+  });
+
+  const { result } = renderHook(() => useNumberingSystem());
+
+  act(() => {
+    result.current.open(null);
+  });
+
+  act(() => {
+    result.current.change({
+      entity_title: "رسید دستی",
+      prefix: "REC-",
+    });
+  });
+
+  await act(async () => {
+    result.current.save();
+  });
+
+  const callBody = vi.mocked(api).mock.calls.at(-1)?.[1]?.body as Record<string, unknown>;
+  expect(callBody).toBeDefined();
+  expect("entity_type" in callBody).toBe(false);
+  expect(callBody.entity_title).toBe("رسید دستی");
+  expect(refreshMock).toHaveBeenCalled();
+});
+
 it("saves edited rule via PATCH with version check and refreshes", async () => {
   vi.mocked(api).mockResolvedValueOnce({
     ...mockRules[1],

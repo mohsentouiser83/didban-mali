@@ -57,6 +57,7 @@ export interface ComputedCommercialLine {
     quantity?: string;
     unit_price?: string;
     line_discount?: string;
+    vat_rate_pct?: string;
   };
 }
 
@@ -121,6 +122,14 @@ export function computeCommercialTotals(
     const lineDiscount = parseNonNegativeInt(line.line_discount, true);
     if (lineDiscount === null || lineDiscount < 0n) {
       errors.line_discount = "تخفیف ردیف باید عدد صحیح نامنفی باشد.";
+    }
+
+    const vatRaw = asciiDigits(line.vat_rate_pct || "").trim();
+    if (vatRaw) {
+      const vatNum = Number(vatRaw);
+      if (!/^\d+(\.\d+)?$/.test(vatRaw) || !Number.isFinite(vatNum) || vatNum < 0 || vatNum > 100) {
+        errors.vat_rate_pct = "نرخ ارزش افزوده باید بین ۰ تا ۱۰۰ باشد.";
+      }
     }
 
     let lineGross: bigint | null = null;

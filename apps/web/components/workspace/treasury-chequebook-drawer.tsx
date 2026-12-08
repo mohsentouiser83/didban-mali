@@ -8,6 +8,7 @@ import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { useChequebookEditor } from "@/hooks/use-treasury-account-management";
 import type { TreasuryChequebookItem } from "@/lib/treasury-documents";
 import { persian } from "@/lib/utils";
@@ -63,6 +64,7 @@ export function TreasuryChequebookDrawer({
             value={fields.treasury_account_id}
             options={bankOptions}
             disabled={command.busy || Boolean(editing)}
+            {...ENTITY_CREATE_PROPS.treasuryAccount}
             onValueChange={(value) => change("treasury_account_id", value)}
           />
         </Field>

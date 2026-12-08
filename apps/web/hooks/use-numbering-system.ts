@@ -97,8 +97,9 @@ export function useNumberingSystem() {
       const path = workspace.companyPath("numbering");
       if (!path) return;
 
+      const trimmedEntityType = value.entity_type.trim();
       const payload: NumberingRuleCreateInput = {
-        entity_type: value.entity_type.trim(),
+        ...(trimmedEntityType ? { entity_type: trimmedEntityType } : {}),
         entity_title: value.entity_title.trim(),
         prefix: value.prefix,
         start_number: Number(value.start_number) || 1,

@@ -1,6 +1,7 @@
 "use client";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import {
@@ -52,6 +53,7 @@ export function CompanyAccountingSetup() {
                 onValueChange={c.setNotesReceivableId}
                 disabled={!c.resource.data?.can_manage || c.command.busy}
                 options={c.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
               />
             </Field>
             <Field id="setup-notes-payable" label="حساب پایه پیش‌فرض اسناد پرداختنی">
@@ -62,6 +64,7 @@ export function CompanyAccountingSetup() {
                 onValueChange={c.setNotesPayableId}
                 disabled={!c.resource.data?.can_manage || c.command.busy}
                 options={c.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
               />
             </Field>
           </div>

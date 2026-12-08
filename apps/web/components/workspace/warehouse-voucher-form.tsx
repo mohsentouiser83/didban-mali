@@ -8,6 +8,7 @@ import { Form } from "@/components/ui/form";
 import { AmountInput, Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { useWarehouseVoucherForm } from "@/hooks/use-warehouse-vouchers";
 import { persian } from "@/lib/utils";
 import { voucherLabels, type VoucherDirection, type WarehouseVoucherOptions } from "@/lib/warehouse-vouchers";
@@ -33,6 +34,7 @@ export function WarehouseVoucherForm({ direction, options, open, onClose, onCrea
           </Field>
           <Field id="voucher-warehouse" name="warehouse_id" label={labels.warehouse} required error={errors.warehouseId}>
             <Select value={form.warehouseId} options={options.warehouses} searchable
+              {...ENTITY_CREATE_PROPS.warehouse}
               onValueChange={(value) => change("warehouseId", value)} />
           </Field>
           <Field id="voucher-type" name="voucher_type" label={direction === "receipts" ? "نوع رسید انبار" : "نوع حواله خروج"}>
@@ -80,6 +82,7 @@ export function WarehouseVoucherForm({ direction, options, open, onClose, onCrea
               <div className="space-y-3">
                 <Field id={`voucher-item-${line.id}`} label="کالا" required error={errors[`itemId-${line.id}`]}>
                   <Select value={line.itemId} options={options.items} searchable
+                    {...ENTITY_CREATE_PROPS.item}
                     onValueChange={(value) => changeLine(line.id, "itemId", value)} />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-2">

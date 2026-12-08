@@ -21,7 +21,9 @@ it("shows categorized settings with cards in gear settings catalog", () => {
     viewer.flatMap((group) => group.items.map((item) => item.href)),
   ).toEqual([
     "/settings/accounts",
+    "/settings/journal-templates",
     "/settings/treasury",
+    "/settings/chequebooks",
     "/commercial/counterparties",
     "/settings/periods",
     "/settings/dimensions",
@@ -33,6 +35,7 @@ it("shows categorized settings with cards in gear settings catalog", () => {
     "/settings/documents",
   ]);
   expect(searchSettings(viewer, "بانک")[0].href).toBe("/settings/treasury");
+  expect(searchSettings(viewer, "دسته‌چک")[0].href).toBe("/settings/chequebooks");
   expect(searchSettings(viewer, "تنخواه")[0].href).toBe("/settings/treasury");
   expect(searchSettings(viewer, "پروژه")[0].href).toBe("/settings/dimensions");
   expect(searchSettings(viewer, "مرکز هزینه")[0].href).toBe("/settings/dimensions");
@@ -100,6 +103,7 @@ it("checks active state for settings destinations and categories", () => {
   expect(isSettingsCategoryActive(accounting, "/settings/accounting")).toBe(true);
   expect(isSettingsCategoryActive(accounting, "/settings/accounts")).toBe(true);
   expect(isSettingsCategoryActive(accounting, "/settings/treasury")).toBe(true);
+  expect(isSettingsCategoryActive(accounting, "/settings/chequebooks")).toBe(true);
   expect(isSettingsCategoryActive(accounting, "/settings/periods")).toBe(true);
   expect(isSettingsCategoryActive(accounting, "/settings/dimensions")).toBe(true);
   expect(isSettingsCategoryActive(accounting, "/settings/numbering")).toBe(true);

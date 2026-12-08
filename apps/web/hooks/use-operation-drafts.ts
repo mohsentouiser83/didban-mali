@@ -10,12 +10,14 @@ import type { Counterparty } from "@/lib/commercial";
 export interface OperationTemplate {
   kind: string;
   label: string;
-  roles: { key: string; label: string }[];
+  roles: { key: string; label: string; optional?: boolean }[];
   amounts: string[];
+  optional_amounts?: string[];
   cheque_event_required: boolean;
 }
 export const operationAmountLabels: Record<string, string> = {
   amount: "مبلغ",
+  vat_amount: "مالیات بر ارزش افزوده",
   fee: "کارمزد",
   gross: "ناخالص حقوق",
   employee_insurance: "بیمه سهم کارمند",
@@ -98,6 +100,9 @@ export function useOperationDrafts(
           ...(point_of_sale_id && { point_of_sale_id }),
           description: form.description.trim(),
           party_id: form.party_id.trim(),
+          accounts: Object.fromEntries(
+            Object.entries(form.accounts).filter(([, value]) => Boolean(value)),
+          ),
           amounts: Object.fromEntries(
             template.amounts.map((key) => [key, form.amounts[key] || "0"]),
           ),
@@ -151,6 +156,24 @@ export function useOperationDrafts(
     receivableAccountOptions: (() => {
       const filtered = accounts.items.filter(
         (item) => isAccountPostable(item) && (item.role === "trade_receivable" || item.role === "debtors"),
+      );
+      return (filtered.length ? filtered : accounts.items.filter((item) => isAccountPostable(item))).map((item) => ({
+        value: item.id,
+        label: `${item.code} · ${item.name}`,
+      }));
+    })(),
+    vatSaleAccountOptions: (() => {
+      const filtered = accounts.items.filter(
+        (item) => isAccountPostable(item) && item.role === "vat_sale_payable",
+      );
+      return (filtered.length ? filtered : accounts.items.filter((item) => isAccountPostable(item))).map((item) => ({
+        value: item.id,
+        label: `${item.code} · ${item.name}`,
+      }));
+    })(),
+    vatPurchaseAccountOptions: (() => {
+      const filtered = accounts.items.filter(
+        (item) => isAccountPostable(item) && item.role === "vat_purchase_receivable",
       );
       return (filtered.length ? filtered : accounts.items.filter((item) => isAccountPostable(item))).map((item) => ({
         value: item.id,

@@ -80,3 +80,19 @@ it("separates treasury accounts from general accounts and excludes group or pare
   expect(result.current.treasuryAccountOptions[0].label).toContain("بانک سامان");
   expect(result.current.treasuryAccountOptions[0].label).toContain("(بانک)");
 });
+
+it("filters VAT account options by vat_sale_payable and vat_purchase_receivable roles", () => {
+  vi.mocked(useAccountOptions).mockReturnValueOnce({
+    items: [
+      { id: "acc-vat-sale", code: "220101", name: "مالیات بر ارزش افزوده فروش", active: true, role: "vat_sale_payable", level: "subsidiary", has_children: false, postable: true, nature: "credit", version: 1 },
+      { id: "acc-vat-buy", code: "130101", name: "مالیات بر ارزش افزوده خرید", active: true, role: "vat_purchase_receivable", level: "subsidiary", has_children: false, postable: true, nature: "debit", version: 1 },
+      { id: "acc-other", code: "410101", name: "درآمد خدمات", active: true, role: "revenue", level: "subsidiary", has_children: false, postable: true, nature: "credit", version: 1 },
+    ],
+    loading: false,
+    error: undefined,
+    refresh: vi.fn(),
+  });
+  const { result } = renderHook(() => useOperationDrafts());
+  expect(result.current.vatSaleAccountOptions.map((o) => o.value)).toEqual(["acc-vat-sale"]);
+  expect(result.current.vatPurchaseAccountOptions.map((o) => o.value)).toEqual(["acc-vat-buy"]);
+});

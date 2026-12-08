@@ -81,6 +81,11 @@ function InvoiceList({ direction, operationId, partyId, initialReference }: Invo
     <>
       <PageHeader title={title} icon={ReceiptIcon} action={
         <div className="flex flex-wrap gap-2">
+          {direction === "sales" && (
+            <ButtonLink href="/reports/sales" variant="secondary">
+              مرور فروش
+            </ButtonLink>
+          )}
           {canCreate && (
             <>
               <ButtonLink href={direction === "sales" ? "/receivables/new" : "/payables/new"}>

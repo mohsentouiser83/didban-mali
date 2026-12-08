@@ -177,11 +177,11 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
     sub_bank = save_account(db, company, owner, {"code": "110101", "name": "بانک‌ها", "level": "subsidiary", "parent_id": gen1["id"]})
     sub_ar = save_account(db, company, owner, {"code": "110102", "name": "مطالبات تجاری", "level": "subsidiary", "parent_id": gen1["id"], "role": "trade_receivable"})
     sub_ap = save_account(db, company, owner, {"code": "110103", "name": "سایر حساب‌ها", "level": "subsidiary", "parent_id": gen1["id"], "role": "other_asset"})
-    det_cp = save_account(db, company, owner, {"code": "11010201", "name": "تفصیلی مشتری", "level": "detail", "parent_id": sub_ar["id"]})
+    det_cp = save_account(db, company, owner, {"code": "11010201", "name": "تفصیلی مشتری", "level": "detail", "parent_id": sub_ar["id"], "accepts_dimension": True})
 
     g4 = save_account(db, company, owner, {"code": "41", "name": "درآمد", "level": "group"})
     gen4 = save_account(db, company, owner, {"code": "4101", "name": "فروش", "level": "general", "parent_id": g4["id"]})
-    sub_rev = save_account(db, company, owner, {"code": "410101", "name": "فروش خدمات", "level": "subsidiary", "parent_id": gen4["id"], "role": "revenue"})
+    sub_rev = save_account(db, company, owner, {"code": "410101", "name": "فروش خدمات", "level": "subsidiary", "parent_id": gen4["id"], "role": "revenue", "accepts_dimension": True})
 
     cp = add_counterparty(db, company, owner, {
         "name": "مشتری نمونه",
@@ -228,6 +228,19 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
     dim = Dimension(company_id=company, kind="project", code="PRJ-1", name="پروژه الف", active=True)
     db.add(dim)
     db.flush()
+
+    with pytest.raises(DomainError) as exc_info:
+        save_draft(db, company, fm, {
+            "period_id": period.id,
+            "date": date(2026, 9, 10),
+            "description": "مرکز روی حساب غیرمرکزپذیر",
+            "unit": "IRR",
+            "lines": [
+                {"account_id": sub_ap["id"], "party_id": "", "debit": "1000000", "credit": "0", "dimension_ids": [dim.id]},
+                {"account_id": sub_rev["id"], "party_id": "", "debit": "0", "credit": "1000000"},
+            ],
+        })
+    assert exc_info.value.code == "dimension_not_allowed_for_account"
 
     draft = save_draft(db, company, fm, {
         "period_id": period.id,

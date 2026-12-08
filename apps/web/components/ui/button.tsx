@@ -62,7 +62,7 @@ export function ButtonLink({
   variant = "primary",
   className,
   onClick,
-  target,
+  target = "_blank",
   rel,
   ...props
 }: {
@@ -83,7 +83,7 @@ export function ButtonLink({
       onClick={onClick}
       href={href}
       target={target}
-      rel={target === "_blank" ? "noopener noreferrer" : rel}
+      rel={target === "_blank" ? (rel ?? "noopener noreferrer") : rel}
       prefetch={props.download || target === "_blank" ? false : undefined}
       className={cn(
         buttonClass(variant),

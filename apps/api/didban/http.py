@@ -39,6 +39,8 @@ def error_body(request: Request, code: str, message: str, fields: dict | None = 
 def is_allowed_origin(origin: str | None) -> bool:
     if origin is None:
         return True
+    if not settings.production and settings.web_origin == "*":
+        return True
     normalized = origin.rstrip("/")
     allowed = {settings.web_origin.rstrip("/")}
     if not settings.production:

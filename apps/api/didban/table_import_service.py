@@ -359,6 +359,13 @@ TABLE_IMPORT_TARGETS: dict[str, tuple[TargetFieldDef, ...]] = {
             description="فعال یا غیرفعال بودن حساب",
             aliases=("فعال", "وضعیت", "active"),
         ),
+        TargetFieldDef(
+            key="accepts_dimension",
+            label="مرکزپذیری",
+            required=False,
+            description="امکان اتصال حساب به پروژه، شعبه یا مرکز هزینه",
+            aliases=("مرکزپذیری", "مرکز پذیری", "مرکزپذیر", "مرکز پذیر", "accepts_dimension"),
+        ),
     ),
 }
 

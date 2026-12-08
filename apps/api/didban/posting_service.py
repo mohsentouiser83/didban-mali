@@ -38,6 +38,7 @@ def _correction(db: Session, company: str, draft_id: str) -> JournalCorrectionDr
 def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
     from .closing_models import PeriodAccountingDraft
     from .inventory_service import validate_posting as validate_inventory_posting
+    from .journal_lock_service import require_unlocked_date
     from .payroll_service import payroll_posting_evidence
 
     draft = get_entity(db, Draft, company, draft_id)
@@ -45,6 +46,7 @@ def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
     period = get_entity(db, m.Period, company, draft.period_id)
     require_open_period(db, company, period.id)
     require(period.start <= draft.date <= period.end, "date_outside_period", "تاریخ سند خارج از دوره است.")
+    require_unlocked_date(db, company, draft.date)
     link = _correction(db, company, draft.id)
     # Stored draft amounts are already IRR. Revalidating must never multiply TOMAN twice.
     validate_lines(
@@ -63,7 +65,10 @@ def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
         lines.append(snapshot_line)
     correction = None
     if link:
+        from .journal_lock_service import require_unlocked_journal
+
         original = get_entity(db, NativeJournal, company, link.original_journal_id)
+        require_unlocked_journal(db, company, original)
         require(not original.reversal_of, "cannot_reverse_reversal", "برگشتِ سند برگشت مجاز نیست.", 409)
         if link.kind == "reversal":
             require(
@@ -302,12 +307,15 @@ def post_batch(db: Session, company: str, user: m.User, items: list[dict]) -> di
     from .commercial_service import validate_posting_credit
 
     validate_posting_credit(db, company, user, [draft for draft, _ in prepared])
+    from .journal_lock_service import require_unlocked_sequence
+
     sequence = (
         db.scalar(select(func.max(NativeJournal.sequence)).where(NativeJournal.company_id == company)) or 0
     )
     result = []
     for draft, current in prepared:
         sequence += 1
+        require_unlocked_sequence(db, company, sequence)
         correction = current["snapshot"]["correction"] or {}
         journal = NativeJournal(
             company_id=company,
@@ -388,7 +396,10 @@ def post_batch(db: Session, company: str, user: m.User, items: list[dict]) -> di
 
 
 def create_reversal(db: Session, company: str, user: m.User, journal_id: str, data: dict) -> dict:
+    from .journal_lock_service import require_unlocked_journal
+
     original = get_entity(db, NativeJournal, company, journal_id)
+    require_unlocked_journal(db, company, original)
     require(not original.reversal_of, "cannot_reverse_reversal", "برگشتِ سند برگشت مجاز نیست.", 409)
     require(
         not db.scalar(
@@ -438,7 +449,10 @@ def create_reversal(db: Session, company: str, user: m.User, journal_id: str, da
 
 
 def create_replacement(db: Session, company: str, user: m.User, journal_id: str, data: dict) -> dict:
+    from .journal_lock_service import require_unlocked_journal
+
     original = get_entity(db, NativeJournal, company, journal_id)
+    require_unlocked_journal(db, company, original)
     require(not original.reversal_of, "cannot_replace_reversal", "سند برگشت جایگزین نمی‌شود.", 409)
     require(
         "inventory" not in original.snapshot,
@@ -571,7 +585,10 @@ def discard_draft(db: Session, company: str, user: m.User, draft_id: str, reason
     check_version(draft, version)
     require(draft.state == "draft", "draft_not_editable", "فقط پیش‌نویس ثبت‌نشده را می‌توان کنار گذاشت.", 409)
     from .commercial_doc_service import on_commercial_draft_discarded
+    from .journal_lock_service import require_unlocked_date
     from .payroll_service import payroll_run_for_draft
+
+    require_unlocked_date(db, company, draft.date)
 
     run = payroll_run_for_draft(db, company, draft)
     draft.state = "discarded"

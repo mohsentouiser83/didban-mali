@@ -6,6 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import type { useItemWarehouses } from "@/hooks/use-item-warehouses";
 
 export function ItemWarehousesDialog({ view }: { view: ReturnType<typeof useItemWarehouses> }) {
@@ -40,7 +41,7 @@ export function ItemWarehousesDialog({ view }: { view: ReturnType<typeof useItem
               <Form id="item-warehouse-link" onSubmit={(event) => { event.preventDefault(); view.save(); }}>
                 <Field id="item-warehouse" label="انبار">
                   <Select id="item-warehouse" value={view.warehouseId} onValueChange={view.select}
-                    options={view.options} disabled={command.busy} searchable={view.options.length > 8} />
+                    options={view.options} disabled={command.busy} searchable={view.options.length > 8} {...ENTITY_CREATE_PROPS.warehouse} />
                 </Field>
                 <FormMessage error>{command.error?.message}</FormMessage>
               </Form>

@@ -58,4 +58,25 @@ describe("Select component", () => {
     expect(screen.queryByText("خرید خدمات")).not.toBeInTheDocument();
     expect(screen.queryByText("ثبت دستی")).not.toBeInTheDocument();
   });
+
+  it("renders a sticky create link opening in a new tab when createHref is provided", async () => {
+    render(
+      <Select
+        id="entity-select"
+        label="حساب"
+        value=""
+        onValueChange={vi.fn()}
+        options={[{ value: "acc-1", label: "صندوق" }]}
+        createHref="/settings/accounts"
+        createLabel="حساب جدید"
+      />
+    );
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
+
+    const createLink = await screen.findByRole("link", { name: "حساب جدید" });
+    expect(createLink).toHaveAttribute("href", "/settings/accounts");
+    expect(createLink).toHaveAttribute("target", "_blank");
+    expect(createLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
 });

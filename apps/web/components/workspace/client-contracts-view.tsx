@@ -11,6 +11,7 @@ import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
 import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { useCommand } from "@/hooks/use-command";
@@ -206,6 +207,7 @@ function ClientContractCreateContent({ companyId }: { companyId: string }) {
                       value={counterpartyId}
                       onValueChange={setCounterpartyId}
                       options={customerOptions.map((c) => ({ value: c.id, label: c.name }))}
+                      {...ENTITY_CREATE_PROPS.counterparty}
                     />
                   </Field>
                   <Field id="contract-project" label="پروژه مرتبط">
@@ -214,6 +216,7 @@ function ClientContractCreateContent({ companyId }: { companyId: string }) {
                       value={dimensionId}
                       onValueChange={setDimensionId}
                       options={[{ value: "", label: "بدون پروژه" }, ...projectOptions.map((p) => ({ value: p.id, label: `${p.code} — ${p.name}` }))]}
+                      {...ENTITY_CREATE_PROPS.dimension}
                     />
                   </Field>
                   <Field id="contract-kind" label="نوع قرارداد">

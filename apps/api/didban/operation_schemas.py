@@ -15,12 +15,17 @@ OperationKind = Literal[
     "payroll",
     "payroll_payment",
     "cheque_received",
+    "cheque_deposited",
     "cheque_collected",
     "cheque_received_return",
     "cheque_issued",
     "cheque_paid",
     "cheque_issued_return",
     "cheque_endorsed",
+    "cheque_guarantee_in",
+    "cheque_guarantee_in_return",
+    "cheque_guarantee_out",
+    "cheque_guarantee_out_return",
 ]
 
 
