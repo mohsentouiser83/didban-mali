@@ -11,6 +11,13 @@ from sqlalchemy.orm import Session
 from . import models as m
 from .accounting_models import Draft
 from .accounting_service import capabilities, save_draft, validate_lines
+from .commercial_doc_math import (
+    COMMERCIAL_OPERATION_KINDS,
+    _proportional_return_net,
+    _restore_fifo_layers,  # noqa: F401
+    _unit_money,
+    allocate_invoice_discount,
+)
 from .commercial_doc_models import (
     CommercialDocument,
     CommercialDocumentLine,
@@ -20,12 +27,11 @@ from .commercial_doc_models import (
     CounterpartyCreditApplication,
 )
 from .commercial_models import ProformaInvoice
-from .commercial_service import (
-    check_credit_limit,
-    counterparty_snapshot,
-    resolve_counterparty,
-)
+from .commercial_service import check_credit_limit
+from .commercial_templates_service import compute_additions
+from .counterparty_service import counterparty_snapshot, resolve_counterparty
 from .errors import DomainError, require
+from .inventory_fifo import Lot, consume_fifo, load_lots
 from .inventory_models import InventoryItem, InventoryMovement, InventoryWarehouse
 from .inventory_service import (
     STOCK_POLICY,
@@ -34,7 +40,6 @@ from .inventory_service import (
     _stock_date,
     _stock_money,
     _warehouse_quantity,
-    next_movement_sequence,
 )
 from .money_type import aggregate_money
 from .native_invoice_models import NativeInvoice, NativeInvoiceTerms
@@ -47,12 +52,6 @@ from .posting_models import NativeJournal
 from .security import membership
 from .services import get_entity
 from .workflow import audit, serialize_fact
-
-
-def _unit_money(total: Decimal, qty: int) -> str:
-    if qty <= 0:
-        return "0"
-    return _stock_money((total / qty).quantize(Decimal("0.000001"), rounding=ROUND_HALF_UP))
 
 
 def _resolve_vat_account(db: Session, company: str, explicit_id: str | None, sale: bool) -> str:
@@ -81,45 +80,6 @@ def _resolve_vat_account(db: Session, company: str, explicit_id: str | None, sal
         f"حساب {'مالیات بر ارزش افزوده فروش' if sale else 'مالیات بر ارزش افزوده خرید'} در کدینگ شرکت تعریف یا نقش‌گذاری نشده است.",
         422,
     )
-
-COMMERCIAL_OPERATION_KINDS = frozenset(
-    {
-        "commercial_sale",
-        "commercial_purchase",
-        "commercial_sale_return",
-        "commercial_purchase_return",
-        "commercial_quarantine_restock",
-    }
-)
-
-
-def allocate_invoice_discount(line_nets: list[Decimal], invoice_discount: Decimal) -> list[Decimal]:
-    """Allocate invoice-level discount proportionally using largest-remainder integer IRR (D24 & D27)."""
-    require(invoice_discount >= 0, "invalid_discount", "تخفیف کل نمی‌تواند منفی باشد.")
-    total = sum(line_nets, Decimal(0))
-    if invoice_discount == 0 or not line_nets:
-        return [Decimal(0)] * len(line_nets)
-    require(
-        total > 0 and invoice_discount <= total,
-        "invoice_discount_exceeds_total",
-        "تخفیف کل نمی‌تواند از جمع خالص ردیف‌ها بیشتر باشد.",
-    )
-    d_int = int(invoice_discount)
-    total_int = int(total)
-    floors: list[int] = []
-    remainders: list[tuple[int, int]] = []
-    for idx, net in enumerate(line_nets):
-        n_int = int(net)
-        num = d_int * n_int
-        floors.append(num // total_int)
-        remainders.append((num % total_int, idx))
-    rem_units = d_int - sum(floors)
-    if rem_units > 0:
-        # Largest remainder first; exact ties break by earlier line_index (D27).
-        for _rem, idx in sorted(remainders, key=lambda pair: (-pair[0], pair[1]))[:rem_units]:
-            floors[idx] += 1
-    return [Decimal(val) for val in floors]
-
 
 def _serialize_document(db: Session, doc: CommercialDocument) -> dict:
     lines = list(
@@ -496,8 +456,6 @@ def create_commercial_document_draft(
         net_total_irr = sum(line_nets_irr, Decimal(0)) - inv_disc_irr
         require(net_total_irr >= 0, "negative_invoice_total", "جمع خالص فاکتور نمی‌تواند منفی باشد.")
 
-        from .commercial_service import compute_additions
-
         additions_list, additions_total_irr = compute_additions(
             db,
             company,
@@ -569,6 +527,9 @@ def create_commercial_document_draft(
         stock_movements: list[dict] = []
         journal_lines: list[dict] = []
         vat_total_irr = Decimal(0)
+        virtual_lots: dict[tuple[str, str], dict[str, Lot]] = {}
+        company_row = db.get(m.Company, company)
+        allow_negative = bool(company_row and company_row.allow_negative_inventory)
 
         for idx, pl in enumerate(prepared_lines):
             alloc_irr = alloc_irr_list[idx]
@@ -611,22 +572,32 @@ def create_commercial_document_draft(
                     _stock_date(db, company, issue_date, latest)
                     virtual_qty[vkey] = available
                     latest_dates[vkey] = latest
+                    lots, _ = load_lots(db, company, item.id, line_wh.id)
+                    virtual_lots[vkey] = lots
                 available = virtual_qty[vkey]
+                lots = virtual_lots[vkey]
                 qty = pl["quantity"]
+                cost_layers: list[dict] = []
                 if sale:
-                    company_row = db.get(m.Company, company)
-                    if not (company_row and company_row.allow_negative_inventory):
+                    if not allow_negative:
                         require(available >= qty, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+                    cost_layers, c_irr = consume_fifo(lots, qty, allow_negative=allow_negative)
+                    for layer in cost_layers:
+                        lots[layer["journal_id"]].remaining -= layer["quantity"]
                     virtual_qty[vkey] = available - qty
-                    line_cost_irr = Decimal(0)
+                    line_cost_irr = c_irr
+                    val_irr_str = _stock_money(-c_irr)
                 else:
                     _check_capacity_qty(available, qty)
                     virtual_qty[vkey] = available + qty
                     line_cost_irr = net_line_irr
+                    val_irr_str = _stock_money(net_line_irr)
+                    eff_unit_cost = _unit_money(net_line_irr, qty)
+                    lots[f"pending:{doc_line.id}"] = Lot(qty, eff_unit_cost)
 
                 doc_line.warehouse_id = line_wh.id
-                doc_line.cost_irr = "0" if sale else _stock_money(line_cost_irr)
-                doc_line.cost_layers = []
+                doc_line.cost_irr = _stock_money(line_cost_irr)
+                doc_line.cost_layers = cost_layers
                 eff_unit_irr = _unit_money(net_line_irr, qty)
                 stock_movements.append(
                     {
@@ -644,7 +615,8 @@ def create_commercial_document_draft(
                         "quantity": -qty if sale else qty,
                         "unit_price_irr": eff_unit_irr,
                         "amount_irr": _stock_money(net_line_irr),
-                        "value_irr": "0",
+                        "value_irr": val_irr_str,
+                        "cost_layers": cost_layers,
                         "policy_version": STOCK_POLICY,
                     }
                 )
@@ -685,39 +657,35 @@ def create_commercial_document_draft(
                 db=db,
                 company=company,
             )
+            cheque_input = None
             if cheque_irr > 0 and (
                 data.get("cheque_sayad_id") or data.get("cheque_bank_name") or data.get("cheque_chequebook_id")
             ):
-                from . import cheque_service
-
                 chq_dir = "received" if sale else "issued"
                 chq_num = (data.get("cheque_number") or "").strip()
                 chq_due = data.get("cheque_due_date")
                 if chq_num and chq_due:
-                    cheque_service.create(
-                        db,
-                        company,
-                        user,
-                        {
-                            "period_id": period.id,
-                            "direction": chq_dir,
-                            "number": chq_num,
-                            "sayad_id": data.get("cheque_sayad_id"),
-                            "sayad_status": "not_verified",
-                            "bank_name": (data.get("cheque_bank_name") or "نامشخص").strip(),
-                            "branch_name": data.get("cheque_branch_name"),
-                            "bank_account": chq_num,
-                            "chequebook_id": data.get("cheque_chequebook_id"),
-                            "party_id": cp.code,
-                            "issuer_name": data.get("cheque_issuer_name") or cp.name,
-                            "amount": _stock_money(cheque_irr),
-                            "unit": "IRR",
-                            "issue_date": issue_date,
-                            "received_date": issue_date if chq_dir == "received" else None,
-                            "due_date": chq_due,
-                        },
-                    )
+                    require(chq_due >= issue_date, "cheque_due_before_issue", "سررسید نباید پیش از دریافت یا صدور باشد.")
+                    cheque_input = {
+                        "period_id": period.id,
+                        "direction": chq_dir,
+                        "number": chq_num,
+                        "sayad_id": data.get("cheque_sayad_id"),
+                        "sayad_status": "not_verified",
+                        "bank_name": (data.get("cheque_bank_name") or "نامشخص").strip(),
+                        "branch_name": data.get("cheque_branch_name"),
+                        "bank_account": chq_num,
+                        "chequebook_id": data.get("cheque_chequebook_id"),
+                        "party_id": cp.id,
+                        "issuer_name": data.get("cheque_issuer_name") or cp.name,
+                        "amount": _stock_money(cheque_irr),
+                        "unit": "IRR",
+                        "issue_date": issue_date.isoformat(),
+                        "received_date": issue_date.isoformat() if chq_dir == "received" else None,
+                        "due_date": chq_due.isoformat() if isinstance(chq_due, date) else str(chq_due),
+                    }
         else:
+            cheque_input = None
             cash_irr = Decimal(0)
             cheque_irr = Decimal(0)
             on_acct_irr = payable_total_irr
@@ -789,6 +757,29 @@ def create_commercial_document_draft(
                         "reference_id": dl.id,
                     }
                 )
+                if pl["line_kind"] == "goods" and Decimal(dl.cost_irr) > 0 and cost_account_id:
+                    journal_lines.append(
+                        {
+                            "account_id": cost_account_id,
+                            "party_id": "",
+                            "debit": dl.cost_irr,
+                            "credit": "0",
+                            "description": f"بهای تمام‌شده {dl.description}"[:500],
+                            "reference_kind": "commercial_document_line",
+                            "reference_id": dl.id,
+                        }
+                    )
+                    journal_lines.append(
+                        {
+                            "account_id": pl["item"].inventory_account_id,
+                            "party_id": "",
+                            "debit": "0",
+                            "credit": dl.cost_irr,
+                            "description": f"کاهش موجودی {dl.description}"[:500],
+                            "reference_kind": "commercial_document_line",
+                            "reference_id": dl.id,
+                        }
+                    )
             if vat_total_irr > 0 and vat_account_id:
                 journal_lines.append(
                     {
@@ -911,6 +902,7 @@ def create_commercial_document_draft(
                     },
                     "lines": journal_lines,
                     "stock": stock_payload,
+                    "cheque_input": cheque_input,
                 }
             ),
             actor_id=user.id,
@@ -988,37 +980,6 @@ def _open_invoice_balance(db: Session, company: str, doc: CommercialDocument) ->
 
         paid += effective_treasury_paid_for_invoice(db, company, doc.native_invoice_id)
     return max(Decimal(0), base - prior_reduced - credits_applied - paid)
-
-
-def _proportional_return_net(line: CommercialDocumentLine, qty: int, already_returned_qty: int, prior_net_sum: Decimal) -> Decimal:
-    """Exact remaining proportional net IRR return amount so 100% return equals line.net_amount_irr."""
-    remaining_qty = line.quantity - already_returned_qty
-    remaining_net = Decimal(line.net_amount_irr) - prior_net_sum
-    if qty == remaining_qty:
-        return remaining_net
-    return (remaining_net * qty) // remaining_qty
-
-
-def _restore_fifo_layers(orig_layers: list[dict], qty: int, prior_restored: dict[str, int]) -> tuple[list[dict], Decimal]:
-    """Restore FIFO layers strictly in original sale consumption order (D30)."""
-    remaining = qty
-    restored: list[dict] = []
-    cost_irr = Decimal(0)
-    with localcontext() as ctx:
-        ctx.prec = 60
-        for layer in orig_layers:
-            j_id = layer["journal_id"]
-            avail = layer["quantity"] - prior_restored.get(j_id, 0)
-            if avail <= 0:
-                continue
-            take = min(remaining, avail)
-            restored.append({"journal_id": j_id, "quantity": take, "unit_cost_irr": layer["unit_cost_irr"]})
-            cost_irr += Decimal(layer["unit_cost_irr"]) * take
-            prior_restored[j_id] = prior_restored.get(j_id, 0) + take
-            remaining -= take
-            if remaining == 0:
-                break
-    return restored, cost_irr
 
 
 def create_commercial_return_draft(
@@ -1192,6 +1153,15 @@ def create_commercial_return_draft(
                 _stock_date(db, company, ret_date, latest)
 
                 if is_sale_ret:
+                    prior_restored: dict[str, int] = {}
+                    for prl in prior_ret_lines:
+                        for layer in prl.restored_cost_layers or []:
+                            prior_restored[layer["journal_id"]] = (
+                                prior_restored.get(layer["journal_id"], 0) + layer["quantity"]
+                            )
+                    restored_layers, ret_cost_irr = _restore_fifo_layers(
+                        orig_line.cost_layers or [], qty, prior_restored
+                    )
                     if condition == "healthy":
                         _check_capacity_qty(available, qty)
                         stock_movements.append(
@@ -1208,23 +1178,52 @@ def create_commercial_return_draft(
                                 "line_index": len(stock_movements),
                                 "source_reference": ret.number,
                                 "quantity": qty,
-                                "unit_price_irr": "0",
+                                "unit_price_irr": _unit_money(ret_cost_irr, qty),
                                 "amount_irr": _stock_money(ret_net_irr),
-                                "value_irr": "0",
+                                "value_irr": _stock_money(ret_cost_irr),
+                                "cost_layers": restored_layers,
                                 "policy_version": STOCK_POLICY,
                             }
                         )
+                        if ret_cost_irr > 0 and cost_account_id:
+                            journal_lines.append(
+                                {
+                                    "account_id": inv_item.inventory_account_id,
+                                    "party_id": "",
+                                    "debit": _stock_money(ret_cost_irr),
+                                    "credit": "0",
+                                    "description": f"برگشت سالم {orig_line.description}"[:500],
+                                    "reference_kind": "commercial_document_line",
+                                    "reference_id": orig_line.id,
+                                }
+                            )
+                            journal_lines.append(
+                                {
+                                    "account_id": cost_account_id,
+                                    "party_id": "",
+                                    "debit": "0",
+                                    "credit": _stock_money(ret_cost_irr),
+                                    "description": f"کاهش بهای تمام‌شده {orig_line.description}"[:500],
+                                    "reference_kind": "commercial_document_line",
+                                    "reference_id": orig_line.id,
+                                }
+                            )
                     else:
                         # D31: Defective sales return stays in quarantine, NOT added to salable stock.
                         quarantine_status = "pending_inspection"
                 else:
+                    lots, _ = load_lots(db, company, inv_item.id, wh.id)
+                    lot = lots.get(doc.journal_id)
                     require(
-                        available >= qty,
+                        lot is not None and lot.remaining >= qty,
                         "purchase_return_lot_consumed",
                         f"موجودی باقیمانده از خرید «{orig_line.description}» برای مرجوعی کافی نیست.",
                         409,
                     )
                     ret_cost_irr = ret_net_irr
+                    restored_layers = [
+                        {"journal_id": doc.journal_id, "quantity": qty, "unit_cost_irr": lot.unit_cost_irr}
+                    ]
                     stock_movements.append(
                         {
                             "kind": "purchase_return",
@@ -1241,7 +1240,8 @@ def create_commercial_return_draft(
                             "quantity": -qty,
                             "unit_price_irr": _unit_money(ret_cost_irr, qty),
                             "amount_irr": _stock_money(ret_net_irr),
-                            "value_irr": "0",
+                            "value_irr": _stock_money(-ret_cost_irr),
+                            "cost_layers": restored_layers,
                             "policy_version": STOCK_POLICY,
                         }
                     )
@@ -1429,7 +1429,36 @@ def decide_quarantine_draft(
     _stock_date(db, company, data["date"], latest)
     _check_capacity_qty(available, rl.quantity)
 
+    cost_irr = rl.return_cost_irr
     operation_id = m.uid()
+    journal_lines = [
+        {
+            "account_id": inv_item.inventory_account_id,
+            "party_id": "",
+            "debit": cost_irr,
+            "credit": "0",
+            "description": f"بازگشت از قرنطینه به موجودی سالم: {inv_item.name}"[:500],
+        },
+        {
+            "account_id": cost_acc,
+            "party_id": "",
+            "debit": "0",
+            "credit": cost_irr,
+            "description": f"اصلاح بهای تمام‌شده قرنطینه: {inv_item.name}"[:500],
+        },
+    ]
+    draft_res = save_draft(
+        db,
+        company,
+        user,
+        {
+            "period_id": period.id,
+            "date": data["date"],
+            "description": f"بازگشت از قرنطینه {inv_item.name}: {data['note']}"[:500],
+            "unit": "IRR",
+            "lines": journal_lines,
+        },
+    )
     stock_payload = {
         "kind": "restock",
         "item_id": inv_item.id,
@@ -1444,14 +1473,15 @@ def decide_quarantine_draft(
         "line_index": 0,
         "source_reference": ret.number,
         "quantity": rl.quantity,
-        "unit_price_irr": "0",
-        "value_irr": "0",
+        "unit_price_irr": _unit_money(Decimal(cost_irr), rl.quantity),
+        "value_irr": cost_irr,
+        "cost_layers": rl.restored_cost_layers or [],
         "policy_version": STOCK_POLICY,
     }
     origin = OperationDraft(
         id=operation_id,
         company_id=company,
-        draft_id=None,
+        draft_id=draft_res["id"],
         kind="commercial_quarantine_restock",
         source_reference=f"QR-{rl.id[:8]}",
         payload=jsonable_encoder(
@@ -1459,6 +1489,10 @@ def decide_quarantine_draft(
                 "kind": "commercial_quarantine_restock",
                 "return_id": ret.id,
                 "return_line_id": rl.id,
+                "period_id": period.id,
+                "date": data["date"].isoformat(),
+                "lines": journal_lines,
+                "note": data["note"].strip(),
                 "stock": stock_payload,
             }
         ),
@@ -1467,27 +1501,7 @@ def decide_quarantine_draft(
     )
     db.add(origin)
     db.flush()
-    seq = next_movement_sequence(db, company) + 1
-    db.add(
-        InventoryMovement(
-            company_id=company,
-            journal_id=None,
-            date=data["date"],
-            sequence=seq,
-            line_index=0,
-            document_line_id=orig_line.id,
-            item_id=inv_item.id,
-            warehouse_id=wh.id,
-            operation_id=operation_id,
-            kind="restock",
-            quantity=rl.quantity,
-            value_irr="0",
-            evidence=stock_payload,
-        )
-    )
-    rl.quarantine_status = "restocked"
-    db.flush()
-    return {"return_line": serialize_fact(rl), "operation_id": operation_id, "draft": None, "financial_effect": False}
+    return {"return_line": serialize_fact(rl), "operation_id": operation_id, "draft": draft_res, "financial_effect": False}
 
 
 def apply_credit_to_document(
@@ -1637,7 +1651,26 @@ def validate_posting(db: Session, company: str, draft: Draft, correction: dict |
         "محتوای پیش‌نویس تجاری تغییر کرده است؛ پیش‌نویس جدید تهیه کنید.",
         409,
     )
-    return data.get("stock")
+    stock = data.get("stock")
+    if stock and stock.get("movements"):
+        company_row = db.get(m.Company, company)
+        allow_neg = bool(company_row and company_row.allow_negative_inventory)
+        virtual_qty: dict[tuple[str, str], int] = {}
+        for mov in stock["movements"]:
+            vkey = (mov["item_id"], mov["warehouse_id"])
+            if vkey not in virtual_qty:
+                available, latest = _warehouse_quantity(db, company, mov["item_id"], mov["warehouse_id"])
+                _stock_date(db, company, draft.date, latest)
+                virtual_qty[vkey] = available
+            qty = int(mov["quantity"])
+            if qty < 0:
+                if not allow_neg:
+                    require(virtual_qty[vkey] >= abs(qty), "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+                virtual_qty[vkey] += qty
+            elif qty > 0:
+                _check_capacity_qty(virtual_qty[vkey], qty)
+                virtual_qty[vkey] += qty
+    return stock
 
 
 def on_commercial_journal_posted(
@@ -1650,6 +1683,102 @@ def on_commercial_journal_posted(
     created_movements: list[InventoryMovement],
 ) -> None:
     """Atomically finalize CommercialDocument, NativeInvoice, ProformaInvoice, CommercialReturn, Credit or Quarantine after journal insert (D34)."""
+    if journal.reversal_of:
+        rev_doc = db.scalar(
+            select(CommercialDocument).where(
+                CommercialDocument.company_id == company,
+                CommercialDocument.journal_id == journal.reversal_of,
+            )
+        )
+        if rev_doc is not None and rev_doc.status != "reversed":
+            has_posted_return = (
+                db.scalar(
+                    select(CommercialReturn.id).where(
+                        CommercialReturn.company_id == company,
+                        CommercialReturn.document_id == rev_doc.id,
+                        CommercialReturn.status == "posted",
+                    )
+                )
+                is not None
+            )
+            require(
+                not has_posted_return,
+                "commercial_document_has_returns",
+                "پیش از برگشت سند فاکتور، برگشت‌های تجاری متصل را برگشت دهید.",
+                409,
+            )
+            rev_doc.status = "reversed"
+            rev_doc.version += 1
+            db.flush()
+            audit(
+                db,
+                company,
+                user.id,
+                "commercial.document_reversed",
+                rev_doc.id,
+                {"reversal_journal_id": journal.id},
+            )
+            return
+
+        rev_ret = db.scalar(
+            select(CommercialReturn).where(
+                CommercialReturn.company_id == company,
+                CommercialReturn.journal_id == journal.reversal_of,
+            )
+        )
+        if rev_ret is not None and rev_ret.status != "reversed":
+            credit = db.scalar(
+                select(CounterpartyCredit).where(
+                    CounterpartyCredit.company_id == company,
+                    CounterpartyCredit.return_id == rev_ret.id,
+                )
+            )
+            if credit is not None:
+                require(
+                    credit.status == "open"
+                    and Decimal(credit.remaining_amount_irr) == Decimal(credit.original_amount_irr),
+                    "counterparty_credit_already_used",
+                    "اعتبار ناشی از این مرجوعی مصرف شده و قابل برگشت نیست.",
+                    409,
+                )
+                credit.status = "reversed"
+                credit.remaining_amount_irr = "0"
+                credit.version += 1
+            for rl in db.scalars(
+                select(CommercialReturnLine).where(
+                    CommercialReturnLine.company_id == company, CommercialReturnLine.return_id == rev_ret.id
+                )
+            ):
+                orig_line = get_entity(db, CommercialDocumentLine, company, rl.document_line_id)
+                if rl.condition == "healthy":
+                    orig_line.returned_healthy_qty = max(0, (orig_line.returned_healthy_qty or 0) - rl.quantity)
+                else:
+                    orig_line.returned_defective_qty = max(0, (orig_line.returned_defective_qty or 0) - rl.quantity)
+            rev_ret.status = "reversed"
+            rev_ret.version += 1
+            parent_doc = get_entity(db, CommercialDocument, company, rev_ret.document_id)
+            any_returned = any(
+                (dl.returned_healthy_qty or 0) + (dl.returned_defective_qty or 0) > 0
+                for dl in db.scalars(
+                    select(CommercialDocumentLine).where(
+                        CommercialDocumentLine.company_id == company,
+                        CommercialDocumentLine.document_id == parent_doc.id,
+                    )
+                )
+            )
+            parent_doc.status = "partially_returned" if any_returned else "posted"
+            parent_doc.version += 1
+            db.flush()
+            audit(
+                db,
+                company,
+                user.id,
+                "commercial.return_reversed",
+                rev_ret.id,
+                {"reversal_journal_id": journal.id},
+            )
+            return
+
     origin = db.scalar(
         select(OperationDraft).where(
             OperationDraft.company_id == company,
@@ -1677,7 +1806,10 @@ def on_commercial_journal_posted(
             if dl.id in jl_by_ref:
                 dl.journal_line_id = jl_by_ref[dl.id].id
             if dl.id in mov_by_line:
-                dl.inventory_movement_id = mov_by_line[dl.id].id
+                mov = mov_by_line[dl.id]
+                dl.inventory_movement_id = mov.id
+                if doc.direction == "sale" and dl.line_kind == "goods":
+                    dl.cost_irr = _stock_money(abs(Decimal(mov.value_irr)))
 
         # Create NativeInvoice for AR/AP tracking using canonical proof matching native_invoice_evidence
         if not doc.native_invoice_id:
@@ -1717,6 +1849,17 @@ def on_commercial_journal_posted(
             if pf.status == "conversion_pending":
                 pf.status = "converted"
                 pf.version += 1
+
+        # Create Cheque instrument atomically at commit time (never while draft is unposted)
+        if cheque_in := origin.payload.get("cheque_input"):
+            from . import cheque_service
+
+            chq_payload = dict(cheque_in)
+            chq_payload["issue_date"] = date.fromisoformat(chq_payload["issue_date"])
+            chq_payload["due_date"] = date.fromisoformat(chq_payload["due_date"])
+            if chq_payload.get("received_date"):
+                chq_payload["received_date"] = date.fromisoformat(chq_payload["received_date"])
+            cheque_service.create(db, company, user, chq_payload)
         db.flush()
 
     elif origin.kind in ("commercial_sale_return", "commercial_purchase_return"):

@@ -176,22 +176,26 @@ function AccountsWorkspace() {
                         {account.parent_code ? <><bdi>{account.parent_code}</bdi> — {account.parent_name}</> : "—"}
                       </TableCell>
                       <TableCell>
-                        <Badge
-                          tone={
-                            account.nature === "credit"
-                              ? "success"
-                              : account.nature === "floating"
-                                ? "warning"
-                                : account.nature === "none"
-                                  ? "neutral"
-                                  : "primary"
-                          }
-                        >
-                          {accountNatureLabel(account.nature)}
-                        </Badge>
+                        {account.level === "detail" ? (
+                          "—"
+                        ) : (
+                          <Badge
+                            tone={
+                              account.nature === "credit"
+                                ? "success"
+                                : account.nature === "floating"
+                                  ? "warning"
+                                  : account.nature === "none"
+                                    ? "neutral"
+                                    : "primary"
+                            }
+                          >
+                            {accountNatureLabel(account.nature)}
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell>
-                        {account.role ? (
+                        {account.level !== "detail" && account.role ? (
                           <Badge
                             tone={
                               ["bank", "cash", "petty_cash", "cash_bank"].includes(
@@ -218,7 +222,7 @@ function AccountsWorkspace() {
                               {postableInfo.label}
                             </Badge>
                           )}
-                          {account.accepts_dimension && (
+                          {account.level === "subsidiary" && account.accepts_dimension && (
                             <Badge tone="warning">مرکزپذیر</Badge>
                           )}
                         </div>

@@ -27,6 +27,7 @@ ROUTER_MODULES: dict[str, Module] = {
     "bot_extraction": "documents", "bot_intake": "documents", "document_archive": "documents",
     "document_threads": "documents", "processing": "documents", "sources": "documents",
     "table_imports": "documents",
+    "imports": "documents",
     "native_reporting": "reports", "project_profitability": "reports", "report_builder": "reports",
     "report_studio": "reports", "reporting": "reports",
     "model_admin": "settings", "numbering": "settings",
@@ -67,6 +68,7 @@ POST_ACTIONS: dict[Action, set[tuple[str, str]]] = {
         ("report_studio", "interpret_prompt"), ("report_studio", "preview_dashboard"),
         ("operations", "voice_transcription"), ("operations", "assistant"),
         ("table_imports", "map_columns"),
+        ("imports", "interpret"),
     },
     "edit": {
         ("bot_extraction", "review"), ("cheques", "action"),

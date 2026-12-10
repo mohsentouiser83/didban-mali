@@ -1,6 +1,7 @@
 """Exports of frozen builder runs using the existing exact/Persian infrastructure."""
 
 import io
+from typing import Any
 
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
@@ -30,17 +31,20 @@ def cell_value(row: dict, key: str) -> str:
     return localized(value, amount=key in ("value", "amount", "paid", "remaining"))
 
 
-def pdf_run(run: dict) -> bytes:
+def pdf_run(run: dict, brand: Any = None) -> bytes:
     register_fonts()
     snapshot = run["snapshot"]
     out = io.BytesIO()
+    if brand is not None:
+        from .export_branding import pdf_margins
+
+        margins = pdf_margins()
+    else:
+        margins = {"rightMargin": 20 * mm, "leftMargin": 20 * mm, "topMargin": 20 * mm, "bottomMargin": 20 * mm}
     doc = SimpleDocTemplate(
         out,
         pagesize=A4,
-        rightMargin=20 * mm,
-        leftMargin=20 * mm,
-        topMargin=20 * mm,
-        bottomMargin=20 * mm,
+        **margins,
         title=snapshot["title"],
         lang="fa-IR",
     )
@@ -120,11 +124,16 @@ def pdf_run(run: dict) -> bytes:
             story.append(RTLText("\u202a" + ref + "\u202c", 8, color=MUTED))
         if len(snapshot["evidence_refs"]) > 50:
             story.append(RTLText("فهرست کامل شواهد در خروجی Excel است.", 9))
-    doc.build(story)
+    if brand is not None:
+        from .export_branding import build_pdf
+
+        build_pdf(doc, story, brand)
+    else:
+        doc.build(story)
     return out.getvalue()
 
 
-def xlsx_run(run: dict) -> bytes:
+def xlsx_run(run: dict, brand: Any = None) -> bytes:
     snapshot = run["snapshot"]
     is_metrics = snapshot["spec"]["kind"] == "metrics"
     # Preserve all status/reason/evidence fields in addition to the selected presentation.
@@ -156,4 +165,5 @@ def xlsx_run(run: dict) -> bytes:
         manifest,
         {"id": run["id"], "title": snapshot["title"], "version": run["definition_version"], "approvals": []},
         snapshot["company_name"],
+        brand=brand,
     )

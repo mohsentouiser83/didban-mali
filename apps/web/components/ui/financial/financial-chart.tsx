@@ -16,22 +16,32 @@ export function FinancialChart({
   data,
   children,
   label,
+  onActiveIndexClick,
 }: {
   data: unknown[];
   children: React.ReactNode;
   label: string;
+  onActiveIndexClick?: (index: number) => void;
 }) {
   return (
     <div
       role="img"
       aria-label={label}
-      className="h-64 w-full min-w-0 motion-safe:animate-fade-in"
+      className={`h-64 w-full min-w-0 motion-safe:animate-fade-in${onActiveIndexClick ? " cursor-pointer" : ""}`}
       dir="ltr"
     >
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
           margin={{ top: 12, right: 12, left: 0, bottom: 8 }}
+          onClick={
+            onActiveIndexClick
+              ? (state: { activeIndex?: number | string | null } | null) => {
+                  const index = Number(state?.activeIndex);
+                  if (Number.isInteger(index) && index >= 0) onActiveIndexClick(index);
+                }
+              : undefined
+          }
         >
           {children}
         </LineChart>
@@ -113,10 +123,13 @@ export function CashChart({
   days,
   unit = "IRR",
   label = "مانده روزانه نقد",
+  onSelectDay,
 }: {
   days: CashDay[];
   unit?: "IRR" | "TOMAN";
   label?: string;
+  /** Mouse shortcut only; pages must also offer a keyboard-accessible day picker. */
+  onSelectDay?: (date: string) => void;
 }) {
   if (!days.some((day) => day.balance != null))
     return (
@@ -135,6 +148,14 @@ export function CashChart({
             : Number(day.balance) / (unit === "TOMAN" ? 10 : 1),
       }))}
       label={`${label} (${unit === "IRR" ? "ریال" : "تومان"})`}
+      onActiveIndexClick={
+        onSelectDay
+          ? (index) => {
+              const day = days[index];
+              if (day) onSelectDay(day.date);
+            }
+          : undefined
+      }
     >
       <ChartGrid />
       <ChartXAxis />

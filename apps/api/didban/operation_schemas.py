@@ -14,6 +14,8 @@ OperationKind = Literal[
     "transfer",
     "payroll",
     "payroll_payment",
+    "payroll_settlement",
+    "payroll_accrual",
     "cheque_received",
     "cheque_deposited",
     "cheque_collected",

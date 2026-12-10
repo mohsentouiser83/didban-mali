@@ -44,7 +44,13 @@ import {
   CaretDownIcon,
   CornersInIcon,
 } from "@phosphor-icons/react";
+import { TemplateFreeImportDrawer } from "@/components/workspace/template-free-import-drawer";
 import { Tooltip } from "./tooltip";
+import { Checkbox } from "./checkbox";
+import { TableBatchBar, type TableBatchAction } from "./table-batch-bar";
+import { useTableSelection } from "@/hooks/use-table-selection";
+
+export type { TableBatchAction } from "./table-batch-bar";
 
 // Context to track if a row is inside TableHeader
 const TableHeaderContext = createContext<boolean>(false);
@@ -73,9 +79,19 @@ export interface TableContextType {
 
 export const TableContext = createContext<Partial<TableContextType>>({});
 
-export interface TableProps extends ComponentProps<"table"> {
+export interface TableBatchSelectionProp<Row> {
+  selectedCount: number;
+  selectedRows: Row[];
+  onClear: () => void;
+  actions: TableBatchAction<Row>[];
+  busy?: boolean;
+}
+
+export interface TableProps<Row = unknown> extends ComponentProps<"table"> {
   stickyFirstColumn?: boolean;
   toolbar?: boolean;
+  toolbarSearch?: boolean;
+  toolbarExport?: boolean;
   columnControls?: boolean;
   title?: string;
   toolbarVariant?: "primary" | "secondary" | "soft" | "crimson";
@@ -84,13 +100,17 @@ export interface TableProps extends ComponentProps<"table"> {
   importPersistsSource?: boolean;
   importTarget?: TableImportTarget;
   importFields?: TableImportFieldDef[];
+  templateFreeImport?: { targetFamily: string; entryPoint: string };
+  batchSelection?: TableBatchSelectionProp<Row>;
+  batchBar?: ReactNode;
 }
 
-export function Table({
+export function Table<Row>({
   className,
   stickyFirstColumn = false,
   toolbar = true,
-
+  toolbarSearch = true,
+  toolbarExport = true,
   columnControls = true,
   title,
   toolbarVariant = "primary",
@@ -99,9 +119,12 @@ export function Table({
   importPersistsSource = false,
   importTarget,
   importFields,
+  templateFreeImport,
+  batchSelection,
+  batchBar,
   children,
   ...props
-}: TableProps) {
+}: TableProps<Row>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
 
@@ -380,7 +403,7 @@ export function Table({
     setImportDialogOpen(true);
   }, []);
 
-  const openImport = onOpenImport ?? (onImport ? handleOpenImport : undefined);
+  const openImport = onOpenImport ?? ((onImport || templateFreeImport) ? handleOpenImport : undefined);
 
   const contextValue: TableContextType = {
     stickyFirstColumn,
@@ -448,6 +471,19 @@ export function Table({
             toolbarVariant={toolbarVariant}
             searchQuery={globalSearch}
             onSearchChange={setGlobalSearch}
+            showSearch={toolbarSearch}
+            showExport={toolbarExport}
+          />
+        )}
+
+        {batchBar}
+        {batchSelection && (
+          <TableBatchBar
+            selectedCount={batchSelection.selectedCount}
+            selectedRows={batchSelection.selectedRows}
+            onClear={batchSelection.onClear}
+            actions={batchSelection.actions}
+            busy={batchSelection.busy}
           />
         )}
 
@@ -475,7 +511,15 @@ export function Table({
           </table>
         </div>
 
-        {onImport && (
+        {templateFreeImport && (
+          <TemplateFreeImportDrawer
+            open={importDialogOpen}
+            onOpenChange={setImportDialogOpen}
+            targetFamily={templateFreeImport.targetFamily}
+            entryPoint={templateFreeImport.entryPoint}
+          />
+        )}
+        {onImport && !templateFreeImport && (
           <TableImportDialog
             open={importDialogOpen}
             onOpenChange={setImportDialogOpen}
@@ -524,7 +568,11 @@ export function TableBody(props: ComponentProps<"tbody">) {
   );
 }
 
-export function TableRow({ className, children, ...props }: ComponentProps<"tr">) {
+export interface TableRowProps extends ComponentProps<"tr"> {
+  selected?: boolean;
+}
+
+export function TableRow({ className, selected, children, ...props }: TableRowProps) {
   const isHeaderRow = useContext(TableHeaderContext);
 
   // If in header, map children and assign columnIndex to each TableHead automatically
@@ -555,8 +603,10 @@ export function TableRow({ className, children, ...props }: ComponentProps<"tr">
   return (
     <tr
       {...props}
+      aria-selected={selected || undefined}
       className={cn(
         "transition-colors duration-200 ease-interface hover:bg-primary-soft/30 has-[:focus-visible]:bg-primary-soft/30 motion-reduce:transition-none",
+        selected && "bg-primary-soft/25",
         className
       )}
     >
@@ -799,6 +849,70 @@ export function TableRowHeader({
   );
 }
 
+export function TableSelectAllHead({
+  checked,
+  onCheckedChange,
+  disabled = false,
+  label = "انتخاب همه ردیف‌ها",
+}: {
+  checked: boolean | "indeterminate";
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+}) {
+  return (
+    <TableHead
+      data-export-ignore="true"
+      sortable={false}
+      pinnable={false}
+      filterable={false}
+      className="w-11 px-2 text-center"
+    >
+      <Checkbox
+        compact
+        hideLabel
+        label={label}
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        disabled={disabled}
+      />
+    </TableHead>
+  );
+}
+
+export function TableSelectCell({
+  checked,
+  onCheckedChange,
+  disabled = false,
+  label = "انتخاب ردیف",
+  selectable = true,
+}: {
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
+  label?: string;
+  selectable?: boolean;
+}) {
+  return (
+    <TableCell
+      data-export-ignore="true"
+      className="w-11 px-2 py-2 text-center"
+      onClick={(e) => e.stopPropagation()}
+    >
+      {selectable ? (
+        <Checkbox
+          compact
+          hideLabel
+          label={label}
+          checked={checked}
+          onCheckedChange={onCheckedChange}
+          disabled={disabled}
+        />
+      ) : null}
+    </TableCell>
+  );
+}
+
 export function TableEmptyCell({
   colSpan,
   title = "هنوز داده‌ای ثبت نشده",
@@ -838,6 +952,8 @@ export function DataTable<T extends object>({
   data,
   title,
   toolbar = true,
+  toolbarSearch = true,
+  toolbarExport = true,
   toolbarVariant = "primary",
   onImport,
   importTarget,
@@ -845,11 +961,14 @@ export function DataTable<T extends object>({
   emptyTitle = "هنوز داده‌ای ثبت نشده",
   emptyAction,
   className,
+  batchSelection,
 }: {
   columns: DataTableColumn<T>[];
   data: T[];
   title?: string;
   toolbar?: boolean;
+  toolbarSearch?: boolean;
+  toolbarExport?: boolean;
   toolbarVariant?: "primary" | "secondary" | "soft" | "crimson";
   onImport?: (parsed: ParsedTableImport) => void | Promise<void>;
   importTarget?: TableImportTarget;
@@ -857,23 +976,71 @@ export function DataTable<T extends object>({
   emptyTitle?: string;
   emptyAction?: ReactNode;
   className?: string;
+  batchSelection?: {
+    getRowId?: (row: T) => string;
+    isSelectable?: (row: T) => boolean;
+    actions: TableBatchAction<T>[];
+    busy?: boolean;
+  };
 }) {
+  const getRowId = useCallback(
+    (row: T) => {
+      if (batchSelection?.getRowId) return batchSelection.getRowId(row);
+      const id = (row as Record<string, unknown>).id;
+      return id !== undefined && id !== null ? String(id) : JSON.stringify(row);
+    },
+    [batchSelection],
+  );
+
+  const selection = useTableSelection(data, {
+    getRowId,
+    isSelectable: batchSelection?.isSelectable,
+  });
+
+  const hasBatch = Boolean(batchSelection);
+
   return (
     <Table
       title={title}
       toolbar={toolbar}
+      toolbarSearch={toolbarSearch}
+      toolbarExport={toolbarExport}
       toolbarVariant={toolbarVariant}
       onImport={onImport}
       importTarget={importTarget}
       importFields={importFields}
       className={className}
+      batchSelection={
+        batchSelection
+          ? {
+              selectedCount: selection.selectedCount,
+              selectedRows: selection.selectedRows,
+              onClear: selection.clear,
+              actions: batchSelection.actions.map((action) => ({
+                ...action,
+                onAction: async (rows: T[]) => {
+                  await action.onAction(rows);
+                  selection.clear();
+                },
+              })),
+              busy: batchSelection.busy,
+            }
+          : undefined
+      }
     >
       <TableHeader>
         <TableRow>
+          {hasBatch && (
+            <TableSelectAllHead
+              checked={selection.headerChecked}
+              onCheckedChange={(checked) => selection.toggleAll(checked)}
+              disabled={selection.selectableRows.length === 0}
+            />
+          )}
           {columns.map((col, idx) => (
             <TableHead
               key={String(col.key) || idx}
-              columnIndex={idx}
+              columnIndex={hasBatch ? idx + 1 : idx}
               numeric={col.numeric}
               align={col.align}
               sortable={col.sortable}
@@ -887,23 +1054,43 @@ export function DataTable<T extends object>({
       </TableHeader>
       <TableBody>
         {data.length ? (
-          data.map((row, rIdx) => (
-            <TableRow key={((row as Record<string, unknown>).id as string | number) ?? rIdx}>
-              {columns.map((col) => (
-                <TableCell
-                  key={String(col.key)}
-                  numeric={col.numeric}
-                  align={col.align}
-                >
-                  {col.render
-                    ? col.render(row, rIdx)
-                    : String((row as Record<string, unknown>)[col.key] ?? "—")}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))
+          data.map((row, rIdx) => {
+            const canSelectRow =
+              hasBatch &&
+              (!batchSelection?.isSelectable || batchSelection.isSelectable(row));
+            const rowSelected = hasBatch && selection.isSelected(row);
+            return (
+              <TableRow
+                key={((row as Record<string, unknown>).id as string | number) ?? rIdx}
+                selected={rowSelected}
+              >
+                {hasBatch && (
+                  <TableSelectCell
+                    selectable={canSelectRow}
+                    checked={rowSelected}
+                    onCheckedChange={(checked) => selection.toggleRow(row, checked)}
+                  />
+                )}
+                {columns.map((col) => (
+                  <TableCell
+                    key={String(col.key)}
+                    numeric={col.numeric}
+                    align={col.align}
+                  >
+                    {col.render
+                      ? col.render(row, rIdx)
+                      : String((row as Record<string, unknown>)[col.key] ?? "—")}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })
         ) : (
-          <TableEmptyCell colSpan={columns.length} title={emptyTitle} action={emptyAction} />
+          <TableEmptyCell
+            colSpan={columns.length + (hasBatch ? 1 : 0)}
+            title={emptyTitle}
+            action={emptyAction}
+          />
         )}
       </TableBody>
     </Table>

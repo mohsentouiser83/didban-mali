@@ -178,7 +178,7 @@ export function suggestAccountCode(
     return "";
   }
   if (level === "detail" && !parentId) {
-    let nextCode = 10_000_000;
+    let nextCode = 1001;
     while (existing.has(String(nextCode))) nextCode++;
     return String(nextCode);
   }
@@ -235,8 +235,12 @@ export function validateAccountCodePattern(
     return undefined;
   }
   if (level === "detail") {
+    if (!parentCode) {
+      if (!/^[0-9]{4,12}$/.test(trimmed)) return "کد تفصیلی شناور باید ۴ تا ۱۲ رقم عددی باشد.";
+      return undefined;
+    }
     if (!/^[0-9]{8,12}$/.test(trimmed)) return "کد تفصیلی باید ۸ تا ۱۲ رقم عددی باشد.";
-    if (parentCode && !trimmed.startsWith(parentCode))
+    if (!trimmed.startsWith(parentCode))
       return "کد تفصیلی باید با کد معین بالادست شروع شود.";
     return undefined;
   }

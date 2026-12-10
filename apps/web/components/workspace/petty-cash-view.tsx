@@ -11,7 +11,21 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmptyCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHeader,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
+import { api } from "@/lib/api";
+import { tehranToday } from "@/lib/date-utils";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import { useCommand } from "@/hooks/use-command";
 import { useResource } from "@/hooks/use-resource";
 import { useWorkspace } from "@/hooks/workspace";
@@ -77,6 +91,7 @@ export function PettyCashView() {
 }
 
 function PettyCashContent({ companyId }: { companyId: string }) {
+  const workspace = useWorkspace();
   const expenses = useResource<{
     items: PettyCashExpense[];
     summary: { recorded_total_irr: string; settled_total_irr: string };
@@ -185,10 +200,60 @@ function PettyCashContent({ companyId }: { companyId: string }) {
           <LoadingState label="در حال بارگذاری هزینه‌های تنخواه" />
         ) : expenses.error ? (
           <ErrorState message={expenses.error.message} />
-        ) : !expenses.data?.items.length ? (
-          <EmptyState title="هنوز هزینه تنخواهی ثبت نشده است" />
         ) : (
-          <Table aria-label="فهرست هزینه‌های تنخواه">
+          <Table
+            aria-label="فهرست هزینه‌های تنخواه"
+            title="فهرست هزینه‌های تنخواه"
+            importTarget="petty_cash_expenses"
+            onImport={workspace.canWrite ? async (parsed: ParsedTableImport) => {
+              if (!workspace.periodId || !parsed.rows.length) return;
+              const dateIdx = resolveImportedColumnIndex(parsed, "expense_date", ["تاریخ", "تاریخ هزینه", "expense_date", "date"]);
+              const titleIdx = resolveImportedColumnIndex(parsed, "title", ["عنوان", "شرح", "شرح هزینه", "title"]);
+              const amtIdx = resolveImportedColumnIndex(parsed, "amount_irr", ["مبلغ", "مبلغ ریال", "amount_irr", "amount"]);
+              const trIdx = resolveImportedColumnIndex(parsed, "treasury_account", ["تنخواه", "حساب تنخواه", "treasury_account"]);
+              const expIdx = resolveImportedColumnIndex(parsed, "expense_account", ["حساب هزینه", "کد هزینه", "expense_account"]);
+              const refIdx = resolveImportedColumnIndex(parsed, "receipt_reference", ["شماره قبض", "شماره رسید", "مرجع", "receipt_reference"]);
+              const notesIdx = resolveImportedColumnIndex(parsed, "notes", ["یادداشت", "توضیحات", "notes"]);
+
+              const trList = pettyAccounts;
+              const expList = accounts.data?.items ?? [];
+              const fallbackTr = trList[0];
+              const fallbackExp = expList[0];
+              if (!fallbackTr || !fallbackExp) return;
+
+              const fallbackDate = tehranToday();
+              const payloads: Record<string, unknown>[] = [];
+              for (const row of parsed.rows) {
+                const rowTitle = titleIdx >= 0 ? String(row[titleIdx] ?? "").trim() : "";
+                const amtVal = amtIdx >= 0 ? parseImportNumber(row[amtIdx]) : NaN;
+                if (!rowTitle || !Number.isFinite(amtVal) || amtVal <= 0) continue;
+
+                const rawTr = trIdx >= 0 ? String(row[trIdx] ?? "").trim().toLowerCase() : "";
+                const tr = (rawTr ? trList.find((t) => t.name.toLowerCase() === rawTr) : null) ?? fallbackTr;
+                const rawExp = expIdx >= 0 ? String(row[expIdx] ?? "").trim().toLowerCase() : "";
+                const expAcc = (rawExp ? expList.find((a) => a.code.toLowerCase() === rawExp || a.name.toLowerCase() === rawExp) : null) ?? fallbackExp;
+
+                payloads.push({
+                  treasury_account_id: tr.id,
+                  period_id: workspace.periodId,
+                  expense_account_id: expAcc.id,
+                  category: "other",
+                  expense_date: (dateIdx >= 0 ? parseImportDate(row[dateIdx]) : null) ?? fallbackDate,
+                  title: rowTitle,
+                  amount_irr: String(Math.round(amtVal)),
+                  receipt_reference: refIdx >= 0 ? String(row[refIdx] ?? "").trim() || null : null,
+                  notes: notesIdx >= 0 ? String(row[notesIdx] ?? "").trim() || null : null,
+                });
+              }
+
+              await runBatchImport(
+                payloads,
+                (body) => api(`/companies/${companyId}/petty-cash/expenses`, { method: "POST", body }),
+                "هزینه تنخواه",
+                () => expenses.refresh(),
+              );
+            } : undefined}
+          >
             <TableHeader>
               <TableRow>
                 <TableHead>عنوان</TableHead>
@@ -200,7 +265,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {expenses.data.items.map((item) => (
+              {expenses.data?.items.length ? expenses.data.items.map((item) => (
                 <TableRow key={item.id}>
                   <TableRowHeader>{item.title}</TableRowHeader>
                   <TableCell>{categoryLabels[item.category] ?? item.category}</TableCell>
@@ -213,7 +278,7 @@ function PettyCashContent({ companyId }: { companyId: string }) {
                     </Badge>
                   </TableCell>
                 </TableRow>
-              ))}
+              )) : <TableEmptyCell colSpan={6} title="هنوز هزینه تنخواهی ثبت نشده است" />}
             </TableBody>
           </Table>
         )}

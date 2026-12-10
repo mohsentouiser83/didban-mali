@@ -323,6 +323,27 @@ export function useReportStudio(initialDefinitionId?: string) {
     }
   }
 
+  async function exportDefinition(format: "pdf" | "xlsx") {
+    if (!selectedDefinition || !workspace.company) return;
+    const path = workspace.companyPath(
+      `report-studio/definitions/${selectedDefinition.id}/export?format=${format}&period_id=${encodeURIComponent(workspace.periodId)}`,
+    );
+    if (!path) return;
+    try {
+      const response = await fetch(`/api/v1${path}`, { credentials: "same-origin", cache: "no-store" });
+      if (!response.ok) throw new Error("خروجی گزارش آماده نشد.");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${selectedDefinition.name}.${format}`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setPreviewError(error instanceof Error ? error : new Error("خروجی گزارش آماده نشد."));
+    }
+  }
+
   function resetToDefault() {
     const fresh = createDefaultStudioSpec(workspace.periodId, "IRR");
     setSelectedDefinition(null);
@@ -362,6 +383,7 @@ export function useReportStudio(initialDefinitionId?: string) {
     setAsDashboard,
     resetActiveDashboard,
     loadTemplate,
+    exportDefinition,
     resetToDefault,
   };
 }

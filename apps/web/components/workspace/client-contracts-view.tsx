@@ -12,7 +12,21 @@ import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmptyCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHeader,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
+import { api } from "@/lib/api";
+import { tehranToday } from "@/lib/date-utils";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { useCommand } from "@/hooks/use-command";
 import { useResource } from "@/hooks/use-resource";
@@ -305,10 +319,58 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
           <LoadingState label="در حال بارگذاری قراردادهای پیمانکاری" />
         ) : contracts.error ? (
           <ErrorState message={contracts.error.message} />
-        ) : !contracts.data?.items.length ? (
-          <EmptyState title="هنوز قرارداد پیمانکاری ثبت نشده است" />
         ) : (
-          <Table aria-label="فهرست قراردادهای پیمانکاری">
+          <Table
+            aria-label="فهرست قراردادهای پیمانکاری"
+            title="فهرست قراردادهای پیمانکاری"
+            importTarget="client_contracts"
+            onImport={async (parsed: ParsedTableImport) => {
+              if (!parsed.rows.length) return;
+              const numIdx = resolveImportedColumnIndex(parsed, "contract_number", ["شماره قرارداد", "شماره", "contract_number"]);
+              const titleIdx = resolveImportedColumnIndex(parsed, "title", ["عنوان", "عنوان قرارداد", "نام قرارداد", "title"]);
+              const cpIdx = resolveImportedColumnIndex(parsed, "counterparty_name", ["کارفرما", "طرف حساب", "counterparty", "counterparty_name"]);
+              const dateIdx = resolveImportedColumnIndex(parsed, "start_date", ["تاریخ شروع", "تاریخ", "start_date"]);
+              const amtIdx = resolveImportedColumnIndex(parsed, "total_amount_irr", ["مبلغ کل", "مبلغ قرارداد", "مبلغ", "total_amount_irr", "amount"]);
+              const kindIdx = resolveImportedColumnIndex(parsed, "contract_kind", ["نوع قرارداد", "نوع", "contract_kind"]);
+
+              const cpResp = await api<{ items: (CounterpartyOption & { code?: string })[] }>(
+                `/companies/${companyId}/commercial/counterparties`,
+              ).catch(() => ({ items: [] as (CounterpartyOption & { code?: string })[] }));
+              const cpList = cpResp.items ?? [];
+              const fallbackDate = tehranToday();
+              const payloads: Record<string, unknown>[] = [];
+
+              for (const row of parsed.rows) {
+                const contract_number = numIdx >= 0 ? String(row[numIdx] ?? "").trim() : "";
+                const rowTitle = titleIdx >= 0 ? String(row[titleIdx] ?? "").trim() : "";
+                const rawCp = cpIdx >= 0 ? String(row[cpIdx] ?? "").trim().toLowerCase() : "";
+                const amtVal = amtIdx >= 0 ? parseImportNumber(row[amtIdx]) : NaN;
+                const cp = cpList.find((c) => c.name.toLowerCase() === rawCp || (c.code ?? "").toLowerCase() === rawCp || c.id === rawCp);
+                if (!contract_number || !rowTitle || !cp || !Number.isFinite(amtVal) || amtVal <= 0) continue;
+
+                const rawKind = kindIdx >= 0 ? String(row[kindIdx] ?? "").trim().toLowerCase() : "";
+                const contract_kind = rawKind.includes("مستمر") || rawKind.includes("retainer") ? "retainer"
+                  : rawKind.includes("ساعت") || rawKind.includes("time") ? "time_and_material" : "fixed_project";
+
+                payloads.push({
+                  contract_number,
+                  title: rowTitle,
+                  counterparty_id: cp.id,
+                  contract_kind,
+                  status: "active",
+                  start_date: (dateIdx >= 0 ? parseImportDate(row[dateIdx]) : null) ?? fallbackDate,
+                  total_amount_irr: String(Math.round(amtVal)),
+                });
+              }
+
+              await runBatchImport(
+                payloads,
+                (body) => api(`/companies/${companyId}/client-contracts`, { method: "POST", body }),
+                "قرارداد پیمانکاری",
+                () => contracts.refresh(),
+              );
+            }}
+          >
             <TableHeader>
               <TableRow>
                 <TableHead>شماره</TableHead>
@@ -323,7 +385,7 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {contracts.data.items.map((item) => (
+              {contracts.data?.items.length ? contracts.data.items.map((item) => (
                 <TableRow key={item.id}>
                   <TableRowHeader>{item.contract_number}</TableRowHeader>
                   <TableCell>{item.title}</TableCell>
@@ -341,7 +403,7 @@ function ClientContractsContent({ companyId }: { companyId: string }) {
                     </Button>
                   </TableCell>
                 </TableRow>
-              ))}
+              )) : <TableEmptyCell colSpan={9} title="هنوز قرارداد پیمانکاری ثبت نشده است" />}
             </TableBody>
           </Table>
         )}

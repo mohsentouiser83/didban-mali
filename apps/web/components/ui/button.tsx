@@ -14,9 +14,7 @@ export const buttonClass = (variant: ButtonProps["variant"] = "primary") =>
       "bg-primary text-white hover:bg-primary-hover hover:shadow-md hover:shadow-primary/20 shadow-action":
         variant === "primary",
       "[&>svg]:text-primary border border-border bg-surface text-foreground hover:border-primary/30 hover:bg-canvas":
-        variant === "secondary",
-      "[&>svg]:text-primary text-muted hover:bg-canvas hover:text-foreground":
-        variant === "ghost",
+        variant === "secondary" || variant === "ghost",
       "bg-danger-soft text-danger hover:bg-danger hover:text-white":
         variant === "danger",
       "bg-primary-soft text-primary hover:bg-primary/15": variant === "soft",

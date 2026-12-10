@@ -1,6 +1,7 @@
 """Exports exclusively from immutable native-book report runs."""
 
 import io
+from typing import Any
 
 from openpyxl import Workbook
 from reportlab.lib.pagesizes import A4
@@ -20,17 +21,20 @@ from .exports import (
 )
 
 
-def pdf_run(run: dict) -> bytes:
+def pdf_run(run: dict, brand: Any = None) -> bytes:
     register_fonts()
     snapshot = run["snapshot"]
     out = io.BytesIO()
+    if brand is not None:
+        from .export_branding import pdf_margins
+
+        margins = pdf_margins()
+    else:
+        margins = {"rightMargin": 20 * mm, "leftMargin": 20 * mm, "topMargin": 20 * mm, "bottomMargin": 20 * mm}
     doc = SimpleDocTemplate(
         out,
         pagesize=A4,
-        rightMargin=20 * mm,
-        leftMargin=20 * mm,
-        topMargin=20 * mm,
-        bottomMargin=20 * mm,
+        **margins,
         title=snapshot["title"],
         lang="fa-IR",
     )
@@ -74,14 +78,23 @@ def pdf_run(run: dict) -> bytes:
             RTLText("شناسه نسخه ثابت: " + run["id"], 8, color=MUTED),
         ]
     )
-    doc.build(story)
+    if brand is not None:
+        from .export_branding import build_pdf
+
+        build_pdf(doc, story, brand)
+    else:
+        doc.build(story)
     return out.getvalue()
 
 
-def xlsx_run(run: dict) -> bytes:
+def xlsx_run(run: dict, brand: Any = None) -> bytes:
     snapshot = run["snapshot"]
     book = Workbook()
     book.remove(book.active)
+    if brand is not None:
+        from .export_branding import add_cover_sheet
+
+        add_cover_sheet(book, brand)
     overflow = []
     _records_sheet(
         book,
@@ -112,6 +125,10 @@ def xlsx_run(run: dict) -> bytes:
             overflow,
             overflow=[],
         )
+    if brand is not None:
+        from .export_branding import finalize_workbook
+
+        finalize_workbook(book, brand)
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()

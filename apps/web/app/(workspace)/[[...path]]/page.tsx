@@ -22,6 +22,7 @@ import {
   CompanyView,
   MembersView,
   PeriodsView,
+  RolesView,
 } from "@/components/workspace/settings-views";
 import { ProcessingReportView } from "@/components/workspace/processing-report-view";
 import { ReconciliationView } from "@/components/workspace/reconciliation-view";
@@ -33,6 +34,7 @@ import { SettingsOverviewView } from "@/components/workspace/settings-overview-v
 import { CounterpartiesView } from "@/components/workspace/commercial/counterparties-view";
 import { CommercialTemplatesView } from "@/components/workspace/commercial/commercial-templates-view";
 import { JournalTemplatesView } from "@/components/workspace/journal-templates-view";
+import { PayrollRatesView } from "@/components/workspace/payroll-rates-view";
 import { PurchaseInvoiceCreateView, SalesInvoiceCreateView } from "@/components/workspace/commercial/sales-invoice-create-view";
 import { ProformaCreateView } from "@/components/workspace/commercial/proforma-create-view";
 import { ProformasView } from "@/components/workspace/commercial/proformas-view";
@@ -43,7 +45,7 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ path?: string[] }>;
-  searchParams: Promise<{ operation?: string | string[]; review_draft?: string | string[]; party_id?: string | string[]; reference?: string | string[] }>;
+  searchParams: Promise<{ operation?: string | string[]; review_draft?: string | string[]; party_id?: string | string[]; reference?: string | string[]; bank_account?: string | string[] }>;
 }) {
   const { path = [] } = await params;
   const resolvedSearchParams = await searchParams;
@@ -78,13 +80,14 @@ export default async function Page({
     return <AccountingView reviewDraftId={typeof draft === "string" && /^[0-9a-f-]{36}$/i.test(draft) ? draft : undefined} />;
   }
   const initialPartyId = typeof resolvedSearchParams.party_id === "string" ? resolvedSearchParams.party_id : undefined;
+  const initialBankAccount = typeof resolvedSearchParams.bank_account === "string" ? resolvedSearchParams.bank_account : undefined;
   const routeRenderers: Record<string, () => React.ReactNode> = {
     "": () => <DashboardView />,
     "settings/accounts": () => <AccountsView />,
     "settings/treasury": () => <TreasuryAccountsView />,
     "settings/chequebooks": () => <TreasuryChequebooksView />,
-    reconciliation: () => <ReconciliationView initialTab="bank" />,
-    "reconciliation/bank": () => <ReconciliationView initialTab="bank" />,
+    reconciliation: () => <ReconciliationView initialTab="bank" initialBankAccount={initialBankAccount} />,
+    "reconciliation/bank": () => <ReconciliationView initialTab="bank" initialBankAccount={initialBankAccount} />,
     "reconciliation/counterparties": () => (
       <ReconciliationView initialTab="counterparty" initialPartyId={initialPartyId} />
     ),
@@ -123,6 +126,8 @@ export default async function Page({
     "settings/journal-templates": () => <JournalTemplatesView />,
     "settings/inventory-units": () => <InventoryUnitsView />,
     "settings/periods": () => <PeriodsView />,
+    "settings/payroll-rates": () => <PayrollRatesView />,
+    "settings/roles": () => <RolesView />,
     "settings/company": () => <CompanyView />,
     "settings/members": () => <MembersView />,
     assistant: () => <AssistantView />,

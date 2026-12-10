@@ -6,7 +6,7 @@ from test_control import workspace as workspace
 
 from didban import models as m
 from didban.cheque_models import ChequeClearance, ChequeEvent
-from didban.cheque_service import act, create
+from didban.cheque_service import act, create, due_summary
 from didban.errors import DomainError
 from didban.period_lock_models import PeriodLock
 
@@ -87,6 +87,23 @@ def test_clearance_exact_capacity_history_and_no_financial_effects(workspace):
     assert db.scalar(select(m.Settlement.id)) is None
     assert db.get(m.Invoice, "i0").amount == "100"
     assert db.get(m.BankMovement, "bank").amount == "100"
+
+
+def test_due_summary_counts_open_cheques_within_horizon(workspace):
+    db = workspace
+    user = db.get(m.User, "owner")
+    create(db, "c", user, data("001", due_date=date(2026, 11, 1)))
+    overdue = create(db, "c", user, data("002", due_date=date(2026, 10, 10)))
+    act(db, "c", user, overdue["id"], action(action="deposit", bank_id=None), 1)
+    create(db, "c", user, data("003", due_date=date(2026, 12, 30)))
+    cancelled = create(db, "c", user, data("004", due_date=date(2026, 11, 2)))
+    act(db, "c", user, cancelled["id"], action(action="cancel", bank_id=None), 1)
+    create(db, "c", user, data("005", direction="issued", amount="2", due_date=date(2026, 11, 3)))
+    result = due_summary(db, "c", 30, today=date(2026, 10, 25))
+    assert result["receivable"] == {"amount": "120", "count": 2, "overdue_amount": "60", "overdue_count": 1}
+    assert result["payable"] == {"amount": "20", "count": 1, "overdue_amount": "0", "overdue_count": 0}
+    assert result["horizon_end"] == "2026-11-24" and result["financial_effect"] is False
+    assert db.scalar(select(m.JournalLine.id)) is None
 
 
 def test_clearance_rejects_wrong_party_anchor_sign_company_and_stale_version(workspace):

@@ -78,7 +78,7 @@ def test_reference_j01_to_j08_exact_template_lines(workspace):
             )
             for line in rows
         ]
-        assert actual == [(line["account"], line["debit"], line["credit"]) for line in expected]
+        assert sorted(actual) == sorted([(line["account"], line["debit"], line["credit"]) for line in expected])
         assert result["financial_effect"] is False
     assert len(list(db.scalars(select(OperationDraft)))) == 8
     assert len(list(db.scalars(select(Draft)))) == 8

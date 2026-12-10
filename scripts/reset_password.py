@@ -22,10 +22,10 @@ def main() -> None:
     parser.add_argument("--email", required=True, help="Account to reset")
     args = parser.parse_args()
     actor_password = getpass.getpass("Administrator password: ")
-    password = getpass.getpass("New account password (at least 12 characters): ")
+    password = getpass.getpass("New account password (at least 8 characters): ")
     confirmation = getpass.getpass("Repeat new password: ")
-    if len(password) < 12 or password != confirmation:
-        parser.error("Passwords must match and have at least 12 characters")
+    if len(password) < 8 or password != confirmation:
+        parser.error("Passwords must match and have at least 8 characters")
     initialize()
     with transaction() as db:
         actor = db.scalar(select(User).where(User.email == args.actor.strip().lower(), User.active.is_(True), User.installation_admin.is_(True)))

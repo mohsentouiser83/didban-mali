@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import threading
+import time
 from datetime import timedelta, timezone
 
 from sqlalchemy import and_, or_, select
@@ -80,11 +81,37 @@ def run_once() -> int:
     return count
 
 
+def run_payroll_rate_reminder_sweep() -> int:
+    """Optional scheduled check (Esfand–Ordibehesht) for missing verified next-year payroll rates."""
+    from .config import settings
+    from .payroll_rate_service import check_next_year_payroll_rates_and_notify
+
+    with transaction() as db:
+        companies = list(db.scalars(select(Company.id)))
+    notified_count = 0
+    for company in companies:
+        with transaction(company) as db:
+            res = check_next_year_payroll_rates_and_notify(
+                db,
+                company,
+                external_json_path=settings.payroll_rate_draft_json_path,
+            )
+            if res.get("notified"):
+                notified_count += 1
+    return notified_count
+
+
 def run(stop: threading.Event | None = None) -> None:
+    from .config import settings
+
     stop = stop or threading.Event()
+    last_rate_sweep = 0.0
     while not stop.is_set():
         try:
             run_once()
+            if settings.payroll_rate_reminder_enabled and (time.monotonic() - last_rate_sweep) >= 21600:
+                run_payroll_rate_reminder_sweep()
+                last_rate_sweep = time.monotonic()
         except Exception as error:
             log.error("Worker dependency failure type=%s", type(error).__name__)
         stop.wait(1)

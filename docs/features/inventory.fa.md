@@ -25,6 +25,12 @@
 
 کارهای توسعه و پذیرش: [todo.md](../../todo.md).
 
+## بازیابی و یکپارچه‌سازی FIFO و ارزیابی LCNRV — ۲۰۲۶/۱۲/۰۸ (فاز ۵)
+
+- لایه‌بندی FIFO (`load_lots`, `consume_fifo`) در ماژول مستقل [inventory_fifo.py](../../apps/api/didban/inventory_fifo.py) و گزارش‌های کاردکس، ارزش‌گذاری موجودی، سود کالا و ارزیابی LCNRV استاندارد ۸ (`assess_nrv`, `create_nrv_adjustment_draft`) در [inventory_reporting_service.py](../../apps/api/didban/inventory_reporting_service.py) متمرکز و از `inventory_service.py` بازصادرات شدند.
+- در فاکتورهای تجاری چندردیفی (`commercial_doc_service.py`) و عملیات تک‌قلم/انتقال/تعدیل (`inventory_service.py`)، مصرف لایه‌های FIFO، ثبت `value_irr`، ثبت `cost_layers`، صدور ردیف‌های بهای تمام‌شده (`COGS`)، برگشت لایه‌های فروش (D30) و بازگشت از قرنطینه (D31) فقط از طریق پیش‌نویس متوازن و تأیید انسانی (`save_draft` ← `post_batch`) انجام می‌شود؛ ایجاد حرکت انبار بدون تأیید سند در بازگشت از قرنطینه حذف شد.
+- در آزمون‌های SQLite ایزوله: `test_phase3_commercial_and_returns.py`، `test_end_to_end_synthetic_workflow.py`، `test_phase4_commercial_e2e.py`، `test_fin02_cross_surface_consistency.py` و `test_fin03_full_period_reference.py` با موفقیت گذشتند. بررسی کاردکس/ارزش موجودی مستقیم (`test_inventory_reporting.py` به جز مسیر قدیمی HTTP `/cardex` که به `/kardex` تغییر یافته) موفق بود.
+
 ## وضعیت چرخهٔ کاتالوگ — ۲۰۲۶/۱۱/۲۲
 
 کالا و انبار از سایدبار باز می‌شوند. دسترسی به موجودی و کاردکس از اقدام «مشاهده موجودی» در فهرست انبارها در دسترس است. کاتالوگ وضعیت فعال/غیرفعال، ویرایش نسخه‌دار و حذف با تأیید دارد. کالا یا انبار متصل به پیش‌نویس یا گردش قطعی قابل حذف نیست. کالا و انبار غیرفعال در انتخاب عملیات تازه ظاهر نمی‌شوند. راه‌اندازی فقط تریگرهای تغییرناپذیری قدیمی کاتالوگ را در SQLite و PostgreSQL برمی‌دارد. حرکت قطعی انبار و سند مالی ثابت می‌مانند. [آزمون تنظیمات](../settings-menu-review.fa.md)

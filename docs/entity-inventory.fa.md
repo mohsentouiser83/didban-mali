@@ -1,6 +1,6 @@
 # فهرست موجودیت‌های اجرایی
 
-بازبینی کد ۲۰۲۶/۱۱/۲۶. پس از بارگذاری API، رجیستری SQLAlchemy شامل ۱۳۸ کلاس و ۱۳۸ جدول مدل است. جدول فنی `didban_schema_version` جداگانه با SQL ساخته می‌شود. طبقه‌بندی زیر بر اساس مسئولیت در محصول است. یک ردیف می‌تواند موجودیت اصلی، شواهد، تاریخچه یا خروجی محاسبه باشد.
+بازبینی کد ۲۰۲۶/۱۲/۰۹. پس از بارگذاری API، رجیستری SQLAlchemy شامل ۱۵۹ کلاس و ۱۵۹ جدول مدل است. جدول فنی `didban_schema_version` جداگانه با SQL ساخته می‌شود. طبقه‌بندی زیر بر اساس مسئولیت در محصول است. یک ردیف می‌تواند موجودیت اصلی، شواهد، تاریخچه یا خروجی محاسبه باشد.
 
 بازخوانی رجیستری از ریشهٔ مخزن
 
@@ -16,6 +16,7 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 |---|---|---|
 | `User` | `users` | [models.py](../apps/api/didban/models.py) |
 | `Company` | `companies` | [models.py](../apps/api/didban/models.py) |
+| `CustomRole` | `custom_roles` | [models.py](../apps/api/didban/models.py) |
 | `Membership` | `memberships` | [models.py](../apps/api/didban/models.py) |
 | `CompanyModule` | `company_modules` | [models.py](../apps/api/didban/models.py) |
 | `AccountingPermission` | `accounting_permissions` | [accounting_models.py](../apps/api/didban/accounting_models.py) |
@@ -40,6 +41,7 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `JournalCorrectionDraft` | `journal_correction_drafts` | [posting_models.py](../apps/api/didban/posting_models.py) |
 | `NativeAccountRole` | `native_account_roles` | [native_reporting_models.py](../apps/api/didban/native_reporting_models.py) |
 | `NativeBookReportRun` | `native_book_report_runs` | [posting_models.py](../apps/api/didban/posting_models.py) |
+| `JournalTemplate` | `accounting_journal_templates` | [operation_models.py](../apps/api/didban/operation_models.py) |
 
 ## دوره و افتتاحیه
 
@@ -52,6 +54,7 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `PeriodAccountingDraft` | `period_accounting_drafts` | [closing_models.py](../apps/api/didban/closing_models.py) |
 | `NativeOpeningEvidence` | `native_opening_evidence` | [native_reporting_models.py](../apps/api/didban/native_reporting_models.py) |
 | `NativeZeroOpeningEvidence` | `native_zero_opening_evidence` | [native_reporting_models.py](../apps/api/didban/native_reporting_models.py) |
+| `JournalRangeLock` | `journal_range_locks` | [period_lock_models.py](../apps/api/didban/period_lock_models.py) |
 
 ## خرید، فروش و طرف‌حساب
 
@@ -72,6 +75,11 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `NativeInvoiceTerms` | `native_invoice_terms` | [native_invoice_models.py](../apps/api/didban/native_invoice_models.py) |
 | `NativeInvoiceSourceRevision` | `native_invoice_source_revisions` | [native_invoice_models.py](../apps/api/didban/native_invoice_models.py) |
 | `NativeInvoiceSnapshot` | `native_invoice_snapshots` | [شواهد تاریخی گزارش](data-model.fa.md) · [مدل](../apps/api/didban/native_invoice_models.py) |
+| `ClientContract` | `client_contracts` | [contract_models.py](../apps/api/didban/contract_models.py) |
+| `ClientContractMilestone` | `client_contract_milestones` | [contract_models.py](../apps/api/didban/contract_models.py) |
+| `CommercialAdditionTemplate` | `commercial_addition_templates` | [commercial_models.py](../apps/api/didban/commercial_models.py) |
+| `CommercialDescriptionTemplate` | `commercial_description_templates` | [commercial_models.py](../apps/api/didban/commercial_models.py) |
+| `CommercialDiscountTemplate` | `commercial_discount_templates` | [commercial_models.py](../apps/api/didban/commercial_models.py) |
 
 ## کالا و انبار
 
@@ -104,6 +112,9 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `TreasuryDocument` | `treasury_documents` | [treasury_models.py](../apps/api/didban/treasury_models.py) |
 | `TreasuryToolLine` | `treasury_tool_lines` | [treasury_models.py](../apps/api/didban/treasury_models.py) |
 | `TreasuryAllocation` | `treasury_allocations` | [treasury_models.py](../apps/api/didban/treasury_models.py) |
+| `TreasuryChequebook` | `treasury_chequebooks` | [treasury_models.py](../apps/api/didban/treasury_models.py) |
+| `PettyCashExpense` | `petty_cash_expenses` | [petty_cash_models.py](../apps/api/didban/petty_cash_models.py) |
+| `PettyCashSettlement` | `petty_cash_settlements` | [petty_cash_models.py](../apps/api/didban/petty_cash_models.py) |
 
 ## تطبیق و مغایرت
 
@@ -126,6 +137,14 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `ArchivedSpreadsheet` | `archived_spreadsheets` | [document_archive_models.py](../apps/api/didban/document_archive_models.py) |
 | `SourceRow` | `source_rows` | [models.py](../apps/api/didban/models.py) |
 | `Interpretation` | `interpretations` | [models.py](../apps/api/didban/models.py) |
+| `ImportSession` | `import_sessions` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportFile` | `import_files` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportFileProfile` | `import_file_profiles` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportInterpretation` | `import_interpretations` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportValidation` | `import_validations` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportQuestion` | `import_questions` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportConfirmation` | `import_confirmations` | [import_models.py](../apps/api/didban/import_models.py) |
+| `ImportRowEvidence` | `import_row_evidence` | [import_models.py](../apps/api/didban/import_models.py) |
 | `JournalLine` | `journal_lines` | [models.py](../apps/api/didban/models.py) |
 | `ResultManifest` | `result_manifests` | [models.py](../apps/api/didban/models.py) |
 
@@ -141,6 +160,7 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `SavedReportRun` | `report_builder_runs` | [report_builder_models.py](../apps/api/didban/report_builder_models.py) |
 | `NativeBuilderRun` | `native_report_builder_runs` | [report_builder_models.py](../apps/api/didban/report_builder_models.py) |
 | `NativeInvoiceBuilderRun` | `native_invoice_builder_runs` | [report_builder_models.py](../apps/api/didban/report_builder_models.py) |
+| `AnalysisInsight` | `analysis_insights` | [analysis_insight_models.py](../apps/api/didban/analysis_insight_models.py) |
 
 ## پیش‌بینی و سناریو
 
@@ -161,6 +181,7 @@ PYTHONPATH=apps/api .venv/bin/python -c 'from didban.api import app; from didban
 | `PayrollRun` | `payroll_runs` | [payroll_models.py](../apps/api/didban/payroll_models.py) |
 | `PayrollSlip` | `payroll_slips` | [payroll_models.py](../apps/api/didban/payroll_models.py) |
 | `PersonnelRecord` | `personnel_records` | [models.py](../apps/api/didban/models.py) |
+| `PayrollRateSet` | `payroll_rate_sets` | [payroll_models.py](../apps/api/didban/payroll_models.py) |
 
 ## کنترل و همکاری سند
 

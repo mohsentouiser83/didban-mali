@@ -96,6 +96,7 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
 
   const unitLabel = unit === "IRR" ? "ریال" : "تومان";
   const fmt = (val: string | number | null | undefined) => amount(val == null ? "0" : String(val), unit);
+  const fmtOptional = (val: string | number | null | undefined) => (val == null ? "ناموجود" : amount(String(val), unit));
 
   const periodOptions: SelectOption[] = [
     { value: "", label: "همه دوره‌های مالی" },
@@ -221,8 +222,8 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
     { label: "خالص تعداد", numeric: true, value: (r) => persian(r.net_quantity) },
     { label: `تخفیف (${unitLabel})`, numeric: true, value: (r) => fmt(r.discount_irr) },
     { label: `فروش خالص (${unitLabel})`, numeric: true, value: (r) => fmt(r.net_amount_irr) },
-    { label: `بهای تمام‌شده (${unitLabel})`, numeric: true, value: (r) => fmt(r.cost_irr) },
-    { label: `سود ناخالص (${unitLabel})`, numeric: true, value: (r) => fmt(r.gross_profit_irr) },
+    { label: `بهای تمام‌شده (${unitLabel})`, numeric: true, value: (r) => fmtOptional(r.cost_irr) },
+    { label: `سود ناخالص (${unitLabel})`, numeric: true, value: (r) => fmtOptional(r.gross_profit_irr) },
     { label: "سهم", numeric: true, value: (r) => `${persian(r.share_pct)}٪` },
   ];
 
@@ -249,8 +250,8 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
     { label: "برگشتی", numeric: true, value: (r) => persian(r.quantity_returned) },
     { label: "خالص تعداد", numeric: true, value: (r) => persian(r.net_quantity) },
     { label: `فروش خالص (${unitLabel})`, numeric: true, value: (r) => fmt(r.net_amount_irr) },
-    { label: `بهای تمام‌شده (${unitLabel})`, numeric: true, value: (r) => fmt(r.cost_irr) },
-    { label: `سود ناخالص (${unitLabel})`, numeric: true, value: (r) => fmt(r.gross_profit_irr) },
+    { label: `بهای تمام‌شده (${unitLabel})`, numeric: true, value: (r) => fmtOptional(r.cost_irr) },
+    { label: `سود ناخالص (${unitLabel})`, numeric: true, value: (r) => fmtOptional(r.gross_profit_irr) },
     { label: "سهم", numeric: true, value: (r) => `${persian(r.share_pct)}٪` },
   ];
 
@@ -278,20 +279,27 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
     { label: `برگشتی (${unitLabel})`, numeric: true, value: (r) => fmt(r.returns_total_irr) },
   ];
 
+  const salesEmpty = !data || data.summary.invoice_count === 0;
+  const showCreateInvoice = !report.loading && !report.error && salesEmpty && !hasActiveFilters;
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="مرور و تحلیل فروش"
         icon={ChartBarIcon}
         action={
-          <ButtonLink href="/receivables" variant="secondary" className="gap-1.5">
-            <ReceiptIcon size={18} aria-hidden />
-            فاکتورهای فروش
-          </ButtonLink>
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink href="/receivables" variant="secondary" className="gap-1.5">
+              <ReceiptIcon size={18} aria-hidden />
+              فاکتورهای فروش
+            </ButtonLink>
+            {showCreateInvoice && (
+              <ButtonLink href="/receivables/new">ثبت فاکتور فروش جدید</ButtonLink>
+            )}
+          </div>
         }
       />
 
-      {/* Filter Panel */}
       <Panel
         title="فیلترهای گزارش فروش"
         action={
@@ -399,19 +407,17 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
         <LoadingState label="در حال محاسبه مرور فروش" />
       ) : report.error ? (
         <ErrorState message={report.error.message} />
-      ) : !data || data.summary.invoice_count === 0 ? (
+      ) : salesEmpty ? (
         <Panel>
           <EmptyState
             title="فروش ثبت‌شده‌ای مطابق این فیلترها یافت نشد"
             description="برای مشاهده تحلیل فروش بر اساس کالا، طرف‌حساب و روش تسویه، ابتدا فاکتور فروش را ثبت و قطعی کنید یا فیلترها را تغییر دهید."
             action={
-              hasActiveFilters ? (
+              hasActiveFilters && (
                 <Button variant="secondary" onClick={() => setFilters(INITIAL_FILTERS)}>
                   <FunnelSimpleIcon size={16} aria-hidden />
                   حذف فیلترها
                 </Button>
-              ) : (
-                <ButtonLink href="/receivables/new">ثبت فاکتور فروش جدید</ButtonLink>
               )
             }
           />
@@ -487,10 +493,11 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
                 )}
               </div>
               <p className="mt-4 text-2xl font-medium tabular-nums text-foreground">
-                {fmt(summary?.gross_profit_irr)} <span className="text-xs font-normal text-muted">{unitLabel}</span>
+                {fmtOptional(summary?.gross_profit_irr)}{" "}
+                {summary?.gross_profit_irr != null && <span className="text-xs font-normal text-muted">{unitLabel}</span>}
               </p>
               <p className="mt-2 text-xs text-muted">
-                بهای تمام‌شده: {fmt(summary?.cost_total_irr)} | تخفیف: {fmt(summary?.discount_total_irr)}
+                بهای تمام‌شده: {fmtOptional(summary?.cost_total_irr)} | تخفیف: {fmt(summary?.discount_total_irr)}
               </p>
             </MetricCardFrame>
           </div>
@@ -645,9 +652,9 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
                     <TableCell numeric className="font-medium">
                       {fmt(row.net_amount_irr)}
                     </TableCell>
-                    <TableCell numeric>{fmt(row.cost_irr)}</TableCell>
+                    <TableCell numeric>{fmtOptional(row.cost_irr)}</TableCell>
                     <TableCell numeric className="font-medium text-success">
-                      {fmt(row.gross_profit_irr)}
+                      {fmtOptional(row.gross_profit_irr)}
                     </TableCell>
                     <TableCell numeric>{persian(row.share_pct)}٪</TableCell>
                   </TableRow>
@@ -739,9 +746,9 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
                     <TableCell numeric className="font-medium">
                       {fmt(row.net_amount_irr)}
                     </TableCell>
-                    <TableCell numeric>{fmt(row.cost_irr)}</TableCell>
+                    <TableCell numeric>{fmtOptional(row.cost_irr)}</TableCell>
                     <TableCell numeric className="font-medium text-success">
-                      {fmt(row.gross_profit_irr)}
+                      {fmtOptional(row.gross_profit_irr)}
                     </TableCell>
                     <TableCell numeric>{persian(row.share_pct)}٪</TableCell>
                   </TableRow>

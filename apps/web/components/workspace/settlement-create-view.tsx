@@ -172,8 +172,8 @@ function SettlementCreateWizard() {
                   {canCreateParty && (
                     <Button
                       type="button"
-                      variant="ghost"
-                      className="h-auto px-0 py-0 text-xs text-primary hover:bg-transparent"
+                      variant="soft"
+                      className="h-8 min-h-8 px-3 text-xs"
                       onClick={() => setPartyQuickCreateOpen(true)}
                     >
                       <PlusIcon size={14} aria-hidden />

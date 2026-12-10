@@ -73,7 +73,7 @@ export function useNativeForecasts() {
       },
     );
   };
-  const create = () => {
+  const create = (onCreated?: () => void) => {
     if (!workspace.canWrite || !statementId) return;
     const stamp = ++generation.current;
     void command.run<NativeForecastPlan>(
@@ -88,6 +88,7 @@ export function useNativeForecasts() {
         if (stamp === generation.current) {
           receive(item);
           plans.refresh();
+          if (typeof onCreated === "function") onCreated();
         }
       },
       "برنامهٔ پیش‌بینی ذخیره شد.",

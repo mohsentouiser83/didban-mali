@@ -79,6 +79,24 @@ class Company(Entity, Versioned, Base):
     timezone: Mapped[str] = mapped_column(String(50), default="Asia/Tehran")
     business_mode: Mapped[str] = mapped_column(String(20), default="trading", server_default="trading")
     allow_negative_inventory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Letterhead identity for printable exports; optional and never inferred.
+    national_id: Mapped[str | None] = mapped_column(String(11), nullable=True, default=None)
+    economic_code: Mapped[str | None] = mapped_column(String(14), nullable=True, default=None)
+    # Normalized PNG as a data URL (see export_branding.normalize_logo).
+    logo: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+
+class Tenant:
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True)
+
+
+class CustomRole(Entity, Tenant, Versioned, Base):
+    __tablename__ = "custom_roles"
+    __table_args__ = (UniqueConstraint("company_id", "id"), UniqueConstraint("company_id", "name"))
+    name: Mapped[str] = mapped_column(String(80))
+    description: Mapped[str] = mapped_column(String(240), default="", server_default="")
+    module_access: Mapped[dict[str, dict[str, bool]]] = mapped_column(JSON, default=dict, server_default="{}")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class Membership(Entity, Versioned, Base):
@@ -90,15 +108,10 @@ class Membership(Entity, Versioned, Base):
     company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"))
     role: Mapped[str] = mapped_column(String(30))
+    role_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     approve_financial_report: Mapped[bool] = mapped_column(Boolean, default=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    module_access: Mapped[dict[str, dict[str, bool]]] = mapped_column(
-        JSON, default=dict, server_default="{}"
-    )
-
-
-class Tenant:
-    company_id: Mapped[str] = mapped_column(ForeignKey("companies.id"), index=True)
+    module_access: Mapped[dict[str, dict[str, bool]]] = mapped_column(JSON, default=dict, server_default="{}")
 
 
 class Period(Entity, Tenant, Versioned, Base):
@@ -657,6 +670,8 @@ from . import accounting_setup_models as accounting_setup_models  # noqa: E402,F
 from . import automation_models as automation_models  # noqa: E402,F401
 from . import bot_extraction_models as bot_extraction_models  # noqa: E402,F401
 from . import bot_intake_models as bot_intake_models  # noqa: E402,F401
+from . import analysis_insight_models as analysis_insight_models  # noqa: E402,F401
+from . import import_models as import_models  # noqa: E402,F401
 from . import bot_notification_models as bot_notification_models  # noqa: E402,F401
 from . import bot_posting_models as bot_posting_models  # noqa: E402,F401
 from . import cheque_models as cheque_models  # noqa: E402,F401

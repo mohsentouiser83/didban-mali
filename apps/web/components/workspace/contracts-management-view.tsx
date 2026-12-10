@@ -167,13 +167,6 @@ export function ContractsManagementView() {
                   <TableEmptyCell
                     colSpan={10}
                     title="قراردادی ثبت نشده است"
-                    action={
-                      v.canPrepare ? (
-                        <ButtonLink href="/payroll/contracts/new" variant="secondary">
-                          ثبت اولین قرارداد
-                        </ButtonLink>
-                      ) : undefined
-                    }
                   />
                 )}
               </TableBody>

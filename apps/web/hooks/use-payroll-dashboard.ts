@@ -5,7 +5,9 @@ import type {
   EmployeeSettlementResponse,
   InsuranceDiskResponse,
   PayrollRun,
+  PayrollShiftType,
   PayrollSlip,
+  ReversePayrollResponse,
   TaxDiskResponse,
 } from "@/lib/api";
 import { tehranToday } from "@/lib/native-invoices";
@@ -70,7 +72,10 @@ export function usePayrollDashboard() {
     payroll_payable_account_id: "",
     description: "",
   });
-  const accounts = useAccountOptions(draftOpen || paymentDraftOpen ? workspace.company?.id ?? "" : "");
+  const [accrualRunId, setAccrualRunId] = useState<string | null>(null);
+  const accounts = useAccountOptions(
+    draftOpen || paymentDraftOpen || accrualRunId !== null ? workspace.company?.id ?? "" : "",
+  );
   const selectedRun = runResource.data;
   const roles = [
     { key: "salary_expense", side: "debit" as const, label: "ناخالص حقوق (بدهکار)", required: Number(selectedRun?.total_gross) > 0 },
@@ -94,10 +99,26 @@ export function usePayrollDashboard() {
 
   // Edit Timesheet Modal
   const [editingSlip, setEditingSlip] = useState<PayrollSlip | null>(null);
-  const [slipForm, setSlipForm] = useState({
+  const [slipForm, setSlipForm] = useState<{
+    work_days: string;
+    work_hours: string;
+    overtime_hours: string;
+    night_work_hours: string;
+    holiday_work_hours: string;
+    absence_hours: string;
+    shift_type: PayrollShiftType;
+    advance_payment: string;
+    loan_installment: string;
+    other_deductions: string;
+    bonus_amount: string;
+  }>({
     work_days: "30",
     work_hours: "0",
     overtime_hours: "0",
+    night_work_hours: "0",
+    holiday_work_hours: "0",
+    absence_hours: "0",
+    shift_type: "none",
     advance_payment: "0",
     loan_installment: "0",
     other_deductions: "0",
@@ -114,6 +135,10 @@ export function usePayrollDashboard() {
       work_days: slip.work_days || "30",
       work_hours: slip.work_hours || "0",
       overtime_hours: slip.overtime_hours || "0",
+      night_work_hours: slip.night_work_hours || "0",
+      holiday_work_hours: slip.holiday_work_hours || "0",
+      absence_hours: slip.absence_hours || "0",
+      shift_type: slip.shift_type || "none",
       advance_payment: slip.advance_payment || "0",
       loan_installment: slip.loan_installment || "0",
       other_deductions: slip.other_deductions || "0",
@@ -188,6 +213,110 @@ export function usePayrollDashboard() {
       ? workspace.companyPath(`employees/${settlementEmployeeId}/settlement`)
       : null,
   );
+
+  // Reverse Payroll Calculator
+  const [reverseOpen, setReverseOpen] = useState(false);
+  const [reverseForm, setReverseForm] = useState(() => ({
+    target_amount: "",
+    target_mode: "net" as "net" | "gross",
+    decomposition_mode: "custom_allowances" as "custom_allowances" | "base_salary",
+    year: String(payrollForm(tehranToday()).year),
+    month: "1",
+    work_days: "30",
+    overtime_hours: "0",
+    marital_status: "single" as "single" | "married",
+    children_count: "0",
+    is_insured: true,
+    is_taxable: true,
+  }));
+  const [reverseResult, setReverseResult] = useState<ReversePayrollResponse | null>(null);
+
+  const [arrearsSlip, setArrearsSlip] = useState<PayrollSlip | null>(null);
+
+  const [accrualForm, setAccrualForm] = useState({
+    date: "",
+    settlement_expense_account_id: "",
+    benefits_provision_account_id: "",
+    include_leave: false,
+  });
+  const accrualPreviewPath =
+    accrualRunId && workspace.company
+      ? `/companies/${workspace.company.id}/payroll/runs/${accrualRunId}/accrual?include_leave=${accrualForm.include_leave}`
+      : null;
+  const accrualPreview = useResource<{
+    total: string;
+    totals: { eydi: string; sanavat: string; leave: string };
+    items: { employee_id: string; name: string; eydi: string; sanavat: string; leave: string; total: string }[];
+  }>(accrualPreviewPath);
+  function openAccrualDraft() {
+    if (!selectedRun) return;
+    setAccrualForm((form) => ({ ...form, date: selectedRun.calculation_date }));
+    command.clearError();
+    setAccrualRunId(selectedRunId);
+  }
+  function closeAccrualDraft() {
+    setAccrualRunId(null);
+    command.clearError();
+  }
+  const canCreateAccrualDraft =
+    !!accrualForm.date && !!accrualForm.settlement_expense_account_id && !!accrualForm.benefits_provision_account_id;
+  const handleCreateAccrualDraft = async () => {
+    if (!access.canPrepare || !workspace.company || !accrualRunId || !canCreateAccrualDraft) return;
+    await command.run(
+      `/companies/${workspace.company.id}/payroll/runs/${accrualRunId}/accrual-draft`,
+      { method: "POST", body: accrualForm },
+      () => {
+        closeAccrualDraft();
+        runResource.refresh();
+      },
+      "پیشنویس سند ذخیره عیدی و سنوات ایجاد شد و به اسناد حسابداری ارسال گردید.",
+    );
+  };
+
+  function downloadRunFile(path: string) {
+    if (!workspace.company || !selectedRunId) return;
+    const link = document.createElement("a");
+    link.href = `/api/v1/companies/${workspace.company.id}/payroll/runs/${selectedRunId}/${path}`;
+    link.download = "";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  function openReverseCalculator() {
+    command.clearError();
+    const activePeriod = workspace.periods.find((item) => item.id === workspace.periodId);
+    const periodYear = activePeriod ? String(payrollForm(activePeriod.start).year) : String(payrollForm(tehranToday()).year);
+    setReverseForm((curr) => ({ ...curr, year: periodYear }));
+    setReverseOpen(true);
+  }
+
+  async function handleReverseCalculate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!workspace.company) return;
+    const res = await command.run<ReversePayrollResponse>(
+      `/companies/${workspace.company.id}/payroll/reverse-calculate`,
+      {
+        body: {
+          target_amount: reverseForm.target_amount || "0",
+          target_mode: reverseForm.target_mode,
+          decomposition_mode: reverseForm.decomposition_mode,
+          year: Number(reverseForm.year) || 1403,
+          month: Number(reverseForm.month) || 1,
+          work_days: reverseForm.work_days || "30",
+          overtime_hours: reverseForm.overtime_hours || "0",
+          marital_status: reverseForm.marital_status,
+          children_count: Number(reverseForm.children_count) || 0,
+          is_insured: reverseForm.is_insured,
+          is_taxable: reverseForm.is_taxable,
+          period_id: workspace.periodId || undefined,
+        },
+      },
+    );
+    if (res) {
+      setReverseResult(res);
+    }
+  }
 
   // Batch Monthly Attendance / Timesheet
   const [attendanceOpen, setAttendanceOpen] = useState(false);
@@ -374,6 +503,29 @@ export function usePayrollDashboard() {
     setSettlementEmployeeId,
     settlementData: settlementResource.data,
     settlementLoading: settlementResource.loading,
+    // Reverse Calculator
+    reverseOpen,
+    setReverseOpen,
+    openReverseCalculator,
+    downloadRunFile,
+    arrearsSlip,
+    setArrearsSlip,
+    refreshRun: () => {
+      runResource.refresh();
+      runsResource.refresh();
+    },
+    accrualOpen: accrualRunId !== null,
+    accrualForm,
+    setAccrualForm,
+    accrualPreview,
+    openAccrualDraft,
+    closeAccrualDraft,
+    canCreateAccrualDraft,
+    handleCreateAccrualDraft,
+    reverseForm,
+    setReverseForm,
+    reverseResult,
+    handleReverseCalculate,
     refresh: () => {
       access.refresh();
       runsResource.refresh();

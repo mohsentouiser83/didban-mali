@@ -58,30 +58,30 @@ def test_ensure_money_column_uses_numeric38_6_for_postgres_and_normalizes_varcha
         def execute(self, stmt):
             self.statements.append(str(stmt))
 
-    import didban.db as database
+    import didban.db_security as db_security
 
-    original_inspect = database.inspect
+    original_inspect = db_security.inspect
     try:
         conn = FakeConn([{"name": "id", "type": "VARCHAR(36)"}])
-        database.inspect = lambda _c: FakeInspector(conn.cols)
+        db_security.inspect = lambda _c: FakeInspector(conn.cols)
         _ensure_money_column(conn, "postgresql", "proforma_invoices", "invoice_discount", "0", nullable=False)
         assert conn.statements == [
             "ALTER TABLE proforma_invoices ADD COLUMN invoice_discount NUMERIC(38, 6) NOT NULL DEFAULT 0"
         ]
 
         conn_nullable = FakeConn([{"name": "id", "type": "VARCHAR(36)"}])
-        database.inspect = lambda _c: FakeInspector(conn_nullable.cols)
+        db_security.inspect = lambda _c: FakeInspector(conn_nullable.cols)
         _ensure_money_column(conn_nullable, "postgresql", "employee_contracts", "weekly_hours", "44", nullable=True)
         assert conn_nullable.statements == [
             "ALTER TABLE employee_contracts ADD COLUMN weekly_hours NUMERIC(38, 6) DEFAULT 44"
         ]
 
         conn_varchar = FakeConn([{"name": "invoice_discount", "type": "VARCHAR(80)"}])
-        database.inspect = lambda _c: FakeInspector(conn_varchar.cols)
+        db_security.inspect = lambda _c: FakeInspector(conn_varchar.cols)
         _ensure_money_column(conn_varchar, "postgresql", "proforma_invoices", "invoice_discount", "0", nullable=False)
         assert any("TYPE NUMERIC(38, 6)" in s for s in conn_varchar.statements)
     finally:
-        database.inspect = original_inspect
+        db_security.inspect = original_inspect
 
 
 def test_versioned_migration_recovers_missing_money_columns_on_sqlite(tmp_path, monkeypatch):
@@ -115,7 +115,7 @@ def test_versioned_migration_recovers_missing_money_columns_on_sqlite(tmp_path, 
         connection.execute(text(database.SCHEMA_TABLE_DDL))
         connection.execute(text("INSERT INTO didban_schema_version (id, version) VALUES (1, 1)"))
     with pytest.raises(RuntimeError, match="python -m didban.migrate"):
-        database.initialize()
+        database._prepare_schema(upgrade=False)
     database.migrate_schema()
     database.initialize()
     assert "invoice_discount" in {c["name"] for c in inspect(engine).get_columns("proforma_invoices")}

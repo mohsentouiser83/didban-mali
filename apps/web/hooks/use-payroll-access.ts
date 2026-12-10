@@ -30,6 +30,7 @@ export function usePayrollAccess(workspace: ReturnType<typeof useWorkspace>) {
     canCreate: canView && moduleAllows(company, "payroll", "create", basePrepare),
     canEdit: canView && moduleAllows(company, "payroll", "edit", basePrepare),
     canDelete: canView && moduleAllows(company, "payroll", "delete", basePrepare),
+    canManageRates: canView && capabilities.data?.can_manage_payroll_rates === true,
     loading: capabilities.loading,
     error: capabilities.error ?? (capabilities.data && !canView ? denied : undefined),
     refresh: capabilities.refresh,

@@ -27,7 +27,7 @@ export interface StudioGlobalFilters {
   period_id: string;
   date_from?: string | null;
   date_to?: string | null;
-  basis: "all" | "ledger" | "invoice" | "bank";
+  basis: StudioBasisType;
   dimension_id?: string | null;
   unit: "IRR" | "TOMAN";
 }
@@ -61,7 +61,8 @@ export type StudioBasisType =
   | "bank"
   | "cheques"
   | "payroll"
-  | "inventory";
+  | "inventory"
+  | "dimensions";
 
 export interface StudioSectionSpec {
   id: string;
@@ -81,6 +82,7 @@ export interface StudioLayoutSpec {
 
 export interface RenderedWidget extends StudioWidgetSpec {
   data: Record<string, unknown> | unknown[] | null;
+  drill_down?: { href: string; label: string };
 }
 
 export interface RenderedSection {
@@ -101,7 +103,7 @@ export interface StudioPreviewResult {
     name: string;
     start: string;
     end: string;
-  };
+  } | null;
   global_filters: StudioGlobalFilters;
   sections: RenderedSection[];
   as_of?: string;
@@ -157,6 +159,14 @@ export const LAYOUT_OPTIONS: { value: StudioLayoutType; label: string }[] = [
   { value: "split-1-2", label: "یک سوم و دو سوم (۳۳٪ - ۶۶٪)" },
 ];
 
+export const TABLE_ONLY_METRICS = new Set([
+  "daily_cash",
+  "imported_payroll",
+  "journal_lines",
+  "statement_metrics",
+  "statement_accounts",
+]);
+
 export const BASIS_OPTIONS: { value: StudioBasisType; label: string }[] = [
   { value: "all", label: "تمام منابع مالی" },
   { value: "ledger", label: "فقط اسناد دفتری" },
@@ -164,6 +174,7 @@ export const BASIS_OPTIONS: { value: StudioBasisType; label: string }[] = [
   { value: "bank", label: "فقط بانک و چک" },
   { value: "cheques", label: "چک‌های صیادی" },
   { value: "payroll", label: "حقوق و دستمزد" },
+  { value: "dimensions", label: "ابعاد و مراکز هزینه" },
   { value: "inventory", label: "انبار و کالا" },
 ];
 

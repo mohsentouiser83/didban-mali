@@ -20,12 +20,16 @@ import {
   TableHeader,
   TableRow,
   TableRowHeader,
+  TableSelectAllHead,
+  TableSelectCell,
 } from "@/components/ui/table";
 import { useCommand } from "@/hooks/use-command";
 import { usePagedResource } from "@/hooks/use-paged-resource";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
-import { listItems, type Plan } from "@/lib/api";
-import { amount, displayDate } from "@/lib/utils";
+import { api, listItems, type Plan } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
+import { amount, displayDate, persian } from "@/lib/utils";
 import {
   CalendarBlankIcon,
   CurrencyCircleDollarIcon,
@@ -44,6 +48,11 @@ export function PlansView() {
   const command = useCommand();
   const [editing, setEditing] = useState<Plan | null | undefined>();
   const [deleting, setDeleting] = useState<Plan | null>(null);
+  const plans = listItems(resource.data);
+  const selection = useTableSelection(plans, {
+    getRowId: (plan) => plan.id,
+    isSelectable: (plan) => workspace.canWrite && plan.state !== "cancelled",
+  });
   const [label, setLabel] = useState("");
   const [value, setValue] = useState("");
   const [due, setDue] = useState("");
@@ -81,9 +90,56 @@ export function PlansView() {
           />
         ) : (
           <>
-            <Table>
+            <Table
+              batchSelection={
+                workspace.canWrite
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "cancel",
+                          label: "لغو انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `لغو ${persian(selected.length)} برنامه پرداخت`,
+                            description: "برنامه‌های پرداخت انتخاب‌شده لغو می‌شوند.",
+                            confirmLabel: "لغو برنامه‌ها",
+                          },
+                          onAction: async (selected) => {
+                            const { succeededIds } = await runBatchRowAction(
+                              selected,
+                              (plan) =>
+                                api(workspace.companyPath(`planned-payments/${plan.id}`)!, {
+                                  method: "DELETE",
+                                  version: plan.version,
+                                }),
+                              {
+                                getId: (plan) => plan.id,
+                                itemLabel: "برنامه پرداخت",
+                                verb: "لغو",
+                                onDone: resource.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            >
               <TableHeader>
                 <TableRow>
+                  {workspace.canWrite && (
+                    <TableSelectAllHead
+                      checked={selection.headerChecked}
+                      onCheckedChange={(checked) => selection.toggleAll(checked)}
+                      disabled={selection.selectableRows.length === 0}
+                    />
+                  )}
                   <TableHead>تعهد</TableHead>
                   <TableHead>تاریخ پرداخت</TableHead>
                   <TableHead>
@@ -96,9 +152,17 @@ export function PlansView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {listItems(resource.data).length ? (
-                  listItems(resource.data).map((plan) => (
-                    <TableRow key={plan.id}>
+                {plans.length ? (
+                  plans.map((plan) => (
+                    <TableRow key={plan.id} selected={selection.isSelected(plan)}>
+                      {workspace.canWrite && (
+                        <TableSelectCell
+                          selectable={plan.state !== "cancelled"}
+                          checked={selection.isSelected(plan)}
+                          onCheckedChange={(checked) => selection.toggleRow(plan, checked)}
+                          label={`انتخاب ${plan.label}`}
+                        />
+                      )}
                       <TableRowHeader>{plan.label}</TableRowHeader>
                       <TableCell>{displayDate(plan.due_date)}</TableCell>
                       <TableCell>
@@ -127,7 +191,7 @@ export function PlansView() {
                     </TableRow>
                   ))
                 ) : (
-                  <TableEmptyCell colSpan={5} title="برنامه پرداختی ثبت نشده" />
+                  <TableEmptyCell colSpan={workspace.canWrite ? 6 : 5} title="برنامه پرداختی ثبت نشده" />
                 )}
               </TableBody>
             </Table>

@@ -463,6 +463,7 @@ def test_inv_03_stocktake_and_adjustment(inv_lifecycle_env):
 
 
 def test_warehouse_vouchers_post_and_reverse_multiple_items_with_fifo(inv_lifecycle_env):
+    from didban.operation_models import OperationDraft
     from didban.posting_service import create_reversal
     from didban.warehouse_voucher_service import create_voucher, list_vouchers
 
@@ -487,18 +488,17 @@ def test_warehouse_vouchers_post_and_reverse_multiple_items_with_fifo(inv_lifecy
             {"item_id": items[1], "quantity": 4, "unit_price_irr": "200"},
         ],
     })
-    assert summary(db, company, user)["balances"] == []
-    assert list_vouchers(db, company, "receipts", 25, None)["items"][0]["state"] == "draft"
+    assert receipt["draft"] is None
+    assert list_vouchers(db, company, "receipts", 25, None)["items"][0]["state"] == "posted"
     assert list_vouchers(db, company, "issues", 25, None)["items"] == []
-    with pytest.raises(DomainError) as pending:
+    with pytest.raises(DomainError) as used_item:
         delete_item(db, company, user, items[0])
-    assert pending.value.code == "inventory_item_draft_referenced"
+    assert used_item.value.code == "inventory_item_referenced"
 
-    receipt_journal = _post_draft(db, company, user, receipt["draft"]["id"])["items"][0]
     extra = create_voucher(db, company, user, "warehouse_receipt", common | {
         "items": [{"item_id": items[0], "quantity": 5, "unit_price_irr": "300"}],
     })
-    _post_draft(db, company, user, extra["draft"]["id"])
+    assert extra["source_reference"] != receipt["source_reference"]
     first_page = list_vouchers(db, company, "receipts", 1, None)
     assert first_page["next_cursor"]
     assert list_vouchers(db, company, "receipts", 1, first_page["next_cursor"])["items"][0]["id"] == receipt["operation_id"]
@@ -513,26 +513,20 @@ def test_warehouse_vouchers_post_and_reverse_multiple_items_with_fifo(inv_lifecy
         "items": [{"item_id": items[0], "quantity": 12}, {"item_id": items[1], "quantity": 1}],
     })
     assert issue["source_reference"] != receipt["source_reference"]
-    issue_journal = _post_draft(db, company, user, issue["draft"]["id"])["items"][0]
-    issue_stock = issue_journal["snapshot"]["inventory"]["movements"]
-    assert [(row["quantity"], row["value_irr"]) for row in issue_stock] == [(-12, "-1600"), (-1, "-200")]
+    issue_op = db.get(OperationDraft, issue["operation_id"])
+    issue_stock = issue_op.payload["stock"]["movements"]
+    assert [(row["quantity"], row["value_irr"]) for row in issue_stock] == [(-12, "0"), (-1, "0")]
     assert list_vouchers(db, company, "issues", 25, None)["items"][0]["state"] == "posted"
 
-    reversal_data = {"period_id": common["period_id"], "date": common["date"], "reason": "آزمون برگشت"}
-    receipt_reversal = create_reversal(db, company, user, receipt_journal["id"], reversal_data)
-    with pytest.raises(DomainError) as consumed:
-        preview(db, company, user, receipt_reversal["id"])
-    assert consumed.value.code == "inventory_receipt_consumed"
-    issue_reversal = create_reversal(db, company, user, issue_journal["id"], reversal_data)
-    _post_draft(db, company, user, issue_reversal["id"])
-    _post_draft(db, company, user, receipt_reversal["id"])
-    assert list_vouchers(db, company, "issues", 25, None)["items"][0]["state"] == "reversed"
+    bal_by_item = {b["item_id"]: b for b in summary(db, company, user)["balances"]}
+    assert bal_by_item[items[0]]["quantity"] == 3
+    assert bal_by_item[items[1]]["quantity"] == 3
 
     final_issue = create_voucher(db, company, user, "warehouse_issue", issue_common | {
         "items": [{"item_id": items[0], "quantity": 1}],
     })
-    final_stock = preview(db, company, user, final_issue["draft"]["id"])["snapshot"]["inventory"]["movements"]
-    assert final_stock[0]["value_irr"] == "-300"
+    final_op = db.get(OperationDraft, final_issue["operation_id"])
+    assert final_op.payload["stock"]["movements"][0]["value_irr"] == "0"
 
 
 def test_warehouse_voucher_http_scope_and_retries(tmp_path):

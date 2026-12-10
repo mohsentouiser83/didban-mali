@@ -13,16 +13,31 @@ from .accounting_models import Draft
 from .accounting_service import capabilities
 from .dimensions_models import Dimension
 from .errors import require
+from .loan_ledger import KIND_FIELD, employee_has_loans, sync_slip_loans
 from .money_type import canonical_money
 from .numbering_service import allocate_number
 from .operation_models import OperationDraft
-from .payroll_engine import calculate_end_of_service, calculate_slip, d
+from .payroll_engine import (
+    calculate_end_of_service,
+    calculate_reverse_payroll,
+    calculate_slip,
+    d,
+    resolve_payroll_rates,
+    round_irr,
+)
+from .payroll_exports import build_tamin_dbf_zip, build_tax_zip
 from .payroll_models import (
     CompanyPayrollWorkshop,
     Employee,
     EmployeeContract,
     PayrollRun,
     PayrollSlip,
+)
+from .payroll_rate_service import (
+    RATE_DISCLAIMER_UNVERIFIED,
+    RATE_DISCLAIMER_VERIFIED,
+    rate_set_to_snapshot,
+    select_rate_set_for_date,
 )
 from .period_lock_service import require_open_period
 from .posting_models import NativeJournal
@@ -111,6 +126,12 @@ def serialize_contract(con: EmployeeContract) -> dict[str, Any]:
 
 
 def serialize_run(run: PayrollRun, slips_count: int | None = None) -> dict[str, Any]:
+    snap = run.rate_snapshot if isinstance(run.rate_snapshot, dict) else None
+    rate_status = run.rate_status or "unverified_period_rates"
+    rate_table_year = snap.get("jalali_year") if snap else run.year
+    disclaimer = (
+        RATE_DISCLAIMER_UNVERIFIED if rate_status == "unverified_period_rates" else RATE_DISCLAIMER_VERIFIED
+    )
     res: dict[str, Any] = {
         "id": run.id,
         "company_id": run.company_id,
@@ -128,13 +149,225 @@ def serialize_run(run: PayrollRun, slips_count: int | None = None) -> dict[str, 
         "total_net": run.total_net,
         "journal_id": run.journal_id,
         "created_by_user_id": run.created_by_user_id,
-        "rate_table_year": 1403,
-        "rate_status": "verified_1403" if run.year == 1403 else "unverified_period_rates",
+        "rate_set_id": run.rate_set_id,
+        "rate_set_version": run.rate_set_version,
+        "rate_table_year": rate_table_year,
+        "rate_status": rate_status,
+        "calculation_disclaimer": disclaimer,
         "version": run.version,
     }
     if slips_count is not None:
         res["slips_count"] = slips_count
     return res
+
+
+def _slip_timesheet_dict(slip: PayrollSlip) -> dict[str, Any]:
+    """Build the engine timesheet input from a stored slip."""
+    return {
+        "work_days": slip.work_days,
+        "work_hours": slip.work_hours,
+        "overtime_hours": slip.overtime_hours,
+        "night_work_hours": slip.night_work_hours,
+        "holiday_work_hours": slip.holiday_work_hours,
+        "absence_hours": slip.absence_hours,
+        "shift_type": slip.shift_type or "none",
+        "advance_payment": slip.advance_payment,
+        "loan_installment": slip.loan_installment,
+        "other_deductions": slip.other_deductions,
+        "bonus_amount": slip.bonus_amount,
+        "arrears_amount": slip.arrears_amount or "0",
+    }
+
+
+# --- Retroactive salary arrears (مابهالتفاوت حقوق معوق) ---
+
+
+def _contract_for_month(
+    db: Session, company: str, employee_id: str, start: date, end: date
+) -> EmployeeContract | None:
+    return db.scalar(
+        select(EmployeeContract)
+        .where(
+            EmployeeContract.company_id == company,
+            EmployeeContract.employee_id == employee_id,
+            EmployeeContract.start_date <= end,
+            (EmployeeContract.end_date.is_(None)) | (EmployeeContract.end_date >= start),
+        )
+        .order_by(EmployeeContract.start_date.desc(), EmployeeContract.created_at.desc())
+        .limit(1)
+    )
+
+
+def _applied_arrears_sources(db: Session, company: str, employee_id: str, exclude_slip_id: str) -> set[str]:
+    used: set[str] = set()
+    for other in db.scalars(
+        select(PayrollSlip).where(PayrollSlip.company_id == company, PayrollSlip.employee_id == employee_id)
+    ):
+        if other.id == exclude_slip_id:
+            continue
+        for row in (other.arrears_detail or {}).get("months", []):
+            used.add(row.get("source_run_id"))
+    return used
+
+
+def calculate_slip_arrears(
+    db: Session,
+    company: str,
+    run: PayrollRun,
+    slip: PayrollSlip,
+    source_run_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Recompute earlier months of the same employee with the contract/rates now in force and return gross differences."""
+    emp = get_entity(db, Employee, company, slip.employee_id)
+    stmt = (
+        select(PayrollSlip, PayrollRun)
+        .join(
+            PayrollRun,
+            (PayrollRun.company_id == PayrollSlip.company_id) & (PayrollRun.id == PayrollSlip.payroll_run_id),
+        )
+        .where(
+            PayrollSlip.company_id == company,
+            PayrollSlip.employee_id == slip.employee_id,
+            PayrollRun.status.in_(("approved", "posted")),
+            (PayrollRun.year < run.year) | ((PayrollRun.year == run.year) & (PayrollRun.month < run.month)),
+        )
+        .order_by(PayrollRun.year, PayrollRun.month)
+    )
+    if source_run_ids:
+        stmt = stmt.where(PayrollRun.id.in_(source_run_ids))
+    else:
+        stmt = stmt.where(PayrollRun.year == run.year)
+    pairs = db.execute(stmt).all()
+    already = _applied_arrears_sources(db, company, slip.employee_id, slip.id)
+    months: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    total = Decimal(0)
+    for old, src in pairs:
+        if src.id in already:
+            skipped.append({"source_run_id": src.id, "title": src.title, "reason": "already_applied"})
+            continue
+        month_start = jdatetime.date(src.year, src.month, 1).togregorian()
+        days_in_month = _month_days(src.year, src.month)
+        month_end = month_start + timedelta(days=days_in_month - 1)
+        con = _contract_for_month(db, company, emp.id, month_start, month_end)
+        if con is None:
+            skipped.append({"source_run_id": src.id, "title": src.title, "reason": "no_contract"})
+            continue
+        rate_set = select_rate_set_for_date(db, company, src.calculation_date, jalali_year=src.year)
+        period = db.get(m.Period, src.period_id)
+        timesheet = _slip_timesheet_dict(old) | {"bonus_amount": "0", "arrears_amount": "0"}
+        calc = calculate_slip(
+            serialize_employee(emp),
+            serialize_contract(con),
+            timesheet,
+            days_in_month=days_in_month,
+            year=src.year,
+            custom_rates=period.payroll_rates if period else None,
+            rate_set=rate_set_to_snapshot(rate_set) if rate_set else src.rate_snapshot,
+        )
+        old_gross = d(old.gross_pay) - d(old.bonus_amount) - d(old.arrears_amount or 0)
+        new_gross = d(calc["gross_pay"])
+        diff = new_gross - old_gross
+        if diff == 0:
+            continue
+        total += diff
+        months.append(
+            {
+                "source_run_id": src.id,
+                "source_slip_id": old.id,
+                "title": src.title,
+                "year": src.year,
+                "month": src.month,
+                "contract_id": con.id,
+                "rate_set_id": rate_set.id if rate_set else None,
+                "old_gross": canonical_money(old_gross),
+                "new_gross": canonical_money(new_gross),
+                "difference": canonical_money(diff),
+            }
+        )
+    return {
+        "employee_id": emp.id,
+        "target_run_id": run.id,
+        "target_slip_id": slip.id,
+        "months": months,
+        "skipped": skipped,
+        "total": canonical_money(total) if total >= 0 else "-" + canonical_money(-total),
+        "overpaid": total < 0,
+    }
+
+
+def _target_slip(db: Session, company: str, run_id: str, slip_id: str) -> tuple[PayrollRun, PayrollSlip]:
+    run = get_entity(db, PayrollRun, company, run_id)
+    slip = get_entity(db, PayrollSlip, company, slip_id)
+    require(slip.payroll_run_id == run.id, "not_found", "فیش در این لیست حقوق پیدا نشد.", 404)
+    return run, slip
+
+
+def preview_slip_arrears(
+    db: Session,
+    company: str,
+    user: m.User,
+    run_id: str,
+    slip_id: str,
+    source_run_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    require_payroll_access(db, company, user)
+    run, slip = _target_slip(db, company, run_id, slip_id)
+    return calculate_slip_arrears(db, company, run, slip, source_run_ids)
+
+
+def apply_slip_arrears(
+    db: Session, company: str, user: m.User, run_id: str, slip_id: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Add retroactive arrears to an editable slip as a taxable/insurable earning, with per-month evidence."""
+    require_payroll_access(db, company, user, write=True)
+    ability = capabilities(db, company, user)
+    require(ability["can_prepare"], "permission_denied", "اجازه ویرایش فیش حقوق ندارید.", 403)
+    run, slip = _target_slip(db, company, run_id, slip_id)
+    check_version(slip, data["expected_version"])
+    _require_editable_run(db, company, run)
+    calc = calculate_slip_arrears(db, company, run, slip, data.get("source_run_ids"))
+    require(bool(calc["months"]), "no_arrears", "مابهالتفاوتی برای ماههای انتخابشده وجود ندارد.", 409)
+    require(
+        not calc["overpaid"],
+        "arrears_overpaid",
+        "جمع مابهالتفاوت منفی است (اضافهپرداخت). مبلغ را بهصورت «سایر کسورات» در فیش وارد کنید.",
+        409,
+    )
+    slip.arrears_amount = calc["total"]
+    slip.arrears_detail = {"months": calc["months"], "applied_by": user.id}
+    _recalculate_slip(db, company, run, slip, verify_attendance=False)
+    slip.version += 1
+    db.flush()
+    _refresh_run_totals(db, company, run)
+    audit(
+        db,
+        company,
+        user.id,
+        "payroll_slip.arrears_applied",
+        slip.id,
+        {"amount": calc["total"], "months": len(calc["months"])},
+    )
+    return serialize_slip(slip, get_entity(db, Employee, company, slip.employee_id)) | {"arrears": calc}
+
+
+def clear_slip_arrears(
+    db: Session, company: str, user: m.User, run_id: str, slip_id: str, expected_version: int
+) -> dict[str, Any]:
+    require_payroll_access(db, company, user, write=True)
+    ability = capabilities(db, company, user)
+    require(ability["can_prepare"], "permission_denied", "اجازه ویرایش فیش حقوق ندارید.", 403)
+    run, slip = _target_slip(db, company, run_id, slip_id)
+    check_version(slip, expected_version)
+    _require_editable_run(db, company, run)
+    slip.arrears_amount = "0"
+    slip.arrears_detail = {}
+    _recalculate_slip(db, company, run, slip, verify_attendance=False)
+    slip.version += 1
+    db.flush()
+    _refresh_run_totals(db, company, run)
+    audit(db, company, user.id, "payroll_slip.arrears_cleared", slip.id)
+    return serialize_slip(slip, get_entity(db, Employee, company, slip.employee_id))
 
 
 def _normalize_slip_project_allocations(
@@ -146,7 +379,9 @@ def _normalize_slip_project_allocations(
     normalized: list[dict[str, str]] = []
     for entry in raw_allocations:
         dim_id = str(entry["dimension_id"]).strip()
-        require(dim_id not in seen, "duplicate_project_allocation", "تکرار پروژه در تسهیم حقوق مجاز نیست.", 422)
+        require(
+            dim_id not in seen, "duplicate_project_allocation", "تکرار پروژه در تسهیم حقوق مجاز نیست.", 422
+        )
         seen.add(dim_id)
         dim = db.scalar(
             select(Dimension).where(
@@ -157,7 +392,12 @@ def _normalize_slip_project_allocations(
         )
         require(dim is not None, "dimension_not_found", "پروژه یا مرکز هزینه انتخاب‌شده معتبر نیست.", 404)
         pct = d(entry["percentage"])
-        require(pct > Decimal("0") and pct <= Decimal("100"), "invalid_allocation_percentage", "درصد تسهیم باید بین ۰ تا ۱۰۰ باشد.", 422)
+        require(
+            pct > Decimal("0") and pct <= Decimal("100"),
+            "invalid_allocation_percentage",
+            "درصد تسهیم باید بین ۰ تا ۱۰۰ باشد.",
+            422,
+        )
         total_pct += pct
         normalized.append(
             {
@@ -167,7 +407,12 @@ def _normalize_slip_project_allocations(
                 "percentage": str(pct.normalize()),
             }
         )
-    require(total_pct <= Decimal("100"), "allocation_exceeds_100", "جمع درصد تسهیم پروژه‌ها نمی‌تواند از ۱۰۰ بیشتر باشد.", 422)
+    require(
+        total_pct <= Decimal("100"),
+        "allocation_exceeds_100",
+        "جمع درصد تسهیم پروژه‌ها نمی‌تواند از ۱۰۰ بیشتر باشد.",
+        422,
+    )
     return normalized
 
 
@@ -210,6 +455,12 @@ def serialize_slip(slip: PayrollSlip, emp: Employee | None = None) -> dict[str, 
         "loan_installment": slip.loan_installment,
         "other_deductions": slip.other_deductions,
         "bonus_amount": slip.bonus_amount,
+        "arrears_amount": slip.arrears_amount or "0",
+        "arrears_detail": slip.arrears_detail or {},
+        "night_work_hours": slip.night_work_hours,
+        "holiday_work_hours": slip.holiday_work_hours,
+        "absence_hours": slip.absence_hours,
+        "shift_type": slip.shift_type or "none",
         "base_pay": slip.base_pay,
         "housing_pay": slip.housing_pay,
         "grocery_pay": slip.grocery_pay,
@@ -217,6 +468,10 @@ def serialize_slip(slip: PayrollSlip, emp: Employee | None = None) -> dict[str, 
         "child_pay": slip.child_pay,
         "tenure_pay": slip.tenure_pay,
         "overtime_pay": slip.overtime_pay,
+        "night_work_pay": slip.night_work_pay,
+        "holiday_work_pay": slip.holiday_work_pay,
+        "shift_pay": slip.shift_pay,
+        "absence_deduction": slip.absence_deduction,
         "gross_pay": slip.gross_pay,
         "insured_earnings": slip.insured_earnings,
         "taxable_earnings": slip.taxable_earnings,
@@ -225,6 +480,7 @@ def serialize_slip(slip: PayrollSlip, emp: Employee | None = None) -> dict[str, 
         "payroll_tax": slip.payroll_tax,
         "total_deductions": slip.total_deductions,
         "net_pay": slip.net_pay,
+        "uncollected_deductions": slip.uncollected_deductions,
         "status": slip.status,
         "attendance_status": slip.attendance_status,
         "applied_exemptions": slip.applied_exemptions or {},
@@ -491,7 +747,9 @@ def update_employee(
                         Employee.id != emp.id,
                     )
                 )
-                require(not dup, "duplicate_national_id", "این کد ملی قبلاً برای کارمند دیگری ثبت شده است.", 409)
+                require(
+                    not dup, "duplicate_national_id", "این کد ملی قبلاً برای کارمند دیگری ثبت شده است.", 409
+                )
             setattr(emp, field, val)
 
     if emp.birth_date and emp.hire_date:
@@ -531,7 +789,7 @@ def delete_employee(
         .where(PayrollSlip.company_id == company, PayrollSlip.employee_id == employee_id)
         .limit(1)
     )
-    if has_contracts or has_slips:
+    if has_contracts or has_slips or employee_has_loans(db, company, employee_id):
         emp.active = False
         emp.version += 1
         db.flush()
@@ -552,10 +810,16 @@ def _validate_contract_parent(
 ) -> None:
     seen = {contract_id} if contract_id else set()
     while parent_id:
-        require(parent_id not in seen, "contract_amendment_cycle", "زنجیرهٔ الحاقیه نمی‌تواند به خودش برگردد.", 409)
+        require(
+            parent_id not in seen, "contract_amendment_cycle", "زنجیرهٔ الحاقیه نمی‌تواند به خودش برگردد.", 409
+        )
         seen.add(parent_id)
         parent = get_entity(db, EmployeeContract, company, parent_id)
-        require(parent.employee_id == employee_id, "contract_employee_mismatch", "الحاقیه باید متعلق به همان کارمند باشد.")
+        require(
+            parent.employee_id == employee_id,
+            "contract_employee_mismatch",
+            "الحاقیه باید متعلق به همان کارمند باشد.",
+        )
         parent_id = parent.amendment_of_contract_id
 
 
@@ -577,7 +841,9 @@ def add_contract(db: Session, company: str, user: m.User, data: dict[str, Any]) 
     contract = EmployeeContract(
         company_id=company,
         employee_id=emp.id,
-        contract_number=allocate_number(db, company, "employee_contract", EmployeeContract, "contract_number"),
+        contract_number=allocate_number(
+            db, company, "employee_contract", EmployeeContract, "contract_number"
+        ),
         contract_type=data.get("contract_type", "full_time"),
         start_date=data["start_date"],
         end_date=data.get("end_date"),
@@ -782,6 +1048,14 @@ def create_payroll_run(db: Session, company: str, user: m.User, data: dict[str, 
         409,
     )
 
+    selected_rate_set = select_rate_set_for_date(db, company, calculation_date, jalali_year=year)
+    rate_snapshot = rate_set_to_snapshot(selected_rate_set) if selected_rate_set else None
+    _, _, resolved_rate_status = resolve_payroll_rates(
+        year=year,
+        custom_rates=period.payroll_rates,
+        rate_set=rate_snapshot,
+    )
+
     run = PayrollRun(
         company_id=company,
         period_id=period.id,
@@ -791,16 +1065,23 @@ def create_payroll_run(db: Session, company: str, user: m.User, data: dict[str, 
         calculation_date=data["calculation_date"],
         status="draft",
         created_by_user_id=user.id,
+        rate_set_id=selected_rate_set.id if selected_rate_set else None,
+        rate_set_version=selected_rate_set.version if selected_rate_set else None,
+        rate_status=resolved_rate_status,
+        rate_snapshot=rate_snapshot,
     )
     db.add(run)
     db.flush()
 
     # Query all active employees
     employees = db.scalars(
-        select(Employee).where(
-            Employee.company_id == company, Employee.active.is_(True),
+        select(Employee)
+        .where(
+            Employee.company_id == company,
+            Employee.active.is_(True),
             or_(Employee.hire_date.is_(None), Employee.hire_date <= contract_date),
-        ).order_by(Employee.employee_code)
+        )
+        .order_by(Employee.employee_code)
     ).all()
 
     days_in_month = _month_days(year, month)
@@ -848,6 +1129,7 @@ def create_payroll_run(db: Session, company: str, user: m.User, data: dict[str, 
             days_in_month=days_in_month,
             year=year,
             custom_rates=period.payroll_rates,
+            rate_set=rate_snapshot,
         )
 
         slip = PayrollSlip(
@@ -881,7 +1163,9 @@ def create_payroll_run(db: Session, company: str, user: m.User, data: dict[str, 
             total_deductions=calc["total_deductions"],
             net_pay=calc["net_pay"],
             status="unpaid",
-            attendance_status="prorated_needs_review" if active_days < days_in_month else "full_month_default",
+            attendance_status="prorated_needs_review"
+            if active_days < days_in_month
+            else "full_month_default",
             applied_exemptions=calc["applied_exemptions"],
             contract_snapshot=contract_dict,
             calculation_meta={
@@ -892,6 +1176,22 @@ def create_payroll_run(db: Session, company: str, user: m.User, data: dict[str, 
             },
         )
         db.add(slip)
+        db.flush()
+        sync_slip_loans(db, company, run, slip)
+        if any(d(getattr(slip, field)) > 0 for field in KIND_FIELD.values()):
+            _recalculate_slip(db, company, run, slip, verify_attendance=False)
+            db.flush()
+        calc = {
+            key: getattr(slip, key)
+            for key in (
+                "gross_pay",
+                "employee_insurance",
+                "employer_insurance",
+                "payroll_tax",
+                "total_deductions",
+                "net_pay",
+            )
+        }
 
         total_gross += d(calc["gross_pay"])
         total_employee_insurance += d(calc["employee_insurance"])
@@ -978,13 +1278,13 @@ def update_slip_timesheet(
 
     slip = get_entity(db, PayrollSlip, company, slip_id)
     require(
-        slip.payroll_run_id == run.id and timesheet_data.get("employee_id", slip.employee_id) == slip.employee_id,
+        slip.payroll_run_id == run.id
+        and timesheet_data.get("employee_id", slip.employee_id) == slip.employee_id,
         "not_found",
         "فیش در این لیست حقوق پیدا نشد.",
         404,
     )
     emp = get_entity(db, Employee, company, slip.employee_id)
-    con = get_entity(db, EmployeeContract, company, slip.contract_id) if slip.contract_id else None
 
     # Update timesheet fields
     for field in (
@@ -998,49 +1298,22 @@ def update_slip_timesheet(
         "loan_installment",
         "other_deductions",
         "bonus_amount",
+        "night_work_hours",
+        "holiday_work_hours",
+        "absence_hours",
     ):
         if field in timesheet_data and timesheet_data[field] is not None:
             setattr(slip, field, canonical_money(timesheet_data[field]))
+    if timesheet_data.get("shift_type") is not None:
+        slip.shift_type = timesheet_data["shift_type"]
     if "project_allocations" in timesheet_data and timesheet_data["project_allocations"] is not None:
         slip.project_allocations = _normalize_slip_project_allocations(
             db, company, timesheet_data["project_allocations"]
         )
 
-    # Re-calculate
-    days_in_month = _month_days(run.year, run.month)
-    emp_dict = serialize_employee(emp)
-    con_dict = serialize_contract(con) if con else None
-    ts_dict = {
-        "work_days": slip.work_days,
-        "work_hours": slip.work_hours,
-        "overtime_hours": slip.overtime_hours,
-        "advance_payment": slip.advance_payment,
-        "loan_installment": slip.loan_installment,
-        "other_deductions": slip.other_deductions,
-        "bonus_amount": slip.bonus_amount,
-    }
-    period = db.get(m.Period, run.period_id)
-    calc = calculate_slip(
-        emp_dict,
-        con_dict,
-        ts_dict,
-        days_in_month=days_in_month,
-        year=run.year,
-        custom_rates=period.payroll_rates if period else None,
-    )
-
-    for k, v in calc.items():
-        if k == "applied_exemptions":
-            slip.applied_exemptions = v
-        elif hasattr(slip, k):
-            setattr(slip, k, v)
-    slip.attendance_status = "verified"
-    slip.calculation_meta = {
-        **(slip.calculation_meta or {}),
-        "rate_table_year": calc["rate_table_year"],
-        "rate_status": calc["rate_status"],
-        "days_in_month": days_in_month,
-    }
+    # Loan/advance fields are managed by reservations; then re-calculate.
+    sync_slip_loans(db, company, run, slip, timesheet_data)
+    _recalculate_slip(db, company, run, slip)
 
     slip.version += 1
     db.flush()
@@ -1073,8 +1346,6 @@ def batch_update_timesheets(
             )
         )
         require(slip is not None, "not_found", "فیش در این لیست حقوق پیدا نشد.", 404)
-        emp = get_entity(db, Employee, company, slip.employee_id)
-        con = get_entity(db, EmployeeContract, company, slip.contract_id) if slip.contract_id else None
 
         for field in (
             "work_days",
@@ -1095,41 +1366,67 @@ def batch_update_timesheets(
                 db, company, item["project_allocations"]
             )
 
-        days_in_month = _month_days(run.year, run.month)
-        period = db.get(m.Period, run.period_id)
-        calc = calculate_slip(
-            serialize_employee(emp),
-            serialize_contract(con) if con else None,
-            {
-                "work_days": slip.work_days,
-                "work_hours": slip.work_hours,
-                "overtime_hours": slip.overtime_hours,
-                "advance_payment": slip.advance_payment,
-                "loan_installment": slip.loan_installment,
-                "other_deductions": slip.other_deductions,
-                "bonus_amount": slip.bonus_amount,
-            },
-            days_in_month=days_in_month,
-            year=run.year,
-            custom_rates=period.payroll_rates if period else None,
-        )
-        for k, v in calc.items():
-            if k == "applied_exemptions":
-                slip.applied_exemptions = v
-            elif hasattr(slip, k):
-                setattr(slip, k, v)
-        slip.attendance_status = "verified"
-        slip.calculation_meta = {
-            **(slip.calculation_meta or {}),
-            "rate_table_year": calc["rate_table_year"],
-            "rate_status": calc["rate_status"],
-            "days_in_month": days_in_month,
-        }
+        sync_slip_loans(db, company, run, slip, item)
+        _recalculate_slip(db, company, run, slip)
         slip.version += 1
 
     db.flush()
     _refresh_run_totals(db, company, run)
     return get_payroll_run(db, company, run_id)
+
+
+def _recalculate_slip(
+    db: Session, company: str, run: PayrollRun, slip: PayrollSlip, *, verify_attendance: bool = True
+) -> None:
+    """Recompute a slip from its current inputs using the run's (refreshed) rates."""
+    emp = get_entity(db, Employee, company, slip.employee_id)
+    con = get_entity(db, EmployeeContract, company, slip.contract_id) if slip.contract_id else None
+    days_in_month = _month_days(run.year, run.month)
+    period = db.get(m.Period, run.period_id)
+    active_rate_snapshot = run.rate_snapshot
+    if run.rate_status == "unverified_period_rates" and not (period and period.payroll_rates):
+        latest_rs = select_rate_set_for_date(db, company, run.calculation_date, jalali_year=run.year)
+        if latest_rs is not None:
+            active_rate_snapshot = rate_set_to_snapshot(latest_rs)
+            run.rate_set_id = latest_rs.id
+            run.rate_set_version = latest_rs.version
+            run.rate_snapshot = active_rate_snapshot
+    calc = calculate_slip(
+        serialize_employee(emp),
+        serialize_contract(con) if con else None,
+        _slip_timesheet_dict(slip),
+        days_in_month=days_in_month,
+        year=run.year,
+        custom_rates=period.payroll_rates if period else None,
+        rate_set=active_rate_snapshot,
+    )
+    run.rate_status = calc["rate_status"]
+    for k, v in calc.items():
+        if k == "applied_exemptions":
+            slip.applied_exemptions = v
+        elif hasattr(slip, k):
+            setattr(slip, k, v)
+    if verify_attendance:
+        slip.attendance_status = "verified"
+    slip.calculation_meta = {
+        **(slip.calculation_meta or {}),
+        "rate_table_year": calc["rate_table_year"],
+        "rate_status": calc["rate_status"],
+        "days_in_month": days_in_month,
+    }
+
+
+def resync_slip_loan_fields(
+    db: Session, company: str, run: PayrollRun, slip: PayrollSlip, kinds: set[str]
+) -> None:
+    """Reset managed loan fields of the given kinds, re-reserve, recalculate and refresh totals."""
+    for kind in kinds:
+        setattr(slip, KIND_FIELD[kind], canonical_money(Decimal("0")))
+    sync_slip_loans(db, company, run, slip)
+    _recalculate_slip(db, company, run, slip, verify_attendance=False)
+    slip.version += 1
+    db.flush()
+    _refresh_run_totals(db, company, run)
 
 
 def _refresh_run_totals(db: Session, company: str, run: PayrollRun) -> None:
@@ -1198,9 +1495,11 @@ def payroll_run_for_draft(db: Session, company: str, draft: Draft) -> PayrollRun
     if run_id:
         return get_entity(db, PayrollRun, company, run_id)
     if operation.source_reference.startswith("payroll-run-"):
-        candidates = db.scalars(select(PayrollRun).where(
-            PayrollRun.company_id == company, PayrollRun.period_id == draft.period_id
-        ))
+        candidates = db.scalars(
+            select(PayrollRun).where(
+                PayrollRun.company_id == company, PayrollRun.period_id == draft.period_id
+            )
+        )
         for run in candidates:
             if operation.source_reference == f"payroll-run-{run.year}-{run.month:02d}-{run.id[:8]}":
                 return run
@@ -1213,11 +1512,17 @@ def payroll_posting_evidence(db: Session, company: str, draft: Draft) -> dict | 
     run = payroll_run_for_draft(db, company, draft)
     if not run:
         return None
-    operation = db.scalar(select(OperationDraft).where(
-        OperationDraft.company_id == company, OperationDraft.draft_id == draft.id
-    ))
+    operation = db.scalar(
+        select(OperationDraft).where(
+            OperationDraft.company_id == company, OperationDraft.draft_id == draft.id
+        )
+    )
     stored = operation.payload
-    lines = [{key: line[key] for key in ("account_id", "party_id", "debit", "credit")} for line in draft.lines]
+    # Compare only the financial identity of each line; descriptive keys such as
+    # per-employee line descriptions must not invalidate an unchanged draft.
+    keys = ("account_id", "party_id", "debit", "credit")
+    lines = [{key: line.get(key) for key in keys} for line in draft.lines]
+    expected_lines = [{key: line.get(key) for key in keys} for line in build(stored)]
     require(
         run.status == "approved"
         and stored.get("payroll_run_version") == run.version
@@ -1225,12 +1530,24 @@ def payroll_posting_evidence(db: Session, company: str, draft: Draft) -> dict | 
         and run.calculation_date == draft.date
         and draft.description == stored.get("description")
         and draft.original_unit == stored.get("unit")
-        and lines == build(stored),
+        and lines == expected_lines,
         "payroll_draft_changed",
         "پیش‌نویس با نسخهٔ لیست حقوق منطبق نیست. آن را کنار بگذارید و دوباره بسازید.",
         409,
     )
-    return {"run_id": run.id, "run_version": run.version}
+    require(
+        run.rate_status != "unverified_period_rates",
+        "unverified_period_rates",
+        "نرخ‌های حقوق این دوره هنوز تأیید نشده‌اند و ثبت سند حقوق مجاز نیست.",
+        409,
+    )
+    return {
+        "run_id": run.id,
+        "run_version": run.version,
+        "rate_set_id": run.rate_set_id,
+        "rate_set_version": run.rate_set_version,
+        "rate_status": run.rate_status,
+    }
 
 
 def create_payroll_operation_draft(
@@ -1251,6 +1568,12 @@ def create_payroll_operation_draft(
     run = get_entity(db, PayrollRun, company, run_id)
     check_version(run, expected_version)
     _require_editable_run(db, company, run)
+    require(
+        run.rate_status != "unverified_period_rates",
+        "unverified_period_rates",
+        "نرخ‌های حقوق این دوره هنوز تأیید نشده‌اند. ابتدا نرخ مصوب دوره را در تنظیمات حسابداری تأیید کنید.",
+        409,
+    )
 
     amounts = {
         "gross": d(run.total_gross),
@@ -1266,11 +1589,29 @@ def create_payroll_operation_draft(
             select(PayrollSlip).where(PayrollSlip.company_id == company, PayrollSlip.payroll_run_id == run.id)
         )
     )
+    # Accounting-statutory reconciliation check: run totals must match slip sums and balance equation
+    slip_emp_ins = sum((d(s.employee_insurance) for s in slips), Decimal(0))
+    slip_empr_ins = sum((d(s.employer_insurance) for s in slips), Decimal(0))
+    slip_tax = sum((d(s.payroll_tax) for s in slips), Decimal(0))
+    slip_gross = sum((d(s.gross_pay) for s in slips), Decimal(0))
+    slip_net = sum((d(s.net_pay) for s in slips), Decimal(0))
+    require(
+        slip_emp_ins == amounts["employee_insurance"]
+        and slip_empr_ins == amounts["employer_insurance"]
+        and slip_tax == amounts["payroll_tax"]
+        and slip_gross == amounts["gross"]
+        and slip_net == amounts["net_pay"],
+        "payroll_statutory_reconciliation_mismatch",
+        "جمع بیمه، مالیات یا حقوق لیست با ریز فیش‌های پرسنل تطابق ندارد. ابتدا لیست را بازمحاسبه کنید.",
+        409,
+    )
     emp_ids = [s.employee_id for s in slips]
     emp_map = (
         {
             e.id: e
-            for e in db.scalars(select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids)))
+            for e in db.scalars(
+                select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids))
+            )
         }
         if emp_ids
         else {}
@@ -1340,11 +1681,14 @@ def get_employee_settlement(
     )
 
     base_salary = d(contract.base_salary) if contract else Decimal(0)
+    eos_year = jdatetime.date.fromgregorian(date=as_of).year
+    rate_set = select_rate_set_for_date(db, company, as_of, jalali_year=eos_year)
     calc = calculate_end_of_service(
         base_salary=base_salary,
         hire_date=emp.hire_date,
         calculation_date=as_of,
         used_leave_days=used_leave_days,
+        rate_set=rate_set_to_snapshot(rate_set) if rate_set else None,
     )
 
     return {
@@ -1353,6 +1697,348 @@ def get_employee_settlement(
         "calculation_date": str(as_of),
         "settlement": calc,
     }
+
+
+SETTLEMENT_COMPONENTS = {
+    "eydi_amount": "عیدی",
+    "sanavat_amount": "سنوات",
+    "leave_settlement_amount": "بازخرید مرخصی",
+}
+
+
+def create_employee_settlement_draft(
+    db: Session,
+    company: str,
+    user: m.User,
+    employee_id: str,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """Draft (never post) the end-of-service settlement: eydi, sanavat and unused leave as employee payable."""
+    from .operation_service import create as create_operation
+
+    require_payroll_access(db, company, user, write=True)
+    ability = capabilities(db, company, user)
+    require(ability["can_prepare"], "permission_denied", "اجازه ایجاد پیشنویس تسویه حساب کارمند ندارید.", 403)
+    emp = get_entity(db, Employee, company, employee_id)
+    require(
+        emp.hire_date is not None, "employee_hire_date_missing", "تاریخ استخدام کارمند ثبت نشده است.", 409
+    )
+    result = get_employee_settlement(
+        db,
+        company,
+        user,
+        employee_id,
+        calculation_date=data["date"],
+        used_leave_days=Decimal(data.get("used_leave_days") or "0"),
+    )
+    require(
+        result["contract"] is not None,
+        "employee_contract_missing",
+        "برای این کارمند قراردادی ثبت نشده است.",
+        409,
+    )
+    calc = result["settlement"]
+    parts = {key: d(calc.get(key)) for key in SETTLEMENT_COMPONENTS}
+    include = [key for key in (data.get("components") or list(SETTLEMENT_COMPONENTS)) if parts[key] > 0]
+    total = sum((parts[key] for key in include), Decimal(0))
+    require(total > 0, "zero_settlement", "مبلغ قابل تسویه برای اقلام انتخابشده صفر است.", 409)
+
+    name = f"{emp.first_name} {emp.last_name}"
+    label = "، ".join(SETTLEMENT_COMPONENTS[key] for key in include)
+    op_data = {
+        "kind": "payroll_settlement",
+        "source_reference": f"payroll-settle-{emp.id[:8]}-{m.uid()[:6]}",
+        "employee_id": emp.id,
+        "period_id": data["period_id"],
+        "date": data["date"],
+        "party_id": emp.counterparty_id or emp.employee_code,
+        "description": data.get("description") or f"تسویه حساب پایان کار {name} ({label})",
+        "unit": "IRR",
+        "amounts": {"amount": canonical_money(total)},
+        "accounts": {
+            "settlement_expense": data["settlement_expense_account_id"],
+            "payroll_payable": data["payroll_payable_account_id"],
+        },
+        "settlement_breakdown": {key: canonical_money(parts[key]) for key in include},
+    }
+    res = create_operation(db, company, user, op_data)
+    audit(
+        db,
+        company,
+        user.id,
+        "employee.settlement_draft_created",
+        emp.id,
+        {"operation_id": res.get("operation_id"), "amount": canonical_money(total), "components": include},
+    )
+    return {
+        "employee_id": emp.id,
+        "calculation_date": str(data["date"]),
+        "components": {key: canonical_money(parts[key]) for key in include},
+        "amount": canonical_money(total),
+        "settlement": calc,
+        "operation": res,
+    }
+
+
+def calculate_run_accrual(
+    db: Session, company: str, run: PayrollRun, *, include_leave: bool
+) -> dict[str, Any]:
+    """Per-slip monthly eydi/sanavat(/leave) provision from the run's frozen contract and rate snapshots."""
+    rates, _, _ = resolve_payroll_rates(
+        run.year, rate_set=run.rate_snapshot if isinstance(run.rate_snapshot, dict) else None
+    )
+    min_wage_monthly = d(rates["daily_min_wage"]) * Decimal(30)
+    eydi_floor, eydi_ceiling = Decimal(2) * min_wage_monthly, Decimal(3) * min_wage_monthly
+    rows = db.execute(
+        select(PayrollSlip, Employee)
+        .join(
+            Employee,
+            (Employee.company_id == PayrollSlip.company_id) & (Employee.id == PayrollSlip.employee_id),
+        )
+        .where(PayrollSlip.company_id == company, PayrollSlip.payroll_run_id == run.id)
+    ).all()
+    items: list[dict[str, Any]] = []
+    totals = {"eydi": Decimal(0), "sanavat": Decimal(0), "leave": Decimal(0)}
+    for slip, emp in rows:
+        snap = slip.contract_snapshot or {}
+        salary = max(Decimal(0), d(snap.get("base_salary")))
+        days = max(Decimal(0), d(slip.work_days))
+        if salary <= 0 or days <= 0:
+            continue
+        full_year_eydi = min(max(Decimal(2) * salary, eydi_floor), eydi_ceiling)
+        eydi = round_irr(full_year_eydi * days / Decimal(365))
+        sanavat = round_irr(salary * days / Decimal(365))
+        leave = (
+            round_irr(Decimal("2.5") * (salary / Decimal(30)) * days / Decimal(30))
+            if include_leave
+            else Decimal(0)
+        )
+        totals["eydi"] += eydi
+        totals["sanavat"] += sanavat
+        totals["leave"] += leave
+        items.append(
+            {
+                "slip_id": slip.id,
+                "employee_id": emp.id,
+                "name": f"{emp.first_name} {emp.last_name}",
+                "party_id": emp.counterparty_id or emp.employee_code,
+                "work_days": str(days),
+                "base_salary": canonical_money(salary),
+                "eydi": canonical_money(eydi),
+                "sanavat": canonical_money(sanavat),
+                "leave": canonical_money(leave),
+                "total": canonical_money(eydi + sanavat + leave),
+            }
+        )
+    total = totals["eydi"] + totals["sanavat"] + totals["leave"]
+    return {
+        "items": items,
+        "totals": {key: canonical_money(value) for key, value in totals.items()},
+        "total": canonical_money(total),
+        "min_wage_monthly": canonical_money(min_wage_monthly),
+        "rate_status": run.rate_status,
+    }
+
+
+def get_payroll_accrual_preview(
+    db: Session, company: str, user: m.User, run_id: str, *, include_leave: bool = False
+) -> dict[str, Any]:
+    require_payroll_access(db, company, user)
+    run = get_entity(db, PayrollRun, company, run_id)
+    return {"run_id": run.id} | calculate_run_accrual(db, company, run, include_leave=include_leave)
+
+
+def _existing_accrual_draft(db: Session, company: str, run_id: str) -> OperationDraft | None:
+    for op in db.scalars(
+        select(OperationDraft).where(
+            OperationDraft.company_id == company, OperationDraft.kind == "payroll_accrual"
+        )
+    ):
+        if (op.payload or {}).get("payroll_run_id") != run_id:
+            continue
+        if _draft_state(db, op) not in DEAD_DRAFT_STATES:
+            return op
+    return None
+
+
+DEAD_DRAFT_STATES = frozenset({"discarded", "deleted", "rejected", "cancelled", "reversed"})
+
+
+def _draft_state(db: Session, op: OperationDraft) -> str | None:
+    draft = db.get(Draft, op.draft_id) if op.draft_id else None
+    return getattr(draft, "state", None) if draft is not None else None
+
+
+def _settlement_payments(db: Session, company: str, settlement_op_id: str) -> list[OperationDraft]:
+    return [
+        op
+        for op in db.scalars(
+            select(OperationDraft).where(
+                OperationDraft.company_id == company, OperationDraft.kind == "payroll_payment"
+            )
+        )
+        if (op.payload or {}).get("settlement_operation_id") == settlement_op_id
+        and _draft_state(db, op) not in DEAD_DRAFT_STATES
+    ]
+
+
+def list_employee_settlements(db: Session, company: str, user: m.User, employee_id: str) -> dict[str, Any]:
+    """End-of-service settlement drafts of one employee with their posting and payment state."""
+    require_payroll_access(db, company, user)
+    emp = get_entity(db, Employee, company, employee_id)
+    items: list[dict[str, Any]] = []
+    for op in db.scalars(
+        select(OperationDraft)
+        .where(OperationDraft.company_id == company, OperationDraft.kind == "payroll_settlement")
+        .order_by(OperationDraft.created_at.desc())
+    ):
+        payload = op.payload or {}
+        if payload.get("employee_id") != emp.id:
+            continue
+        state = _draft_state(db, op)
+        if state in DEAD_DRAFT_STATES:
+            continue
+        payments = _settlement_payments(db, company, op.id)
+        payment_states = [_draft_state(db, p) for p in payments]
+        items.append(
+            {
+                "operation_id": op.id,
+                "draft_id": op.draft_id,
+                "date": str(payload.get("date") or ""),
+                "amount": (payload.get("amounts") or {}).get("amount", "0"),
+                "breakdown": payload.get("settlement_breakdown") or {},
+                "description": payload.get("description") or "",
+                "draft_state": state,
+                "payment_state": "paid"
+                if "posted" in payment_states
+                else ("payment_draft" if payment_states else "unpaid"),
+                "payment_operation_ids": [p.id for p in payments],
+            }
+        )
+    return {"employee_id": emp.id, "items": items}
+
+
+def create_settlement_payment_draft(
+    db: Session, company: str, user: m.User, employee_id: str, operation_id: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Draft (never post) the bank payment of a posted end-of-service settlement; one live payment per settlement."""
+    from .operation_service import create as create_operation
+
+    require_payroll_access(db, company, user, write=True)
+    ability = capabilities(db, company, user)
+    require(ability["can_prepare"], "permission_denied", "اجازه ایجاد پیشنویس پرداخت تسویه ندارید.", 403)
+    emp = get_entity(db, Employee, company, employee_id)
+    op = get_entity(db, OperationDraft, company, operation_id)
+    payload = op.payload or {}
+    require(
+        op.kind == "payroll_settlement" and payload.get("employee_id") == emp.id,
+        "not_found",
+        "سند تسویه این کارمند پیدا نشد.",
+        404,
+    )
+    require(
+        _draft_state(db, op) == "posted",
+        "settlement_not_posted",
+        "ابتدا سند تسویه حساب باید ثبت نهایی شده باشد.",
+        409,
+    )
+    require(
+        not _settlement_payments(db, company, op.id),
+        "settlement_payment_exists",
+        "برای این تسویه حساب قبلاً پیشنویس پرداخت ایجاد شده است.",
+        409,
+    )
+    amount = (payload.get("amounts") or {}).get("amount", "0")
+    require(d(amount) > 0, "zero_settlement", "مبلغ تسویه صفر است.", 409)
+    name = f"{emp.first_name} {emp.last_name}"
+    op_data = {
+        "kind": "payroll_payment",
+        "source_reference": f"payroll-settle-pay-{op.id[:8]}",
+        "settlement_operation_id": op.id,
+        "employee_id": emp.id,
+        "period_id": data["period_id"],
+        "date": data["date"],
+        "party_id": emp.counterparty_id or emp.employee_code,
+        "description": data.get("description") or f"پرداخت تسویه حساب پایان کار {name}",
+        "unit": "IRR",
+        "amounts": {"amount": amount},
+        "accounts": {
+            "payroll_payable": data["payroll_payable_account_id"],
+            "bank_a": data["bank_account_id"],
+        },
+    }
+    res = create_operation(db, company, user, op_data)
+    audit(
+        db,
+        company,
+        user.id,
+        "employee.settlement_payment_draft_created",
+        emp.id,
+        {"settlement_operation_id": op.id, "operation_id": res.get("operation_id"), "amount": amount},
+    )
+    return {"employee_id": emp.id, "settlement_operation_id": op.id, "amount": amount, "operation": res}
+
+
+def create_payroll_accrual_draft(
+    db: Session, company: str, user: m.User, run_id: str, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Draft (never post) the monthly provision of eydi, sanavat and optionally leave for one payroll run."""
+    from .operation_service import create as create_operation
+
+    require_payroll_access(db, company, user, write=True)
+    ability = capabilities(db, company, user)
+    require(
+        ability["can_prepare"], "permission_denied", "اجازه ایجاد پیشنویس ذخیره مزایای پایان کار ندارید.", 403
+    )
+    run = get_entity(db, PayrollRun, company, run_id)
+    require(
+        run.status in ("approved", "posted"),
+        "payroll_run_not_ready",
+        "ابتدا پیشنویس سند شناسایی این لیست حقوق را ایجاد کنید.",
+        409,
+    )
+    require(
+        run.rate_status != "unverified_period_rates",
+        "unverified_period_rates",
+        "نرخهای حقوق این دوره هنوز تأیید نشدهاند.",
+        409,
+    )
+    require(
+        _existing_accrual_draft(db, company, run.id) is None,
+        "payroll_accrual_exists",
+        "برای این لیست حقوق قبلاً سند ذخیره عیدی و سنوات ایجاد شده است.",
+        409,
+    )
+    calc = calculate_run_accrual(db, company, run, include_leave=bool(data.get("include_leave")))
+    require(d(calc["total"]) > 0, "zero_accrual", "مبلغ ذخیره برای این لیست صفر است.", 409)
+    parts = ["عیدی", "سنوات"] + (["مرخصی"] if data.get("include_leave") else [])
+    op_data = {
+        "kind": "payroll_accrual",
+        "source_reference": f"payroll-accrual-{run.id[:8]}",
+        "payroll_run_id": run.id,
+        "period_id": run.period_id,
+        "date": data.get("date") or run.calculation_date,
+        "party_id": "پرسنل و کارکنان",
+        "description": data.get("description") or f"ذخیره {'، '.join(parts)} {run.title}",
+        "unit": "IRR",
+        "amounts": {"amount": calc["total"]},
+        "accounts": {
+            "settlement_expense": data["settlement_expense_account_id"],
+            "benefits_provision": data["benefits_provision_account_id"],
+        },
+        "accrual_breakdown": calc["totals"],
+        "accrual_items": calc["items"],
+    }
+    res = create_operation(db, company, user, op_data)
+    audit(
+        db,
+        company,
+        user.id,
+        "payroll_run.accrual_draft_created",
+        run.id,
+        {"operation_id": res.get("operation_id"), "amount": calc["total"]},
+    )
+    return {"run_id": run.id, **calc, "operation": res}
 
 
 def create_payroll_payment_draft(
@@ -1370,7 +2056,12 @@ def create_payroll_payment_draft(
     require(ability["can_prepare"], "permission_denied", "اجازه ایجاد پیش‌نویس پرداخت حقوق ندارید.", 403)
     run = get_entity(db, PayrollRun, company, run_id)
     check_version(run, data["expected_version"])
-    require(run.status == "posted", "payroll_run_not_posted", "ابتدا سند شناسایی لیست حقوق باید ثبت نهایی شده باشد.", 409)
+    require(
+        run.status == "posted",
+        "payroll_run_not_posted",
+        "ابتدا سند شناسایی لیست حقوق باید ثبت نهایی شده باشد.",
+        409,
+    )
 
     stmt = select(PayrollSlip).where(
         PayrollSlip.company_id == company,
@@ -1387,7 +2078,9 @@ def create_payroll_payment_draft(
     emp_map = (
         {
             e.id: e
-            for e in db.scalars(select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids)))
+            for e in db.scalars(
+                select(Employee).where(Employee.company_id == company, Employee.id.in_(emp_ids))
+            )
         }
         if emp_ids
         else {}
@@ -1424,11 +2117,25 @@ def create_payroll_payment_draft(
         "employee_payables": employee_payables,
     }
     res = create_operation(db, company, user, op_data)
-    audit(db, company, user.id, "payroll_run.payment_draft_created", run.id, {"operation_id": res["operation_id"]})
-    return {"run_id": run.id, "slip_ids": [s.id for s in slips], "amount": canonical_money(total_pay), "operation": res}
+    audit(
+        db,
+        company,
+        user.id,
+        "payroll_run.payment_draft_created",
+        run.id,
+        {"operation_id": res["operation_id"]},
+    )
+    return {
+        "run_id": run.id,
+        "slip_ids": [s.id for s in slips],
+        "amount": canonical_money(total_pay),
+        "operation": res,
+    }
 
 
-def on_payroll_payment_posted(db: Session, company: str, user: m.User, draft: Draft, journal: NativeJournal) -> None:
+def on_payroll_payment_posted(
+    db: Session, company: str, user: m.User, draft: Draft, journal: NativeJournal
+) -> None:
     """Mark selected payroll slips paid only upon explicit human journal posting."""
     op = db.scalar(
         select(OperationDraft).where(
@@ -1458,13 +2165,12 @@ def on_payroll_payment_posted(db: Session, company: str, user: m.User, draft: Dr
 # --- Statutory Insurance & Tax Diskettes ---
 
 
-def export_insurance_disk(
+def _prepare_insurance_disk_payload(
     db: Session,
     company: str,
     user: m.User,
     run_id: str,
-) -> dict[str, Any]:
-    """Generates internal working draft of SSO list (requires registered workshop and real IDs; not officially certified)."""
+) -> tuple[PayrollRun, dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
     require_payroll_access(db, company, user)
     run = get_entity(db, PayrollRun, company, run_id)
 
@@ -1500,16 +2206,26 @@ def export_insurance_disk(
     workshop_code = workshop.workshop_code
     employer_name = workshop.employer_name
 
-    year_str = str(run.year)[-2:] if len(str(run.year)) == 4 else str(run.year)
+    year_short = int(str(run.year)[-2:]) if len(str(run.year)) == 4 else int(run.year)
+    year_str = f"{year_short:02d}"
     month_str = f"{run.month:02d}"
 
     total_insured = 0
     total_days = 0
+    total_daily_wage = Decimal(0)
+    total_monthly_wage = Decimal(0)
+    total_monthly_benefits = Decimal(0)
     total_insured_wage = Decimal(0)
+    total_gross_all = Decimal(0)
     total_emp_share = Decimal(0)
+    total_empr_20pct = Decimal(0)
+    total_unemp_3pct = Decimal(0)
     total_empr_share = Decimal(0)
+    total_tenure = Decimal(0)
+    total_marital = Decimal(0)
 
     wor_lines = []
+    wor_records = []
     ui_rows = []
 
     for idx, (slip, emp, con) in enumerate(rows, start=1):
@@ -1517,6 +2233,18 @@ def export_insurance_disk(
         empr_share = d(slip.employer_insurance)
         insured_earn = d(slip.insured_earnings)
         days = int(d(slip.work_days))
+        base_pay = d(slip.base_pay)
+        gross_pay = d(slip.gross_pay)
+        daily_wage = round_irr(base_pay / Decimal(days)) if days > 0 else Decimal(0)
+        monthly_benefits = max(Decimal(0), insured_earn - base_pay)
+
+        # Split employer share into 20% employer + 3% unemployment (0% unemployment for foreign/retired)
+        if emp.is_foreign_national or emp.is_retired or empr_share == Decimal(0):
+            empr_20 = empr_share
+            unemp_3 = Decimal(0)
+        else:
+            empr_20 = round_irr(insured_earn * Decimal("0.20"))
+            unemp_3 = max(Decimal(0), empr_share - empr_20)
 
         nat_id = (emp.national_id or "").strip()
         insurance_num = (emp.insurance_number or "").strip()
@@ -1536,14 +2264,23 @@ def export_insurance_disk(
 
         total_insured += 1
         total_days += days
+        total_daily_wage += daily_wage
+        total_monthly_wage += base_pay
+        total_monthly_benefits += monthly_benefits
         total_insured_wage += insured_earn
+        total_gross_all += gross_pay
         total_emp_share += emp_share
+        total_empr_20pct += empr_20
+        total_unemp_3pct += unemp_3
         total_empr_share += empr_share
+        total_tenure += d(slip.tenure_pay)
+        total_marital += d(slip.marital_pay)
 
         fname = emp.first_name or ""
         lname = emp.last_name or ""
         fath_name = emp.father_name or ""
         job = emp.job_title or "کارشناس"
+        bdate = emp.birth_date.strftime("%Y%m%d") if emp.birth_date else ""
 
         wor_line = (
             f"{idx},{insurance_num},{nat_id},{fname},{lname},{fath_name},{job},"
@@ -1552,19 +2289,89 @@ def export_insurance_disk(
         )
         wor_lines.append(wor_line)
 
-        ui_rows.append({
-            "row_number": idx,
-            "employee_code": emp.employee_code,
-            "employee_name": f"{fname} {lname}".strip(),
-            "national_id": nat_id,
-            "insurance_number": insurance_num,
-            "job_title": job,
-            "days_worked": days,
-            "insured_earnings": slip.insured_earnings,
-            "employee_insurance": slip.employee_insurance,
-            "employer_insurance": slip.employer_insurance,
-            "total_insurance": canonical_money(emp_share + empr_share),
-        })
+        wor_records.append(
+            {
+                "DSW_ID": workshop_code[:10],
+                "DSW_YY": year_short,
+                "DSW_MM": run.month,
+                "DSW_LISTNO": "01",
+                "DSW_REW": insurance_num[:10],
+                "DSW_FNAME": fname[:20],
+                "DSW_LNAME": lname[:30],
+                "DSW_DAD": fath_name[:15],
+                "DSW_IDNO": nat_id[:10],
+                "DSW_IDPLC": "",
+                "DSW_BDATE": bdate[:8],
+                "DSW_SEX": "مرد",
+                "DSW_NAT": "ایرانی" if emp.identity_type == "national_id" else "غیرایرانی",
+                "DSW_OCP": job[:30],
+                "DSW_IDD": days,
+                "DSW_ROOZ": int(daily_wage),
+                "DSW_MAH": int(base_pay),
+                "DSW_MAZ": int(monthly_benefits),
+                "DSW_MASH": int(insured_earn),
+                "DSW_TOTL": int(gross_pay),
+                "DSW_BIME": int(emp_share),
+                "DSW_KOSO": int(empr_20),
+                "DSW_BIC": int(unemp_3),
+                "DSW_BIMH": 0,
+                "DSW_KIND": 0,
+                "DSW_PERNO": (emp.employee_code or "")[:10],
+                "DSW_JOB": "",
+                "PER_NATCOD": nat_id[:10],
+                "DSW_INC": int(d(slip.tenure_pay)),
+                "DSW_SPOUSE": int(d(slip.marital_pay)),
+            }
+        )
+
+        ui_rows.append(
+            {
+                "row_number": idx,
+                "employee_code": emp.employee_code,
+                "employee_name": f"{fname} {lname}".strip(),
+                "national_id": nat_id,
+                "insurance_number": insurance_num,
+                "job_title": job,
+                "days_worked": days,
+                "daily_wage": canonical_money(daily_wage),
+                "monthly_wage": canonical_money(base_pay),
+                "monthly_benefits": canonical_money(monthly_benefits),
+                "insured_earnings": slip.insured_earnings,
+                "employee_insurance": slip.employee_insurance,
+                "employer_20pct": canonical_money(empr_20),
+                "unemployment_3pct": canonical_money(unemp_3),
+                "employer_insurance": slip.employer_insurance,
+                "total_insurance": canonical_money(emp_share + empr_share),
+            }
+        )
+
+    kar_record = {
+        "DSK_ID": workshop_code[:10],
+        "DSK_NAME": employer_name[:30],
+        "DSK_FARM": employer_name[:30],
+        "DSK_ADRS": (workshop.address or "")[:50],
+        "DSK_KIND": 0,
+        "DSK_YY": year_short,
+        "DSK_MM": run.month,
+        "DSK_LISTNO": "01",
+        "DSK_DISC": (run.title or "")[:100],
+        "DSK_NUM": total_insured,
+        "DSK_TDD": total_days,
+        "DSK_TROOZ": int(total_daily_wage),
+        "DSK_TMAH": int(total_monthly_wage),
+        "DSK_TMAZ": int(total_monthly_benefits),
+        "DSK_TMASH": int(total_insured_wage),
+        "DSK_TTOTL": int(total_gross_all),
+        "DSK_TBIME": int(total_emp_share),
+        "DSK_TKOSO": int(total_empr_20pct),
+        "DSK_BIC": int(total_unemp_3pct),
+        "DSK_RATE": 23,
+        "DSK_PRATE": 0,
+        "DSK_BIMH": 0,
+        "MON_PYM": "000",
+        "DSK_INC": int(total_tenure),
+        "DSK_SPOUSE": int(total_marital),
+    }
 
     kar_line = (
         f"{workshop_code},{employer_name},{year_str},{month_str},01,"
@@ -1572,33 +2379,44 @@ def export_insurance_disk(
         f"{canonical_money(total_emp_share)},{canonical_money(total_empr_share)},"
         f"{canonical_money(total_emp_share + total_empr_share)}"
     )
-
     dskkar00_content = (
         f"DSK_ID,DSK_NAME,DSK_YY,DSK_MM,DSK_LISTNO,DSK_NUM,DSK_TDD,DSK_TMOT,DSK_TINS,DSK_TNET,DSK_TKAR\n"
         f"{kar_line}"
     )
-
     dskwor00_content = (
         "DSK_ROW,DSK_NUM,DSK_IDNO,DSK_NAME,DSK_LNAME,DSK_FATH,DSK_OCP,DSK_ROOZ,DSK_RMAH,DSK_BON,DSK_MSK,DSK_MASH,DSK_BIME,DSK_KAR\n"
         + "\n".join(wor_lines)
     )
 
-    return {
+    rate_status = run.rate_status or "unverified_period_rates"
+    rate_table_year = (
+        run.rate_snapshot.get("jalali_year") if isinstance(run.rate_snapshot, dict) else run.year
+    )
+    payload = {
         "run_id": run.id,
         "title": run.title,
         "year": run.year,
         "month": run.month,
         "workshop_code": workshop_code,
         "employer_name": employer_name,
-        "rate_table_year": 1403,
-        "rate_status": "verified_1403" if run.year == 1403 else "unverified_period_rates",
-        "output_scope": "internal_draft_only",
+        "rate_table_year": rate_table_year,
+        "rate_status": rate_status,
+        "calculation_disclaimer": RATE_DISCLAIMER_UNVERIFIED
+        if rate_status == "unverified_period_rates"
+        else RATE_DISCLAIMER_VERIFIED,
+        "output_scope": "dbf_and_preview",
+        # DBF layout is generated locally; acceptance by the official insurance portal is not verified.
         "official_format_verified": False,
         "summary": {
             "total_insured_employees": total_insured,
             "total_days_worked": total_days,
+            "total_daily_wage": canonical_money(total_daily_wage),
+            "total_monthly_wage": canonical_money(total_monthly_wage),
+            "total_monthly_benefits": canonical_money(total_monthly_benefits),
             "total_insured_wage": canonical_money(total_insured_wage),
             "total_employee_share_7pct": canonical_money(total_emp_share),
+            "total_employer_share_20pct": canonical_money(total_empr_20pct),
+            "total_unemployment_3pct": canonical_money(total_unemp_3pct),
             "total_employer_share_23pct": canonical_money(total_empr_share),
             "total_insurance_payable": canonical_money(total_emp_share + total_empr_share),
         },
@@ -1606,15 +2424,39 @@ def export_insurance_disk(
         "dskwor00": dskwor00_content,
         "rows": ui_rows,
     }
+    return run, kar_record, wor_records, payload
 
 
-def export_tax_disk(
+def export_insurance_disk(
     db: Session,
     company: str,
     user: m.User,
     run_id: str,
 ) -> dict[str, Any]:
-    """Generates internal working draft of Payroll Tax List (requires valid employee IDs; not officially certified)."""
+    """Generates Tamin Ejtemaei (SSO) insurance list preview and text representations."""
+    _run, _kar, _wor, payload = _prepare_insurance_disk_payload(db, company, user, run_id)
+    return payload
+
+
+def export_insurance_disk_zip(
+    db: Session,
+    company: str,
+    user: m.User,
+    run_id: str,
+) -> tuple[str, bytes]:
+    """Generates downloadable ZIP containing official DSKKAR00.DBF and DSKWOR00.DBF."""
+    run, kar_record, wor_records, _payload = _prepare_insurance_disk_payload(db, company, user, run_id)
+    zip_bytes = build_tamin_dbf_zip(kar_record, wor_records)
+    filename = f"TAMIN_DBF_{run.year}_{run.month:02d}.zip"
+    return filename, zip_bytes
+
+
+def _prepare_tax_disk_payload(
+    db: Session,
+    company: str,
+    user: m.User,
+    run_id: str,
+) -> tuple[PayrollRun, str, str, str, dict[str, Any]]:
     require_payroll_access(db, company, user)
     run = get_entity(db, PayrollRun, company, run_id)
 
@@ -1628,17 +2470,34 @@ def export_tax_disk(
     rows = db.execute(stmt).all()
 
     tax_lines = []
+    wp_lines = []
     ui_rows = []
     total_tax = Decimal(0)
     total_gross = Decimal(0)
+    total_continuous = Decimal(0)
+    total_non_continuous = Decimal(0)
+    total_insurance_exempt = Decimal(0)
     total_taxable = Decimal(0)
 
     for idx, (slip, emp, con) in enumerate(rows, start=1):
         gross = d(slip.gross_pay)
+        overtime_pay = d(slip.overtime_pay)
+        bonus_amount = d(slip.bonus_amount)
+        non_continuous = overtime_pay + bonus_amount
+        continuous = max(Decimal(0), gross - non_continuous)
+        emp_ins = d(slip.employee_insurance)
+        ins_2_7 = (
+            round_irr(emp_ins * Decimal("2") / Decimal("7"))
+            if (con is None or con.is_taxable)
+            else Decimal(0)
+        )
         taxable = d(slip.taxable_earnings)
         tax = d(slip.payroll_tax)
 
         total_gross += gross
+        total_continuous += continuous
+        total_non_continuous += non_continuous
+        total_insurance_exempt += ins_2_7
         total_taxable += taxable
         total_tax += tax
 
@@ -1653,45 +2512,216 @@ def export_tax_disk(
         lname = emp.last_name or ""
         contract_type = con.contract_type if con else "full_time"
 
+        exemption_code = "0"
+        if emp.is_veteran_or_child:
+            exemption_code = "56"
+        elif emp.is_science_park_staff:
+            exemption_code = "91"
+        elif emp.has_disability_charge:
+            exemption_code = "25"
+        elif emp.is_underdeveloped_region:
+            exemption_code = "92"
+
         tax_line = (
             f"{idx},{nat_id},{fname} {lname},{contract_type},{slip.work_days},"
-            f"{slip.gross_pay},{slip.base_pay},{slip.taxable_earnings},{slip.payroll_tax}"
+            f"{canonical_money(continuous)},{canonical_money(non_continuous)},"
+            f"{canonical_money(ins_2_7)},{slip.gross_pay},{slip.base_pay},"
+            f"{slip.taxable_earnings},{slip.payroll_tax},{exemption_code}"
         )
         tax_lines.append(tax_line)
 
-        ui_rows.append({
-            "row_number": idx,
-            "employee_code": emp.employee_code,
-            "employee_name": f"{fname} {lname}".strip(),
-            "national_id": nat_id,
-            "contract_type": contract_type,
-            "work_days": slip.work_days,
-            "gross_pay": slip.gross_pay,
-            "taxable_earnings": slip.taxable_earnings,
-            "payroll_tax": slip.payroll_tax,
-        })
+        # Standardized WP (salary.tax.gov.ir) pipe-delimited record
+        wp_lines.append(
+            "|".join(
+                [
+                    str(idx),
+                    nat_id,
+                    fname,
+                    lname,
+                    contract_type,
+                    str(int(d(slip.work_days))),
+                    canonical_money(continuous),
+                    canonical_money(non_continuous),
+                    canonical_money(ins_2_7),
+                    exemption_code,
+                    slip.taxable_earnings,
+                    slip.payroll_tax,
+                ]
+            )
+        )
 
+        ui_rows.append(
+            {
+                "row_number": idx,
+                "employee_code": emp.employee_code,
+                "employee_name": f"{fname} {lname}".strip(),
+                "national_id": nat_id,
+                "contract_type": contract_type,
+                "work_days": slip.work_days,
+                "continuous_earnings": canonical_money(continuous),
+                "non_continuous_earnings": canonical_money(non_continuous),
+                "insurance_2_7_exempt": canonical_money(ins_2_7),
+                "gross_pay": slip.gross_pay,
+                "taxable_earnings": slip.taxable_earnings,
+                "payroll_tax": slip.payroll_tax,
+            }
+        )
+
+    wk_content = (
+        f"YEAR|MONTH|EMPLOYEES|CONTINUOUS_SUM|NON_CONTINUOUS_SUM|INS_EXEMPT_SUM|GROSS_SUM|TAXABLE_SUM|TAX_SUM\n"
+        f"{run.year}|{run.month:02d}|{len(rows)}|{canonical_money(total_continuous)}|"
+        f"{canonical_money(total_non_continuous)}|{canonical_money(total_insurance_exempt)}|"
+        f"{canonical_money(total_gross)}|{canonical_money(total_taxable)}|{canonical_money(total_tax)}"
+    )
+    wp_content = (
+        "ROW|NATIONAL_ID|FIRST_NAME|LAST_NAME|CONTRACT_TYPE|WORK_DAYS|CONTINUOUS|NON_CONTINUOUS|INS_2_7_EXEMPT|EXEMPTION_CODE|TAXABLE|TAX\n"
+        + "\n".join(wp_lines)
+    )
     tax_file_content = (
-        "ROW,NATIONAL_ID,FULL_NAME,CONTRACT_TYPE,WORK_DAYS,GROSS_PAY,BASE_PAY,TAXABLE_PAY,PAYROLL_TAX\n"
+        "ROW,NATIONAL_ID,FULL_NAME,CONTRACT_TYPE,WORK_DAYS,CONTINUOUS_PAY,NON_CONTINUOUS_PAY,INS_2_7_EXEMPT,GROSS_PAY,BASE_PAY,TAXABLE_PAY,PAYROLL_TAX,EXEMPTION_CODE\n"
         + "\n".join(tax_lines)
     )
 
-    return {
+    rate_status = run.rate_status or "unverified_period_rates"
+    rate_table_year = (
+        run.rate_snapshot.get("jalali_year") if isinstance(run.rate_snapshot, dict) else run.year
+    )
+    payload = {
         "run_id": run.id,
         "title": run.title,
         "year": run.year,
         "month": run.month,
-        "rate_table_year": 1403,
-        "rate_status": "verified_1403" if run.year == 1403 else "unverified_period_rates",
-        "output_scope": "internal_draft_only",
+        "rate_table_year": rate_table_year,
+        "rate_status": rate_status,
+        "calculation_disclaimer": RATE_DISCLAIMER_UNVERIFIED
+        if rate_status == "unverified_period_rates"
+        else RATE_DISCLAIMER_VERIFIED,
+        "output_scope": "wk_wp_and_csv",
         "official_format_verified": False,
         "summary": {
             "total_employees": len(rows),
+            "total_continuous_earnings": canonical_money(total_continuous),
+            "total_non_continuous_earnings": canonical_money(total_non_continuous),
+            "total_insurance_2_7_exempt": canonical_money(total_insurance_exempt),
             "total_gross_pay": canonical_money(total_gross),
             "total_taxable_earnings": canonical_money(total_taxable),
             "total_payroll_tax": canonical_money(total_tax),
         },
+        "wk_file": wk_content,
+        "wp_file": wp_content,
         "tax_file": tax_file_content,
         "rows": ui_rows,
     }
+    return run, wk_content, wp_content, tax_file_content, payload
 
+
+def export_tax_disk(
+    db: Session,
+    company: str,
+    user: m.User,
+    run_id: str,
+) -> dict[str, Any]:
+    """Generates standardized Payroll Tax List (WK/WP + CSV)."""
+    _run, _wk, _wp, _csv, payload = _prepare_tax_disk_payload(db, company, user, run_id)
+    return payload
+
+
+def export_tax_disk_zip(
+    db: Session,
+    company: str,
+    user: m.User,
+    run_id: str,
+) -> tuple[str, bytes]:
+    """Generates downloadable ZIP containing WK.TXT, WP.TXT, and TAX_PAYROLL.CSV."""
+    run, wk_content, wp_content, tax_file_content, _payload = _prepare_tax_disk_payload(
+        db, company, user, run_id
+    )
+    zip_bytes = build_tax_zip(wk_content, wp_content, tax_file_content)
+    filename = f"TAX_PAYROLL_{run.year}_{run.month:02d}.zip"
+    return filename, zip_bytes
+
+
+def reverse_calculate_payroll(
+    db: Session,
+    company: str,
+    user: m.User,
+    data: dict[str, Any],
+) -> dict[str, Any]:
+    """Reverse-calculates salary items from a target net or gross pay amount."""
+    require_payroll_access(db, company, user)
+
+    target_amount = d(data.get("target_amount"))
+    require(target_amount > Decimal(0), "invalid_target_amount", "مبلغ هدف باید بزرگ‌تر از صفر باشد.")
+
+    custom_rates = None
+    period = None
+    if data.get("period_id"):
+        period = get_entity(db, m.Period, company, str(data["period_id"]))
+        custom_rates = period.payroll_rates
+
+    if data.get("year") is not None:
+        year = int(data["year"])
+    elif period is not None and period.start_date is not None:
+        year = jdatetime.date.fromgregorian(date=period.start_date).year
+    else:
+        year = jdatetime.date.today().year
+    month = int(data.get("month") or 1)
+    days_in_month = int(data.get("days_in_month") or _month_days(year, month))
+
+    emp_dict: dict[str, Any] = {}
+    if data.get("employee_id"):
+        emp = get_entity(db, Employee, company, str(data["employee_id"]))
+        emp_dict = serialize_employee(emp)
+
+    for key in (
+        "marital_status",
+        "children_count",
+        "is_veteran_or_child",
+        "is_foreign_national",
+        "is_science_park_staff",
+        "has_disability_charge",
+        "is_underdeveloped_region",
+        "is_retired",
+    ):
+        if data.get(key) is not None:
+            emp_dict[key] = data[key]
+
+    contract_overrides = {
+        k: data[k]
+        for k in (
+            "contract_type",
+            "is_insured",
+            "is_taxable",
+            "housing_allowance",
+            "grocery_allowance",
+            "marital_allowance",
+            "child_allowance",
+            "tenure_allowance",
+        )
+        if data.get(k) is not None
+    }
+
+    timesheet = {
+        "work_days": data["work_days"] if data.get("work_days") is not None else days_in_month,
+        "overtime_hours": data.get("overtime_hours", "0"),
+        "bonus_amount": data.get("bonus_amount", "0"),
+        "advance_payment": data.get("advance_payment", "0"),
+        "loan_installment": data.get("loan_installment", "0"),
+        "other_deductions": data.get("other_deductions", "0"),
+    }
+
+    target_date = period.end if period is not None else jdatetime.date(year, month, 1).togregorian()
+    rate_set = select_rate_set_for_date(db, company, target_date, jalali_year=year)
+
+    return calculate_reverse_payroll(
+        target_amount=target_amount,
+        target_mode=str(data.get("target_mode") or "net"),
+        decomposition_mode=str(data.get("decomposition_mode") or "custom_allowances"),
+        employee=emp_dict,
+        contract_overrides=contract_overrides,
+        timesheet=timesheet,
+        days_in_month=days_in_month,
+        year=year,
+        custom_rates=custom_rates,
+        rate_set=rate_set_to_snapshot(rate_set) if rate_set else None,
+    )

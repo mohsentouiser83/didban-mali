@@ -53,10 +53,10 @@ export function SidebarNavigation({ onNavigate, sidebarNav, idPrefix }: Navigati
             aria-label={`${item.label} - ${isSubExpanded ? "بستن دسته‌بندی" : "باز کردن دسته‌بندی"}`}
             tabIndex={isExpanded ? 0 : -1}
             className={cn(
-              "group/nav flex min-h-11 w-full items-center justify-between rounded-control px-3 py-2 outline-none transition-colors duration-200 ease-interface focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none text-xs",
+              "group/nav flex min-h-11 w-full items-center justify-between rounded-control border-0 px-3 py-2 outline-none transition-colors duration-200 ease-interface focus-visible:ring-2 focus-visible:ring-primary motion-reduce:transition-none text-xs",
               isSubActive && !isSubExpanded
-                ? "bg-primary-soft font-medium text-primary"
-                : "text-muted hover:bg-canvas hover:text-foreground",
+                ? "bg-primary-soft font-medium text-primary hover:bg-primary-soft"
+                : "bg-transparent text-muted hover:bg-canvas hover:text-foreground",
             )}
           >
             <span className="flex items-center gap-3 min-w-0 flex-1">
@@ -189,7 +189,7 @@ export function SidebarNavigation({ onNavigate, sidebarNav, idPrefix }: Navigati
               aria-controls={groupId}
               aria-label={`${label} - ${isExpanded ? "بستن دسته‌بندی" : "باز کردن دسته‌بندی"}`}
               className={cn(
-                "group/cat h-auto min-h-11 w-full lg:min-h-8 justify-between gap-2 px-3 py-1.5 text-[11px] font-medium outline-none focus-visible:ring-offset-0",
+                "group/cat h-auto min-h-11 w-full lg:min-h-8 justify-between gap-2 border-0 bg-transparent px-3 py-1.5 text-[11px] font-medium outline-none hover:bg-canvas/60 focus-visible:ring-offset-0",
                 isGroupActive && !isExpanded
                   ? "[&>svg]:text-primary text-primary font-semibold"
                   : "[&>svg]:text-muted hover:[&>svg]:text-foreground text-muted",

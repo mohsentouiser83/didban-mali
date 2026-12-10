@@ -26,6 +26,7 @@ it("shows categorized settings with cards in gear settings catalog", () => {
     "/settings/chequebooks",
     "/commercial/counterparties",
     "/settings/periods",
+    "/settings/payroll-rates",
     "/settings/dimensions",
     "/settings/inventory-units",
     "/settings/commercial-templates",
@@ -50,6 +51,7 @@ it("shows categorized settings with cards in gear settings catalog", () => {
   expect(searchSettings(viewer, "طرف حساب")[0].href).toBe("/commercial/counterparties");
   expect(searchSettings(viewer, "مشتریان")[0].categoryTitle).toBe("تعاریف مالی و حسابداری");
   expect(searchSettings(viewer, "دوره")[0].href).toBe("/settings/periods");
+  expect(searchSettings(viewer, "حداقل مزد")[0].href).toBe("/settings/payroll-rates");
   expect(searchSettings(viewer, "ابعاد")[0].href).toBe("/settings/dimensions");
   expect(searchSettings(viewer, "واحد کالا")[0].href).toBe("/settings/inventory-units");
   expect(searchSettings(viewer, "شماره‌گذاری")[0].href).toBe(

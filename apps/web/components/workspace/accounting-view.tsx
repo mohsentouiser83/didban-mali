@@ -130,6 +130,8 @@ function JournalWorkspace({ reviewDraftId }: { reviewDraftId?: string }) {
             columns={columns}
             rows={view.rows}
             emptyTitle="هنوز سندی ثبت نشده است"
+            importTarget="journal_drafts"
+            onImport={view.canPrepare ? view.importFromExcel : undefined}
             renderRow={(draft) => (
               <TableRow key={draft.id}>
                 {canSelect && (

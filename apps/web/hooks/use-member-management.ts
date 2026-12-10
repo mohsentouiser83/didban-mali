@@ -4,10 +4,19 @@ import {
   listItems,
   type Member,
   type ResourceList,
+  type Role,
   type User,
 } from "@/lib/api";
 import type { AccountingPermission } from "@/lib/accounting";
-import { accessActions, accessModules, type AccessAction, type AccessModule, type ModuleAccess } from "@/lib/module-access";
+import {
+  accessActions,
+  accessModules,
+  applyAccessPreset,
+  type AccessAction,
+  type AccessModule,
+  type AccessPreset,
+  type ModuleAccess,
+} from "@/lib/module-access";
 import { memberRoles } from "@/lib/members";
 import { useWorkspace } from "./workspace";
 import { useResource } from "./use-resource";
@@ -29,6 +38,9 @@ export function useMemberManagement() {
   const users = useResource<ResourceList<User>>(
     workspace.user?.installation_admin ? "/admin/users" : null,
   );
+  const roles = useResource<ResourceList<Role>>(
+    workspace.company?.role === "owner" ? workspace.companyPath("roles") : null,
+  );
   const permissions = useResource<ResourceList<AccountingPermission>>(
     workspace.company?.role === "owner"
       ? workspace.companyPath("accounting/permissions")
@@ -47,6 +59,7 @@ export function useMemberManagement() {
   const [newRole, setNewRole] = useState("viewer");
   const [account, setAccount] = useState({ name: "", email: "", password: "" });
   const [selected, setSelected] = useState<Member | null>(null);
+  const [roleId, setRoleId] = useState("");
   const [value, setValue] = useState({
     role: "viewer",
     active: true,
@@ -56,6 +69,7 @@ export function useMemberManagement() {
     post_journal: false,
     reopen_period: false,
     view_payroll: false,
+    manage_payroll_rates: false,
   });
   const [moduleAccess, setModuleAccess] = useState<ModuleAccess>({});
   const moduleAccessDirty = !!selected && accessModules.some(({ value: module }) =>
@@ -66,16 +80,18 @@ export function useMemberManagement() {
     !!permission &&
     (permission.post_journal !== accessValue.post_journal ||
       permission.reopen_period !== accessValue.reopen_period ||
-      Boolean(permission.view_payroll) !== accessValue.view_payroll);
+      Boolean(permission.view_payroll) !== accessValue.view_payroll ||
+      Boolean(permission.manage_payroll_rates) !== accessValue.manage_payroll_rates);
   const membershipDirty =
     !!selected &&
-    (moduleAccessDirty || selected.role !== value.role ||
+    (moduleAccessDirty || (selected.role_id || "") !== roleId || selected.role !== value.role ||
       selected.active !== value.active ||
       selected.approve_financial_report !== value.approve_financial_report);
   function openMember(member: Member) {
     command.clearError();
     accessCommand.clearError();
     setSelected(member);
+    setRoleId(member.role_id || "");
     setModuleAccess(member.module_access ?? {});
     setValue({
       role: member.role,
@@ -90,6 +106,7 @@ export function useMemberManagement() {
       post_journal: permission?.post_journal || false,
       reopen_period: permission?.reopen_period || false,
       view_payroll: permission?.view_payroll || false,
+      manage_payroll_rates: permission?.manage_payroll_rates || false,
     });
   }
   async function add() {
@@ -126,7 +143,13 @@ export function useMemberManagement() {
     }
     await command.run(
       workspace.companyPath("members"),
-      { body: { user_id: recipient.trim(), role: newRole } },
+      {
+        body: {
+          user_id: recipient.trim(),
+          role: memberRoles.some((item) => item.value === newRole) ? newRole : "viewer",
+          role_id: memberRoles.some((item) => item.value === newRole) ? null : newRole.replace("custom:", ""),
+        },
+      },
       () => {
         setAdding(false);
         members.refresh();
@@ -140,6 +163,7 @@ export function useMemberManagement() {
       return;
     const body = {
       role: value.role,
+      role_id: roleId || null,
       active: value.active,
       ...(moduleAccessDirty ? { module_access: moduleAccess } : {}),
       ...(["owner", "advisor"].includes(value.role)
@@ -196,6 +220,7 @@ export function useMemberManagement() {
     workspace,
     members,
     users,
+    roles,
     permissions,
     lastActiveOwnerId,
     command,
@@ -210,6 +235,8 @@ export function useMemberManagement() {
     value,
     accessValue,
     moduleAccess,
+    applyModulePreset: (modules: AccessModule[], preset: AccessPreset) =>
+      setModuleAccess((current) => applyAccessPreset(current, modules, preset)),
     changeModuleAccess: (module: AccessModule, action: AccessAction, override: boolean | undefined) =>
       setModuleAccess((current) => {
         const actions = { ...current[module] };
@@ -218,6 +245,8 @@ export function useMemberManagement() {
         return { ...current, [module]: actions };
       }),
     permission,
+    roleId,
+    setRoleId,
     membershipDirty,
     accessDirty,
     allRows: (() => {
@@ -312,15 +341,28 @@ export function useMemberManagement() {
       command.clearError();
     },
     setUserId,
-    setNewRole,
     setAccount,
     setAccessValue,
-    setRole: (role: string) =>
-      setValue((current) => ({
-        ...current,
-        role,
-        approve_financial_report: false,
-      })),
+    get roleOptions() {
+      return [
+        ...memberRoles,
+        ...listItems(roles.data).map((role) => ({ value: `custom:${role.id}`, label: role.name })),
+      ];
+    },
+    get newRoleSelection() {
+      return memberRoles.some((item) => item.value === newRole) ? newRole : `custom:${newRole}`;
+    },
+    setNewRole: (role: string) => setNewRole(role.startsWith("custom:") ? role.slice("custom:".length) : role),
+    setRole: (role: string) => {
+      if (role.startsWith("custom:")) {
+        setRoleId(role.slice("custom:".length));
+        setValue((current) => ({ ...current, role: "viewer", approve_financial_report: false }));
+        return;
+      }
+      setRoleId("");
+      setValue((current) => ({ ...current, role, approve_financial_report: false }));
+    },
+    roleSelection: roleId ? `custom:${roleId}` : value.role,
     change: (patch: Partial<typeof value>) =>
       setValue((current) => ({ ...current, ...patch })),
     openMember,

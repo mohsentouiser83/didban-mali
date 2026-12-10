@@ -11,7 +11,17 @@ export type TableImportTarget =
   | "inventory_items"
   | "inventory_warehouses"
   | "cheques"
-  | "chart_of_accounts";
+  | "chart_of_accounts"
+  | "journal_drafts"
+  | "commercial_invoices"
+  | "proformas"
+  | "counterparties"
+  | "treasury_documents"
+  | "petty_cash_expenses"
+  | "client_contracts"
+  | "warehouse_vouchers"
+  | "payroll_runs"
+  | "treasury_accounts";
 
 export interface TableImportFieldDef {
   key: string;

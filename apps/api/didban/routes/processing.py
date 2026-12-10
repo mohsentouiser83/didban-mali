@@ -15,7 +15,7 @@ from ..errors import require
 from ..http import C, access, expected, mutate, public_source
 from ..ingestion import read_file, scan
 from ..period_lock_service import require_open_period
-from ..source_intake import import_moadian_source
+from ..source_intake import import_bank_source, import_moadian_source
 from ..workflow import (
     answer_issue,
     audit,
@@ -25,6 +25,63 @@ from ..workflow import (
 )
 
 router = APIRouter()
+
+
+@router.post(
+    C + "/bank/import",
+    status_code=202,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {"file": {"type": "string", "format": "binary"}},
+                    }
+                }
+            },
+        }
+    },
+)
+async def import_bank(
+    company_id: str,
+    period_id: str,
+    bank_account: str,
+    request: Request,
+    parent_id: str | None = None,
+):
+    with access(request, company_id, "write") as (db, _user, _member):
+        service.get_entity(db, m.Period, company_id, period_id)
+        require_open_period(db, company_id, period_id)
+    name, content = await read_spreadsheet_upload(request)
+    scanned = await run_in_threadpool(scan, content)
+    sheets = await run_in_threadpool(read_file, name, content)
+    return mutate(
+        request,
+        company_id,
+        {
+            "name": name,
+            "sha256": sha256(content).hexdigest(),
+            "period_id": period_id,
+            "parent_id": parent_id,
+            "bank_account": bank_account,
+        },
+        "write",
+        lambda db, user: import_bank_source(
+            db,
+            company_id,
+            user,
+            period_id,
+            parent_id,
+            bank_account,
+            name,
+            content,
+            scanned,
+            sheets,
+        ),
+    )
 
 
 @router.post(

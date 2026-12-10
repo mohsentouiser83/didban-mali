@@ -2,6 +2,11 @@
 import { moduleAllows } from "@/lib/module-access";
 import { randomId } from "@/lib/random-id";
 import { useRef, useState } from "react";
+import {
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import type { AccountingCapabilities } from "@/lib/accounting";
 import {
   normalizeCounterpartyPayload,
@@ -16,6 +21,7 @@ import type { InventoryState } from "@/lib/inventory";
 import { tehranToday } from "@/lib/native-invoices";
 import { useAccountOptions } from "./use-accounting";
 import { isAccountPostable, isTreasuryAccount, treasuryRoleLabel } from "@/lib/account-catalogue";
+import { api } from "@/lib/api";
 import { useCommand } from "./use-command";
 import { useResource } from "./use-resource";
 import { useWorkspace } from "./workspace";
@@ -119,6 +125,55 @@ export function useCounterparties() {
       const body = normalizeCounterpartyPayload(form, list.editor?.row);
       if (!(list.editor?.row ? canEdit : canCreate) || !body.roles.length) return;
       list.save(body);
+    },
+    importFromExcel: async (parsed: ParsedTableImport) => {
+      if (!canCreate || !list.workspace.company || !parsed.rows.length) return;
+      const nameIdx = resolveImportedColumnIndex(parsed, "name", ["نام", "نام طرف حساب", "عنوان", "name"]);
+      const codeIdx = resolveImportedColumnIndex(parsed, "code", ["کد", "کد داخلی", "code"]);
+      const rolesIdx = resolveImportedColumnIndex(parsed, "roles", ["نقش", "نقش تجاری", "نوع", "roles", "type"]);
+      const kindIdx = resolveImportedColumnIndex(parsed, "entity_kind", ["شخصیت", "نوع شخصیت", "entity_kind"]);
+      const nidIdx = resolveImportedColumnIndex(parsed, "national_id", ["کد ملی", "شناسه ملی", "national_id"]);
+      const ecoIdx = resolveImportedColumnIndex(parsed, "economic_code", ["کد اقتصادی", "شماره اقتصادی", "economic_code"]);
+      const phoneIdx = resolveImportedColumnIndex(parsed, "phone", ["تلفن", "موبایل", "شماره تماس", "phone"]);
+      const addrIdx = resolveImportedColumnIndex(parsed, "address", ["آدرس", "نشانی", "address"]);
+      const creditIdx = resolveImportedColumnIndex(parsed, "credit_limit_irr", ["سقف اعتبار", "اعتبار", "credit_limit"]);
+
+      const payloads: Record<string, unknown>[] = [];
+      for (const row of parsed.rows) {
+        const name = nameIdx >= 0 ? String(row[nameIdx] ?? "").trim() : "";
+        if (!name) continue;
+        const rawRole = rolesIdx >= 0 ? String(row[rolesIdx] ?? "").trim().toLowerCase() : "";
+        const roles: string[] = [];
+        if (rawRole.includes("مشتری") || rawRole.includes("customer")) roles.push("customer");
+        if (rawRole.includes("تأمین") || rawRole.includes("تامین") || rawRole.includes("فروشنده") || rawRole.includes("supplier")) roles.push("supplier");
+        if (rawRole.includes("کارمند") || rawRole.includes("employee")) roles.push("employee");
+        if (!roles.length) roles.push("customer");
+
+        const rawKind = kindIdx >= 0 ? String(row[kindIdx] ?? "").trim().toLowerCase() : "";
+        const entity_kind = rawKind.includes("حقوق") || rawKind.includes("legal") ? "legal"
+          : rawKind.includes("حقیق") || rawKind.includes("natural") ? "natural" : "other";
+
+        const creditVal = creditIdx >= 0 ? parseImportNumber(row[creditIdx]) : NaN;
+        payloads.push({
+          name,
+          code: codeIdx >= 0 ? String(row[codeIdx] ?? "").trim() || undefined : undefined,
+          roles,
+          entity_kind,
+          national_id: nidIdx >= 0 ? String(row[nidIdx] ?? "").trim() || undefined : undefined,
+          economic_code: ecoIdx >= 0 ? String(row[ecoIdx] ?? "").trim() || undefined : undefined,
+          phone: phoneIdx >= 0 ? String(row[phoneIdx] ?? "").trim() || undefined : undefined,
+          address: addrIdx >= 0 ? String(row[addrIdx] ?? "").trim() || undefined : undefined,
+          credit_limit_irr: Number.isFinite(creditVal) && creditVal >= 0 ? String(Math.round(creditVal)) : undefined,
+          active: true,
+        });
+      }
+      const path = list.workspace.companyPath("commercial/counterparties")!;
+      await runBatchImport(
+        payloads,
+        (body) => api(path, { method: "POST", body }),
+        "طرف‌حساب",
+        () => list.resource.refresh(),
+      );
     },
   };
 }
@@ -238,6 +293,89 @@ export function useProformas(options?: { creationOnly?: boolean; onSaved?: () =>
         list.resource.refresh();
         onDone?.();
       }, "پیش‌فاکتور حذف شد.");
+    },
+    importFromExcel: async (parsed: ParsedTableImport) => {
+      if (!canPrepare || !list.workspace.company || !parsed.rows.length) return;
+      const numIdx = resolveImportedColumnIndex(parsed, "number", ["شماره", "شماره پیش فاکتور", "شماره پیش‌فاکتور", "number"]);
+      const dateIdx = resolveImportedColumnIndex(parsed, "date", ["تاریخ", "تاریخ صدور", "date"]);
+      const expIdx = resolveImportedColumnIndex(parsed, "expiry_date", ["اعتبار", "اعتبار تا", "expiry_date"]);
+      const partyIdx = resolveImportedColumnIndex(parsed, "party_name", ["مشتری", "طرف حساب", "party", "party_name"]);
+      const itemIdx = resolveImportedColumnIndex(parsed, "item_description", ["شرح", "شرح کالا", "کالا", "خدمت", "item_description", "description"]);
+      const qtyIdx = resolveImportedColumnIndex(parsed, "quantity", ["تعداد", "مقدار", "quantity", "qty"]);
+      const priceIdx = resolveImportedColumnIndex(parsed, "unit_price", ["بهای واحد", "فی", "قیمت واحد", "مبلغ", "unit_price", "price", "amount"]);
+      const discIdx = resolveImportedColumnIndex(parsed, "discount", ["تخفیف", "discount"]);
+
+      const cpResp = await api<{ items: Counterparty[] }>(
+        list.workspace.companyPath("commercial/counterparties?active_only=true&limit=200")!,
+      ).catch(() => ({ items: [] as Counterparty[] }));
+      const cpList = cpResp.items ?? [];
+      const resolvePartyCode = (raw: string) => {
+        const key = raw.trim().toLowerCase();
+        const found = cpList.find((c) => c.code.toLowerCase() === key || c.name.toLowerCase() === key);
+        return found ? found.code : raw.trim();
+      };
+
+      type ProformaGroup = {
+        number?: string;
+        date: string;
+        expiry_date: string | null;
+        party_id: string;
+        lines: { item_id: null; line_kind: "service"; description: string; quantity: number; unit_price: string; discount: string }[];
+      };
+      const groups = new Map<string, ProformaGroup>();
+      const fallbackDate = tehranToday();
+
+      for (const row of parsed.rows) {
+        const rawParty = partyIdx >= 0 ? String(row[partyIdx] ?? "").trim() : "";
+        const desc = itemIdx >= 0 ? String(row[itemIdx] ?? "").trim() : "";
+        const priceVal = priceIdx >= 0 ? parseImportNumber(row[priceIdx]) : NaN;
+        if (!rawParty || !desc || !Number.isFinite(priceVal) || priceVal < 0) continue;
+
+        const qtyVal = qtyIdx >= 0 ? parseImportNumber(row[qtyIdx]) : 1;
+        const discVal = discIdx >= 0 ? parseImportNumber(row[discIdx]) : 0;
+        const date = (dateIdx >= 0 ? parseImportDate(row[dateIdx]) : null) ?? fallbackDate;
+        const expiry_date = expIdx >= 0 ? parseImportDate(row[expIdx]) : null;
+        const num = numIdx >= 0 ? String(row[numIdx] ?? "").trim() : "";
+        const key = num || `${date}|${rawParty}`;
+
+        let grp = groups.get(key);
+        if (!grp) {
+          grp = {
+            number: num || undefined,
+            date,
+            expiry_date,
+            party_id: resolvePartyCode(rawParty),
+            lines: [],
+          };
+          groups.set(key, grp);
+        }
+        grp.lines.push({
+          item_id: null,
+          line_kind: "service",
+          description: desc,
+          quantity: Number.isFinite(qtyVal) && qtyVal > 0 ? qtyVal : 1,
+          unit_price: String(Math.round(priceVal)),
+          discount: Number.isFinite(discVal) && discVal > 0 ? String(Math.round(discVal)) : "0",
+        });
+      }
+
+      const path = list.workspace.companyPath("commercial/proformas")!;
+      await runBatchImport(
+        Array.from(groups.values()),
+        (body) =>
+          api(path, {
+            method: "POST",
+            body: {
+              ...body,
+              direction: "sale",
+              currency: list.workspace.unit,
+              invoice_discount: "0",
+              additions: [],
+            },
+          }),
+        "پیش‌فاکتور",
+        () => list.resource.refresh(),
+      );
     },
   };
 }

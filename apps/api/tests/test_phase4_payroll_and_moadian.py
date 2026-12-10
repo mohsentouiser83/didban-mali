@@ -126,10 +126,31 @@ def test_payroll_mid_month_proration_unverified_rate_year_and_payment_draft(db_s
     ins = payroll_service.export_insurance_disk(db, cid, u, run["id"])
     assert ins["rate_status"] == "unverified_period_rates"
     assert ins["official_format_verified"] is False
-    assert ins["output_scope"] == "internal_draft_only"
+    assert ins["output_scope"] == "dbf_and_preview"
 
-    # Create payroll accrual draft and post it
+    # Attempting to post unverified payroll run is blocked on server
     run_refreshed = payroll_service.get_payroll_run(db, cid, run["id"])
+    with pytest.raises(DomainError) as unverified_block:
+        payroll_service.create_payroll_operation_draft(
+            db,
+            cid,
+            u,
+            run["id"],
+            {k: accs[k] for k in ("salary_expense", "employer_insurance_expense", "payroll_payable", "insurance_payable", "payroll_tax_payable", "other_deductions_payable")},
+            expected_version=run_refreshed["version"],
+        )
+    assert unverified_block.value.code == "unverified_period_rates"
+
+    # Verify 1404 rate set, recalculate slip, and now draft + posting succeeds
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+    from didban.payroll_rate_service import create_rate_set_draft, verify_rate_set
+
+    rs_1404 = create_rate_set_draft(db, cid, u, dict(LEGACY_PAYROLL_RATE_SEEDS[1]))
+    verify_rate_set(db, cid, u, rs_1404["id"], expected_version=rs_1404["version"])
+    payroll_service.update_slip_timesheet(db, cid, u, run["id"], slip["id"], {"work_days": "16"})
+
+    run_refreshed = payroll_service.get_payroll_run(db, cid, run["id"])
+    assert run_refreshed["rate_status"] == "verified_1404"
     op = payroll_service.create_payroll_operation_draft(
         db,
         cid,

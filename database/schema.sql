@@ -8,13 +8,18 @@ SELECT pg_advisory_xact_lock(2026110101);
 
 CREATE TABLE IF NOT EXISTS didban_schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL);
 
-INSERT INTO didban_schema_version (id, version) VALUES (1, 7) ON CONFLICT (id) DO NOTHING;
+CREATE TABLE IF NOT EXISTS didban_schema_migrations (version INTEGER PRIMARY KEY, name VARCHAR(120) NOT NULL, checksum VARCHAR(64) NOT NULL, irreversible INTEGER NOT NULL DEFAULT 1, applied_at VARCHAR(40) NOT NULL);
+
+INSERT INTO didban_schema_version (id, version) VALUES (1, 13) ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE companies (
 	name VARCHAR(120) NOT NULL,
 	timezone VARCHAR(50) NOT NULL,
 	business_mode VARCHAR(20) DEFAULT 'trading' NOT NULL,
 	allow_negative_inventory BOOLEAN DEFAULT 'false' NOT NULL,
+	national_id VARCHAR(11),
+	economic_code VARCHAR(14),
+	logo TEXT,
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	version INTEGER NOT NULL,
@@ -74,6 +79,50 @@ CREATE TABLE accounting_accounts (
 );
 
 CREATE INDEX ix_accounting_accounts_company_id ON accounting_accounts (company_id);
+
+CREATE TABLE accounting_journal_templates (
+	name VARCHAR(120) NOT NULL,
+	description VARCHAR(500) NOT NULL,
+	active BOOLEAN NOT NULL,
+	lines JSON NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, name),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_accounting_journal_templates_company_id ON accounting_journal_templates (company_id);
+
+CREATE TABLE analysis_insights (
+	source_type VARCHAR(30) NOT NULL,
+	source_id VARCHAR(36) NOT NULL,
+	source_digest VARCHAR(64) NOT NULL,
+	period_id VARCHAR(36),
+	kind VARCHAR(40) NOT NULL,
+	severity VARCHAR(20) NOT NULL,
+	detector_version VARCHAR(20) NOT NULL,
+	title VARCHAR(200) NOT NULL,
+	narrative TEXT NOT NULL,
+	metrics JSON NOT NULL,
+	evidence JSON NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, source_type, source_id, kind, detector_version),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_analysis_insights_company_id ON analysis_insights (company_id);
+
+CREATE INDEX ix_analysis_insights_period_id ON analysis_insights (period_id);
+
+CREATE INDEX ix_analysis_insights_source_id ON analysis_insights (source_id);
 
 CREATE TABLE archived_spreadsheets (
 	actor_id VARCHAR(36) NOT NULL,
@@ -351,6 +400,23 @@ CREATE TABLE counterparty_reconciliation_runs (
 
 CREATE INDEX ix_counterparty_reconciliation_runs_company_id ON counterparty_reconciliation_runs (company_id);
 
+CREATE TABLE custom_roles (
+	name VARCHAR(80) NOT NULL,
+	description VARCHAR(240) DEFAULT '' NOT NULL,
+	module_access JSON DEFAULT '{}' NOT NULL,
+	active BOOLEAN NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	UNIQUE (company_id, name),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_custom_roles_company_id ON custom_roles (company_id);
+
 CREATE TABLE employees (
 	employee_code VARCHAR(50) NOT NULL,
 	counterparty_id VARCHAR(36),
@@ -439,6 +505,72 @@ CREATE TABLE idempotency_keys (
 
 CREATE INDEX ix_idempotency_keys_company_id ON idempotency_keys (company_id);
 
+CREATE TABLE import_row_evidence (
+	import_file_id VARCHAR(36) NOT NULL,
+	confirmation_id VARCHAR(36) NOT NULL,
+	sheet_name VARCHAR(100) NOT NULL,
+	source_row_number INTEGER NOT NULL,
+	raw_values_json JSON NOT NULL,
+	normalized_values_json JSON NOT NULL,
+	domain_type VARCHAR(60),
+	domain_record_id VARCHAR(36),
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, import_file_id, sheet_name, source_row_number, confirmation_id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_row_evidence_company_id ON import_row_evidence (company_id);
+
+CREATE INDEX ix_import_row_evidence_confirmation_id ON import_row_evidence (confirmation_id);
+
+CREATE INDEX ix_import_row_evidence_import_file_id ON import_row_evidence (import_file_id);
+
+CREATE TABLE import_sessions (
+	actor_id VARCHAR(36) NOT NULL,
+	entry_point VARCHAR(60) NOT NULL,
+	target_family VARCHAR(60) NOT NULL,
+	state VARCHAR(30) NOT NULL,
+	current_version INTEGER NOT NULL,
+	error_code VARCHAR(60),
+	completed_at TIMESTAMP WITH TIME ZONE,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_sessions_company_id ON import_sessions (company_id);
+
+CREATE TABLE import_validations (
+	interpretation_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	status VARCHAR(20) NOT NULL,
+	error_count INTEGER NOT NULL,
+	warning_count INTEGER NOT NULL,
+	notice_count INTEGER NOT NULL,
+	valid_row_count INTEGER NOT NULL,
+	summary_json JSON NOT NULL,
+	row_errors_json JSON NOT NULL,
+	digest VARCHAR(64) NOT NULL,
+	control_version VARCHAR(30) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, interpretation_id, version),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_validations_company_id ON import_validations (company_id);
+
+CREATE INDEX ix_import_validations_interpretation_id ON import_validations (interpretation_id);
+
 CREATE TABLE installation_audit_events (
 	actor_id VARCHAR(36),
 	actor_label VARCHAR(150) NOT NULL,
@@ -480,6 +612,7 @@ CREATE TABLE installation_model_budgets (
 
 CREATE TABLE inventory_units (
 	name VARCHAR(40) NOT NULL,
+	parent_id VARCHAR(36),
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	company_id VARCHAR(36) NOT NULL,
@@ -540,6 +673,7 @@ CREATE TABLE memberships (
 	company_id VARCHAR(36) NOT NULL,
 	user_id VARCHAR(36) NOT NULL,
 	role VARCHAR(30) NOT NULL,
+	role_id VARCHAR(36),
 	approve_financial_report BOOLEAN NOT NULL,
 	active BOOLEAN NOT NULL,
 	module_access JSON DEFAULT '{}' NOT NULL,
@@ -671,6 +805,59 @@ CREATE TABLE numbering_systems (
 
 CREATE INDEX ix_numbering_systems_company_id ON numbering_systems (company_id);
 
+CREATE TABLE payroll_rate_sets (
+	jalali_year INTEGER NOT NULL,
+	effective_from DATE NOT NULL,
+	daily_min_wage NUMERIC(38, 6) NOT NULL,
+	monthly_grocery_allowance NUMERIC(38, 6) NOT NULL,
+	monthly_housing_allowance NUMERIC(38, 6) NOT NULL,
+	monthly_marital_allowance NUMERIC(38, 6) NOT NULL,
+	monthly_child_allowance_per_child NUMERIC(38, 6) NOT NULL,
+	daily_tenure_base NUMERIC(38, 6) NOT NULL,
+	insurance_ceiling_multiplier NUMERIC(38, 6) NOT NULL,
+	insurance_ceiling NUMERIC(38, 6) NOT NULL,
+	employee_insurance_rate NUMERIC(38, 6) NOT NULL,
+	employer_insurance_rate NUMERIC(38, 6) NOT NULL,
+	unemployment_insurance_rate NUMERIC(38, 6) NOT NULL,
+	standard_monthly_hours NUMERIC(38, 6) NOT NULL,
+	overtime_multiplier NUMERIC(38, 6) NOT NULL,
+	tax_exempt_threshold_monthly NUMERIC(38, 6) NOT NULL,
+	tax_brackets_monthly JSON NOT NULL,
+	source_reference VARCHAR(300) NOT NULL,
+	status VARCHAR(20) NOT NULL,
+	verified_by VARCHAR(36),
+	verified_at TIMESTAMP WITH TIME ZONE,
+	created_by VARCHAR(36),
+	notes TEXT,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id),
+	CONSTRAINT finite_payroll_rate_sets_daily_min_wage CHECK (daily_min_wage > -100000000000000000000000000000000 AND daily_min_wage < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_monthly_grocery_allowance CHECK (monthly_grocery_allowance > -100000000000000000000000000000000 AND monthly_grocery_allowance < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_monthly_housing_allowance CHECK (monthly_housing_allowance > -100000000000000000000000000000000 AND monthly_housing_allowance < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_monthly_marital_allowance CHECK (monthly_marital_allowance > -100000000000000000000000000000000 AND monthly_marital_allowance < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_monthly_child_allowance_per_child CHECK (monthly_child_allowance_per_child > -100000000000000000000000000000000 AND monthly_child_allowance_per_child < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_daily_tenure_base CHECK (daily_tenure_base > -100000000000000000000000000000000 AND daily_tenure_base < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_insurance_ceiling_multiplier CHECK (insurance_ceiling_multiplier > -100000000000000000000000000000000 AND insurance_ceiling_multiplier < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_insurance_ceiling CHECK (insurance_ceiling > -100000000000000000000000000000000 AND insurance_ceiling < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_employee_insurance_rate CHECK (employee_insurance_rate > -100000000000000000000000000000000 AND employee_insurance_rate < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_employer_insurance_rate CHECK (employer_insurance_rate > -100000000000000000000000000000000 AND employer_insurance_rate < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_unemployment_insurance_rate CHECK (unemployment_insurance_rate > -100000000000000000000000000000000 AND unemployment_insurance_rate < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_standard_monthly_hours CHECK (standard_monthly_hours > -100000000000000000000000000000000 AND standard_monthly_hours < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_overtime_multiplier CHECK (overtime_multiplier > -100000000000000000000000000000000 AND overtime_multiplier < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_rate_sets_tax_exempt_threshold_monthly CHECK (tax_exempt_threshold_monthly > -100000000000000000000000000000000 AND tax_exempt_threshold_monthly < 100000000000000000000000000000000)
+);
+
+CREATE INDEX ix_payroll_rate_sets_company_id ON payroll_rate_sets (company_id);
+
+CREATE INDEX ix_payroll_rate_sets_effective_from ON payroll_rate_sets (effective_from);
+
+CREATE INDEX ix_payroll_rate_sets_jalali_year ON payroll_rate_sets (jalali_year);
+
 CREATE TABLE proforma_invoices (
 	number VARCHAR(100) NOT NULL,
 	direction VARCHAR(10) NOT NULL,
@@ -785,6 +972,7 @@ CREATE TABLE accounting_permissions (
 	post_journal BOOLEAN NOT NULL,
 	reopen_period BOOLEAN NOT NULL,
 	view_payroll BOOLEAN DEFAULT false NOT NULL,
+	manage_payroll_rates BOOLEAN DEFAULT false NOT NULL,
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	company_id VARCHAR(36) NOT NULL,
@@ -998,6 +1186,81 @@ CREATE TABLE employee_contracts (
 
 CREATE INDEX ix_employee_contracts_company_id ON employee_contracts (company_id);
 
+CREATE TABLE import_confirmations (
+	import_session_id VARCHAR(36) NOT NULL,
+	preview_version INTEGER NOT NULL,
+	actor_id VARCHAR(36) NOT NULL,
+	mapping_digest VARCHAR(64) NOT NULL,
+	validation_digest VARCHAR(64) NOT NULL,
+	confirmed_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, import_session_id, preview_version),
+	FOREIGN KEY(company_id, import_session_id) REFERENCES import_sessions (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_confirmations_company_id ON import_confirmations (company_id);
+
+CREATE INDEX ix_import_confirmations_import_session_id ON import_confirmations (import_session_id);
+
+CREATE TABLE import_files (
+	import_session_id VARCHAR(36) NOT NULL,
+	original_name VARCHAR(255) NOT NULL,
+	storage_key VARCHAR(64) NOT NULL,
+	sha256 VARCHAR(64) NOT NULL,
+	mime_type VARCHAR(100) NOT NULL,
+	size INTEGER NOT NULL,
+	row_count INTEGER NOT NULL,
+	sheet_count INTEGER NOT NULL,
+	state VARCHAR(30) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, id),
+	FOREIGN KEY(company_id, import_session_id) REFERENCES import_sessions (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_files_company_id ON import_files (company_id);
+
+CREATE INDEX ix_import_files_import_session_id ON import_files (import_session_id);
+
+CREATE INDEX ix_import_files_sha256 ON import_files (sha256);
+
+CREATE TABLE import_questions (
+	import_session_id VARCHAR(36) NOT NULL,
+	file_id VARCHAR(36),
+	sheet_name VARCHAR(100),
+	question_key VARCHAR(160) NOT NULL,
+	scope VARCHAR(20) NOT NULL,
+	question_type VARCHAR(30) NOT NULL,
+	prompt TEXT NOT NULL,
+	options_json JSON NOT NULL,
+	fields_json JSON NOT NULL,
+	blocks_session BOOLEAN NOT NULL,
+	expected_version INTEGER NOT NULL,
+	answer_json JSON,
+	answered_by VARCHAR(36),
+	answered_at TIMESTAMP WITH TIME ZONE,
+	state VARCHAR(20) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, import_session_id, question_key),
+	FOREIGN KEY(company_id, import_session_id) REFERENCES import_sessions (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_questions_company_id ON import_questions (company_id);
+
+CREATE INDEX ix_import_questions_import_session_id ON import_questions (import_session_id);
+
 CREATE TABLE inventory_items (
 	code VARCHAR(100) NOT NULL,
 	name VARCHAR(150) NOT NULL,
@@ -1020,6 +1283,30 @@ CREATE TABLE inventory_items (
 );
 
 CREATE INDEX ix_inventory_items_company_id ON inventory_items (company_id);
+
+CREATE TABLE journal_range_locks (
+	period_id VARCHAR(36) NOT NULL,
+	kind VARCHAR(20) NOT NULL,
+	from_date DATE,
+	to_date DATE,
+	from_sequence INTEGER,
+	to_sequence INTEGER,
+	active BOOLEAN NOT NULL,
+	actor_id VARCHAR(36) NOT NULL,
+	reason TEXT NOT NULL,
+	unlock_reason TEXT,
+	unlocked_by VARCHAR(36),
+	unlocked_at TIMESTAMP WITH TIME ZONE,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	PRIMARY KEY (id),
+	FOREIGN KEY(company_id, period_id) REFERENCES financial_periods (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_journal_range_locks_company_id ON journal_range_locks (company_id);
 
 CREATE TABLE native_account_roles (
 	account_id VARCHAR(36) NOT NULL,
@@ -1242,6 +1529,10 @@ CREATE TABLE payroll_runs (
 	total_net NUMERIC(38, 6) NOT NULL,
 	journal_id VARCHAR(36),
 	created_by_user_id VARCHAR(36),
+	rate_set_id VARCHAR(36),
+	rate_set_version INTEGER,
+	rate_status VARCHAR(40) DEFAULT 'unverified_period_rates' NOT NULL,
+	rate_snapshot JSON,
 	id VARCHAR(36) NOT NULL,
 	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
 	company_id VARCHAR(36) NOT NULL,
@@ -1580,6 +1871,56 @@ CREATE TABLE commercial_returns (
 
 CREATE INDEX ix_commercial_returns_company_id ON commercial_returns (company_id);
 
+CREATE TABLE import_file_profiles (
+	file_id VARCHAR(36) NOT NULL,
+	version INTEGER NOT NULL,
+	profile_json JSON NOT NULL,
+	parser_version VARCHAR(30) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, file_id, version),
+	FOREIGN KEY(company_id, file_id) REFERENCES import_files (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_file_profiles_company_id ON import_file_profiles (company_id);
+
+CREATE INDEX ix_import_file_profiles_file_id ON import_file_profiles (file_id);
+
+CREATE TABLE import_interpretations (
+	file_id VARCHAR(36) NOT NULL,
+	sheet_name VARCHAR(100) NOT NULL,
+	version INTEGER NOT NULL,
+	family VARCHAR(60) NOT NULL,
+	header_row INTEGER NOT NULL,
+	mapping_json JSON NOT NULL,
+	field_confidence_json JSON NOT NULL,
+	unit VARCHAR(20),
+	calendar VARCHAR(20),
+	model_name VARCHAR(80),
+	model_version VARCHAR(80),
+	prompt_version VARCHAR(80),
+	model_request_id VARCHAR(36),
+	input_digest VARCHAR(64) NOT NULL,
+	output_digest VARCHAR(64) NOT NULL,
+	provenance VARCHAR(30) NOT NULL,
+	actor_id VARCHAR(36),
+	state VARCHAR(30) NOT NULL,
+	id VARCHAR(36) NOT NULL,
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+	company_id VARCHAR(36) NOT NULL,
+	PRIMARY KEY (id),
+	UNIQUE (company_id, file_id, sheet_name, version),
+	FOREIGN KEY(company_id, file_id) REFERENCES import_files (company_id, id),
+	FOREIGN KEY(company_id) REFERENCES companies (id)
+);
+
+CREATE INDEX ix_import_interpretations_company_id ON import_interpretations (company_id);
+
+CREATE INDEX ix_import_interpretations_file_id ON import_interpretations (file_id);
+
 CREATE TABLE inventory_warehouse_items (
 	warehouse_id VARCHAR(36) NOT NULL,
 	item_id VARCHAR(36) NOT NULL,
@@ -1756,6 +2097,10 @@ CREATE TABLE payroll_slips (
 	loan_installment NUMERIC(38, 6) NOT NULL,
 	other_deductions NUMERIC(38, 6) NOT NULL,
 	bonus_amount NUMERIC(38, 6) NOT NULL,
+	night_work_hours NUMERIC(38, 6) NOT NULL,
+	holiday_work_hours NUMERIC(38, 6) NOT NULL,
+	absence_hours NUMERIC(38, 6) NOT NULL,
+	shift_type VARCHAR(30) DEFAULT 'none' NOT NULL,
 	base_pay NUMERIC(38, 6) NOT NULL,
 	housing_pay NUMERIC(38, 6) NOT NULL,
 	grocery_pay NUMERIC(38, 6) NOT NULL,
@@ -1763,6 +2108,10 @@ CREATE TABLE payroll_slips (
 	child_pay NUMERIC(38, 6) NOT NULL,
 	tenure_pay NUMERIC(38, 6) NOT NULL,
 	overtime_pay NUMERIC(38, 6) NOT NULL,
+	night_work_pay NUMERIC(38, 6) NOT NULL,
+	holiday_work_pay NUMERIC(38, 6) NOT NULL,
+	shift_pay NUMERIC(38, 6) NOT NULL,
+	absence_deduction NUMERIC(38, 6) NOT NULL,
 	gross_pay NUMERIC(38, 6) NOT NULL,
 	insured_earnings NUMERIC(38, 6) NOT NULL,
 	taxable_earnings NUMERIC(38, 6) NOT NULL,
@@ -1771,6 +2120,7 @@ CREATE TABLE payroll_slips (
 	payroll_tax NUMERIC(38, 6) NOT NULL,
 	total_deductions NUMERIC(38, 6) NOT NULL,
 	net_pay NUMERIC(38, 6) NOT NULL,
+	uncollected_deductions NUMERIC(38, 6) NOT NULL,
 	status VARCHAR(20) NOT NULL,
 	attendance_status VARCHAR(30) DEFAULT 'verified' NOT NULL,
 	applied_exemptions JSON NOT NULL,
@@ -1798,6 +2148,9 @@ CREATE TABLE payroll_slips (
 	CONSTRAINT finite_payroll_slips_loan_installment CHECK (loan_installment > -100000000000000000000000000000000 AND loan_installment < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_other_deductions CHECK (other_deductions > -100000000000000000000000000000000 AND other_deductions < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_bonus_amount CHECK (bonus_amount > -100000000000000000000000000000000 AND bonus_amount < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_night_work_hours CHECK (night_work_hours > -100000000000000000000000000000000 AND night_work_hours < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_holiday_work_hours CHECK (holiday_work_hours > -100000000000000000000000000000000 AND holiday_work_hours < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_absence_hours CHECK (absence_hours > -100000000000000000000000000000000 AND absence_hours < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_base_pay CHECK (base_pay > -100000000000000000000000000000000 AND base_pay < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_housing_pay CHECK (housing_pay > -100000000000000000000000000000000 AND housing_pay < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_grocery_pay CHECK (grocery_pay > -100000000000000000000000000000000 AND grocery_pay < 100000000000000000000000000000000),
@@ -1805,6 +2158,10 @@ CREATE TABLE payroll_slips (
 	CONSTRAINT finite_payroll_slips_child_pay CHECK (child_pay > -100000000000000000000000000000000 AND child_pay < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_tenure_pay CHECK (tenure_pay > -100000000000000000000000000000000 AND tenure_pay < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_overtime_pay CHECK (overtime_pay > -100000000000000000000000000000000 AND overtime_pay < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_night_work_pay CHECK (night_work_pay > -100000000000000000000000000000000 AND night_work_pay < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_holiday_work_pay CHECK (holiday_work_pay > -100000000000000000000000000000000 AND holiday_work_pay < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_shift_pay CHECK (shift_pay > -100000000000000000000000000000000 AND shift_pay < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_absence_deduction CHECK (absence_deduction > -100000000000000000000000000000000 AND absence_deduction < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_gross_pay CHECK (gross_pay > -100000000000000000000000000000000 AND gross_pay < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_insured_earnings CHECK (insured_earnings > -100000000000000000000000000000000 AND insured_earnings < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_taxable_earnings CHECK (taxable_earnings > -100000000000000000000000000000000 AND taxable_earnings < 100000000000000000000000000000000),
@@ -1812,7 +2169,8 @@ CREATE TABLE payroll_slips (
 	CONSTRAINT finite_payroll_slips_employer_insurance CHECK (employer_insurance > -100000000000000000000000000000000 AND employer_insurance < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_payroll_tax CHECK (payroll_tax > -100000000000000000000000000000000 AND payroll_tax < 100000000000000000000000000000000),
 	CONSTRAINT finite_payroll_slips_total_deductions CHECK (total_deductions > -100000000000000000000000000000000 AND total_deductions < 100000000000000000000000000000000),
-	CONSTRAINT finite_payroll_slips_net_pay CHECK (net_pay > -100000000000000000000000000000000 AND net_pay < 100000000000000000000000000000000)
+	CONSTRAINT finite_payroll_slips_net_pay CHECK (net_pay > -100000000000000000000000000000000 AND net_pay < 100000000000000000000000000000000),
+	CONSTRAINT finite_payroll_slips_uncollected_deductions CHECK (uncollected_deductions > -100000000000000000000000000000000 AND uncollected_deductions < 100000000000000000000000000000000)
 );
 
 CREATE INDEX ix_payroll_slips_company_id ON payroll_slips (company_id);
@@ -3168,6 +3526,22 @@ DROP POLICY IF EXISTS tenant_isolation ON accounting_accounts;
 
 CREATE POLICY tenant_isolation ON accounting_accounts USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
+ALTER TABLE accounting_journal_templates ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE accounting_journal_templates FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON accounting_journal_templates;
+
+CREATE POLICY tenant_isolation ON accounting_journal_templates USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE analysis_insights ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE analysis_insights FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON analysis_insights;
+
+CREATE POLICY tenant_isolation ON analysis_insights USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
 ALTER TABLE archived_spreadsheets ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE archived_spreadsheets FORCE ROW LEVEL SECURITY;
@@ -3272,6 +3646,14 @@ DROP POLICY IF EXISTS tenant_isolation ON counterparty_reconciliation_runs;
 
 CREATE POLICY tenant_isolation ON counterparty_reconciliation_runs USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
+ALTER TABLE custom_roles ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE custom_roles FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON custom_roles;
+
+CREATE POLICY tenant_isolation ON custom_roles USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
 ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE employees FORCE ROW LEVEL SECURITY;
@@ -3303,6 +3685,30 @@ ALTER TABLE idempotency_keys FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON idempotency_keys;
 
 CREATE POLICY tenant_isolation ON idempotency_keys USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_row_evidence ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_row_evidence FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_row_evidence;
+
+CREATE POLICY tenant_isolation ON import_row_evidence USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_sessions ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_sessions FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_sessions;
+
+CREATE POLICY tenant_isolation ON import_sessions USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_validations ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_validations FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_validations;
+
+CREATE POLICY tenant_isolation ON import_validations USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE inventory_units ENABLE ROW LEVEL SECURITY;
 
@@ -3391,6 +3797,14 @@ ALTER TABLE numbering_systems FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON numbering_systems;
 
 CREATE POLICY tenant_isolation ON numbering_systems USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE payroll_rate_sets ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE payroll_rate_sets FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON payroll_rate_sets;
+
+CREATE POLICY tenant_isolation ON payroll_rate_sets USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE proforma_invoices ENABLE ROW LEVEL SECURITY;
 
@@ -3488,6 +3902,30 @@ DROP POLICY IF EXISTS tenant_isolation ON employee_contracts;
 
 CREATE POLICY tenant_isolation ON employee_contracts USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
+ALTER TABLE import_confirmations ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_confirmations FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_confirmations;
+
+CREATE POLICY tenant_isolation ON import_confirmations USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_files ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_files FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_files;
+
+CREATE POLICY tenant_isolation ON import_files USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_questions ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_questions FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_questions;
+
+CREATE POLICY tenant_isolation ON import_questions USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
 ALTER TABLE inventory_items ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE inventory_items FORCE ROW LEVEL SECURITY;
@@ -3495,6 +3933,14 @@ ALTER TABLE inventory_items FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON inventory_items;
 
 CREATE POLICY tenant_isolation ON inventory_items USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE journal_range_locks ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE journal_range_locks FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON journal_range_locks;
+
+CREATE POLICY tenant_isolation ON journal_range_locks USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE native_account_roles ENABLE ROW LEVEL SECURITY;
 
@@ -3687,6 +4133,22 @@ ALTER TABLE commercial_returns FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON commercial_returns;
 
 CREATE POLICY tenant_isolation ON commercial_returns USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_file_profiles ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_file_profiles FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_file_profiles;
+
+CREATE POLICY tenant_isolation ON import_file_profiles USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
+
+ALTER TABLE import_interpretations ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE import_interpretations FORCE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS tenant_isolation ON import_interpretations;
+
+CREATE POLICY tenant_isolation ON import_interpretations USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true));
 
 ALTER TABLE inventory_warehouse_items ENABLE ROW LEVEL SECURITY;
 
@@ -4261,6 +4723,10 @@ CREATE TRIGGER immutable_fact BEFORE UPDATE OR DELETE ON account_import_previews
 DROP TRIGGER IF EXISTS immutable_fact ON accounting_operations;
 
 CREATE TRIGGER immutable_fact BEFORE UPDATE OR DELETE ON accounting_operations FOR EACH ROW EXECUTE FUNCTION deny_fact_change();
+
+DROP TRIGGER IF EXISTS immutable_fact ON analysis_insights;
+
+CREATE TRIGGER immutable_fact BEFORE UPDATE OR DELETE ON analysis_insights FOR EACH ROW EXECUTE FUNCTION deny_fact_change();
 
 DROP TRIGGER IF EXISTS immutable_fact ON archived_spreadsheets;
 

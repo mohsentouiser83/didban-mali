@@ -84,8 +84,8 @@ export function GearMenu({
           variant="ghost"
           aria-label="تنظیمات"
           className={cn(
-            "group size-10 min-h-10 rounded-full bg-transparent p-0 text-foreground shadow-none hover:bg-canvas hover:text-foreground active:scale-95",
-            (open || isAnyCategoryActive) && "bg-canvas text-foreground",
+            "group size-10 min-h-10 rounded-full p-0 text-foreground active:scale-95",
+            (open || isAnyCategoryActive) && "border-primary/30 bg-canvas text-foreground",
           )}
         >
           <GearSixIcon

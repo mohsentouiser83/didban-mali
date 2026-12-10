@@ -2,7 +2,7 @@
 
 Updated: 2026-11-22. Language: English. Audience: an implementation agent working in this repository.
 
-## 1. Objective and authority
+- Template-free Excel/CSV import phases 1–5 are implemented in `import_models.py`, `import_profile_service.py`, `import_interpretation_service.py`, `import_validation_service.py`, `import_question_service.py`, `import_commit_service.py`, and `routes/imports.py`; they create versioned profiles, deterministic previews, blocking questions, human revisions, exact preview confirmations, final row evidence, and controlled commits for employees, dimensions, and counterparties. The supported management tables use the shared template-free Drawer. Financial documents, payroll runs, journals, and live AI/provider verification remain outside this commit path.
 
 Build a trustworthy accounting and AI-assisted financial analysis system for small and medium-sized companies, with commercial companies as the first pilot profile. AI should interpret inputs, investigate supported financial questions, explain evidence and suggest actions. Exact money calculations, accounting effects, permissions and approvals remain deterministic server responsibilities.
 
@@ -405,6 +405,8 @@ Tasks with independent modules may run in parallel if repository instructions pe
 
 **P0 · OPEN / VALIDATE, implement fixes found.** Run in an isolated deployment with PostgreSQL restricted role, ClamAV, private storage, API, separate worker, web and HTTPS configuration.
 
+- 2026-12-08: Deploy the [selected VPS](docs/production-runbooks.fa.md#استقرار-روی-vps) from an SSH-enabled environment. Inspect existing data and TLS configuration, verify backups before upgrades, then check migration, worker, scanner, HTTPS health and login.
+
 - Provision the AWS staging stack from the repository template and verify image startup, same-origin routing, role bootstrap, and integration tests before production cutover.
 
 - Validate clean startup, real schema upgrade, non-root images, secret injection, session/CSRF/origin behavior, private file access, scanner fail-closed behavior and restart after pending work.
@@ -562,7 +564,14 @@ CSS parsing fix: Tailwind now scans only app/components/hooks/lib; it no longer 
 - Verification run on latest code: `ruff check apps/api` (0 errors); isolated SQLite `pytest`: `639` passed, `1` PG-dependent skip (`test_postgres.py`, `0` failed); disposable PG 17.11 non-superuser `validate-postgres.py` PASSED (`125` RLS tables, `91` finite checks, `375` cross-company checks, `30` immutable checks) + PG double-`initialize()` idempotent upgrade PASSED; web `tsc --noEmit` (0 errors), `vitest run` (`84` files / `331` tests passed), scoped `eslint --max-warnings=0` (0 errors/warnings; pre-existing warnings/error remain in unrelated files), `next build` PASSED.
 - OPEN / VALIDATE (UX ACCEPTANCE): Built-in browser QA on isolated sandbox (`127.0.0.1:3199`/`8199`) verified login and HTTP 200 page/API loads for `/settings/accounts`, `/accounting/electronic-ledgers`, and `/commercial/counterparties`, then was canceled by user before checking `/commercial/proformas`, `/accounting/inventory/items`, `/payroll`, `/moadian/transmissions`, `/settings/members` (`view_payroll` toggle), mobile `390x844`, and reduced motion.
 
-## تنظیمات پایه و دسترسی اعضا — ۲۰۲۶/۱۱/۲۶
+## نقش‌های سفارشی و انتساب یکپارچهٔ اعضا — ۲۰۲۶/۱۲/۰۹
+
+- [x] فهرست مستقل «نقش‌ها» در gear menu کنار فهرست مستقل «اعضا» اضافه شد.
+- [x] مدل `CustomRole` و `Membership.role_id` و API نقش‌ها اضافه شد؛ نقش‌های پایه و مجوزهای مستقل حفظ شدند.
+- [x] ماتریس مؤثر نقش سفارشی و انتساب نقش در افزودن/ویرایش عضو پیاده شد.
+- [x] typecheck، lint متمرکز و تست‌های متمرکز رابط اعضا/نقش‌ها موفق شدند.
+- آزمون API `test_module_access.py` و `test_accounting.py` اجرا شد؛ ۲۰ تست موفق و ۱ تست نامرتبط با نقش‌ها به‌دلیل ناسازگاری موجود حداقل رمز عبور (انتظار ۱۲، schema فعلی ۸) شکست خورد. این مورد در این تغییر اصلاح نشده است.
+
 
 - [x] اجرای D37 و بررسی پیش‌فرض نقش، تنظیم صریح، تفکیک شرکت و مجوزهای مستقل.
 - [x] تکمیل و بررسی کدینگ، حساب‌های خزانه، طرف حساب و دوره‌های مالی طبق دامنهٔ مصوب.

@@ -11,9 +11,18 @@ import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Textarea } from "@/components/ui/input";
-import { TableCell, TableRow, TableRowHeader } from "@/components/ui/table";
+import {
+  TableCell,
+  TableRow,
+  TableRowHeader,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
 import { useSettlementList, type SettlementRow } from "@/hooks/use-settlement-list";
-import type { Allocation } from "@/lib/api";
+import { api, type Allocation } from "@/lib/api";
+import type { Counterparty } from "@/lib/commercial";
+import { tehranToday } from "@/lib/date-utils";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import { useCommand } from "@/hooks/use-command";
 import { useWorkspace } from "@/hooks/workspace";
 import { moduleAllows } from "@/lib/module-access";
@@ -50,6 +59,71 @@ function SettlementList() {
   ];
   const resources = [allocations, treasury.docs];
 
+  const handleImportExcel = async (parsed: ParsedTableImport) => {
+    if (!treasury.canCreate || !workspace.company || !workspace.periodId || !parsed.rows.length) return;
+    const dirIdx = resolveImportedColumnIndex(parsed, "direction", ["نوع", "جهت", "direction", "kind"]);
+    const dateIdx = resolveImportedColumnIndex(parsed, "date", ["تاریخ", "date"]);
+    const partyIdx = resolveImportedColumnIndex(parsed, "party_name", ["طرف حساب", "طرف‌حساب", "مشتری", "تامین کننده", "party", "party_name"]);
+    const accIdx = resolveImportedColumnIndex(parsed, "treasury_account", ["حساب خزانه", "بانک", "صندوق", "حساب", "treasury_account"]);
+    const amtIdx = resolveImportedColumnIndex(parsed, "amount", ["مبلغ", "amount"]);
+    const refIdx = resolveImportedColumnIndex(parsed, "bank_reference", ["مرجع", "مرجع بانکی", "شماره پیگیری", "bank_reference", "reference"]);
+    const descIdx = resolveImportedColumnIndex(parsed, "description", ["شرح", "بابت", "description"]);
+
+    const [cpResp, trResp] = await Promise.all([
+      api<{ items: Counterparty[] }>(`/companies/${workspace.company.id}/commercial/counterparties?active_only=true&limit=200`).catch(() => ({ items: [] as Counterparty[] })),
+      api<{ items: { id: string; kind: string; name: string; code?: string | null }[] }>(`/companies/${workspace.company.id}/treasury/accounts?active_only=true`).catch(() => ({ items: [] as { id: string; kind: string; name: string; code?: string | null }[] })),
+    ]);
+    const cpList = cpResp.items ?? [];
+    const trList = trResp.items ?? [];
+    const fallbackAccount = trList[0];
+
+    const payloads: Record<string, unknown>[] = [];
+    const fallbackDate = tehranToday();
+
+    for (const row of parsed.rows) {
+      const rawParty = partyIdx >= 0 ? String(row[partyIdx] ?? "").trim() : "";
+      const amtVal = amtIdx >= 0 ? parseImportNumber(row[amtIdx]) : NaN;
+      if (!rawParty || !Number.isFinite(amtVal) || amtVal <= 0) continue;
+
+      const cp = cpList.find((c) => c.code.toLowerCase() === rawParty.toLowerCase() || c.name.toLowerCase() === rawParty.toLowerCase());
+      const rawAcc = accIdx >= 0 ? String(row[accIdx] ?? "").trim().toLowerCase() : "";
+      const acc = (rawAcc ? trList.find((a) => a.name.toLowerCase() === rawAcc || (a.code ?? "").toLowerCase() === rawAcc) : null) ?? fallbackAccount;
+      if (!acc) continue;
+
+      const rawDir = dirIdx >= 0 ? String(row[dirIdx] ?? "").trim().toLowerCase() : "";
+      const direction = rawDir.includes("پرداخت") || rawDir.includes("payment") ? "payment" : "receipt";
+      const date = (dateIdx >= 0 ? parseImportDate(row[dateIdx]) : null) ?? fallbackDate;
+      const ref = refIdx >= 0 ? String(row[refIdx] ?? "").trim() || null : null;
+      const desc = descIdx >= 0 ? String(row[descIdx] ?? "").trim() : "";
+
+      payloads.push({
+        direction,
+        date,
+        period_id: workspace.periodId,
+        party_id: cp ? cp.code : rawParty,
+        unit: workspace.unit,
+        description: desc,
+        tools: [{
+          tool_kind: acc.kind === "bank" ? "bank_transfer" : "cash",
+          treasury_account_id: acc.id,
+          amount: String(Math.round(amtVal)),
+          reference: ref,
+        }],
+        allocations: [],
+      });
+    }
+
+    await runBatchImport(
+      payloads,
+      (body) => api(`/companies/${workspace.company!.id}/treasury/documents`, { method: "POST", body }),
+      "سند دریافت و پرداخت",
+      () => {
+        treasury.docs.refresh();
+        allocations.refresh();
+      },
+    );
+  };
+
   return (
     <>
       <PageHeader icon={ArrowsLeftRightIcon} title="دریافت و پرداخت" action={
@@ -73,6 +147,8 @@ function SettlementList() {
             columns={columns}
             rows={rows}
             emptyTitle="هنوز دریافت یا پرداختی ثبت نشده است"
+            importTarget="treasury_documents"
+            onImport={treasury.canCreate ? handleImportExcel : undefined}
             renderRow={(row) => {
               const { source } = row;
               return (

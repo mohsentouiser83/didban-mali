@@ -1,6 +1,5 @@
 "use client";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
-import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { CursorPagination } from "@/components/ui/pagination";
 import {
@@ -29,27 +28,16 @@ export function ScenarioList<
   title,
   list,
   busy,
-  onAdd,
   onOpen,
 }: {
   title: string;
   list: ReturnType<typeof usePagedResource<T>>;
   busy: boolean;
-  onAdd?: () => void;
   onOpen: (item: T) => void;
 }) {
   const rows = list.data?.items ?? [];
   return (
-    <Panel
-      title={title}
-      action={
-        onAdd && (
-          <Button onClick={onAdd} disabled={busy}>
-            سناریوی جدید
-          </Button>
-        )
-      }
-    >
+    <Panel title={title}>
       {list.loading ? (
         <LoadingState label="در حال دریافت سناریوها" />
       ) : list.error ? (

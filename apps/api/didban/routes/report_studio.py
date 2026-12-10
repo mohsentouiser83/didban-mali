@@ -111,12 +111,18 @@ def export_definition(
     company_id: str,
     definition_id: str,
     request: Request,
-    format: str = "pdf",
+    format: Literal["pdf", "xlsx"] = "pdf",
     period_id: str | None = None,
 ):
-    """Exports an evaluated report definition to a downloadable PDF document."""
+    """Exports an evaluated report definition to a downloadable PDF or XLSX document."""
     with access(request, company_id) as (db, user, _member):
-        content = service.export_definition_pdf(db, company_id, definition_id, period_id, actor=user)
+        if format not in {"pdf", "xlsx"}:
+            raise ValueError("فرمت خروجی پشتیبانی نمی‌شود.")
+        content = (
+            service.export_definition_xlsx(db, company_id, definition_id, period_id, actor=user)
+            if format == "xlsx"
+            else service.export_definition_pdf(db, company_id, definition_id, period_id, actor=user)
+        )
         audit(
             db,
             company_id,
@@ -127,9 +133,11 @@ def export_definition(
         )
         return Response(
             content=content,
-            media_type="application/pdf",
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            if format == "xlsx"
+            else "application/pdf",
             headers={
-                "Content-Disposition": f'attachment; filename="report-{definition_id}.pdf"'
+                "Content-Disposition": f'attachment; filename="report-{definition_id}.{format}"'
             },
         )
 

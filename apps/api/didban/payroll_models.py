@@ -1,11 +1,12 @@
 """Native personnel, employment contracts, and periodic payroll runs."""
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import (
     JSON,
     Boolean,
     Date,
+    DateTime,
     ForeignKeyConstraint,
     Integer,
     String,
@@ -120,6 +121,45 @@ class EmployeeContract(Entity, Tenant, Versioned, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
 
 
+class PayrollRateSet(Entity, Tenant, Versioned, Base):
+    """Versioned, effective-dated statutory payroll rate set requiring human verification."""
+
+    __tablename__ = "payroll_rate_sets"
+    __table_args__ = (UniqueConstraint("company_id", "id"),)
+
+    jalali_year: Mapped[int] = mapped_column(Integer, index=True)
+    effective_from: Mapped[date] = mapped_column(Date, index=True)
+
+    # Monetary baselines (IRR - NUMERIC(38,6) via Money)
+    daily_min_wage: Mapped[str] = mapped_column(Money(), default="0")
+    monthly_grocery_allowance: Mapped[str] = mapped_column(Money(), default="0")
+    monthly_housing_allowance: Mapped[str] = mapped_column(Money(), default="0")
+    monthly_marital_allowance: Mapped[str] = mapped_column(Money(), default="0")
+    monthly_child_allowance_per_child: Mapped[str] = mapped_column(Money(), default="0")
+    daily_tenure_base: Mapped[str] = mapped_column(Money(), default="0")
+    insurance_ceiling_multiplier: Mapped[str] = mapped_column(Money(), default="7")
+    insurance_ceiling: Mapped[str] = mapped_column(Money(), default="0")
+
+    # Insurance & overtime rates
+    employee_insurance_rate: Mapped[str] = mapped_column(Money(), default="0.07")
+    employer_insurance_rate: Mapped[str] = mapped_column(Money(), default="0.20")
+    unemployment_insurance_rate: Mapped[str] = mapped_column(Money(), default="0.03")
+    standard_monthly_hours: Mapped[str] = mapped_column(Money(), default="220")
+    overtime_multiplier: Mapped[str] = mapped_column(Money(), default="1.4")
+
+    # Tax exemption & brackets
+    tax_exempt_threshold_monthly: Mapped[str] = mapped_column(Money(), default="0")
+    tax_brackets_monthly: Mapped[list] = mapped_column(JSON, default=list)
+
+    # Governance & verification
+    source_reference: Mapped[str] = mapped_column(String(300), default="")
+    status: Mapped[str] = mapped_column(String(20), default="draft")  # draft, verified, superseded
+    verified_by: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+
+
 class PayrollRun(Entity, Tenant, Versioned, Base):
     """Monthly payroll execution batch for a financial period."""
 
@@ -149,6 +189,12 @@ class PayrollRun(Entity, Tenant, Versioned, Base):
 
     journal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
     created_by_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    rate_set_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    rate_set_version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
+    rate_status: Mapped[str] = mapped_column(
+        String(40), default="unverified_period_rates", server_default="unverified_period_rates"
+    )
+    rate_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=None)
 
 
 class PayrollSlip(Entity, Tenant, Versioned, Base):
@@ -183,6 +229,12 @@ class PayrollSlip(Entity, Tenant, Versioned, Base):
     loan_installment: Mapped[str] = mapped_column(Money(), default="0")
     other_deductions: Mapped[str] = mapped_column(Money(), default="0")
     bonus_amount: Mapped[str] = mapped_column(Money(), default="0")
+    arrears_amount: Mapped[str] = mapped_column(Money(), default="0")
+    arrears_detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    night_work_hours: Mapped[str] = mapped_column(Money(), default="0")
+    holiday_work_hours: Mapped[str] = mapped_column(Money(), default="0")
+    absence_hours: Mapped[str] = mapped_column(Money(), default="0")
+    shift_type: Mapped[str] = mapped_column(String(30), default="none", server_default="none")
 
     # Calculated components
     base_pay: Mapped[str] = mapped_column(Money(), default="0")
@@ -192,6 +244,10 @@ class PayrollSlip(Entity, Tenant, Versioned, Base):
     child_pay: Mapped[str] = mapped_column(Money(), default="0")
     tenure_pay: Mapped[str] = mapped_column(Money(), default="0")
     overtime_pay: Mapped[str] = mapped_column(Money(), default="0")
+    night_work_pay: Mapped[str] = mapped_column(Money(), default="0")
+    holiday_work_pay: Mapped[str] = mapped_column(Money(), default="0")
+    shift_pay: Mapped[str] = mapped_column(Money(), default="0")
+    absence_deduction: Mapped[str] = mapped_column(Money(), default="0")
     gross_pay: Mapped[str] = mapped_column(Money(), default="0")
 
     insured_earnings: Mapped[str] = mapped_column(Money(), default="0")
@@ -201,6 +257,7 @@ class PayrollSlip(Entity, Tenant, Versioned, Base):
     payroll_tax: Mapped[str] = mapped_column(Money(), default="0")
     total_deductions: Mapped[str] = mapped_column(Money(), default="0")
     net_pay: Mapped[str] = mapped_column(Money(), default="0")
+    uncollected_deductions: Mapped[str] = mapped_column(Money(), default="0")
 
     status: Mapped[str] = mapped_column(String(20), default="unpaid")  # unpaid, paid
     attendance_status: Mapped[str] = mapped_column(String(30), default="verified", server_default="verified")
@@ -209,3 +266,58 @@ class PayrollSlip(Entity, Tenant, Versioned, Base):
     calculation_meta: Mapped[dict] = mapped_column(JSON, default=dict)
     project_allocations: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
     payment_journal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+
+
+class EmployeeLoan(Entity, Tenant, Versioned, Base):
+    """Employee loan or salary advance recovered through monthly payroll installments."""
+
+    __tablename__ = "employee_loans"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "loan_number"),
+        ForeignKeyConstraint(
+            ["company_id", "employee_id"],
+            ["employees.company_id", "employees.id"],
+        ),
+    )
+
+    employee_id: Mapped[str] = mapped_column(String(36), index=True)
+    loan_number: Mapped[str] = mapped_column(String(50))
+    kind: Mapped[str] = mapped_column(String(20), default="loan")  # loan, advance
+    principal: Mapped[str] = mapped_column(Money(), default="0")
+    installment_count: Mapped[int] = mapped_column(Integer, default=1)
+    first_year: Mapped[int] = mapped_column(Integer)
+    first_month: Mapped[int] = mapped_column(Integer)
+    grant_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default="active")  # active, settled, cancelled
+    description: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    created_by: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    cancelled_by: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)
+
+
+class EmployeeLoanInstallment(Entity, Tenant, Versioned, Base):
+    """One scheduled monthly recovery of an employee loan; reserved by a payroll slip, deducted on posting."""
+
+    __tablename__ = "employee_loan_installments"
+    __table_args__ = (
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "loan_id", "sequence"),
+        ForeignKeyConstraint(
+            ["company_id", "loan_id"],
+            ["employee_loans.company_id", "employee_loans.id"],
+        ),
+    )
+
+    loan_id: Mapped[str] = mapped_column(String(36), index=True)
+    employee_id: Mapped[str] = mapped_column(String(36), index=True)
+    sequence: Mapped[int] = mapped_column(Integer)
+    due_year: Mapped[int] = mapped_column(Integer)
+    due_month: Mapped[int] = mapped_column(Integer)
+    amount: Mapped[str] = mapped_column(Money(), default="0")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, reserved, deducted, cancelled
+    payroll_run_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None, index=True)
+    payroll_slip_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    journal_id: Mapped[str | None] = mapped_column(String(36), nullable=True, default=None)
+    deducted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=None)

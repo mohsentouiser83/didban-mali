@@ -26,10 +26,10 @@ def main() -> None:
     email, name = args.email.strip().lower(), args.name.strip()
     if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email) or not name:
         parser.error("A valid email and nonblank name are required")
-    password = getpass.getpass("Password (at least 12 characters): ")
+    password = getpass.getpass("Password (at least 8 characters): ")
     confirmation = getpass.getpass("Repeat password: ")
-    if len(password) < 12 or password != confirmation:
-        parser.error("Passwords must match and have at least 12 characters")
+    if len(password) < 8 or password != confirmation:
+        parser.error("Passwords must match and have at least 8 characters")
     initialize()
     company_id = uid() if args.company else None
     with transaction(company_id) as db:

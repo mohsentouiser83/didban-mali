@@ -21,6 +21,8 @@ import {
   type JournalTemplateLine,
 } from "@/hooks/use-journal-templates";
 import { moduleAllows } from "@/lib/module-access";
+import { api } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
 import { persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
@@ -170,17 +172,44 @@ export function JournalTemplatesView() {
           <EmptyState
             title="هنوز الگوی سندی تعریف نشده است"
             description="برای ثبت سریع اسناد پرتکرار این شرکت (مثل فروش با ارزش افزوده، هزینه‌ها یا تنخواه) الگوی دلخواه خود را بسازید."
-            action={
-              canCreate ? (
-                <Button onClick={openNew}>
-                  <PlusIcon className="h-4 w-4" />
-                  ساخت اولین الگو
-                </Button>
-              ) : undefined
-            }
           />
         ) : (
-          <DataTable columns={columns} data={items} />
+          <DataTable
+            columns={columns}
+            data={items}
+            batchSelection={
+              canDelete
+                ? {
+                    actions: [
+                      {
+                        id: "delete",
+                        label: "حذف انتخاب‌شده‌ها",
+                        kind: "delete",
+                        danger: true,
+                        confirm: {
+                          title: (selected) => `حذف ${persian(selected.length)} الگوی سند`,
+                          description: "الگوهای انتخاب‌شده حذف می‌شوند. اسناد ساخته‌شدهٔ قبلی تغییر نمی‌کنند.",
+                          confirmLabel: "حذف",
+                        },
+                        onAction: async (selected) => {
+                          const base = view.workspace.companyPath("accounting/journal-templates");
+                          if (!base) return;
+                          await runBatchRowAction(
+                            selected,
+                            (row) => api(`${base}/${row.id}`, { method: "DELETE" }),
+                            {
+                              itemLabel: "الگوی سند",
+                              verb: "حذف",
+                              onDone: view.resource.refresh,
+                            },
+                          );
+                        },
+                      },
+                    ],
+                  }
+                : undefined
+            }
+          />
         )}
       </Panel>
 

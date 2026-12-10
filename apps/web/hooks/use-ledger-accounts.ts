@@ -87,9 +87,14 @@ export function useLedgerAccounts() {
     setNatureTouched(!!account);
     setRoleTouched(!!account);
     setValue(account ? {
-      code: account.code, name: account.name, nature: account.nature ?? "debit", active: account.active,
-      accepts_dimension: account.accepts_dimension ?? false,
-      level: account.level || "", parent_id: account.parent_id || "", role: account.role || "",
+      code: account.code,
+      name: account.name,
+      nature: account.level === "detail" ? "none" : (account.nature ?? "debit"),
+      active: account.active,
+      accepts_dimension: account.level === "subsidiary" ? (account.accepts_dimension ?? false) : false,
+      level: account.level || "",
+      parent_id: account.parent_id || "",
+      role: account.level === "detail" ? "" : (account.role || ""),
       linked_account_ids: account.linked_account_ids ?? [],
     } : {
       ...blank(),
@@ -102,7 +107,9 @@ export function useLedgerAccounts() {
     const nextLevel = childAccountLevel(parent.level);
     if (!nextLevel) return;
     const floating = nextLevel === "detail";
-    const defaults = inheritedAccountDefaults(catalogue.items, parent.id);
+    const defaults = floating
+      ? { nature: "none" as AccountNature, role: "" }
+      : inheritedAccountDefaults(catalogue.items, parent.id);
     setEditing(null);
     setCodeTouched(false);
     setNatureTouched(false);
@@ -114,7 +121,7 @@ export function useLedgerAccounts() {
       linked_account_ids: floating ? [parent.id] : [],
       nature: defaults.nature,
       role: defaults.role,
-      accepts_dimension: parent.accepts_dimension ?? false,
+      accepts_dimension: nextLevel === "subsidiary" ? (parent.accepts_dimension ?? false) : false,
       code: suggestAccountCode(catalogue.items, nextLevel, floating ? null : parent.id),
     });
     setErrors({});
@@ -145,29 +152,40 @@ export function useLedgerAccounts() {
         }
       }
       if (!editing) {
-        const addedFirstFloatingTarget =
-          nextLevel === "detail" &&
-          !nextParentId &&
-          previous.linked_account_ids.length === 0 &&
-          (patch.linked_account_ids?.length ?? 0) > 0;
-        if (parentChanged || levelChanged || addedFirstFloatingTarget) {
-          const sourceId = nextParentId || (addedFirstFloatingTarget ? patch.linked_account_ids?.[0] : "");
-          const defaults = sourceId
-            ? inheritedAccountDefaults(catalogue.items, sourceId)
-            : { nature: "debit" as AccountNature, role: "" };
-          if (!natureTouched && patch.nature === undefined) {
-            nextNature = defaults.nature;
-          }
-          if (!roleTouched && patch.role === undefined) {
-            nextRole = defaults.role;
+        if (nextLevel === "detail") {
+          nextNature = "none";
+          nextRole = "";
+        } else {
+          const addedFirstFloatingTarget = false;
+          if (parentChanged || levelChanged || addedFirstFloatingTarget) {
+            const sourceId = nextParentId;
+            const defaults = sourceId
+              ? inheritedAccountDefaults(catalogue.items, sourceId)
+              : { nature: "debit" as AccountNature, role: "" };
+            if (!natureTouched && patch.nature === undefined) {
+              nextNature = defaults.nature;
+            }
+            if (!roleTouched && patch.role === undefined) {
+              nextRole = defaults.role;
+            }
           }
         }
+      } else if (nextLevel === "detail") {
+        nextNature = "none";
+        nextRole = "";
+      } else if (levelChanged && previous.level === "detail" && patch.nature === undefined && !natureTouched) {
+        nextNature = "debit";
       }
+      const nextAcceptsDimension =
+        nextLevel === "subsidiary"
+          ? (patch.accepts_dimension ?? previous.accepts_dimension)
+          : false;
       return {
         ...previous,
         ...patch,
         ...(levelChanged ? { parent_id: "" } : {}),
         ...(nextLevel !== "detail" ? { linked_account_ids: [] } : {}),
+        accepts_dimension: nextAcceptsDimension,
         nature: nextNature,
         role: nextRole,
         code: nextCode,
@@ -203,14 +221,20 @@ export function useLedgerAccounts() {
       code: value.code.trim(),
       name: value.name.trim(),
       parent_id: value.parent_id || null,
+      accepts_dimension: value.level === "subsidiary" ? value.accepts_dimension : false,
     };
-    if (value.level !== "detail") delete body.linked_account_ids;
-    if (value.role) {
-      body.role = value.role;
-    } else if (editing?.role || roleTouched) {
+    if (value.level === "detail") {
+      body.nature = "none";
       body.role = null;
     } else {
-      delete body.role;
+      delete body.linked_account_ids;
+      if (value.role) {
+        body.role = value.role;
+      } else if (editing?.role || roleTouched) {
+        body.role = null;
+      } else {
+        delete body.role;
+      }
     }
     void command.run(workspace.companyPath(`accounting/accounts${editing ? `/${editing.id}` : ""}`), {
       method: editing ? "PATCH" : "POST", version: editing?.version,
@@ -224,9 +248,9 @@ export function useLedgerAccounts() {
   const filters = useTableColumnFilters(scopedAccounts, {
     code: (account) => account.code,
     name: (account) => account.name,
-    nature: (account) => accountNatureLabel(account.nature),
-    role: (account) => account.role ? treasuryRoleLabel(account.role) || accountRoleLabel(account.role) : "—",
-    status: (account) => `${account.active ? "فعال" : "غیرفعال"}${account.level !== "group" ? ` · ${accountPostableStatus(account).label}` : ""}${account.accepts_dimension ? " · مرکزپذیر" : ""}`,
+    nature: (account) => account.level === "detail" ? "—" : accountNatureLabel(account.nature),
+    role: (account) => account.level !== "detail" && account.role ? treasuryRoleLabel(account.role) || accountRoleLabel(account.role) : "—",
+    status: (account) => `${account.active ? "فعال" : "غیرفعال"}${account.level !== "group" ? ` · ${accountPostableStatus(account).label}` : ""}${account.level === "subsidiary" && account.accepts_dimension ? " · مرکزپذیر" : ""}`,
   });
   const localFiltersActive = filters.active;
   const serverFiltersActive = !localFiltersActive && (levelFilter !== "all" || parentFilter !== "all");

@@ -149,6 +149,18 @@ def export(company_id: str, run_id: str, request: Request, format: str = "pdf"):
     require(format in ("pdf", "xlsx"), "export_format_invalid", "قالب خروجی معتبر نیست.")
     with access(request, company_id) as (db, user, _member):
         run = serialize_fact(get_entity(db, NativeBookReportRun, company_id, run_id))
+        from ..export_branding import branding_for
+        from ..exports import display_date
+
+        snapshot = run["snapshot"]
+        brand = branding_for(
+            db,
+            company_id,
+            user,
+            snapshot.get("title") or "تراز آزمایشی",
+            period_label=("تا تاریخ: " + display_date(snapshot["as_of"])) if snapshot.get("as_of") else None,
+            draft=True,
+        )
         audit(
             db,
             company_id,
@@ -157,7 +169,7 @@ def export(company_id: str, run_id: str, request: Request, format: str = "pdf"):
             run_id,
             {"format": format, "digest": run["digest"]},
         )
-    content = pdf_run(run) if format == "pdf" else xlsx_run(run)
+    content = pdf_run(run, brand) if format == "pdf" else xlsx_run(run, brand)
     return Response(
         content,
         media_type="application/pdf"

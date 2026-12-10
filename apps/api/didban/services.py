@@ -96,6 +96,33 @@ def save_period(db: Session, company: str, user: User, values: dict, period: Per
 def change_member(db: Session, company: str, user: User, member: Membership, values: dict) -> dict:
     # D08: permission administration requires current same-company ownership.
     membership(db, company, user, "owner")
+    if "role_id" in values and values["role_id"]:
+        require(
+            db.scalar(
+                select(Membership.company_id).select_from(Membership).where(
+                    Membership.company_id == company,
+                    Membership.id == member.id,
+                )
+            )
+            == company,
+            "role_not_found",
+            "نقش پیدا نشد.",
+            404,
+        )
+        from .models import CustomRole
+        require(
+            db.scalar(
+                select(CustomRole).where(
+                    CustomRole.company_id == company,
+                    CustomRole.id == values["role_id"],
+                    CustomRole.active.is_(True),
+                )
+            )
+            is not None,
+            "role_not_found",
+            "نقش پیدا نشد.",
+            404,
+        )
     if "approve_financial_report" in values:
         target_role = values.get("role", member.role)
         require(

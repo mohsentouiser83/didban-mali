@@ -4,18 +4,14 @@ import { useState, useRef, useContext, type DragEvent, type ChangeEvent } from "
 import * as XLSX from "xlsx";
 import { toast } from "sonner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
-import { Drawer } from "./drawer";
+import { Dialog } from "./dialog";
 import { Button } from "./button";
 import { Badge } from "./badge";
 import { Select } from "./select";
-import { Textarea } from "./input";
 import {
   UploadSimpleIcon,
-  FileXlsIcon,
   TableIcon,
   CheckCircleIcon,
-  ArrowsClockwiseIcon,
-  ClipboardTextIcon,
   SparkleIcon,
 } from "@phosphor-icons/react";
 import { persian } from "@/lib/utils";
@@ -80,14 +76,12 @@ export function TableImportDialog({
   const mapColumns = useContext(TableImportColumnMapperContext);
   const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [activeTab, setActiveTab] = useState<"file" | "paste">("file");
   const [isDragging, setIsDragging] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isMappingColumns, setIsMappingColumns] = useState(false);
   const [mappingFields, setMappingFields] = useState<TableImportFieldDef[]>([]);
   const [columnMapping, setColumnMapping] = useState<Record<string, string>>({});
   const [mappingSource, setMappingSource] = useState<"ai" | "heuristic_fallback" | null>(null);
-  const [pastedText, setPastedText] = useState("");
   const [parsedData, setParsedData] = useState<ParsedTableImport | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -96,7 +90,6 @@ export function TableImportDialog({
     if (submitting.current) return;
     setParsedData(null);
     setSelectedFile(null);
-    setPastedText("");
     setIsProcessing(false);
     setIsMappingColumns(false);
     setMappingFields([]);
@@ -238,47 +231,6 @@ export function TableImportDialog({
     reader.readAsArrayBuffer(file);
   };
 
-  const handleProcessPastedText = () => {
-    if (!pastedText.trim()) {
-      toast.error("لطفاً داده‌های کپی‌شده را در کادر متنی وارد نمایید.");
-      return;
-    }
-
-    try {
-      const lines = pastedText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.length > 0);
-
-      if (!lines.length) {
-        toast.error("متنی برای پردازش یافت نشد.");
-        return;
-      }
-
-      // Check delimiter (tab or comma)
-      const firstLine = lines[0];
-      const delimiter = firstLine.includes("\t") ? "\t" : ",";
-
-      const headers = firstLine.split(delimiter).map((h, i) => h.trim() || `ستون ${persian(i + 1)}`);
-      const rows = lines.slice(1).map((line) => {
-        const parts = line.split(delimiter);
-        return headers.map((_, i) => parts[i]?.trim() ?? "");
-      });
-
-      const nextData: ParsedTableImport = {
-        headers,
-        rows,
-        totalRows: rows.length,
-      };
-      setParsedData(nextData);
-      toast.success(`${persian(rows.length)} ردیف با موفقیت پردازش شد.`);
-      void resolveColumnMapping(nextData);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "خطا در پردازش متن";
-      toast.error(`خطا: ${msg}`);
-    }
-  };
-
   const handleConfirm = async () => {
     if (!parsedData || submitting.current || isMappingColumns) return;
     submitting.current = true;
@@ -304,7 +256,7 @@ export function TableImportDialog({
   };
 
   return (
-    <Drawer
+    <Dialog
       open={open}
       onOpenChange={(v) => {
         if (!v) handleClose();
@@ -323,9 +275,6 @@ export function TableImportDialog({
           ) : (
             <div />
           )}
-          <Button variant="secondary" onClick={handleClose}>
-            انصراف
-          </Button>
           <Button
             variant="primary"
             disabled={!parsedData || !parsedData.rows.length || isMappingColumns}
@@ -340,44 +289,7 @@ export function TableImportDialog({
       }
     >
       <div className="space-y-4">
-        {/* Tab selection */}
-        <div className="flex rounded-control border border-border bg-canvas/60 p-1">
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => {
-              setActiveTab("file");
-              resetState();
-            }}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium transition-colors ${
-              activeTab === "file"
-                ? "bg-surface text-primary shadow-xs"
-                : "text-muted hover:text-foreground"
-            }`}
-          >
-            <FileXlsIcon size={16} />
-            بارگذاری فایل (.xlsx / .xls / .csv)
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => {
-              setActiveTab("paste");
-              resetState();
-            }}
-            className={`flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-xs font-medium transition-colors ${
-              activeTab === "paste"
-                ? "bg-surface text-primary shadow-xs"
-                : "text-muted hover:text-foreground"
-            }`}
-          >
-            <ClipboardTextIcon size={16} />
-            چسباندن از اکسل
-          </button>
-        </div>
-
-        {/* Content depending on tab */}
-        {activeTab === "file" && !parsedData && (
+        {!parsedData && (
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -403,31 +315,8 @@ export function TableImportDialog({
               <UploadSimpleIcon size={24} />
             </div>
             <h4 className="mt-3 text-sm font-medium text-foreground">
-              {isProcessing ? "در حال پردازش فایل..." : "انتخاب فایل"}
+              {isProcessing ? "در حال پردازش فایل..." : "انتخاب فایل (.xlsx / .xls / .csv)"}
             </h4>
-          </div>
-        )}
-
-        {activeTab === "paste" && !parsedData && (
-          <div className="space-y-3">
-            <Textarea
-              aria-label="داده‌های کپی‌شده از اکسل"
-              dir="ltr"
-              value={pastedText}
-              onChange={(e) => setPastedText(e.target.value)}
-              placeholder="کد	نام	مبلغ	تاریخ&#10;101	شرکت الف	1200000	1403/01/01"
-              rows={6}
-              className="w-full rounded-control border border-border bg-canvas/30 p-3 font-mono text-xs text-foreground placeholder:text-muted/60 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-            <Button
-              variant="secondary"
-              onClick={handleProcessPastedText}
-              disabled={!pastedText.trim()}
-              className="w-full gap-2 text-xs"
-            >
-              <ArrowsClockwiseIcon size={16} />
-              پردازش متن کپی‌شده
-            </Button>
           </div>
         )}
 
@@ -449,7 +338,7 @@ export function TableImportDialog({
             </div>
 
             <div className="max-h-56 overflow-auto">
-              <Table toolbar={false} aria-label="پیش‌نمایش فایل" className="text-xs has-[tbody_td:not([colspan])]:min-w-0">
+              <Table title="پیش‌نمایش فایل" toolbarSearch={false} toolbarExport={false} aria-label="پیش‌نمایش فایل" className="text-xs has-[tbody_td:not([colspan])]:min-w-0">
                 <TableHeader>
                   <TableRow>
                     <TableHead filterable={false} sortable={false} pinnable={false}>ردیف</TableHead>
@@ -523,6 +412,6 @@ export function TableImportDialog({
           </div>
         )}
       </div>
-    </Drawer>
+    </Dialog>
   );
 }

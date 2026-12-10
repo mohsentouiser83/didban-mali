@@ -310,6 +310,30 @@ def test_payroll_run_and_slips_flow(db_session, payroll_env):
     assert int(updated_slip["overtime_pay"]) > 0
     assert updated_slip["loan_installment"] == "5000000"
 
+    # 5b. Night, holiday, shift and hourly absence persist and recalculate
+    shift_slip = service.update_slip_timesheet(
+        db_session,
+        company,
+        user,
+        run["id"],
+        slip_emp1["id"],
+        {
+            "night_work_hours": "10",
+            "holiday_work_hours": "8",
+            "absence_hours": "4",
+            "shift_type": "morning_evening",
+        },
+    )
+    assert shift_slip["night_work_hours"] == "10"
+    assert shift_slip["shift_type"] == "morning_evening"
+    assert int(shift_slip["night_work_pay"]) > 0
+    assert int(shift_slip["holiday_work_pay"]) > 0
+    assert int(shift_slip["shift_pay"]) > 0
+    assert int(shift_slip["absence_deduction"]) > 0
+    assert int(shift_slip["gross_pay"]) > int(updated_slip["gross_pay"])
+    # Earlier timesheet entries are kept when a partial update is saved
+    assert shift_slip["loan_installment"] == "5000000"
+
     # 6. Verify run totals updated
     updated_run = service.get_payroll_run(db_session, company, run["id"])
     assert int(updated_run["total_net"]) > 0
@@ -333,6 +357,13 @@ def test_payroll_posting_preserves_the_reviewed_run(db_session, payroll_env):
     db_session.add_all(accounts.values())
     db_session.flush()
     account_ids = {role: account.id for role, account in accounts.items()}
+
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+    from didban.payroll_rate_service import create_rate_set_draft, verify_rate_set
+
+    seed_1403 = LEGACY_PAYROLL_RATE_SEEDS[0]
+    rs = create_rate_set_draft(db_session, company, user, dict(seed_1403))
+    verify_rate_set(db_session, company, user, rs["id"], expected_version=rs["version"])
 
     employee = service.add_employee(db_session, company, user, {
         "employee_code": "PAY-1", "first_name": "سارا", "last_name": "احمدی",
@@ -369,7 +400,13 @@ def test_payroll_posting_preserves_the_reviewed_run(db_session, payroll_env):
     )
     draft_id = prepared["operation"]["draft"]["id"]
     review = preview(db_session, company, user, draft_id)
-    assert review["snapshot"]["payroll"] == {"run_id": run["id"], "run_version": prepared["run"]["version"]}
+    assert review["snapshot"]["payroll"] == {
+        "run_id": run["id"],
+        "run_version": prepared["run"]["version"],
+        "rate_set_id": rs["id"],
+        "rate_set_version": 2,
+        "rate_status": "verified_1403",
+    }
     journal = post_batch(db_session, company, user, [{
         "draft_id": draft_id, "expected_version": review["expected_version"], "digest": review["digest"],
     }])["items"][0]
@@ -395,6 +432,13 @@ def test_employee_and_contract_codes_use_patterns_without_input(db_session, payr
         rule.current_number = 12
         rule.padding = 4
     db_session.flush()
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+    from didban.payroll_rate_service import create_rate_set_draft, verify_rate_set
+
+    seed_1403 = LEGACY_PAYROLL_RATE_SEEDS[0]
+    rs = create_rate_set_draft(db_session, company, user, dict(seed_1403))
+    verify_rate_set(db_session, company, user, rs["id"], expected_version=rs["version"])
+
     employee = service.add_employee(db_session, company, user, {"first_name": "علی", "last_name": "احمدی"})
     assert employee["employee_code"] == "EMP-0012"
     contract = service.add_contract(db_session, company, user, {
@@ -412,6 +456,7 @@ def test_calculate_end_of_service_eydi_sanavat_leave():
     from decimal import Decimal
 
     from didban.payroll_engine import calculate_end_of_service
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
 
     base_salary = Decimal("100000000")  # 100,000,000 IRR
     hire_date = date(2023, 1, 1)
@@ -422,15 +467,46 @@ def test_calculate_end_of_service_eydi_sanavat_leave():
         hire_date=hire_date,
         calculation_date=calc_date,
         used_leave_days=Decimal("5"),
+        rate_set={**LEGACY_PAYROLL_RATE_SEEDS[0], "status": "verified"},
     )
 
     assert int(res["eydi_amount"]) > 0
     assert int(res["sanavat_amount"]) > 0
-    assert Decimal(res["remaining_leave_days"]) == Decimal("25.0")
+    # 2024-01-01 falls in Jalali 1402 (starts 2023-03-21, 365 days): 287 days in year.
+    assert res["days_worked_in_year"] == 287
+    assert Decimal(res["accrued_leave_days"]) == Decimal("23.6")
+    assert Decimal(res["remaining_leave_days"]) == Decimal("18.6")
     assert int(res["leave_settlement_amount"]) > 0
     assert int(res["total_settlement"]) == (
         int(res["eydi_amount"]) + int(res["sanavat_amount"]) + int(res["leave_settlement_amount"])
     )
+
+
+def test_end_of_service_eydi_prorated_to_current_jalali_year():
+    from decimal import Decimal
+
+    from didban.payroll_engine import calculate_end_of_service
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+
+    seed_1403 = {**LEGACY_PAYROLL_RATE_SEEDS[0], "status": "verified"}
+    salary = Decimal("100000000")
+    calc_date = date(2024, 1, 1)  # Jalali 1402, 287 days into the year
+
+    veteran = calculate_end_of_service(salary, date(2020, 1, 1), calc_date, rate_set=seed_1403)
+    full_year = calculate_end_of_service(
+        salary, date(2020, 1, 1), date(2024, 3, 19), rate_set=seed_1403  # last day of 1402
+    )
+    mid_year_hire = calculate_end_of_service(salary, date(2023, 6, 1), calc_date, rate_set=seed_1403)
+
+    # Multi-year employee settling mid-year gets only this year's share of Eydi.
+    assert veteran["days_worked_in_year"] == 287
+    assert full_year["days_worked_in_year"] == 365
+    assert int(veteran["eydi_amount"]) < int(full_year["eydi_amount"])
+    # Hired inside the year: window starts at hire date.
+    assert mid_year_hire["days_worked_in_year"] == 215
+    assert int(mid_year_hire["eydi_amount"]) < int(veteran["eydi_amount"])
+    # Sanavat still covers the full service period.
+    assert int(veteran["sanavat_amount"]) > int(full_year["eydi_amount"])
 
 
 def test_honorarium_contract_payroll_statutory_rates(db_session, payroll_env):
@@ -476,7 +552,17 @@ def test_settlement_and_diskettes_export(db_session, payroll_env):
         "base_salary": "150000000",
     })
 
-    # Test Settlement
+    # Test Settlement (using 1402 rate set matching calc_date 2024-01-01)
+    from didban.payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+    from didban.payroll_rate_service import create_rate_set_draft, verify_rate_set
+
+    rs_1402 = create_rate_set_draft(
+        db_session,
+        company,
+        user,
+        {**LEGACY_PAYROLL_RATE_SEEDS[0], "jalali_year": 1402, "effective_from": date(2023, 3, 21)},
+    )
+    verify_rate_set(db_session, company, user, rs_1402["id"], expected_version=rs_1402["version"])
     settlement = service.get_employee_settlement(db_session, company, user, emp["id"], calculation_date=date(2024, 1, 1))
     assert settlement["employee"]["id"] == emp["id"]
     assert int(settlement["settlement"]["eydi_amount"]) > 0
@@ -508,14 +594,14 @@ def test_settlement_and_diskettes_export(db_session, payroll_env):
     insurance_disk = service.export_insurance_disk(db_session, company, user, run["id"])
     assert insurance_disk["workshop_code"] == "1234567890"
     assert insurance_disk["official_format_verified"] is False
-    assert insurance_disk["output_scope"] == "internal_draft_only"
+    assert insurance_disk["output_scope"] == "dbf_and_preview"
     assert "DSK_ID" in insurance_disk["dskkar00"]
     assert "DSK_ROW" in insurance_disk["dskwor00"]
     assert len(insurance_disk["rows"]) >= 1
 
     tax_disk = service.export_tax_disk(db_session, company, user, run["id"])
     assert tax_disk["official_format_verified"] is False
-    assert tax_disk["output_scope"] == "internal_draft_only"
+    assert tax_disk["output_scope"] == "wk_wp_and_csv"
     assert "ROW,NATIONAL_ID" in tax_disk["tax_file"]
     assert len(tax_disk["rows"]) >= 1
     assert int(tax_disk["summary"]["total_gross_pay"]) > 0

@@ -30,9 +30,14 @@ import {
   TableHeader,
   TableRow,
   TableRowHeader,
+  TableSelectAllHead,
+  TableSelectCell,
 } from "@/components/ui/table";
 import { useInventoryCatalogue } from "@/hooks/use-inventory";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
+import { api } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
 import { persian } from "@/lib/utils";
 import type { InventoryCatalogue, InventoryItemKind } from "@/lib/inventory";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
@@ -46,9 +51,14 @@ export function InventoryCatalogueView({ entity }: { entity: InventoryCatalogue 
 }
 
 function Catalogue({ entity }: { entity: InventoryCatalogue }) {
+  const workspace = useWorkspace();
   const view = useInventoryCatalogue(entity);
   const isItem = entity === "items";
   const singular = isItem ? "کالا" : "انبار";
+  const selection = useTableSelection(view.rows, {
+    getRowId: (entry) => entry.record.id,
+    isSelectable: (entry) => view.canManage && !entry.hasMovements,
+  });
   const addLabel = isItem ? "افزودن کالا یا خدمت" : "افزودن انبار";
   const addAction = view.canAdd && (
     <Button onClick={() => view.show()}>
@@ -77,9 +87,56 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
               aria-label={isItem ? "فهرست کالاها" : "فهرست انبارها"}
               importTarget={isItem ? "inventory_items" : "inventory_warehouses"}
               onImport={view.canAdd ? view.previewImport : undefined}
+              batchSelection={
+                view.canManage
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "delete",
+                          label: "حذف انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `حذف ${persian(selected.length)} ${singular}`,
+                            description: `فقط ${isItem ? "کالاها" : "انبارها"}ی بدون گردش انبار قابل حذف هستند.`,
+                            confirmLabel: "حذف",
+                          },
+                          onAction: async (selected) => {
+                            const inventoryPath = isItem ? "inventory/items" : "inventory/warehouses";
+                            const { succeededIds } = await runBatchRowAction(
+                              selected,
+                              (entry) =>
+                                api(workspace.companyPath(`${inventoryPath}/${entry.record.id}`)!, {
+                                  method: "DELETE",
+                                  version: entry.record.version,
+                                }),
+                              {
+                                getId: (entry) => entry.record.id,
+                                itemLabel: singular,
+                                verb: "حذف",
+                                onDone: view.inventory.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
             >
               <TableHeader>
                 <TableRow>
+                  {view.canManage && (
+                    <TableSelectAllHead
+                      checked={selection.headerChecked}
+                      onCheckedChange={(checked) => selection.toggleAll(checked)}
+                      disabled={selection.selectableRows.length === 0}
+                    />
+                  )}
                   <TableHead>نام {singular}</TableHead>
                   <TableHead>کد</TableHead>
                   {isItem && <><TableHead>نوع</TableHead><TableHead>واحد پایه</TableHead><TableHead>واحد فرعی</TableHead><TableHead>ارزش افزوده</TableHead></>}
@@ -88,8 +145,18 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {view.rows.length ? view.rows.map(({ record: row, hasMovements }) => (
-                  <TableRow key={row.id}>
+                {view.rows.length ? view.rows.map((entry) => {
+                  const { record: row, hasMovements } = entry;
+                  return (
+                  <TableRow key={row.id} selected={selection.isSelected(entry)}>
+                    {view.canManage && (
+                      <TableSelectCell
+                        selectable={!hasMovements}
+                        checked={selection.isSelected(entry)}
+                        onCheckedChange={(checked) => selection.toggleRow(entry, checked)}
+                        label={`انتخاب ${row.name}`}
+                      />
+                    )}
                     <TableRowHeader>{row.name}</TableRowHeader>
                     <TableCell><bdi>{row.code}</bdi></TableCell>
                     {isItem && (
@@ -147,9 +214,10 @@ function Catalogue({ entity }: { entity: InventoryCatalogue }) {
                       </TableRowActions>
                     </TableCell>
                   </TableRow>
-                )) : (
+                  );
+                }) : (
                   <TableEmptyCell
-                    colSpan={isItem ? 8 : 4}
+                    colSpan={(isItem ? 8 : 4) + (view.canManage ? 1 : 0)}
                     title={isItem ? "کالایی تعریف نشده" : "انباری تعریف نشده"}
                   />
                 )}

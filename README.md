@@ -63,6 +63,8 @@ docker compose exec api python scripts/bootstrap.py --email admin@example.local 
 
 ## نصب خصوصی عملیاتی با Docker Compose
 
+برای سرور تعیین‌شده در ۲۰۲۶/۱۲/۰۸، [راهنمای VPS](docs/production-runbooks.fa.md#استقرار-روی-vps) را با هر دو فایل Compose اجرا کنید.
+
 مقدار `DIDBAN_PRODUCTION=true` را صریحاً تنظیم کنید. دو رمز مستقل تصادفی در `.env` برای `DIDBAN_POSTGRES_ADMIN_PASSWORD` و `DIDBAN_APP_DB_PASSWORD` تنظیم کنید؛ برای رمز متصل به URL از کاراکترهای URL-safe استفاده کنید. مقدار `DIDBAN_WEB_ORIGIN` را به دامنه HTTPS نصب، مانند `https://finance.example.org` تغییر دهید و reverse proxy دارای TLS را به وب روی پورت ۳۰۰۰ متصل کنید. نشست نصب عملیاتی کوکی Secure دارد؛ ورود آن از HTTP محلی پشتیبانی نمی‌شود. سپس:
 
 ```sh

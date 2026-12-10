@@ -95,13 +95,27 @@ def list_expenses(
     recorded_total = sum((_dec(e.amount_irr) for e in items if e.status == "recorded"), ZERO)
     settled_total = sum((_dec(e.amount_irr) for e in items if e.status == "settled"), ZERO)
 
+    petty_limit = None
+    remaining_limit = None
+    if treasury_account_id:
+        petty_acc = db.scalar(
+            select(TreasuryAccount).where(
+                TreasuryAccount.company_id == company,
+                TreasuryAccount.id == treasury_account_id,
+            )
+        )
+        if petty_acc and petty_acc.petty_cash_limit_irr:
+            limit_dec = _dec(petty_acc.petty_cash_limit_irr)
+            petty_limit = canonical_money(limit_dec)
+            remaining_limit = canonical_money(limit_dec - recorded_total)
+
     return {
         "items": [_serialize_expense(e) for e in items],
         "summary": {
             "recorded_total_irr": canonical_money(recorded_total),
             "settled_total_irr": canonical_money(settled_total),
-            "petty_cash_limit_irr": None,
-            "remaining_limit_irr": None,
+            "petty_cash_limit_irr": petty_limit,
+            "remaining_limit_irr": remaining_limit,
         },
     }
 
@@ -130,6 +144,27 @@ def record_expense(db: Session, company: str, user: Any, data: dict[str, Any]) -
 
     amount = _dec(data["amount_irr"])
     require(amount > ZERO, "invalid_amount", "مبلغ هزینه باید بیشتر از صفر باشد.", 422)
+
+    if petty_acc.petty_cash_limit_irr:
+        existing_recorded = sum(
+            (
+                _dec(e.amount_irr)
+                for e in db.scalars(
+                    select(PettyCashExpense).where(
+                        PettyCashExpense.company_id == company,
+                        PettyCashExpense.treasury_account_id == petty_acc.id,
+                        PettyCashExpense.status == "recorded",
+                    )
+                )
+            ),
+            ZERO,
+        )
+        require(
+            existing_recorded + amount <= _dec(petty_acc.petty_cash_limit_irr),
+            "petty_cash_limit_exceeded",
+            "مجموع هزینه‌های تسویه‌نشده از سقف تنخواه بیشتر است.",
+            409,
+        )
 
     expense = PettyCashExpense(
         company_id=company,

@@ -188,7 +188,7 @@ def detail(db: Session, company: str, user: m.User, invoice_id: str, as_of: date
                 }
             )
         from .commercial_doc_models import CommercialDocument, CommercialReturn, CounterpartyCreditApplication
-        from .commercial_service import resolve_counterparty
+        from .counterparty_service import resolve_counterparty
 
         cdoc = db.scalar(
             select(CommercialDocument).where(
@@ -472,7 +472,7 @@ def allocate(db: Session, company: str, user: m.User, invoice_id: str, data: dic
         409,
     )
     source = _proof(db, company, data["operation_id"], _today(db, company), data.get("journal_id"))
-    from .commercial_service import resolve_counterparty_id
+    from .counterparty_service import resolve_counterparty_id
 
     source_cp = resolve_counterparty_id(db, company, source["party_id"])
     invoice_cp = resolve_counterparty_id(db, company, status["party_id"])
@@ -624,7 +624,7 @@ def reverse_allocation(
 
 
 def receipt_history(db: Session, company: str, user: m.User, party_id: str, as_of: date) -> list[dict]:
-    from .commercial_service import resolve_counterparty_id
+    from .counterparty_service import resolve_counterparty_id
 
     target_cp = resolve_counterparty_id(db, company, party_id)
     result = []

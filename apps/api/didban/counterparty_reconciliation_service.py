@@ -6,8 +6,10 @@ identifies open items, discrepancies, and generates formal reconciliation statem
 
 from collections import defaultdict
 from datetime import date, datetime
-from decimal import Decimal, localcontext
+from decimal import Decimal, InvalidOperation, localcontext
 from uuid import uuid4
+
+import jdatetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -29,10 +31,32 @@ def _parse_date(val: str | date | datetime) -> date:
         return val.date()
     if isinstance(val, date):
         return val
-    s = str(val).strip()[:10]
-    # Replace slashes with dashes if present
-    s = s.replace("/", "-")
-    return date.fromisoformat(s)
+    raw = str(val).strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    parts = raw[:10].replace("/", "-").split("-")
+    require(len(parts) == 3 and all(part.isdigit() for part in parts), "invalid_date", "تاریخ معتبر نیست.")
+    year, month, day = (int(part) for part in parts)
+    try:
+        # User-facing imports may contain Jalali dates; persisted dates remain Gregorian.
+        return jdatetime.date(year, month, day).togregorian() if year < 1700 else date(year, month, day)
+    except ValueError:
+        require(False, "invalid_date", "تاریخ معتبر نیست.")
+        raise AssertionError("unreachable")
+
+
+def _direction(value: Decimal) -> str:
+    return "debtor" if value > 0 else "creditor" if value < 0 else "settled"
+
+
+def _parse_amount(value: object, field: str) -> Decimal:
+    raw = str(value or "0").strip().translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+    raw = raw.replace(",", "").replace("٬", "").replace(" ", "")
+    try:
+        amount = Decimal(raw or "0")
+    except InvalidOperation:
+        require(False, "invalid_amount", f"مبلغ {field} معتبر نیست.")
+        raise AssertionError("unreachable")
+    require(amount >= 0, "invalid_amount", f"مبلغ {field} نمی‌تواند منفی باشد.")
+    return amount
 
 
 def list_candidates(db: Session, company: str, user: m.User) -> dict:
@@ -254,8 +278,9 @@ def reconcile(
 
     for idx, row in enumerate(statement_rows):
         r_date = _parse_date(row["date"])
-        deb = Decimal(str(row.get("debit", 0) or 0))
-        cred = Decimal(str(row.get("credit", 0) or 0))
+        deb = _parse_amount(row.get("debit", 0), "بدهکار")
+        cred = _parse_amount(row.get("credit", 0), "بستانکار")
+        require(not (deb and cred), "invalid_statement_row", "هر ردیف صورت‌حساب فقط یک مبلغ بدهکار یا بستانکار داشته باشد.")
         statement_debit_sum += deb
         statement_credit_sum += cred
         normalized_statement.append(
@@ -485,7 +510,13 @@ def reconcile(
             "statement_debit_total": canonical_money(statement_debit_sum),
             "statement_credit_total": canonical_money(statement_credit_sum),
             "statement_balance": canonical_money(abs(statement_balance)),
+            "statement_direction": _direction(statement_credit_sum - statement_debit_sum),
             "discrepancy": canonical_money(abs(net_discrepancy)),
+            "discrepancy_direction": "book_higher"
+            if net_discrepancy > 0
+            else "statement_higher"
+            if net_discrepancy < 0
+            else "none",
             "is_fully_reconciled": len(open_in_book) == 0
             and len(open_in_statement) == 0
             and len(discrepancy_items) == 0,
@@ -514,7 +545,7 @@ def reconcile(
         if payload["summary"]["is_fully_reconciled"]
         else "disputed"
         if len(discrepancy_items) > 0
-        else "completed",
+        else "open",
         actor_id=user.id,
     )
     db.add(run)
@@ -620,7 +651,13 @@ def decide_run(
 ) -> dict:
     membership(db, company, user, "write")
     run = get_entity(db, CounterpartyReconciliationRun, company, run_id)
-    run.status = status
+    require(run.status != "reconciled", "reconciliation_locked", "تطبیق نهایی‌شده قابل تغییر نیست.")
+    require(status in {"reviewed", "disputed", "completed"}, "invalid_status", "وضعیت تطبیق معتبر نیست.")
+    has_difference = bool(run.open_book_count or run.open_statement_count or Decimal(str(run.discrepancy or "0")))
+    if status == "completed" and has_difference:
+        require(bool(notes.strip()), "decision_note_required", "برای نهایی‌کردن تطبیق دارای مغایرت، دلیل لازم است.")
+    # A human "completed" decision finalizes the run; finalized runs are locked above.
+    run.status = "reconciled" if status == "completed" else status
     if notes:
         run.notes = notes
     db.commit()

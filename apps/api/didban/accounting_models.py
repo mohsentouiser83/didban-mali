@@ -80,6 +80,7 @@ class AccountingPermission(Entity, Tenant, Versioned, Base):
     post_journal: Mapped[bool] = mapped_column(Boolean, default=False)
     reopen_period: Mapped[bool] = mapped_column(Boolean, default=False)
     view_payroll: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    manage_payroll_rates: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class AccountDetailLink(Entity, Tenant, Base):

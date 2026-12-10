@@ -23,6 +23,8 @@ export function AccountEditor({ view, editable }: { view: Controller; editable: 
   const { company } = useWorkspace();
   const roleOptions = visibleAccountRoleOptions(company?.business_mode, view.value.role);
   const disabled = !editable || view.command.busy;
+  const isDetail = view.value.level === "detail";
+  const isSubsidiary = view.value.level === "subsidiary";
   const childLevel = view.editing ? childAccountLevel(view.editing.level) : null;
   const canAddChild = Boolean(
     editable &&
@@ -91,31 +93,37 @@ export function AccountEditor({ view, editable }: { view: Controller; editable: 
         <Input id="ledger-name" required maxLength={150} value={view.value.name} disabled={disabled}
           onChange={(event) => view.change({ name: event.target.value })} />
       </Field>
-      <Field id="ledger-nature" name="nature" label="ماهیت حساب" required>
-        <Select id="ledger-nature" value={view.value.nature} disabled={disabled} options={ACCOUNT_NATURE_OPTIONS}
-          onValueChange={(nature) => view.change({ nature: nature as AccountNature })} />
-      </Field>
-      <Field
-        id="ledger-role"
-        name="role"
-        label="نقش حساب"
-      >
-        <Select
-          id="ledger-role"
-          value={view.value.role || "unassigned"}
-          options={roleOptions}
-          searchable
-          searchPlaceholder="جستجوی نقش حساب..."
-          disabled={disabled}
-          onValueChange={(role) =>
-            view.change({ role: role === "unassigned" ? "" : role })
-          }
-        />
-      </Field>
+      {!isDetail && (
+        <>
+          <Field id="ledger-nature" name="nature" label="ماهیت حساب" required>
+            <Select id="ledger-nature" value={view.value.nature} disabled={disabled} options={ACCOUNT_NATURE_OPTIONS}
+              onValueChange={(nature) => view.change({ nature: nature as AccountNature })} />
+          </Field>
+          <Field
+            id="ledger-role"
+            name="role"
+            label="نقش حساب"
+          >
+            <Select
+              id="ledger-role"
+              value={view.value.role || "unassigned"}
+              options={roleOptions}
+              searchable
+              searchPlaceholder="جستجوی نقش حساب..."
+              disabled={disabled}
+              onValueChange={(role) =>
+                view.change({ role: role === "unassigned" ? "" : role })
+              }
+            />
+          </Field>
+        </>
+      )}
       <Checkbox id="ledger-active" label="حساب فعال" checked={view.value.active} disabled={disabled}
         onCheckedChange={(active) => view.change({ active })} />
-      <Checkbox id="ledger-accepts-dimension" label="مرکزپذیری (اتصال به پروژه، شعبه یا مرکز هزینه)" checked={view.value.accepts_dimension} disabled={disabled}
-        onCheckedChange={(accepts_dimension) => view.change({ accepts_dimension })} />
+      {isSubsidiary && (
+        <Checkbox id="ledger-accepts-dimension" label="مرکزپذیری (اتصال به پروژه، شعبه یا مرکز هزینه)" checked={view.value.accepts_dimension} disabled={disabled}
+          onCheckedChange={(accepts_dimension) => view.change({ accepts_dimension })} />
+      )}
       <FormMessage error>{view.command.error?.message}</FormMessage>
       {editable && <Button type="submit" busy={view.command.busy}>ذخیره حساب</Button>}
     </Form>

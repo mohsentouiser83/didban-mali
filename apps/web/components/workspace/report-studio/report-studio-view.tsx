@@ -12,6 +12,7 @@ import {
   ChartBarIcon,
   CheckCircleIcon,
   FilePdfIcon,
+  FileXlsIcon,
   FloppyDiskIcon,
   PlusIcon,
   SparkleIcon,
@@ -126,12 +127,21 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
 
               <Button
                 variant="soft"
-                onClick={() => window.print()}
+                onClick={() => studio.exportDefinition("pdf")}
+                disabled={!studio.selectedDefinition || studio.busy}
                 className="gap-1.5"
-                title="خروجی پرینت و PDF"
               >
                 <FilePdfIcon size={18} />
                 خروجی PDF
+              </Button>
+              <Button
+                variant="soft"
+                onClick={() => studio.exportDefinition("xlsx")}
+                disabled={!studio.selectedDefinition || studio.busy}
+                className="gap-1.5"
+              >
+                <FileXlsIcon size={18} />
+                خروجی Excel
               </Button>
 
               <Button
@@ -240,6 +250,7 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
         open={widgetModalOpen}
         onOpenChange={setWidgetModalOpen}
         initialWidget={editingWidget}
+        sectionBasis={spec.sections.find((s) => s.id === targetSectionId)?.basis ?? "all"}
         onSave={handleSaveWidget}
       />
     </>

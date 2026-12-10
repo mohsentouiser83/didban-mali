@@ -21,18 +21,24 @@ export function ImportedScenariosWorkspace() {
   if (!c.view.workspace.company) return <NoCompany />;
   return (
     <>
+      <PageHeader
+        icon={FlaskIcon}
+        title="سناریوهای نقدینگی"
+        action={
+          c.canWrite && (
+            <Button disabled={c.command.busy} onClick={() => {
+              c.load(null);
+              setMode("edit");
+            }}>
+              سناریوی جدید
+            </Button>
+          )
+        }
+      />
       <ScenarioList
         title="سناریوهای ذخیره‌شده"
         list={c.list}
         busy={c.command.busy}
-        onAdd={
-          c.canWrite
-            ? () => {
-                c.load(null);
-                setMode("edit");
-              }
-            : undefined
-        }
         onOpen={(item) => {
           c.load(item);
           setMode("details");
@@ -98,13 +104,5 @@ export function ImportedScenariosWorkspace() {
 export function ScenariosView() {
   const { workspace: w, scope } = useScenarioSource();
   if (!w.company) return <NoCompany />;
-  return (
-    <>
-      <PageHeader
-        icon={FlaskIcon}
-        title="سناریوهای نقدینگی"
-      />
-      <NativeScenariosWorkspace key={scope} />
-    </>
-  );
+  return <NativeScenariosWorkspace key={scope} />;
 }

@@ -170,6 +170,9 @@ def _finish(db: Session, company: str, user: m.User, plan: NativeForecastPlan) -
         run.id,
         {"plan_id": plan.id, "digest": run.digest, "source_digest": plan.source_digest},
     )
+    from .analysis_insight_service import generate_for_forecast
+
+    generate_for_forecast(db, company, run)
 
 
 def create(db: Session, company: str, user: m.User, statement_id: str, complete: bool) -> dict:

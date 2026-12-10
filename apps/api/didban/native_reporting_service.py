@@ -302,6 +302,9 @@ def save_statement(
         item.id,
         {"digest": digest, "journal_ids": snapshot["journal_ids"]},
     )
+    from .analysis_insight_service import generate_for_statement
+
+    generate_for_statement(db, company, item)
     return statement_public(db, company, user, item)
 
 

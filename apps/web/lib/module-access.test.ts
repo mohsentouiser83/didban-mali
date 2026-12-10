@@ -1,23 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { canViewPath, visibleAccessModules } from "./module-access";
+import {
+  applyAccessPreset,
+  countAccessOverrides,
+  effectiveModuleAccess,
+  roleDefaultAllows,
+} from "./module-access";
 
-describe("canViewPath business_mode gating", () => {
-  it("shows inventory routes in trading mode and hides them in service mode", () => {
-    expect(canViewPath({ business_mode: "trading" }, "/accounting/inventory/receipts")).toBe(true);
-    expect(canViewPath({ business_mode: "trading" }, "/settings/inventory-units")).toBe(true);
-    expect(canViewPath({ business_mode: "trading" }, "/client-contracts")).toBe(false);
-    expect(canViewPath({ business_mode: "trading" }, "/settlements/petty-cash")).toBe(false);
-
-    expect(canViewPath({ business_mode: "service" }, "/accounting/inventory/receipts")).toBe(false);
-    expect(canViewPath({ business_mode: "service" }, "/settings/inventory-units")).toBe(false);
-    expect(canViewPath({ business_mode: "service" }, "/client-contracts")).toBe(true);
-    expect(canViewPath({ business_mode: "service" }, "/settlements/petty-cash")).toBe(true);
-    expect(canViewPath({ business_mode: "service" }, "/payroll")).toBe(true);
-    expect(canViewPath({ business_mode: "service" }, "/receivables")).toBe(true);
+describe("module access matrix helpers", () => {
+  it("mirrors server role defaults", () => {
+    expect(roleDefaultAllows("viewer", "view")).toBe(true);
+    expect(roleDefaultAllows("viewer", "delete")).toBe(false);
+    expect(roleDefaultAllows("advisor", "edit")).toBe(true);
   });
 
-  it("excludes inventory from visibleAccessModules in service mode", () => {
-    expect(visibleAccessModules({ business_mode: "trading" }).some((m) => m.value === "inventory")).toBe(true);
-    expect(visibleAccessModules({ business_mode: "service" }).some((m) => m.value === "inventory")).toBe(false);
+  it("lets explicit overrides win and reports their source", () => {
+    const access = { treasury: { delete: true, edit: false } };
+    expect(effectiveModuleAccess("viewer", access, "treasury", "delete")).toEqual({ allowed: true, explicit: true });
+    expect(effectiveModuleAccess("advisor", access, "treasury", "edit")).toEqual({ allowed: false, explicit: true });
+    expect(effectiveModuleAccess("advisor", access, "treasury", "create")).toEqual({ allowed: true, explicit: false });
+  });
+
+  it("applies presets per module and resets to role", () => {
+    const viewOnly = applyAccessPreset({}, ["reports", "periods"], "view_only");
+    expect(viewOnly.reports).toEqual({ view: true, create: false, edit: false, delete: false });
+    expect(countAccessOverrides(viewOnly)).toBe(8);
+    const reset = applyAccessPreset(viewOnly, ["reports"], "role");
+    expect(reset.reports).toBeUndefined();
+    expect(reset.periods?.view).toBe(true);
   });
 });

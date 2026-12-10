@@ -73,12 +73,12 @@ export function MemberAddDrawer({
                 }
               />
             </Field>
-            <Field id="member-password" label="رمز اولیه (حداقل ۱۲ کاراکتر)" required>
+            <Field id="member-password" label="رمز اولیه (حداقل ۸ کاراکتر)" required>
               <Input
                 id="member-password"
                 type="password"
                 dir="ltr"
-                minLength={12}
+                minLength={8}
                 autoComplete="new-password"
                 required
                 disabled={c.command.busy}
@@ -132,9 +132,9 @@ export function MemberAddDrawer({
         <Field id="new-member-role" label="نقش" required>
           <Select
             id="new-member-role"
-            value={c.newRole}
+            value={c.newRoleSelection ?? c.newRole}
             onValueChange={c.setNewRole}
-            options={memberRoles}
+            options={c.roleOptions ?? memberRoles}
             disabled={c.command.busy}
           />
         </Field>

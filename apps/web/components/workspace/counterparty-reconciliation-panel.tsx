@@ -1,780 +1,669 @@
 "use client";
 
-import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
+import { ArrowsLeftRightIcon, EyeIcon, LockSimpleIcon, PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import {
-  ArrowsLeftRightIcon,
-  CheckCircleIcon,
-  WarningCircleIcon,
-  FileTextIcon,
-  CalendarBlankIcon,
-  PlusIcon,
-  TrashIcon,
-} from "@phosphor-icons/react";
-import { useCounterpartyReconciliation } from "@/hooks/use-counterparty-reconciliation";
+  isFinalStatus,
+  normalizeAmount,
+  normalizeDate,
+  useCounterpartyReconciliation,
+  validateStatementRow,
+  type DecisionStatus,
+  type ReconciliationRunResult,
+  type StatementRow,
+} from "@/hooks/use-counterparty-reconciliation";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
 import { Select } from "@/components/ui/select";
-import { ENTITY_CREATE_PROPS } from "@/lib/entity-create-links";
 import { Input, Textarea } from "@/components/ui/input";
 import { PersianDatePicker } from "@/components/ui/persian-date-picker";
 import { Drawer } from "@/components/ui/drawer";
 import { StatusBadge } from "@/components/ui/badge";
-import {
-  LoadingState,
-  ErrorState,
-  EmptyState,
-  StatusMessage,
-} from "@/components/ui/content-states";
+import { EmptyState, ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
 import {
   Table,
-  TableHeader,
-  TableRow,
-  TableHead,
   TableBody,
   TableCell,
-  TableRowHeader,
   TableEmptyCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHeader,
 } from "@/components/ui/table";
+import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { Tabs } from "@/components/ui/tabs";
-import { Panel } from "./page-parts";
-import { amount, displayDate, persian, asciiDigits } from "@/lib/utils";
-import { toast } from "sonner";
+import { WizardActions, WizardStepPanel, WizardStepper } from "@/components/ui/wizard";
 import { resolveImportedColumnIndex, type ParsedTableImport } from "@/components/ui/table-import-dialog";
-import type { StatementRow } from "@/hooks/use-counterparty-reconciliation";
+import { PageHeader, Panel } from "./page-parts";
+import { amount, displayDate, persian } from "@/lib/utils";
+
+type WizardStepId = "party" | "statement" | "review";
+type ResultTab = "open_book" | "open_statement" | "discrepancies" | "matched";
+
+const WIZARD_STEPS = [
+  { id: "party", label: "طرف‌حساب و تاریخ" },
+  { id: "statement", label: "صورتحساب طرف‌حساب" },
+  { id: "review", label: "بازبینی و اجرا" },
+] as const;
+
+const STATUS_FILTERS = [
+  { value: "", label: "همه وضعیت‌ها" },
+  { value: "open", label: "باز" },
+  { value: "reviewed", label: "بررسی‌شده" },
+  { value: "disputed", label: "دارای اختلاف" },
+  { value: "reconciled", label: "نهایی‌شده" },
+];
+
+const EMPTY_ROW: StatementRow = { date: "", reference: "", debit: "", credit: "", description: "" };
+
+function directionLabel(direction?: string) {
+  if (direction === "debtor") return "بدهکار";
+  if (direction === "creditor") return "بستانکار";
+  if (direction === "settled") return "تسویه";
+  return "";
+}
+
+function hasDifference(run: ReconciliationRunResult) {
+  return Boolean(run.open_book_count || run.open_statement_count || Number(run.discrepancy || 0) !== 0);
+}
+
+function SummaryCard({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "ok" | "warn" }) {
+  return (
+    <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
+      <p className="text-xs text-muted">{label}</p>
+      <p className={`mt-1 text-lg font-semibold ${tone === "ok" ? "text-emerald-600" : tone === "warn" ? "text-amber-600" : ""}`}>
+        {value}
+      </p>
+      {hint && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  );
+}
 
 export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPartyId?: string } = {}) {
   const recon = useCounterpartyReconciliation(initialPartyId);
-  const [statementDrawerOpen, setStatementDrawerOpen] = useState(false);
-  const [decisionNotes, setDecisionNotes] = useState("");
-  const [decisionStatus, setDecisionStatus] = useState<"reviewed" | "disputed" | "completed">("reviewed");
-  const [reconTab, setReconTab] = useState<"open_book" | "open_statement" | "discrepancies" | "matched">("open_book");
-  const [newRow, setNewRow] = useState({
-    date: recon.asOfDate,
-    reference: "",
-    debit: "0",
-    credit: "0",
-    description: "",
-  });
-
   const unit = recon.workspace.unit;
-  const selectedCandidate = recon.candidates.data?.items.find(
-    (c) => c.id === recon.selectedPartyId,
-  );
+
+  const [statusFilter, setStatusFilter] = useState("");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [step, setStep] = useState<WizardStepId>("party");
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [importMessage, setImportMessage] = useState<{ error: boolean; text: string } | null>(null);
+  const [newRow, setNewRow] = useState<StatementRow>(EMPTY_ROW);
+  const [newRowError, setNewRowError] = useState<string | null>(null);
+
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [resultTab, setResultTab] = useState<ResultTab>("open_book");
+  const [decisionStatus, setDecisionStatus] = useState<DecisionStatus>("reviewed");
+  const [decisionNotes, setDecisionNotes] = useState("");
+  const [decisionError, setDecisionError] = useState<string | null>(null);
+
+  const candidates = recon.candidates.data?.items ?? [];
+  const hasCandidates = candidates.length > 0;
+  const selectedCandidate = candidates.find((c) => c.id === recon.selectedPartyId);
+  const runs = (recon.history.data?.items ?? []).filter((run) => !statusFilter || run.status === statusFilter);
+  const partyOptions = candidates.map((item) => ({ value: item.id, label: `${item.name} (${item.code})` }));
+
+  // ---------- wizard ----------
+  const openWizard = () => {
+    setStep("party");
+    setStepError(null);
+    setImportMessage(null);
+    setWizardOpen(true);
+  };
 
   const handleImportStatementExcel = (parsed: ParsedTableImport) => {
-    if (!parsed.rows.length) return;
     const dateIdx = resolveImportedColumnIndex(parsed, "date", ["تاریخ", "date"]);
     const refIdx = resolveImportedColumnIndex(parsed, "reference", ["شماره", "مدرک", "سند", "فاکتور", "reference", "ref"]);
     const debitIdx = resolveImportedColumnIndex(parsed, "debit", ["بدهکار", "debit"]);
     const creditIdx = resolveImportedColumnIndex(parsed, "credit", ["بستانکار", "credit"]);
     const amountIdx = resolveImportedColumnIndex(parsed, "amount", ["مبلغ", "amount"]);
     const descIdx = resolveImportedColumnIndex(parsed, "description", ["شرح", "توضیحات", "description", "desc"]);
+    const cell = (r: unknown[], i: number) => (i >= 0 ? String(r[i] ?? "").trim() : "");
 
     const rows: StatementRow[] = [];
     for (const r of parsed.rows) {
-      const rawDate = dateIdx >= 0 ? asciiDigits(String(r[dateIdx] ?? "").trim()) : recon.asOfDate;
-      const ref = refIdx >= 0 ? String(r[refIdx] ?? "").trim() : "";
-      let deb = debitIdx >= 0 ? asciiDigits(String(r[debitIdx] ?? "").replace(/[,٬\s]/g, "")) : "0";
-      let cred = creditIdx >= 0 ? asciiDigits(String(r[creditIdx] ?? "").replace(/[,٬\s]/g, "")) : "0";
+      let debit = normalizeAmount(cell(r, debitIdx));
+      let credit = normalizeAmount(cell(r, creditIdx));
       if (debitIdx < 0 && creditIdx < 0 && amountIdx >= 0) {
-        const amt = asciiDigits(String(r[amountIdx] ?? "").replace(/[,٬\s]/g, ""));
-        if (Number(amt) > 0) deb = amt;
-        else if (Number(amt) < 0) cred = String(Math.abs(Number(amt)));
+        const signed = normalizeAmount(cell(r, amountIdx).replace(/^\((.*)\)$/, "-$1"));
+        const negative = signed.startsWith("-");
+        debit = negative ? "0" : signed;
+        credit = negative ? signed.slice(1) : "0";
       }
-      const desc = descIdx >= 0 ? String(r[descIdx] ?? "").trim() : "";
-      if (rawDate && (deb !== "0" || cred !== "0" || ref)) {
-        rows.push({
-          date: rawDate,
-          reference: ref,
-          debit: deb,
-          credit: cred,
-          description: desc,
-        });
-      }
+      const row = {
+        date: normalizeDate(cell(r, dateIdx)),
+        reference: cell(r, refIdx),
+        debit: debit || "0",
+        credit: credit || "0",
+        description: cell(r, descIdx),
+      };
+      if (row.date || row.reference || row.debit !== "0" || row.credit !== "0") rows.push(row);
     }
-
-    if (rows.length > 0) {
+    if (rows.length) {
       recon.setStatementRows((prev) => [...prev, ...rows]);
       recon.setStatementSource("excel");
-      toast.success(`${persian(rows.length)} ردیف صورت‌حساب با موفقیت وارد شد.`);
+      setImportMessage({ error: false, text: `${persian(rows.length)} ردیف از فایل اضافه شد. ردیف‌های نامعتبر در جدول مشخص شده‌اند.` });
     } else {
-      toast.error("ردیف معتبری در فایل یافت نشد.");
+      setImportMessage({ error: true, text: "ردیف قابل‌استفاده‌ای در فایل پیدا نشد. ستون‌های تاریخ و مبلغ را بررسی کنید." });
     }
   };
 
-  const sourceLabels = {
-    none: "صورت‌حساب طرف‌حساب وارد نشده",
-    manual: "ورود دستی ردیف‌ها",
-    paste: "چسباندن جدول (Paste)",
-    excel: "فایل اکسل صورت‌حساب",
-  } as const;
+  const handlePaste = (text: string) => {
+    const count = recon.parsePastedTable(text);
+    setImportMessage(
+      text.trim() && !count
+        ? { error: true, text: "ردیفی تشخیص داده نشد. ستون‌ها باید به ترتیب تاریخ، شماره، بدهکار، بستانکار و شرح باشند." }
+        : null,
+    );
+  };
 
-  const hasCandidates = (recon.candidates.data?.items.length ?? 0) > 0;
+  const addRow = () => {
+    const row = { ...newRow, debit: normalizeAmount(newRow.debit) || "0", credit: normalizeAmount(newRow.credit) || "0" };
+    const error = validateStatementRow({ ...row, date: normalizeDate(row.date) });
+    if (error) {
+      setNewRowError(error);
+      return;
+    }
+    recon.addManualRow(row);
+    setNewRow(EMPTY_ROW);
+    setNewRowError(null);
+  };
+
+  const submitWizard = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStepError(null);
+    if (step === "party") {
+      if (!recon.selectedPartyId) return setStepError("طرف‌حساب را انتخاب کنید.");
+      if (!recon.asOfDate) return setStepError("تاریخ مبنای صورتحساب را وارد کنید.");
+      setStep("statement");
+      return;
+    }
+    if (step === "statement") {
+      if (!recon.statementRows.length) return setStepError("حداقل یک ردیف صورتحساب وارد کنید.");
+      if (recon.hasRowErrors) return setStepError("ردیف‌های نامعتبر را اصلاح یا حذف کنید.");
+      setStep("review");
+      return;
+    }
+    const result = await recon.executeReconcile();
+    if (result) {
+      setWizardOpen(false);
+      setResultTab("open_book");
+      setDecisionStatus("reviewed");
+      setDecisionNotes("");
+      setDecisionError(null);
+      setDetailOpen(true);
+    }
+  };
+
+  // ---------- detail ----------
+  const openDetail = (runId: string) => {
+    setResultTab("open_book");
+    setDecisionError(null);
+    setDetailOpen(true);
+    void recon.openRun(runId).then((run) => {
+      if (!run) return;
+      setDecisionStatus(run.status === "disputed" ? "disputed" : "reviewed");
+      setDecisionNotes(run.notes || "");
+    });
+  };
+
+  const submitDecision = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const run = recon.activeRun;
+    if (!run) return;
+    if (decisionStatus === "completed" && hasDifference(run) && !decisionNotes.trim()) {
+      setDecisionError("برای نهایی‌کردن تطبیقی که مغایرت دارد، دلیل یا شرح توافق لازم است.");
+      return;
+    }
+    setDecisionError(null);
+    await recon.decideRun(run.id, decisionStatus, decisionNotes.trim());
+  };
+
+  const run = recon.activeRun;
+  const summary = run?.payload?.summary;
 
   return (
-    <div className="space-y-6">
-      <Panel title="انتخاب طرف‌حساب و پارامترهای تطبیق">
-        <div className="grid gap-4 md:grid-cols-3">
-          <Field id="recon-party-select" label="طرف‌حساب (مشتری / تأمین‌کننده)" required>
+    <>
+      <PageHeader
+        title="تطبیق طرف‌حساب‌ها"
+        icon={ArrowsLeftRightIcon}
+        action={
+          recon.workspace.canWrite && hasCandidates ? (
+            <Button onClick={openWizard}>
+              <PlusIcon size={18} aria-hidden />
+              تطبیق جدید
+            </Button>
+          ) : undefined
+        }
+      />
+      <Panel title="تطبیق صورتحساب طرف‌حساب‌ها">
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+          <Field id="recon-filter-party" label="طرف‌حساب">
             <Select
-              id="recon-party-select"
+              id="recon-filter-party"
               value={recon.selectedPartyId}
-              {...ENTITY_CREATE_PROPS.counterparty}
-              onValueChange={(val) => {
-                recon.setSelectedPartyId(val);
-                recon.setActiveRun(null);
-              }}
-              options={[
-                { value: "", label: "انتخاب طرف‌حساب..." },
-                ...(recon.candidates.data?.items.map((item) => ({
-                  value: item.id,
-                  label: `${item.name} (${item.code}) — مانده: ${amount(item.current_balance, unit)} ${
-                    item.direction === "debtor"
-                      ? "بدهکار"
-                      : item.direction === "creditor"
-                      ? "بستانکار"
-                      : "تسویه"
-                  }`,
-                })) || []),
-              ]}
+              onValueChange={(value) => recon.setSelectedPartyId(value)}
+              options={[{ value: "", label: "همه طرف‌حساب‌ها" }, ...partyOptions]}
             />
           </Field>
-
-          <Field id="recon-as-of-date" label="تا تاریخ (مبنای صورت‌حساب)" icon={CalendarBlankIcon} required>
-            <PersianDatePicker
-              id="recon-as-of-date"
-              value={recon.asOfDate}
-              onChange={(val) => recon.setAsOfDate(val)}
-              label="تا تاریخ (مبنای صورت‌حساب)"
-            />
-          </Field>
-
-          <Field id="recon-tolerance" label="تلورانس تاریخ (روز)">
-            <Input
-              id="recon-tolerance"
-              type="number"
-              min={0}
-              max={60}
-              value={recon.toleranceDays}
-              onChange={(e) => recon.setToleranceDays(Number(e.target.value) || 0)}
-            />
+          <Field id="recon-filter-status" label="وضعیت">
+            <Select id="recon-filter-status" value={statusFilter} onValueChange={setStatusFilter} options={STATUS_FILTERS} />
           </Field>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-canvas/50 px-3 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <span>
-              منبع صورت‌حساب: <b>{sourceLabels[recon.statementSource]}</b> ({persian(recon.statementRows.length)} ردیف)
-            </span>
-            <span>
-              تاریخ برش: <b>{displayDate(recon.asOfDate)}</b>
-            </span>
-            <span>
-              تلورانس تاریخ: <b>{persian(recon.toleranceDays)} روز</b>
-            </span>
-          </div>
-          {!hasCandidates && !recon.candidates.loading && (
-            <ButtonLink variant="secondary" className="min-h-8 px-3 text-xs" href="/commercial/counterparties">
-              تعریف طرف‌حساب
-            </ButtonLink>
-          )}
-        </div>
-
-        {selectedCandidate && (
-          <div className="mt-4 grid grid-cols-2 gap-4 rounded-xl border border-border/80 bg-surface-subtle p-4 sm:grid-cols-4">
-            <div>
-              <p className="text-xs text-muted">مانده دفاتر دیدبان</p>
-              <p className="mt-1 font-medium text-base">
-                {amount(selectedCandidate.current_balance, unit)} {unit === "IRR" ? "ریال" : "تومان"}
-              </p>
-              <p className="text-xs text-muted">
-                {selectedCandidate.direction === "debtor"
-                  ? "بدهکار به ما"
-                  : selectedCandidate.direction === "creditor"
-                  ? "بستانکار از ما"
-                  : "تسویه کامل"}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">گردش بدهکار</p>
-              <p className="mt-1 font-medium text-base">{amount(selectedCandidate.debit_total, unit)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">گردش بستانکار</p>
-              <p className="mt-1 font-medium text-base">{amount(selectedCandidate.credit_total, unit)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted">تعداد اسناد و آرتیکل‌ها</p>
-              <p className="mt-1 font-medium text-base">{persian(selectedCandidate.transaction_count)} سند</p>
-            </div>
-          </div>
+        {recon.history.loading ? (
+          <LoadingState />
+        ) : recon.history.error ? (
+          <ErrorState message={recon.history.error.message} />
+        ) : !hasCandidates && !recon.candidates.loading ? (
+          <EmptyState
+            title="طرف‌حسابی برای تطبیق تعریف نشده است"
+            description="ابتدا مشتری یا تأمین‌کننده را تعریف کنید تا بتوانید صورتحساب او را با دفاتر تطبیق دهید."
+            action={<ButtonLink href="/commercial/counterparties">مدیریت طرف‌حساب‌ها</ButtonLink>}
+          />
+        ) : runs.length === 0 ? (
+          <EmptyState
+            title={statusFilter || recon.selectedPartyId ? "تطبیقی با این فیلتر پیدا نشد" : "هنوز تطبیقی انجام نشده است"}
+            description="صورتحساب ارسالی طرف‌حساب را وارد کنید تا اقلام منطبق، باز و اختلاف‌ها مشخص شوند."
+          />
+        ) : (
+          <Table title="تطبیق‌های طرف‌حساب">
+            <TableHeader>
+              <TableRow>
+                <TableHead>طرف‌حساب</TableHead>
+                <TableHead>تاریخ مبنا</TableHead>
+                <TableHead>مانده دفاتر</TableHead>
+                <TableHead>مانده صورتحساب</TableHead>
+                <TableHead>مغایرت</TableHead>
+                <TableHead>اقلام باز</TableHead>
+                <TableHead>وضعیت</TableHead>
+                <TableHead><span className="sr-only">عملیات</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {runs.map((item) => (
+                <TableRow key={item.id}>
+                  <TableRowHeader>{item.party_name}</TableRowHeader>
+                  <TableCell>{displayDate(item.as_of_date)}</TableCell>
+                  <TableCell>{amount(item.book_balance, unit)}</TableCell>
+                  <TableCell>{amount(item.statement_balance, unit)}</TableCell>
+                  <TableCell className={Number(item.discrepancy) === 0 ? "font-semibold text-emerald-600" : "font-semibold text-amber-600"}>
+                    {amount(item.discrepancy, unit)}
+                  </TableCell>
+                  <TableCell>{persian(item.open_book_count + item.open_statement_count)}</TableCell>
+                  <TableCell><StatusBadge status={item.status} /></TableCell>
+                  <TableCell>
+                    <TableRowActions label={`عملیات تطبیق ${item.party_name} ${displayDate(item.as_of_date)}`}>
+                      <TableRowAction icon={<EyeIcon size={16} />} onClick={() => openDetail(item.id)}>
+                        {isFinalStatus(item.status) || !recon.workspace.canWrite ? "مشاهده جزئیات" : "مشاهده و ثبت تصمیم"}
+                      </TableRowAction>
+                    </TableRowActions>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </Panel>
 
-      {recon.selectedPartyId ? (
-        <>
-          <Panel
-            title="صورت مغایرت و تطبیق هوشمند"
-            action={
-              recon.workspace.canWrite && (
-                <div className="flex items-center gap-2">
-                  <Button
-                    variant="secondary"
-                    onClick={() => setStatementDrawerOpen(true)}
-                  >
-                    <FileTextIcon size={18} />
-                    ورود صورت‌حساب طرف‌حساب ({persian(recon.statementRows.length)} ردیف)
-                  </Button>
-                  <Button
-                    busy={recon.reconcileCommand.busy}
-                    disabled={recon.statementRows.length === 0}
-                    onClick={() => void recon.executeReconcile()}
-                  >
-                    <ArrowsLeftRightIcon size={18} />
-                    اجرای تطبیق
-                  </Button>
-                </div>
-              )
-            }
-          >
-            {recon.reconcileCommand.error && (
-              <FormMessage error>{recon.reconcileCommand.error.message}</FormMessage>
-            )}
-
-            {recon.activeRun ? (
-              <div className="space-y-6">
-                <div className="grid gap-4 sm:grid-cols-4">
-                  <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
-                    <p className="text-xs text-muted">مانده طبق دفاتر ما</p>
-                    <p className="mt-1 font-semibold text-lg">
-                      {amount(recon.activeRun.payload.summary.book_balance, unit)}
-                    </p>
-                    <p className="text-xs text-muted">
-                      {recon.activeRun.payload.summary.book_direction === "debtor" ? "بدهکار" : "بستانکار"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
-                    <p className="text-xs text-muted">مانده صورت‌حساب طرف‌حساب</p>
-                    <p className="mt-1 font-semibold text-lg">
-                      {amount(recon.activeRun.payload.summary.statement_balance, unit)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
-                    <p className="text-xs text-muted">مغایرت خالص نهایی</p>
-                    <p className={`mt-1 font-semibold text-lg ${recon.activeRun.discrepancy === "0" ? "text-emerald-600" : "text-amber-600"}`}>
-                      {amount(recon.activeRun.discrepancy, unit)}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
-                    <p className="text-xs text-muted">وضعیت تطبیق</p>
-                    <div className="mt-1">
-                      <StatusBadge
-                        status={
-                          recon.activeRun.payload.summary.is_fully_reconciled
-                            ? "accepted"
-                            : recon.activeRun.payload.summary.discrepancy_count > 0
-                            ? "rejected"
-                            : "needs_review"
-                        }
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {recon.activeRun.payload.summary.is_fully_reconciled ? (
-                  <StatusMessage tone="primary">
-                    <CheckCircleIcon size={20} className="text-emerald-600" />
-                    تمامی اقلام طرفین کاملاً تطبیق یافتند و هیچ قلم بازی وجود ندارد.
-                  </StatusMessage>
-                ) : (
-                  <StatusMessage tone="warning">
-                    <WarningCircleIcon size={20} className="text-amber-600" />
-                    {persian(recon.activeRun.open_book_count)} قلم باز در دفاتر ما،{" "}
-                    {persian(recon.activeRun.open_statement_count)} قلم باز در صورت‌حساب طرف مقابل و{" "}
-                    {persian(recon.activeRun.payload.summary.discrepancy_count)} اختلاف مبلغ شناسایی شد.
-                  </StatusMessage>
-                )}
-
-                <div className="mb-4">
-                  <Tabs
-                    value={reconTab}
-                    onChange={setReconTab}
-                    items={[
-                      {
-                        id: "open_book",
-                        label: "اقلام باز دفاتر ما",
-                        badge: (
-                          <span className="ms-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
-                            {persian(recon.activeRun.payload.open_in_book.length)}
-                          </span>
-                        ),
-                      },
-                      {
-                        id: "open_statement",
-                        label: "اقلام باز طرف مقابل",
-                        badge: (
-                          <span className="ms-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
-                            {persian(recon.activeRun.payload.open_in_statement.length)}
-                          </span>
-                        ),
-                      },
-                      {
-                        id: "discrepancies",
-                        label: "اختلاف مبالغ",
-                        badge: (
-                          <span className="ms-1.5 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-amber-600">
-                            {persian(recon.activeRun.payload.discrepancy_items.length)}
-                          </span>
-                        ),
-                      },
-                      {
-                        id: "matched",
-                        label: "اقلام منطبق‌شده",
-                        badge: (
-                          <span className="ms-1.5 rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-600">
-                            {persian(recon.activeRun.payload.matched_items.length)}
-                          </span>
-                        ),
-                      },
-                    ]}
-                  />
-                </div>
-
-                {reconTab === "open_book" && (
-                  <div>
-                    <h4 className="mb-2 font-medium text-sm">اقلام باز دفاتر ما (ثبت‌شده نزد ما، منظورنشده توسط طرف‌حساب)</h4>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>شماره سند / مدرک</TableHead>
-                          <TableHead>تاریخ</TableHead>
-                          <TableHead>شرح</TableHead>
-                          <TableHead>بدهکار</TableHead>
-                          <TableHead>بستانکار</TableHead>
-                          <TableHead>ماهیت قلم باز</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {recon.activeRun.payload.open_in_book.length ? (
-                          recon.activeRun.payload.open_in_book.map((item) => (
-                            <TableRow key={item.id}>
-                              <TableRowHeader>{item.reference || "—"}</TableRowHeader>
-                              <TableCell>{displayDate(item.date)}</TableCell>
-                              <TableCell>{item.description}</TableCell>
-                              <TableCell>{amount(item.debit, unit)}</TableCell>
-                              <TableCell>{amount(item.credit, unit)}</TableCell>
-                              <TableCell className="text-xs text-muted">{item.nature}</TableCell>
-                            </TableRow>
-                          ))
-                        ) : (
-                          <TableEmptyCell colSpan={6} title="هیچ قلم بازی در دفاتر ما وجود ندارد" />
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-
-                {reconTab === "open_statement" && (
-                  <div>
-                    <h4 className="mb-2 font-medium text-sm">اقلام باز صورت‌حساب طرف‌حساب (اعلامی طرف مقابل، ثبت‌نشده در دفاتر ما)</h4>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>شماره مدرک</TableHead>
-                          <TableHead>تاریخ</TableHead>
-                          <TableHead>شرح طرف‌حساب</TableHead>
-                          <TableHead>بدهکار طرف</TableHead>
-                          <TableHead>بستانکار طرف</TableHead>
-                          <TableHead>ماهیت قلم باز</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {recon.activeRun.payload.open_in_statement.length ? (
-                          recon.activeRun.payload.open_in_statement.map((item) => (
-                            <TableRow key={item.id}>
-                              <TableRowHeader>{item.reference || "—"}</TableRowHeader>
-                              <TableCell>{displayDate(item.date)}</TableCell>
-                              <TableCell>{item.description}</TableCell>
-                              <TableCell>{amount(item.debit, unit)}</TableCell>
-                              <TableCell>{amount(item.credit, unit)}</TableCell>
-                              <TableCell className="text-xs text-muted">{item.nature}</TableCell>
-                            </TableRow>
-                          ))
-                        ) : (
-                          <TableEmptyCell colSpan={6} title="هیچ قلم بازی در صورت‌حساب طرف‌حساب وجود ندارد" />
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-
-                {reconTab === "discrepancies" && (
-                  <div>
-                    <h4 className="mb-2 font-medium text-sm text-amber-700">اختلاف مبالغ در اسناد با شماره یکسان</h4>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>شماره مدرک</TableHead>
-                          <TableHead>تاریخ ما</TableHead>
-                          <TableHead>مبلغ در دفاتر ما</TableHead>
-                          <TableHead>مبلغ در صورت‌حساب طرف</TableHead>
-                          <TableHead>میزان اختلاف</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {recon.activeRun.payload.discrepancy_items.length ? (
-                          recon.activeRun.payload.discrepancy_items.map((item, idx) => (
-                            <TableRow key={idx}>
-                              <TableRowHeader>{item.book_item.reference || "—"}</TableRowHeader>
-                              <TableCell>{displayDate(item.book_item.date)}</TableCell>
-                              <TableCell>{amount(item.book_item.debit !== "0" ? item.book_item.debit : item.book_item.credit, unit)}</TableCell>
-                              <TableCell>{amount(item.statement_item.credit !== "0" ? item.statement_item.credit : item.statement_item.debit, unit)}</TableCell>
-                              <TableCell className="font-semibold text-rose-600">{amount(item.difference, unit)}</TableCell>
-                            </TableRow>
-                          ))
-                        ) : (
-                          <TableEmptyCell colSpan={5} title="هیچ اختلاف مبلغی در شماره مدارک یکسان وجود ندارد" />
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-
-                {reconTab === "matched" && (
-                  <div>
-                    <h4 className="mb-2 font-medium text-sm text-emerald-700">اقلام منطبق‌شده ({persian(recon.activeRun.payload.matched_items.length)} ردیف)</h4>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>شماره مدرک</TableHead>
-                          <TableHead>تاریخ دفاتر ما</TableHead>
-                          <TableHead>تاریخ صورت‌حساب</TableHead>
-                          <TableHead>مبلغ تطبیق‌یافته</TableHead>
-                          <TableHead>نوع انطباق</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {recon.activeRun.payload.matched_items.length ? (
-                          recon.activeRun.payload.matched_items.map((item, idx) => (
-                            <TableRow key={idx}>
-                              <TableRowHeader>{item.book_item.reference || item.statement_item.reference || "—"}</TableRowHeader>
-                              <TableCell>{displayDate(item.book_item.date)}</TableCell>
-                              <TableCell>{displayDate(item.statement_item.date)}</TableCell>
-                              <TableCell className="font-semibold">{amount(item.matched_amount, unit)}</TableCell>
-                              <TableCell className="text-xs text-emerald-700">{item.label}</TableCell>
-                            </TableRow>
-                          ))
-                        ) : (
-                          <TableEmptyCell colSpan={5} title="موردی تطبیق داده نشده است" />
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-
-                {recon.workspace.canWrite && (
-                  <div className="rounded-xl border border-border p-4">
-                    <h4 className="mb-2 font-medium text-sm">ثبت تصمیم و نتیجه رسیدگی مغایرت</h4>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <Field id="recon-decision-status" label="وضعیت نتیجه" required>
-                        <Select
-                          id="recon-decision-status"
-                          value={decisionStatus}
-                          onValueChange={(val) =>
-                            setDecisionStatus(
-                              val as "reviewed" | "disputed" | "completed",
-                            )
-                          }
-                          options={[
-                            { value: "reviewed", label: "بررسی و ارسال تاییدیه" },
-                            { value: "disputed", label: "دارای اختلاف معلق" },
-                            { value: "completed", label: "تطبیق نهایی" },
-                          ]}
-                        />
-                      </Field>
-                      <div className="sm:col-span-2">
-                        <Field id="recon-decision-notes" label="توضیحات و شرح توافق / اختلاف">
-                          <Input
-                            id="recon-decision-notes"
-                            value={decisionNotes}
-                            onChange={(e) => setDecisionNotes(e.target.value)}
-                          />
-                        </Field>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex justify-end">
-                      <Button
-                        busy={recon.decideCommand.busy}
-                        onClick={() => void recon.decideRun(recon.activeRun!.id, decisionStatus, decisionNotes)}
-                      >
-                        ثبت نتیجه رسیدگی
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <EmptyState
-                title="هنوز تطبیقی برای این طرف‌حساب انجام نشده است"
-                action={
-                  <Button variant="secondary" onClick={() => setStatementDrawerOpen(true)}>
-                    ورود ردیف‌های صورت‌حساب
-                  </Button>
-                }
-              />
-            )}
-          </Panel>
-
-          <Panel title={`گردش معین در دفاتر دیدبان (${selectedCandidate?.name || ""})`}>
-            {recon.ledger.loading ? (
-              <LoadingState />
-            ) : recon.ledger.error ? (
-              <ErrorState message={recon.ledger.error.message} />
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>شماره سند / پیگیری</TableHead>
-                    <TableHead>تاریخ</TableHead>
-                    <TableHead>شرح</TableHead>
-                    <TableHead>بدهکار ({unit === "IRR" ? "ریال" : "تومان"})</TableHead>
-                    <TableHead>بستانکار ({unit === "IRR" ? "ریال" : "تومان"})</TableHead>
-                    <TableHead>مانده پس از سند</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recon.ledger.data?.entries.length ? (
-                    recon.ledger.data.entries.map((entry) => (
-                      <TableRow key={entry.id}>
-                        <TableRowHeader>{entry.reference || (entry.journal_sequence ? `سند ${entry.journal_sequence}` : "—")}</TableRowHeader>
-                        <TableCell>{displayDate(entry.date)}</TableCell>
-                        <TableCell>{entry.description}</TableCell>
-                        <TableCell>{amount(entry.debit, unit)}</TableCell>
-                        <TableCell>{amount(entry.credit, unit)}</TableCell>
-                        <TableCell className="font-semibold">{amount(entry.running_balance, unit)}</TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableEmptyCell colSpan={6} title="هیچ گردشی برای این طرف‌حساب در دفاتر ثبت نشده است" />
-                  )}
-                </TableBody>
-              </Table>
-            )}
-          </Panel>
-
-          {recon.history.data?.items && recon.history.data.items.length > 0 && (
-            <Panel title="سوابق تطبیق‌های ثبت‌شده">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>تاریخ مبنا</TableHead>
-                    <TableHead>مانده دفاتر</TableHead>
-                    <TableHead>مانده صورت‌حساب</TableHead>
-                    <TableHead>میزان مغایرت</TableHead>
-                    <TableHead>اقلام منطبق</TableHead>
-                    <TableHead>اقلام باز</TableHead>
-                    <TableHead>وضعیت</TableHead>
-                    <TableHead>یادداشت</TableHead>
-                    <TableHead>عملیات</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recon.history.data.items.map((run) => (
-                    <TableRow key={run.id}>
-                      <TableRowHeader>{displayDate(run.as_of_date)}</TableRowHeader>
-                      <TableCell>{amount(run.book_balance, unit)}</TableCell>
-                      <TableCell>{amount(run.statement_balance, unit)}</TableCell>
-                      <TableCell className={run.discrepancy === "0" ? "text-emerald-600 font-semibold" : "text-amber-600 font-semibold"}>
-                        {amount(run.discrepancy, unit)}
-                      </TableCell>
-                      <TableCell>{persian(run.matched_count)}</TableCell>
-                      <TableCell>{persian(run.open_book_count + run.open_statement_count)}</TableCell>
-                      <TableCell><StatusBadge status={run.status} /></TableCell>
-                      <TableCell className="max-w-[200px] truncate text-xs text-muted">{run.notes || "—"}</TableCell>
-                      <TableCell>
-                        <TableRowActions label={`عملیات ${displayDate(run.as_of_date)}`}>
-                          <TableRowAction
-                            onClick={() => {
-                                recon.setActiveRun(run);
-                                setDecisionStatus((run.status as "reviewed" | "disputed" | "completed") || "reviewed");
-                                setDecisionNotes(run.notes || "");
-                            }}
-                            kind="edit"
-                          >
-                            مشاهده و اصلاح تصمیم
-                          </TableRowAction>
-                        </TableRowActions>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Panel>
-          )}
-        </>
-      ) : (
-        <EmptyState
-          title={hasCandidates ? "لطفاً یک طرف‌حساب انتخاب کنید" : "طرف‌حسابی برای تطبیق موجود نیست"}
-          action={
-            !hasCandidates ? (
-              <ButtonLink href="/commercial/counterparties">مدیریت طرف‌حساب‌ها</ButtonLink>
-            ) : undefined
-          }
-        />
-      )}
-
+      {/* ---------- New reconciliation wizard ---------- */}
       <Drawer
-        title="ورود صورت‌حساب ارسالی طرف‌حساب"
-        open={statementDrawerOpen}
-        onOpenChange={setStatementDrawerOpen}
+        title="تطبیق جدید"
+        open={wizardOpen}
+        onOpenChange={(open) => {
+          if (!recon.reconcileCommand.busy) setWizardOpen(open);
+        }}
+        className="sm:max-w-3xl"
       >
-        <div className="space-y-6">
-          <div className="rounded-xl border border-primary/20 bg-primary-soft/30 p-4">
-            <h4 className="font-medium text-sm text-primary-dark">چسباندن از اکسل</h4>
-            <div className="mt-3">
-              <Textarea
-                rows={4}
-                value={recon.rawPastedText}
-                placeholder={"۱۴۰۳/۰۲/۱۰\tINV-101\t100000000\t0\tفاکتور\n۱۴۰۳/۰۲/۱۵\tPAY-201\t0\t40000000\tحواله"}
-                onChange={(e) => recon.parsePastedTable(e.target.value)}
-              />
-            </div>
-          </div>
+        <Form onSubmit={(event) => void submitWizard(event)}>
+          <WizardStepper steps={WIZARD_STEPS} currentStep={step} ariaLabel="مراحل تطبیق" />
 
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h4 className="font-medium text-sm">
-                ردیف‌های آماده تطبیق ({persian(recon.statementRows.length)} ردیف)
-              </h4>
-              {recon.statementRows.length > 0 && (
-                <Button variant="ghost" className="text-xs" onClick={recon.clearRows}>
-                  پاک‌کردن همه
+          {step === "party" && (
+            <WizardStepPanel stepKey="party" heading="طرف‌حساب و تاریخ مبنا" hideHeading>
+              <Field id="recon-party" label="طرف‌حساب" required>
+                <Select
+                  id="recon-party"
+                  value={recon.selectedPartyId}
+                  onValueChange={(value) => recon.setSelectedPartyId(value)}
+                  options={[{ value: "", label: "انتخاب طرف‌حساب…" }, ...partyOptions]}
+                />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="recon-as-of-date" label="تا تاریخ (مبنای صورتحساب)" required>
+                  <PersianDatePicker
+                    id="recon-as-of-date"
+                    value={recon.asOfDate}
+                    onChange={(value) => recon.setAsOfDate(value)}
+                    label="تا تاریخ (مبنای صورتحساب)"
+                  />
+                </Field>
+                <Field id="recon-tolerance" label="اختلاف مجاز تاریخ (روز)">
+                  <Input
+                    id="recon-tolerance"
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={recon.toleranceDays}
+                    onChange={(event) => recon.setToleranceDays(Math.max(0, Math.min(60, Number(event.target.value) || 0)))}
+                  />
+                </Field>
+              </div>
+              {selectedCandidate && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  <SummaryCard
+                    label="مانده فعلی در دفاتر"
+                    value={amount(selectedCandidate.current_balance, unit)}
+                    hint={directionLabel(selectedCandidate.direction)}
+                  />
+                  <SummaryCard label="گردش بدهکار" value={amount(selectedCandidate.debit_total, unit)} />
+                  <SummaryCard label="گردش بستانکار" value={amount(selectedCandidate.credit_total, unit)} />
+                </div>
+              )}
+            </WizardStepPanel>
+          )}
+
+          {step === "statement" && (
+            <WizardStepPanel stepKey="statement" heading="ورود صورتحساب طرف‌حساب" hideHeading>
+              <Field id="recon-perspective" label="ستون‌های بدهکار و بستانکار از دید">
+                <Select
+                  id="recon-perspective"
+                  value={recon.perspective}
+                  onValueChange={(value) => recon.setPerspective(value as "party" | "ours")}
+                  options={[
+                    { value: "party", label: "دفاتر طرف‌حساب (صورتحساب ارسالی او)" },
+                    { value: "ours", label: "دفاتر ما" },
+                  ]}
+                />
+              </Field>
+              <Field id="recon-paste" label="چسباندن از اکسل">
+                <Textarea
+                  id="recon-paste"
+                  rows={4}
+                  dir="ltr"
+                  value={recon.rawPastedText}
+                  placeholder={"1403/02/10\tINV-101\t100,000,000\t0\tفاکتور\n1403/02/15\tPAY-201\t0\t40,000,000\tحواله"}
+                  onChange={(event) => handlePaste(event.target.value)}
+                />
+              </Field>
+              <p className="text-xs leading-6 text-muted">
+                ترتیب ستون‌ها: تاریخ، شماره مدرک، بدهکار، بستانکار، شرح. سطر عنوان و جداکنندهٔ هزارگان مشکلی ندارد.
+                برای فایل اکسل از دکمهٔ ورود جدول استفاده کنید.
+              </p>
+              {importMessage && <FormMessage error={importMessage.error}>{importMessage.text}</FormMessage>}
+
+              <div className="grid gap-2 rounded-xl border border-border/80 p-3 sm:grid-cols-[1fr_1fr_1fr_1fr_1.5fr_auto]">
+                <Input aria-label="تاریخ ردیف" placeholder="تاریخ" dir="ltr" value={newRow.date} onChange={(e) => setNewRow({ ...newRow, date: e.target.value })} />
+                <Input aria-label="شماره مدرک" placeholder="شماره مدرک" value={newRow.reference} onChange={(e) => setNewRow({ ...newRow, reference: e.target.value })} />
+                <Input aria-label="بدهکار" placeholder="بدهکار" dir="ltr" inputMode="decimal" value={newRow.debit} onChange={(e) => setNewRow({ ...newRow, debit: e.target.value })} />
+                <Input aria-label="بستانکار" placeholder="بستانکار" dir="ltr" inputMode="decimal" value={newRow.credit} onChange={(e) => setNewRow({ ...newRow, credit: e.target.value })} />
+                <Input aria-label="شرح" placeholder="شرح" value={newRow.description} onChange={(e) => setNewRow({ ...newRow, description: e.target.value })} />
+                <Button type="button" variant="soft" onClick={addRow}>
+                  <PlusIcon size={16} aria-hidden />
+                  افزودن ردیف
                 </Button>
+              </div>
+              {newRowError && <FormMessage error>{newRowError}</FormMessage>}
+
+              <div className="max-h-[360px] overflow-y-auto">
+                <Table title="ردیف‌های صورتحساب" importTarget="counterparty_statement" onImport={handleImportStatementExcel}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>تاریخ</TableHead>
+                      <TableHead>شماره مدرک</TableHead>
+                      <TableHead>بدهکار</TableHead>
+                      <TableHead>بستانکار</TableHead>
+                      <TableHead>شرح</TableHead>
+                      <TableHead><span className="sr-only">عملیات</span></TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {recon.statementRows.length ? (
+                      recon.statementRows.map((row, idx) => (
+                        <TableRow key={idx} className={recon.rowErrors[idx] ? "bg-danger-soft/40" : undefined}>
+                          <TableCell dir="ltr">{row.date || "—"}</TableCell>
+                          <TableCell>{row.reference || "—"}</TableCell>
+                          <TableCell>{amount(normalizeAmount(row.debit) || "0", unit)}</TableCell>
+                          <TableCell>{amount(normalizeAmount(row.credit) || "0", unit)}</TableCell>
+                          <TableCell>
+                            {row.description}
+                            {recon.rowErrors[idx] && <span className="block text-xs text-danger">{recon.rowErrors[idx]}</span>}
+                          </TableCell>
+                          <TableCell>
+                            <TableRowActions label={`عملیات ردیف ${persian(idx + 1)}`}>
+                              <TableRowAction icon={<TrashIcon size={16} />} danger onClick={() => recon.removeRow(idx)}>
+                                حذف ردیف
+                              </TableRowAction>
+                            </TableRowActions>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableEmptyCell colSpan={6} title="هنوز ردیفی وارد نشده است" />
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+              {recon.statementRows.length > 0 && (
+                <div className="flex justify-end">
+                  <Button type="button" variant="secondary" onClick={recon.clearRows}>
+                    پاک‌کردن همه ردیف‌ها
+                  </Button>
+                </div>
+              )}
+            </WizardStepPanel>
+          )}
+
+          {step === "review" && (
+            <WizardStepPanel stepKey="review" heading="بازبینی پیش از اجرا" hideHeading>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <SummaryCard label="طرف‌حساب" value={selectedCandidate?.name ?? "—"} />
+                <SummaryCard label="تاریخ مبنا" value={displayDate(recon.asOfDate)} />
+                <SummaryCard label="ردیف‌های صورتحساب" value={persian(recon.statementRows.length)} />
+                <SummaryCard label="اختلاف مجاز تاریخ" value={`${persian(recon.toleranceDays)} روز`} />
+              </div>
+              <StatusMessage tone="primary">
+                با اجرای تطبیق یک نتیجهٔ «باز» ذخیره می‌شود. هیچ سندی ثبت یا اصلاح نمی‌شود؛ نهایی‌کردن نتیجه تصمیم جداگانه‌ای است.
+              </StatusMessage>
+              {recon.reconcileCommand.error && <FormMessage error>{recon.reconcileCommand.error.message}</FormMessage>}
+            </WizardStepPanel>
+          )}
+
+          {stepError && <FormMessage error>{stepError}</FormMessage>}
+          <WizardActions
+            isFirstStep={step === "party"}
+            isLastStep={step === "review"}
+            onPrev={() => {
+              setStepError(null);
+              setStep(step === "review" ? "statement" : "party");
+            }}
+            submitLabel="اجرای تطبیق"
+            busy={recon.reconcileCommand.busy}
+            submitDisabled={!recon.canReconcile || !recon.statementRows.length}
+          />
+        </Form>
+      </Drawer>
+
+      {/* ---------- Run detail ---------- */}
+      <Drawer
+        title={run ? `تطبیق ${run.party_name} — ${displayDate(run.as_of_date)}` : "جزئیات تطبیق"}
+        open={detailOpen}
+        onOpenChange={(open) => {
+          if (!recon.decideCommand.busy) setDetailOpen(open);
+        }}
+        className="sm:max-w-4xl"
+      >
+        {recon.runLoading ? (
+          <LoadingState />
+        ) : recon.runError ? (
+          <ErrorState message={recon.runError} />
+        ) : run && summary ? (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <SummaryCard label="مانده طبق دفاتر ما" value={amount(summary.book_balance, unit)} hint={directionLabel(summary.book_direction)} />
+              <SummaryCard label="مانده صورتحساب طرف‌حساب" value={amount(summary.statement_balance, unit)} hint={directionLabel(summary.statement_direction)} />
+              <SummaryCard label="مغایرت خالص" value={amount(run.discrepancy, unit)} tone={Number(run.discrepancy) === 0 ? "ok" : "warn"} />
+              <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
+                <p className="text-xs text-muted">وضعیت</p>
+                <div className="mt-2"><StatusBadge status={run.status} /></div>
+              </div>
+            </div>
+
+            {summary.is_fully_reconciled ? (
+              <StatusMessage tone="primary">همه اقلام دو طرف منطبق شدند و قلم بازی باقی نمانده است.</StatusMessage>
+            ) : (
+              <StatusMessage tone="warning">
+                {persian(run.open_book_count)} قلم باز در دفاتر ما، {persian(run.open_statement_count)} قلم باز در صورتحساب طرف‌حساب و{" "}
+                {persian(summary.discrepancy_count)} اختلاف مبلغ.
+              </StatusMessage>
+            )}
+
+            <Tabs
+              value={resultTab}
+              onChange={setResultTab}
+              ariaLabel="اقلام نتیجهٔ تطبیق"
+              items={[
+                { id: "open_book", label: "باز در دفاتر ما", badge: persian(run.payload.open_in_book.length) },
+                { id: "open_statement", label: "باز در صورتحساب", badge: persian(run.payload.open_in_statement.length) },
+                { id: "discrepancies", label: "اختلاف مبلغ", badge: persian(run.payload.discrepancy_items.length) },
+                { id: "matched", label: "منطبق", badge: persian(run.payload.matched_items.length) },
+              ]}
+            />
+
+            <div role="tabpanel" id={`panel-${resultTab}`} aria-labelledby={`tab-${resultTab}`}>
+              {(resultTab === "open_book" || resultTab === "open_statement") && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>شماره مدرک</TableHead>
+                      <TableHead>تاریخ</TableHead>
+                      <TableHead>شرح</TableHead>
+                      <TableHead>بدهکار</TableHead>
+                      <TableHead>بستانکار</TableHead>
+                      <TableHead>توضیح</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(resultTab === "open_book" ? run.payload.open_in_book : run.payload.open_in_statement).length ? (
+                      (resultTab === "open_book" ? run.payload.open_in_book : run.payload.open_in_statement).map((item, idx) => (
+                        <TableRow key={`${item.id}-${idx}`}>
+                          <TableRowHeader>{item.reference || "—"}</TableRowHeader>
+                          <TableCell>{displayDate(item.date)}</TableCell>
+                          <TableCell>{item.description || "—"}</TableCell>
+                          <TableCell>{amount(item.debit, unit)}</TableCell>
+                          <TableCell>{amount(item.credit, unit)}</TableCell>
+                          <TableCell className="text-xs text-muted">{item.nature}</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableEmptyCell colSpan={6} title="قلم بازی وجود ندارد" />
+                    )}
+                  </TableBody>
+                </Table>
+              )}
+
+              {resultTab === "discrepancies" && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>شماره مدرک</TableHead>
+                      <TableHead>تاریخ</TableHead>
+                      <TableHead>مبلغ در دفاتر ما</TableHead>
+                      <TableHead>مبلغ در صورتحساب</TableHead>
+                      <TableHead>اختلاف</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {run.payload.discrepancy_items.length ? (
+                      run.payload.discrepancy_items.map((item, idx) => (
+                        <TableRow key={idx}>
+                          <TableRowHeader>{item.book_item.reference || "—"}</TableRowHeader>
+                          <TableCell>{displayDate(item.book_item.date)}</TableCell>
+                          <TableCell>{amount(Number(item.book_item.debit) ? item.book_item.debit : item.book_item.credit, unit)}</TableCell>
+                          <TableCell>{amount(Number(item.statement_item.credit) ? item.statement_item.credit : item.statement_item.debit, unit)}</TableCell>
+                          <TableCell className="font-semibold text-danger">{amount(item.difference, unit)}</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableEmptyCell colSpan={5} title="اختلاف مبلغی پیدا نشد" />
+                    )}
+                  </TableBody>
+                </Table>
+              )}
+
+              {resultTab === "matched" && (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>شماره مدرک</TableHead>
+                      <TableHead>تاریخ دفاتر</TableHead>
+                      <TableHead>تاریخ صورتحساب</TableHead>
+                      <TableHead>مبلغ</TableHead>
+                      <TableHead>نوع انطباق</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {run.payload.matched_items.length ? (
+                      run.payload.matched_items.map((item, idx) => (
+                        <TableRow key={idx}>
+                          <TableRowHeader>{item.book_item.reference || item.statement_item.reference || "—"}</TableRowHeader>
+                          <TableCell>{displayDate(item.book_item.date)}</TableCell>
+                          <TableCell>{displayDate(item.statement_item.date)}</TableCell>
+                          <TableCell className="font-semibold">{amount(item.matched_amount, unit)}</TableCell>
+                          <TableCell className="text-xs text-muted">{item.label}</TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableEmptyCell colSpan={5} title="قلمی منطبق نشده است" />
+                    )}
+                  </TableBody>
+                </Table>
               )}
             </div>
 
-            <div className="grid items-end gap-2 sm:grid-cols-5">
-              <Field id="recon-row-date" label="تاریخ">
-                <Input
-                  id="recon-row-date"
-                  placeholder="YYYY-MM-DD"
-                  value={newRow.date}
-                  onChange={(e) => setNewRow({ ...newRow, date: e.target.value })}
-                />
-              </Field>
-              <Field id="recon-row-ref" label="شماره مدرک">
-                <Input
-                  id="recon-row-ref"
-                  placeholder="شماره مدرک"
-                  value={newRow.reference}
-                  onChange={(e) => setNewRow({ ...newRow, reference: e.target.value })}
-                />
-              </Field>
-              <Field id="recon-row-debit" label="بدهکار طرف‌حساب">
-                <Input
-                  id="recon-row-debit"
-                  placeholder="مبلغ بدهکار"
-                  value={newRow.debit}
-                  onChange={(e) => setNewRow({ ...newRow, debit: e.target.value })}
-                />
-              </Field>
-              <Field id="recon-row-credit" label="بستانکار طرف‌حساب">
-                <Input
-                  id="recon-row-credit"
-                  placeholder="مبلغ بستانکار"
-                  value={newRow.credit}
-                  onChange={(e) => setNewRow({ ...newRow, credit: e.target.value })}
-                />
-              </Field>
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
-                  <Field id="recon-row-desc" label="شرح">
-                    <Input
-                      id="recon-row-desc"
-                      placeholder="شرح"
-                      value={newRow.description}
-                      onChange={(e) => setNewRow({ ...newRow, description: e.target.value })}
+            {isFinalStatus(run.status) ? (
+              <StatusMessage tone="primary">
+                <span className="inline-flex items-center gap-1"><LockSimpleIcon size={16} aria-hidden /> این تطبیق نهایی شده و دیگر قابل تغییر نیست.</span>
+                {run.notes && <span className="block">شرح: {run.notes}</span>}
+              </StatusMessage>
+            ) : recon.workspace.canWrite ? (
+              <Form onSubmit={(event) => void submitDecision(event)} className="rounded-xl border border-border p-4">
+                <h3 className="text-sm font-medium">ثبت نتیجهٔ رسیدگی</h3>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field id="recon-decision-status" label="نتیجه" required>
+                    <Select
+                      id="recon-decision-status"
+                      value={decisionStatus}
+                      onValueChange={(value) => setDecisionStatus(value as DecisionStatus)}
+                      options={[
+                        { value: "reviewed", label: "بررسی‌شده" },
+                        { value: "disputed", label: "دارای اختلاف معلق" },
+                        { value: "completed", label: "نهایی‌کردن تطبیق" },
+                      ]}
                     />
                   </Field>
+                  <div className="sm:col-span-2">
+                    <Field id="recon-decision-notes" label="شرح توافق یا اختلاف" required={decisionStatus === "completed" && hasDifference(run)}>
+                      <Textarea id="recon-decision-notes" rows={2} value={decisionNotes} onChange={(e) => setDecisionNotes(e.target.value)} />
+                    </Field>
+                  </div>
                 </div>
-                <Button
-                  type="button"
-                  variant="soft"
-                  className="size-9 min-h-9 min-w-9 p-0"
-                  aria-label="افزودن ردیف"
-                  title="افزودن ردیف"
-                  onClick={() => {
-                    if (newRow.date && (newRow.debit !== "0" || newRow.credit !== "0")) {
-                      recon.addManualRow(newRow);
-                      setNewRow({
-                        date: recon.asOfDate,
-                        reference: "",
-                        debit: "0",
-                        credit: "0",
-                        description: "",
-                      });
-                    }
-                  }}
-                >
-                  <PlusIcon size={16} />
-                </Button>
-              </div>
-            </div>
-
-            <div className="max-h-[300px] overflow-y-auto">
-              <Table
-                title="ردیف‌های صورت‌حساب طرف‌حساب"
-                importTarget="counterparty_statement"
-                onImport={handleImportStatementExcel}
-              >
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>تاریخ</TableHead>
-                    <TableHead>شماره مدرک</TableHead>
-                    <TableHead>بدهکار</TableHead>
-                    <TableHead>بستانکار</TableHead>
-                    <TableHead>شرح</TableHead>
-                    <TableHead><span className="sr-only">عملیات</span></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recon.statementRows.length ? (
-                    recon.statementRows.map((row, idx) => (
-                      <TableRow key={idx}>
-                        <TableCell>{row.date}</TableCell>
-                        <TableCell>{row.reference || "—"}</TableCell>
-                        <TableCell>{amount(row.debit, unit)}</TableCell>
-                        <TableCell>{amount(row.credit, unit)}</TableCell>
-                        <TableCell className="max-w-[150px] truncate">{row.description}</TableCell>
-                        <TableCell>
-                          <TableRowActions label={`عملیات ${row.reference || persian(idx + 1)}`}>
-                            <TableRowAction
-                              onClick={() => recon.removeRow(idx)}
-                              icon={<TrashIcon size={16} />}
-                              danger
-                            >
-                              حذف ردیف
-                            </TableRowAction>
-                          </TableRowActions>
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  ) : (
-                    <TableEmptyCell colSpan={6} title="هنوز ردیفی از صورت‌حساب وارد نشده است" />
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <Button onClick={() => setStatementDrawerOpen(false)}>
-                تأیید و بستن
-              </Button>
-            </div>
+                {decisionStatus === "completed" && (
+                  <StatusMessage tone="warning">پس از نهایی‌کردن، این تطبیق قفل می‌شود و قابل تغییر نیست.</StatusMessage>
+                )}
+                {decisionError && <FormMessage error>{decisionError}</FormMessage>}
+                {recon.decideCommand.error && <FormMessage error>{recon.decideCommand.error.message}</FormMessage>}
+                <div className="flex justify-end">
+                  <Button type="submit" busy={recon.decideCommand.busy}>
+                    <ArrowsLeftRightIcon size={18} aria-hidden />
+                    ثبت نتیجه
+                  </Button>
+                </div>
+              </Form>
+            ) : null}
           </div>
-        </div>
+        ) : null}
       </Drawer>
-    </div>
+    </>
   );
 }

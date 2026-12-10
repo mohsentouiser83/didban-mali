@@ -1,7 +1,7 @@
 """Sales overview aggregation across commercial sale documents, items, counterparties, and settlement modes."""
 
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
 
@@ -180,6 +180,7 @@ def get_sales_overview(
     on_account_total = ZERO
     applied_credit_total = ZERO
     cost_total = ZERO
+    missing_cost = False
     settlement_counts: dict[str, int] = defaultdict(int)
 
     settlement_acc: dict[str, dict[str, Any]] = {
@@ -217,6 +218,8 @@ def get_sales_overview(
         doc_credit = _dec(doc.applied_credit_irr)
         doc_non_cash = doc_cheque + doc_on_account + doc_credit
         doc_cost = sum((_dec(line.cost_irr) for line in doc_lines), ZERO)
+        if any(line.line_kind == "goods" and line.quantity > 0 and _dec(line.cost_irr) <= ZERO for line in doc_lines):
+            missing_cost = True
         doc_open = _open_invoice_balance(db, company, doc)
 
         gross_sales += doc_gross
@@ -309,6 +312,7 @@ def get_sales_overview(
                     "vat_amount": ZERO,
                     "net_amount": ZERO,
                     "cost": ZERO,
+                    "missing_cost": False,
                 }
             ib = item_acc[key]
             ib["doc_ids"].add(doc.id)
@@ -319,6 +323,8 @@ def get_sales_overview(
             ib["vat_amount"] += _dec(line.vat_amount_irr)
             ib["net_amount"] += _dec(line.net_amount_irr)
             ib["cost"] += _dec(line.cost_irr)
+            if line.line_kind == "goods" and (line.quantity or 0) > 0 and _dec(line.cost_irr) <= ZERO:
+                ib["missing_cost"] = True
 
             eff_wh_id = line.warehouse_id or doc.warehouse_id
             wh_obj = warehouse_map.get(eff_wh_id) if eff_wh_id else None
@@ -338,6 +344,7 @@ def get_sales_overview(
                     "vat_amount": ZERO,
                     "net_amount": ZERO,
                     "cost": ZERO,
+                    "missing_cost": False,
                 }
             wb = wh_acc[wh_key]
             wb["doc_ids"].add(doc.id)
@@ -349,6 +356,8 @@ def get_sales_overview(
             wb["vat_amount"] += _dec(line.vat_amount_irr)
             wb["net_amount"] += _dec(line.net_amount_irr)
             wb["cost"] += _dec(line.cost_irr)
+            if line.line_kind == "goods" and (line.quantity or 0) > 0 and _dec(line.cost_irr) <= ZERO:
+                wb["missing_cost"] = True
 
         doc_wh = warehouse_map.get(doc.warehouse_id) if doc.warehouse_id else None
         invoice_rows.append(
@@ -406,8 +415,8 @@ def get_sales_overview(
             "discount_irr": aggregate_money(b["discount"]),
             "vat_amount_irr": aggregate_money(b["vat_amount"]),
             "net_amount_irr": aggregate_money(b["net_amount"]),
-            "cost_irr": aggregate_money(b["cost"]),
-            "gross_profit_irr": aggregate_money(b["net_amount"] - b["vat_amount"] - b["cost"]),
+            "cost_irr": None if b["missing_cost"] else aggregate_money(b["cost"]),
+            "gross_profit_irr": None if b["missing_cost"] else aggregate_money(b["net_amount"] - b["vat_amount"] - b["cost"]),
             "share_pct": _pct(b["net_amount"], item_net_total),
         }
         for b in sorted(item_acc.values(), key=lambda x: (-x["net_amount"], x["item_name"]))
@@ -428,8 +437,8 @@ def get_sales_overview(
             "discount_irr": aggregate_money(b["discount"]),
             "vat_amount_irr": aggregate_money(b["vat_amount"]),
             "net_amount_irr": aggregate_money(b["net_amount"]),
-            "cost_irr": aggregate_money(b["cost"]),
-            "gross_profit_irr": aggregate_money(b["net_amount"] - b["vat_amount"] - b["cost"]),
+            "cost_irr": None if b["missing_cost"] else aggregate_money(b["cost"]),
+            "gross_profit_irr": None if b["missing_cost"] else aggregate_money(b["net_amount"] - b["vat_amount"] - b["cost"]),
             "share_pct": _pct(b["net_amount"], item_net_total),
         }
         for b in sorted(wh_acc.values(), key=lambda x: (-x["net_amount"], x["warehouse_name"]))
@@ -469,8 +478,19 @@ def get_sales_overview(
 
     effective_net_sales = net_sales - returns_total
     gross_profit = net_sales - vat_total - cost_total
+    limitations: list[str] = []
+    if not docs:
+        limitations.append("no_posted_commercial_sales")
+    if missing_cost:
+        limitations.append("missing_valid_goods_cost")
 
     return {
+        "company_id": company,
+        "basis": "commercial_documents",
+        "unit": "IRR",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "cost_available": not missing_cost,
+        "limitations": limitations,
         "period_id": period_id,
         "date_from": date_from,
         "date_to": date_to,
@@ -496,8 +516,8 @@ def get_sales_overview(
             "cheque_amount_irr": aggregate_money(cheque_total),
             "on_account_amount_irr": aggregate_money(on_account_total),
             "applied_credit_irr": aggregate_money(applied_credit_total),
-            "cost_total_irr": aggregate_money(cost_total),
-            "gross_profit_irr": aggregate_money(gross_profit),
+            "cost_total_irr": None if missing_cost else aggregate_money(cost_total),
+            "gross_profit_irr": None if missing_cost else aggregate_money(gross_profit),
         },
         "by_settlement": by_settlement,
         "by_item": by_item,

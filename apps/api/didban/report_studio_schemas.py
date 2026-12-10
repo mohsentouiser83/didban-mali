@@ -39,7 +39,7 @@ class StudioGlobalFilters(InputModel):
     period_id: str = Field(min_length=1, max_length=36)
     date_from: str | None = None
     date_to: str | None = None
-    basis: Literal["all", "ledger", "invoice", "bank"] = "all"
+    basis: Literal["all", "ledger", "invoice", "bank", "cheques", "payroll", "inventory", "dimensions"] = "all"
     dimension_id: str | None = None
     unit: Literal["IRR", "TOMAN"] = "IRR"
 
@@ -71,7 +71,7 @@ class StudioSectionSpec(InputModel):
     title: str = Field(default="", max_length=120)
     description: str | None = Field(default=None, max_length=300)
     layout: LAYOUT_TYPES = "grid-2"
-    basis: Literal["all", "ledger", "invoice", "bank", "cheques", "payroll", "inventory"] = "all"
+    basis: Literal["all", "ledger", "invoice", "bank", "cheques", "payroll", "inventory", "dimensions"] = "all"
     widgets: list[StudioWidgetSpec] = Field(default_factory=list, max_length=12)
 
 

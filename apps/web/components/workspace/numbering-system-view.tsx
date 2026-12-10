@@ -24,10 +24,15 @@ import {
   TableHeader,
   TableRow,
   TableRowHeader,
+  TableSelectAllHead,
+  TableSelectCell,
 } from "@/components/ui/table";
 import { useNumberingSystem } from "@/hooks/use-numbering-system";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
+import { api } from "@/lib/api";
 import { moduleAllows } from "@/lib/module-access";
+import { runBatchRowAction } from "@/lib/table-batch";
 import { persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
@@ -55,6 +60,10 @@ function WorkspaceView() {
   const visibleRules = view.rules.filter(
     (rule) => DOCUMENT_NUMBERING_TYPES.has(rule.entity_type) || !rule.is_system,
   );
+  const selection = useTableSelection(visibleRules, {
+    getRowId: (rule) => rule.id,
+    isSelectable: (rule) => view.workspace.canWrite && !rule.is_system,
+  });
 
   return (
     <>
@@ -78,9 +87,56 @@ function WorkspaceView() {
             message={view.resource.error.message}
           />
         ) : (
-          <Table title="قواعد شماره‌گذاری">
+          <Table
+            title="قواعد شماره‌گذاری"
+            batchSelection={
+              view.workspace.canWrite
+                ? {
+                    selectedCount: selection.selectedCount,
+                    selectedRows: selection.selectedRows,
+                    onClear: selection.clear,
+                    actions: [
+                      {
+                        id: "delete",
+                        label: "حذف انتخاب‌شده‌ها",
+                        kind: "delete",
+                        danger: true,
+                        confirm: {
+                          title: (selected) => `حذف ${persian(selected.length)} قاعده شماره‌گذاری`,
+                          description: "قواعد انتخاب‌شده حذف می‌شوند. قواعد سیستمی قابل حذف نیستند.",
+                          confirmLabel: "حذف",
+                        },
+                        onAction: async (selected) => {
+                          const { succeededIds } = await runBatchRowAction(
+                            selected,
+                            (rule) =>
+                              api(view.workspace.companyPath(`numbering/${rule.id}`)!, {
+                                method: "DELETE",
+                              }),
+                            {
+                              getId: (rule) => rule.id,
+                              itemLabel: "قاعده شماره‌گذاری",
+                              verb: "حذف",
+                              onDone: view.resource.refresh,
+                            },
+                          );
+                          selection.removeIds(succeededIds);
+                        },
+                      },
+                    ],
+                  }
+                : undefined
+            }
+          >
             <TableHeader>
               <TableRow>
+                {view.workspace.canWrite && (
+                  <TableSelectAllHead
+                    checked={selection.headerChecked}
+                    onCheckedChange={(checked) => selection.toggleAll(checked)}
+                    disabled={selection.selectableRows.length === 0}
+                  />
+                )}
                 <TableHead>عنوان سند</TableHead>
                 <TableHead>پیشوند</TableHead>
                 <TableHead numeric>شمارنده</TableHead>
@@ -94,7 +150,15 @@ function WorkspaceView() {
             <TableBody>
               {visibleRules.length ? (
                 visibleRules.map((rule) => (
-                  <TableRow key={rule.id}>
+                  <TableRow key={rule.id} selected={selection.isSelected(rule)}>
+                    {view.workspace.canWrite && (
+                      <TableSelectCell
+                        selectable={!rule.is_system}
+                        checked={selection.isSelected(rule)}
+                        onCheckedChange={(checked) => selection.toggleRow(rule, checked)}
+                        label={`انتخاب ${rule.entity_title}`}
+                      />
+                    )}
                     <TableRowHeader>
                       <div className="flex flex-col gap-0.5">
                         <span className="font-medium text-foreground">
@@ -168,7 +232,7 @@ function WorkspaceView() {
                 ))
               ) : (
                 <TableEmptyCell
-                  colSpan={8}
+                  colSpan={view.workspace.canWrite ? 9 : 8}
                   title="موردی در سیستم شماره‌گذاری یافت نشد"
                 />
               )}

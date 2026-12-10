@@ -15,7 +15,7 @@ interface NativePreview extends ManualGroupPreview {
 }
 interface Editor {scope:string;statementId:string;bankAccount:string;ledgerAccount:string;banks:ManualGroupRow[];ledgers:ManualGroupRow[];preview:NativePreview|null;reason:string}
 const blank=(scope:string):Editor=>({scope,statementId:"",bankAccount:"",ledgerAccount:"",banks:[],ledgers:[],preview:null,reason:""});
-export function useNativeBankMatches(){
+export function useNativeBankMatches(initialBankAccount?: string){
  const workspace=useWorkspace();const scope=`${workspace.user?.id}:${workspace.company?.id}`;
  const live=useRef({scope,canWrite:workspace.canWrite});useLayoutEffect(()=>{live.current={scope,canWrite:workspace.canWrite};},[scope,workspace.canWrite]);
  const base=workspace.companyPath("reconciliation-native-groups");const command=useCommand();
@@ -35,6 +35,8 @@ export function useNativeBankMatches(){
  const change=(patch:Partial<Editor>)=>setEditor(previous=>({...(previous.scope===scope?previous:blank(scope)),...patch}));
  function add(side:"bank"|"ledger",id:string){if(!valid()||command.busy)return;const row=(side==="bank"?bankOptions:ledgerOptions).data?.items.find(item=>item.id===id);if(!row)return;revision.current++;const key=side==="bank"?"banks":"ledgers";setEditor(previous=>{const value=previous.scope===scope?previous:blank(scope);if(value[key].some(item=>item.id===id)||value[key].length>=100)return value;return {...value,[key]:[...value[key],row],preview:null,reason:""};});command.clearError();}
  function remove(side:"bank"|"ledger",id:string){if(!valid()||command.busy)return;revision.current++;const key=side==="bank"?"banks":"ledgers";setEditor(previous=>{const value=previous.scope===scope?previous:blank(scope);return {...value,[key]:value[key].filter(item=>item.id!==id),preview:null,reason:""};});command.clearError();}
+ const [initialApplied,setInitialApplied]=useState(false);
+ if(!initialApplied&&initialBankAccount&&sources.data?.bank_accounts.includes(initialBankAccount)){setInitialApplied(true);if(!current.bankAccount)setEditor(previous=>({...(previous.scope===scope?previous:blank(scope)),bankAccount:initialBankAccount,banks:[],preview:null,reason:""}));}
  const canPreview=workspace.canWrite&&!command.busy&&!sources.loading&&!sources.error&&!!sources.data?.bank_manifest_id&&!!current.statementId&&!!current.bankAccount&&!!current.ledgerAccount&&!!current.banks.length&&!!current.ledgers.length;
  function preview(){if(!canPreview||!valid())return;const requestRevision=++revision.current;change({preview:null,reason:""});void command.run<NativePreview>(base?`${base}/previews`:null,{body:{bank_manifest_id:sources.data!.bank_manifest_id,native_statement_id:current.statementId,bank_account:current.bankAccount,ledger_account:current.ledgerAccount,bank_ids:current.banks.map(row=>row.id),ledger_ids:current.ledgers.map(row=>row.id)}},result=>{if(live.current.scope!==scope||revision.current!==requestRevision)return;change({preview:result});history.refresh();});}
  function startNew() {

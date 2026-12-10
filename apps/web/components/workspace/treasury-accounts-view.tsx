@@ -25,7 +25,11 @@ import {
   TableHeader,
   TableRow,
   TableRowHeader,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
 } from "@/components/ui/table";
+import { api } from "@/lib/api";
+import { runBatchImport } from "@/lib/excel-import-helpers";
 import { useTreasuryAccounts } from "@/hooks/use-treasury-account-management";
 import { useWorkspace } from "@/hooks/workspace";
 import {
@@ -65,6 +69,7 @@ export function TreasuryAccountsView() {
 }
 
 function TreasuryWorkspace() {
+  const workspace = useWorkspace();
   const treasury = useTreasuryAccounts();
   const {
     capabilities,
@@ -108,7 +113,44 @@ function TreasuryWorkspace() {
         <ErrorState message={resource.error.message} />
       ) : (
         <Panel>
-          <Table title="حساب‌های خزانه">
+          <Table
+            title="حساب‌های خزانه"
+            importTarget="treasury_accounts"
+            onImport={canCreate ? async (parsed: ParsedTableImport) => {
+              if (!workspace.company || !parsed.rows.length) return;
+              const kindIdx = resolveImportedColumnIndex(parsed, "kind", ["نوع", "نوع حساب", "kind"]);
+              const nameIdx = resolveImportedColumnIndex(parsed, "name", ["نام", "نام حساب", "عنوان", "name"]);
+              const bankIdx = resolveImportedColumnIndex(parsed, "bank_name", ["بانک", "نام بانک", "bank_name"]);
+              const accIdx = resolveImportedColumnIndex(parsed, "account_number", ["شماره حساب", "account_number"]);
+              const ibanIdx = resolveImportedColumnIndex(parsed, "iban", ["شبا", "شماره شبا", "iban"]);
+              const custIdx = resolveImportedColumnIndex(parsed, "custodian_name", ["مسئول", "تنخواه دار", "صندوقدار", "custodian_name"]);
+
+              const payloads: Record<string, unknown>[] = [];
+              for (const row of parsed.rows) {
+                const name = nameIdx >= 0 ? String(row[nameIdx] ?? "").trim() : "";
+                if (!name) continue;
+                const rawKind = kindIdx >= 0 ? String(row[kindIdx] ?? "").trim().toLowerCase() : "";
+                const kind = rawKind.includes("تنخواه") || rawKind.includes("petty") ? "petty_cash"
+                  : rawKind.includes("صندوق") || rawKind.includes("cash") ? "cash" : "bank";
+                payloads.push({
+                  kind,
+                  name,
+                  bank_name: bankIdx >= 0 ? String(row[bankIdx] ?? "").trim() || undefined : undefined,
+                  account_number: accIdx >= 0 ? String(row[accIdx] ?? "").trim() || undefined : undefined,
+                  iban: ibanIdx >= 0 ? String(row[ibanIdx] ?? "").trim() || undefined : undefined,
+                  custodian_name: custIdx >= 0 ? String(row[custIdx] ?? "").trim() || undefined : undefined,
+                  active: true,
+                });
+              }
+
+              await runBatchImport(
+                payloads,
+                (body) => api(workspace.companyPath("treasury/accounts")!, { method: "POST", body }),
+                "حساب خزانه",
+                () => resource.refresh(),
+              );
+            } : undefined}
+          >
             <TableHeader>
               <TableRow>
                 <TableHead>نام</TableHead>

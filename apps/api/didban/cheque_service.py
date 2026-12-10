@@ -1,6 +1,6 @@
 """Cheque state is operational evidence, never a journal or invoice settlement."""
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, localcontext
 from zoneinfo import ZoneInfo
 
@@ -19,6 +19,44 @@ from .services import check_version, get_entity
 from .treasury_models import TreasuryAccount, TreasuryChequebook
 from .treasury_service import bank_movement_used_amount
 from .workflow import audit, serialize_fact
+
+OPEN_DUE_STATES = {"received": ("received", "deposited"), "issued": ("issued",)}
+
+
+def due_summary(db: Session, company: str, horizon_days: int = 30, today: date | None = None) -> dict:
+    """Open received/issued cheques due by the horizon end; operational estimate only."""
+    today = today or m.now().astimezone(ZoneInfo("Asia/Tehran")).date()
+    end = today + timedelta(days=horizon_days)
+
+    def bucket(direction: str) -> dict:
+        rows = list(
+            db.scalars(
+                select(Cheque).where(
+                    Cheque.company_id == company,
+                    Cheque.direction == direction,
+                    Cheque.state.in_(OPEN_DUE_STATES[direction]),
+                    Cheque.due_date <= end,
+                )
+            )
+        )
+        overdue = [row for row in rows if row.due_date < today]
+        total = sum((Decimal(row.amount) for row in rows), Decimal(0))
+        late = sum((Decimal(row.amount) for row in overdue), Decimal(0))
+        return {
+            "amount": format(total, "f"),
+            "count": len(rows),
+            "overdue_amount": format(late, "f"),
+            "overdue_count": len(overdue),
+        }
+
+    return {
+        "as_of": today.isoformat(),
+        "horizon_end": end.isoformat(),
+        "horizon_days": horizon_days,
+        "receivable": bucket("received"),
+        "payable": bucket("issued"),
+        "financial_effect": False,
+    }
 
 
 def _period(db: Session, company: str, period_id: str, event_date: date) -> None:

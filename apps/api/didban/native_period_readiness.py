@@ -150,6 +150,17 @@ def readiness(db: Session, company: str, period: m.Period, user: m.User) -> dict
                     "title": "حساب‌های درآمد یا هزینه هنوز مانده دارند.",
                 }
             )
+        summary_ids = {row["account_id"] for row in live["role_assignments"] if row["role"] == "profit_loss"}
+        if any(
+            row["account_id"] in summary_ids and Decimal(row["period_movement"]) != 0 for row in live["items"]
+        ):
+            warnings.append(
+                {
+                    "id": "native_result_untransferred",
+                    "code": "native_result_untransferred",
+                    "title": "ماندهٔ خلاصهٔ سود و زیان هنوز به سود (زیان) انباشته منتقل نشده است.",
+                }
+            )
     controls = None
     if not errors:
         from .native_control_service import build

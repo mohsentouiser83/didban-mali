@@ -84,6 +84,23 @@ def export(company_id: str, run_id: str, request: Request, format: Literal["pdf"
 
     with access(request, company_id) as (db, user, _member):
         run = statement_public(db, company_id, user, get_entity(db, NativeStatementRun, company_id, run_id))
+        from ..export_branding import branding_for
+        from ..exports import display_date
+
+        snapshot = run["snapshot"]
+        period = snapshot.get("period") or {}
+        brand = branding_for(
+            db,
+            company_id,
+            user,
+            snapshot.get("title") or "صورت مالی",
+            period_label=(
+                "دوره: " + display_date(period["start"]) + " تا " + display_date(period["end"])
+                if period.get("start") and period.get("end")
+                else None
+            ),
+            draft=not run.get("approvals"),
+        )
         audit(
             db,
             company_id,
@@ -93,7 +110,7 @@ def export(company_id: str, run_id: str, request: Request, format: Literal["pdf"
             {"format": format, "digest": run["digest"]},
         )
     return Response(
-        pdf_run(run) if format == "pdf" else xlsx_run(run),
+        pdf_run(run, brand) if format == "pdf" else xlsx_run(run, brand),
         media_type="application/pdf"
         if format == "pdf"
         else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

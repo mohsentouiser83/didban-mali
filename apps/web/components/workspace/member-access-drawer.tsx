@@ -42,9 +42,9 @@ export function MemberAccessDrawer({
           <Field id="edit-member-role" label="نقش" required>
             <Select
               id="edit-member-role"
-              value={c.value.role}
+              value={c.roleSelection ?? c.value.role}
               onValueChange={c.setRole}
-              options={memberRoles}
+              options={c.roleOptions ?? memberRoles}
               disabled={c.command.busy || c.accessCommand.busy}
             />
           </Field>
@@ -70,9 +70,11 @@ export function MemberAccessDrawer({
           )}
           <MemberModuleFields
             value={c.moduleAccess}
+            role={c.value.role}
             disabled={c.command.busy || c.accessCommand.busy}
             businessMode={company?.business_mode}
             onChange={c.changeModuleAccess}
+            onPreset={c.applyModulePreset}
           />
           <FormMessage error>{c.command.error?.message}</FormMessage>
           <Button
@@ -151,6 +153,20 @@ export function MemberAccessDrawer({
                       c.membershipDirty ||
                       !c.selected?.active ||
                       c.selected?.role === "viewer" ||
+                      c.accessCommand.busy ||
+                      c.command.busy
+                    }
+                  />
+                  <Checkbox
+                    label="مدیریت و تأیید نرخ‌های حقوق"
+                    checked={c.accessValue.manage_payroll_rates}
+                    onCheckedChange={(manage_payroll_rates) =>
+                      c.setAccessValue({ ...c.accessValue, manage_payroll_rates })
+                    }
+                    disabled={
+                      c.membershipDirty ||
+                      !c.selected?.active ||
+                      !(c.selected?.role === "owner" || c.selected?.role === "advisor") ||
                       c.accessCommand.busy ||
                       c.command.busy
                     }

@@ -1,6 +1,7 @@
 "use client";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { useState } from "react";
+import { ArrowsLeftRightIcon } from "@phosphor-icons/react";
 import { Drawer } from "@/components/ui/drawer";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -29,9 +30,10 @@ import {
   type NativeBankController,
 } from "@/hooks/use-native-bank-matches";
 import { amount, persian, displayDate } from "@/lib/utils";
-import { Panel } from "./page-parts";
+import { PageHeader, Panel } from "./page-parts";
 import { GroupPreviewReview } from "./manual-group-matches";
 import { ReconciliationSelectedRows } from "./reconciliation-selected-rows";
+import { BankStatementImport } from "./bank-statement-import";
 
 function Selection({
   view,
@@ -124,17 +126,9 @@ function NativeMatchSelection({ view }: { view: NativeBankController }) {
               message={view.sources.error.message}
             />
           ) : !view.sources.data?.bank_accounts.length ? (
-            <div className="space-y-3">
-              <EmptyState
-                title="گردش بانکی برای تطبیق موجود نیست"
-              />
-              <div className="flex justify-center">
-                <ButtonLink variant="secondary" href="/settings/documents">
-                  بارگذاری صورتحساب بانکی در مدارک
-                </ButtonLink>
-              </div>
-            </div>
+            <BankStatementImport />
           ) : (
+
             view.current.statementId && (
               <div className="space-y-5">
                 {!view.ledgerAccountChoices.length ? (
@@ -178,6 +172,9 @@ function NativeMatchSelection({ view }: { view: NativeBankController }) {
                         />
                       </Field>
                     </div>
+                    <div className="flex flex-wrap gap-2">
+                      <BankStatementImport defaultAccount={view.current.bankAccount} compact />
+                    </div>
                     <Selection view={view} side="bank" />
                     <Selection view={view} side="ledger" />
                     {view.workspace.canWrite && (
@@ -200,13 +197,14 @@ function NativeMatchSelection({ view }: { view: NativeBankController }) {
   );
 }
 
-export function NativeBankMatchesPanel() {
-  const view = useNativeBankMatches();
+export function NativeBankMatchesPanel({ initialBankAccount }: { initialBankAccount?: string } = {}) {
+  const view = useNativeBankMatches(initialBankAccount);
   const [mode, setMode] = useState<"new" | "details" | null>(null);
   return (
     <>
-      <Panel
-        title="تطبیق‌های دفتر دیدبان"
+      <PageHeader
+        title="تطبیق بانک و دفتر"
+        icon={ArrowsLeftRightIcon}
         action={
           view.workspace.canWrite && (
             <Button
@@ -220,7 +218,8 @@ export function NativeBankMatchesPanel() {
             </Button>
           )
         }
-      >
+      />
+      <Panel title="تطبیق‌های دفتر دیدبان">
         {view.history.loading ? (
           <LoadingState label="در حال دریافت تطبیق‌های دفتر دیدبان" />
         ) : view.history.error ? (

@@ -3,11 +3,27 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
-import { ArrowRightIcon, UsersThreeIcon, PlusIcon, PencilSimpleIcon, TrashIcon, ShieldCheckIcon, CheckCircleIcon } from "@phosphor-icons/react";
+import { ArrowRightIcon, UsersThreeIcon, PlusIcon, PencilSimpleIcon, TrashIcon, ShieldCheckIcon, CheckCircleIcon, CalculatorIcon } from "@phosphor-icons/react";
+import { EmployeeSettlementDrawer } from "./employee-settlement-drawer";
 import { useEmployees } from "@/hooks/use-employees";
+import { useTableSelection } from "@/hooks/use-table-selection";
+import { api } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
+import { persian } from "@/lib/utils";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
-import { Table, TableHeader, TableBody, TableHead, TableRow, TableRowHeader, TableCell, TableEmptyCell } from "@/components/ui/table";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableHead,
+  TableRow,
+  TableRowHeader,
+  TableCell,
+  TableEmptyCell,
+  TableSelectAllHead,
+  TableSelectCell,
+} from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Field, FormMessage } from "@/components/ui/field";
@@ -64,6 +80,11 @@ function EmployeeCreateWorkspace() {
 
 export function EmployeesManagementView() {
   const v = useEmployees();
+  const [settling, setSettling] = useState<{ id: string; full_name?: string } | null>(null);
+  const selection = useTableSelection(v.employees, {
+    getRowId: (emp) => emp.id,
+    isSelectable: () => v.canPrepare,
+  });
   if (!v.workspace.company) return <NoCompany />;
 
   return (
@@ -86,9 +107,60 @@ export function EmployeesManagementView() {
       ) : (
         <div className="space-y-5">
           <Panel title="فهرست پرسنل">
-            <Table title="فهرست کارمندان" importTarget="employees" onImport={v.canPrepare ? v.importFromExcel : undefined}>
+            <Table
+              title="فهرست کارمندان"
+              templateFreeImport={v.canPrepare ? { targetFamily: "employees", entryPoint: "payroll_employees" } : undefined}
+              batchSelection={
+                v.canPrepare
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "delete",
+                          label: "حذف انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `حذف یا غیرفعال‌سازی ${persian(selected.length)} کارمند`,
+                            description: "کارمندان انتخاب‌شده حذف یا غیرفعال می‌شوند.",
+                            confirmLabel: "حذف",
+                          },
+                          onAction: async (selected) => {
+                            const companyId = v.workspace.company?.id;
+                            if (!companyId) return;
+                            const { succeededIds } = await runBatchRowAction(
+                              selected,
+                              (emp) =>
+                                api(`/companies/${companyId}/employees/${emp.id}`, {
+                                  method: "DELETE",
+                                  version: emp.version,
+                                }),
+                              {
+                                getId: (emp) => emp.id,
+                                itemLabel: "کارمند",
+                                verb: "حذف/غیرفعال",
+                                onDone: v.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            >
               <TableHeader>
                 <TableRow>
+                  {v.canPrepare && (
+                    <TableSelectAllHead
+                      checked={selection.headerChecked}
+                      onCheckedChange={(checked) => selection.toggleAll(checked)}
+                      disabled={selection.selectableRows.length === 0}
+                    />
+                  )}
                   <TableHead>کد پرسنلی</TableHead>
                   <TableHead>نام و نام خانوادگی</TableHead>
                   <TableHead>عنوان شغلی / واحد</TableHead>
@@ -99,7 +171,14 @@ export function EmployeesManagementView() {
               <TableBody>
                 {v.employees.length ? (
                   v.employees.map((emp) => (
-                    <TableRow key={emp.id}>
+                    <TableRow key={emp.id} selected={selection.isSelected(emp)}>
+                      {v.canPrepare && (
+                        <TableSelectCell
+                          checked={selection.isSelected(emp)}
+                          onCheckedChange={(checked) => selection.toggleRow(emp, checked)}
+                          label={`انتخاب ${emp.full_name}`}
+                        />
+                      )}
                       <TableRowHeader>
                         <span dir="ltr" className="tabular-nums">{emp.employee_code}</span>
                       </TableRowHeader>
@@ -123,6 +202,15 @@ export function EmployeesManagementView() {
                           >
                             ویرایش
                           </TableRowAction>
+                          {v.canPrepare && (
+                            <TableRowAction
+                              onClick={() => setSettling(emp)}
+                              title="تسویه حساب پایان کار"
+                              icon={<CalculatorIcon size={16} />}
+                            >
+                              تسویه حساب پایان کار
+                            </TableRowAction>
+                          )}
                           <TableRowAction
                             onClick={() => v.requestRemove(emp)}
                             aria-label={`حذف یا غیرفعال‌سازی ${emp.full_name}`}
@@ -137,15 +225,8 @@ export function EmployeesManagementView() {
                   ))
                 ) : (
                   <TableEmptyCell
-                    colSpan={5}
+                    colSpan={v.canPrepare ? 6 : 5}
                     title="کارمندی یافت نشد"
-                    action={
-                      v.canPrepare ? (
-                        <ButtonLink href="/payroll/employees/new" variant="secondary">
-                          افزودن اولین کارمند
-                        </ButtonLink>
-                      ) : undefined
-                    }
                   />
                 )}
               </TableBody>
@@ -155,6 +236,12 @@ export function EmployeesManagementView() {
       )}
 
       {/* Edit Employee Drawer */}
+      <EmployeeSettlementDrawer
+        key={settling?.id ?? "closed"}
+        employee={settling}
+        onClose={() => setSettling(null)}
+      />
+
       <Drawer
         open={v.canPrepare && v.formOpen}
         onOpenChange={(open) => !open && v.closeForm()}

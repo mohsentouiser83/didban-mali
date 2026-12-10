@@ -14,6 +14,7 @@ from . import models as m
 from .accounting_models import Account, Draft
 from .accounting_service import capabilities, save_draft, validate_lines
 from .errors import DomainError, require
+from .inventory_fifo import consume_fifo, load_lots
 from .inventory_models import (
     InventoryItem,
     InventoryMovement,
@@ -34,7 +35,7 @@ from .workflow import audit, serialize_fact
 
 GOODS_KINDS = frozenset({"purchase_goods", "sale_goods"})
 INVENTORY_OPERATION_KINDS = GOODS_KINDS | {"opening_stock", "transfer_goods", "stock_adjustment"}
-STOCK_POLICY = "quantity-only-v1"
+STOCK_POLICY = "perpetual-fifo-v1"
 MOVEMENT_LIMIT = 100
 MAX_STOCK_QUANTITY = 2**53 - 1
 
@@ -514,8 +515,9 @@ def summary(db: Session, company: str, user: m.User, *, as_of: date | None = Non
                 "item_id": item,
                 "warehouse_id": warehouse,
                 "quantity": quantity,
+                "value_irr": canonical_money(value),
             }
-            for (item, warehouse), (quantity, _value) in balances.items()
+            for (item, warehouse), (quantity, value) in balances.items()
         ],
         "as_of": as_of.isoformat() if as_of else None,
         "movements": list(reversed(recent)),
@@ -639,11 +641,19 @@ def _stock_and_lines(
         amount_irr = _stock_money(Decimal(unit_price_irr) * quantity)
         if purchase:
             _check_capacity_qty(available, quantity)
+            cost_layers = []
+            value_irr = amount_irr
+            cost_irr = Decimal(0)
         else:
             company_row = db.get(m.Company, company)
-            if not (company_row and company_row.allow_negative_inventory):
+            allow_neg = bool(company_row and company_row.allow_negative_inventory)
+            if not allow_neg:
                 require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+            lots, _ = load_lots(db, company, item.id, warehouse.id)
+            cost_layers, cost_irr = consume_fifo(lots, quantity, allow_negative=allow_neg)
+            value_irr = _stock_money(-cost_irr)
         values = [amount, amount]
+        cost = _stock_money(cost_irr / factor)
 
     if settlement_type in ("cash", "mixed"):
         from .operation_service import validate_and_build_settlement_lines
@@ -677,6 +687,14 @@ def _stock_and_lines(
                 "credit": amount,
             }
             lines = [*settle_lines, rev_line]
+            if cost_irr > 0 and data.get("cost_account_id"):
+                cost_str = cost
+                lines.extend(
+                    [
+                        {"account_id": data["cost_account_id"], "party_id": "", "debit": cost_str, "credit": "0"},
+                        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost_str},
+                    ]
+                )
     else:
         lines = [
             {
@@ -689,6 +707,14 @@ def _stock_and_lines(
             }
             for index, ((role, account_id), value) in enumerate(zip(roles.items(), values, strict=True))
         ]
+        if not purchase and cost_irr > 0 and data.get("cost_account_id"):
+            cost_str = cost
+            lines.extend(
+                [
+                    {"account_id": data["cost_account_id"], "party_id": "", "debit": cost_str, "credit": "0"},
+                    {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost_str},
+                ]
+            )
     return (
         {
             "kind": kind,
@@ -704,7 +730,8 @@ def _stock_and_lines(
             "unit_price": _stock_money(price),
             "unit_price_irr": unit_price_irr,
             "amount_irr": amount_irr,
-            "value_irr": "0",
+            "value_irr": value_irr,
+            "cost_layers": cost_layers,
             "policy_version": STOCK_POLICY,
         },
         lines,
@@ -899,9 +926,14 @@ def _transfer_stock_and_lines(
     dst_qty, _ = _warehouse_quantity(db, company, item.id, dst_wh.id)
     _check_capacity_qty(dst_qty, quantity)
 
+    lots, _ = load_lots(db, company, item.id, src_wh.id)
+    cost_layers, cost_irr = consume_fifo(lots, quantity, allow_negative=False)
+    cost_irr_str = _stock_money(cost_irr)
+    unit_cost_irr = _stock_money((cost_irr / quantity).quantize(Decimal("0.000001"))) if quantity > 0 else "0"
+
     lines = [
-        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
-        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
+        {"account_id": item.inventory_account_id, "party_id": "", "debit": cost_irr_str, "credit": "0"},
+        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": cost_irr_str},
     ]
     roles = {"other_asset": item.inventory_account_id}
     stock = {
@@ -914,7 +946,7 @@ def _transfer_stock_and_lines(
         "destination_warehouse_id": dst_wh.id,
         "operation_id": operation_id,
         "quantity": quantity,
-        "cost_irr": "0",
+        "cost_irr": cost_irr_str,
         "policy_version": STOCK_POLICY,
         "movements": [
             {
@@ -923,7 +955,8 @@ def _transfer_stock_and_lines(
                 "warehouse_id": src_wh.id,
                 "operation_id": operation_id,
                 "quantity": -quantity,
-                "value_irr": "0",
+                "value_irr": _stock_money(-cost_irr),
+                "cost_layers": cost_layers,
                 "source_reference": data["source_reference"],
             },
             {
@@ -932,12 +965,13 @@ def _transfer_stock_and_lines(
                 "warehouse_id": dst_wh.id,
                 "operation_id": operation_id,
                 "quantity": quantity,
-                "value_irr": "0",
+                "value_irr": cost_irr_str,
+                "unit_price_irr": unit_cost_irr,
                 "source_reference": data["source_reference"],
             },
         ],
     }
-    return stock, lines, roles, "0"
+    return stock, lines, roles, cost_irr_str
 
 
 def create_transfer_draft(db: Session, company: str, user: m.User, data: dict) -> dict:
@@ -1009,13 +1043,28 @@ def _adjustment_stock_and_lines(
 
     if diff < 0:
         require(system_quantity >= abs(diff), "inventory_insufficient", "موجودی ثبت‌شده کافی نیست.", 409)
+        lots, _ = load_lots(db, company, item.id, warehouse.id)
+        cost_layers, cost_irr = consume_fifo(lots, abs(diff), allow_negative=False)
+        val_str = _stock_money(-cost_irr)
+        adj_amt = _stock_money(cost_irr)
+        unit_p_irr = "0"
+        lines = [
+            {"account_id": data["adjustment_account_id"], "party_id": "", "debit": adj_amt, "credit": "0"},
+            {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": adj_amt},
+        ]
     else:
         _check_capacity_qty(system_quantity, diff)
+        unit_p = Decimal(_stock_money(data.get("unit_price") or 0))
+        cost_irr = unit_p * diff
+        val_str = _stock_money(cost_irr)
+        adj_amt = val_str
+        unit_p_irr = _stock_money(unit_p)
+        cost_layers = []
+        lines = [
+            {"account_id": item.inventory_account_id, "party_id": "", "debit": adj_amt, "credit": "0"},
+            {"account_id": data["adjustment_account_id"], "party_id": "", "debit": "0", "credit": adj_amt},
+        ]
 
-    lines = [
-        {"account_id": data["adjustment_account_id"], "party_id": "", "debit": "0", "credit": "0"},
-        {"account_id": item.inventory_account_id, "party_id": "", "debit": "0", "credit": "0"},
-    ]
     stock = {
         "kind": "adjustment",
         "item_id": item.id,
@@ -1027,14 +1076,16 @@ def _adjustment_stock_and_lines(
         "operation_id": operation_id,
         "source_reference": data["source_reference"],
         "quantity": diff,
-        "value_irr": "0",
+        "value_irr": val_str,
+        "unit_price_irr": unit_p_irr,
+        "cost_layers": cost_layers,
         "difference": diff,
         "system_quantity": system_quantity,
         "counted_quantity": counted_quantity,
         "policy_version": STOCK_POLICY,
     }
     roles = {"inventory": item.inventory_account_id, "adjustment": data["adjustment_account_id"]}
-    return stock, lines, roles, "0"
+    return stock, lines, roles, adj_amt
 
 
 def create_adjustment_draft(db: Session, company: str, user: m.User, data: dict) -> dict:
@@ -1081,6 +1132,11 @@ def create_adjustment_draft(db: Session, company: str, user: m.User, data: dict)
     return {"operation_id": identifier, "draft": result, "source_reference": data["source_reference"], "financial_effect": False, "policy_version": POLICY}
 
 
+def _negated_value(value) -> str:
+    amount = Decimal(str(value or "0"))
+    return _stock_money(-amount if amount else Decimal(0))
+
+
 def _reversal_stock(db: Session, company: str, draft: Draft, correction: dict) -> dict | None:
     original = get_entity(db, NativeJournal, company, correction["original_journal_id"])
     stock = original.snapshot.get("inventory")
@@ -1100,16 +1156,33 @@ def _reversal_stock(db: Session, company: str, draft: Draft, correction: dict) -
             quantity = movement["quantity"]
             if quantity > 0:
                 require(available >= quantity, "inventory_insufficient", "موجودی ثبت‌شده برای برگشت کافی نیست.", 409)
+                lots, _ = load_lots(db, company, movement["item_id"], movement["warehouse_id"])
+                lot = lots.get(original.id)
+                require(
+                    lot is not None and lot.remaining == quantity,
+                    "inventory_receipt_consumed",
+                    "ابتدا گردش‌های مصرف‌کنندهٔ این رسید را برگشت دهید.",
+                    409,
+                )
             else:
                 _check_capacity_qty(available, -quantity)
             movements.append(movement | {
                 "kind": "reversal", "reversed_kind": movement["kind"], "reversal_of": original.id,
-                "quantity": -quantity, "value_irr": "0",
+                "quantity": -quantity, "value_irr": _negated_value(movement.get("value_irr")),
             })
         return stock | {"kind": "reversal", "movements": movements}
     available, latest = _warehouse_quantity(db, company, stock["item_id"], stock["warehouse_id"])
     _stock_date(db, company, draft.date, latest)
-    if stock["quantity"] > 0:
+    if stock["kind"] == "purchase_goods":
+        lots, _ = load_lots(db, company, stock["item_id"], stock["warehouse_id"])
+        lot = lots.get(original.id)
+        require(
+            lot is not None and lot.remaining == stock["quantity"],
+            "inventory_purchase_consumed",
+            "بخشی از این خرید مصرف شده است؛ ابتدا فروش‌های وابسته را برگشت دهید.",
+            409,
+        )
+    elif stock["quantity"] > 0:
         require(available >= stock["quantity"], "inventory_insufficient", "موجودی ثبت‌شده برای برگشت کافی نیست.", 409)
     else:
         _check_capacity_qty(available, -stock["quantity"])
@@ -1118,25 +1191,13 @@ def _reversal_stock(db: Session, company: str, draft: Draft, correction: dict) -
         "reversed_kind": stock["kind"],
         "reversal_of": original.id,
         "quantity": -stock["quantity"],
-        "value_irr": "0",
+        "value_irr": _negated_value(stock.get("value_irr")),
     }
 
 
 def validate_posting(db: Session, company: str, draft: Draft, correction: dict | None) -> dict | None:
     if correction:
         return _reversal_stock(db, company, draft, correction)
-    from .commercial_doc_service import COMMERCIAL_OPERATION_KINDS
-    from .commercial_doc_service import validate_posting as validate_commercial_posting
-
-    commercial_origin = db.scalar(
-        select(OperationDraft).where(
-            OperationDraft.company_id == company,
-            OperationDraft.draft_id == draft.id,
-            OperationDraft.kind.in_(COMMERCIAL_OPERATION_KINDS),
-        )
-    )
-    if commercial_origin is not None:
-        return validate_commercial_posting(db, company, draft, correction)
     origin = db.scalar(
         select(OperationDraft).where(
             OperationDraft.company_id == company,
@@ -1325,5 +1386,14 @@ def kardex(
             "final_balance_value_irr": str(int(bal_val)),
         },
     }
+
+
+from .inventory_reporting_service import (  # noqa: E402, F401
+    assess_nrv,
+    cardex,
+    create_nrv_adjustment_draft,
+    item_profit_report,
+    valuation_report,
+)
 
 

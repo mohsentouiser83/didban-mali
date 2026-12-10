@@ -78,6 +78,7 @@ def test_default_numbering_rules_have_expected_prefixes(auth_context):
         "dimension",
         "personnel",
         "treasury_pos",
+        "employee_loan",
     }
     present_entities = {r["entity_type"] for r in rules}
     assert expected_entities.issubset(present_entities)
@@ -87,7 +88,7 @@ def test_default_numbering_rules_have_expected_prefixes(auth_context):
         assert rule["current_number"] == 1
         assert rule["start_number"] == 1
         assert rule["padding"] == 3
-        assert rule["prefix"] == ("POS-" if rule["entity_type"] == "treasury_pos" else "")
+        assert rule["prefix"] == {"treasury_pos": "POS-", "employee_loan": "LN-"}.get(rule["entity_type"], "")
         assert rule["suffix"] == ""
         assert rule["sample"] == rule["prefix"] + "001"
         assert rule["is_system"] is True
@@ -180,7 +181,7 @@ def test_api_numbering_endpoints(auth_context):
     items = res.json()
     assert len(items) >= 11
     for item in items:
-        assert item["sample"] == ("POS-001" if item["entity_type"] == "treasury_pos" else "001")
+        assert item["sample"] == {"treasury_pos": "POS-", "employee_loan": "LN-"}.get(item["entity_type"], "") + "001"
 
     # 2. Patch
     target = items[0]

@@ -34,8 +34,7 @@ export function Dialog({
         {modal && (
           <Primitive.Overlay
             className={cn(
-              "fixed inset-0 z-50 bg-foreground/25 data-[state=open]:animate-fade-in motion-reduce:animate-none!",
-              sheet && "data-[state=closed]:animate-drawer-backdrop-out",
+              "fixed inset-0 z-50 bg-foreground/25 data-[state=open]:animate-fade-in data-[state=closed]:animate-drawer-backdrop-out motion-reduce:animate-none!",
             )}
           />
         )}
@@ -57,7 +56,7 @@ export function Dialog({
             "fixed z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col overflow-hidden border border-border bg-surface p-5 shadow-overlay outline-none sm:p-7 motion-reduce:animate-none!",
             sheet
               ? "inset-y-4 end-4 h-[calc(100dvh-2rem)] max-w-lg md:min-w-1/2 rounded-dialog data-[state=open]:animate-drawer-in data-[state=closed]:animate-drawer-out data-[state=closed]:pointer-events-none [&_button[type=submit]]:w-full"
-              : "start-1/2 top-1/2 max-w-xl translate-x-1/2 -translate-y-1/2 rounded-dialog data-[state=open]:animate-dialog-in",
+              : "start-1/2 top-1/2 max-w-xl translate-x-1/2 -translate-y-1/2 rounded-dialog data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out data-[state=closed]:pointer-events-none",
             className,
           )}
         >
@@ -93,6 +92,7 @@ export function ConfirmDialog({
   children,
   onConfirm,
   busy,
+  confirmLabel = "تأیید",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -100,6 +100,7 @@ export function ConfirmDialog({
   children: ReactNode;
   onConfirm: () => void;
   busy?: boolean;
+  confirmLabel?: string;
 }) {
   return (
     <Dialog
@@ -112,7 +113,7 @@ export function ConfirmDialog({
             انصراف
           </Button>
           <Button variant="danger" busy={busy} onClick={onConfirm}>
-            تأیید
+            {confirmLabel}
           </Button>
         </>
       }

@@ -3,16 +3,26 @@ from contextlib import contextmanager
 from decimal import Decimal, localcontext
 from urllib.parse import urlsplit
 
-from sqlalchemy import CheckConstraint, create_engine, event, inspect, text
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.orm import Session
-from sqlalchemy.schema import AddConstraint
 
 from . import commercial_doc_models as _commercial_doc_models  # noqa: F401
 from . import contract_models as _contract_models  # noqa: F401
+from . import payroll_models as _payroll_models  # noqa: F401
 from . import petty_cash_models as _petty_cash_models  # noqa: F401
 from . import treasury_models as _treasury_models  # noqa: F401
 from .config import settings
+from .db_security import (
+    IMMUTABLE,  # noqa: F401
+    _ensure_money_column,
+    install_missing_money_constraints,
+    native_invoice_source_guards,
+    obsolete_inventory_catalogue_guards,
+    postgres_security_statements,
+    resolve_immutable_tables,
+)
+from .migrations import record_applied_migrations, verify_migrations_applied
 from .models import Base, register_money_constraints
 from .money_type import canonical_money
 from .schema_readiness import require_current_schema
@@ -24,98 +34,9 @@ engine = create_engine(
     else {},
     pool_pre_ping=True,
 )
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 15
 SCHEMA_LOCK = 2026110101
 SCHEMA_TABLE_DDL = "CREATE TABLE IF NOT EXISTS didban_schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL)"
-IMMUTABLE = (
-    "numbering_assignments",
-    "personnel_records",
-    "reconciliation_runs",
-    "reconciliation_decisions",
-    "model_tariffs",
-    "installation_audit_events",
-    "source_rows",
-    "interpretations",
-    "audit_events",
-    "journal_lines",
-    "bank_movements",
-    "invoices",
-    "settlements",
-    "invoice_snapshots",
-    "result_manifests",
-    "reports",
-    "report_approvals",
-)
-IMMUTABLE += (
-    "native_journals",
-    "native_statement_runs",
-    "native_statement_approvals",
-    "native_opening_evidence",
-    "native_zero_opening_evidence",
-    "period_accounting_drafts",
-    "bot_posting_reviews",
-    "native_book_report_runs",
-    "journal_correction_drafts",
-    "accounting_operations",
-    "inventory_movements",
-    "moadian_transmissions",
-    "moadian_transmission_events",
-    "operation_learning_events",
-    "cheque_events",
-    "cheque_clearances",
-    "cash_scenarios",
-    "report_builder_runs",
-    "native_report_builder_runs",
-    "native_invoice_builder_runs",
-    "native_document_activities",
-    "native_control_runs",
-    "native_invoice_terms",
-    "native_invoice_source_revisions",
-    "native_invoice_allocations",
-    "native_invoice_allocation_reversals",
-    "native_invoice_snapshots",
-    "native_forecast_runs",
-    "native_bank_match_previews",
-    "native_automation_previews",
-    "native_automation_runs",
-    "native_cash_scenarios",
-    "control_activities",
-    "automation_runs",
-    "automation_previews",
-    "group_match_decisions",
-    "manual_group_previews",
-    "account_import_previews",
-    "dimension_allocations",
-    "native_dimension_allocations",
-    "native_dimension_report_runs",
-    "operation_learning_corrections",
-    "dimension_report_runs",
-    "period_lock_events",
-    "bot_extraction_proposals",
-    "bot_extraction_reviews",
-)
-
-
-def resolve_immutable_tables() -> tuple[str, ...]:
-    """Resolve all tables marked immutable either via registry mixin or canonical list."""
-    names = set(IMMUTABLE)
-    for mapper in Base.registry.mappers:
-        cls = getattr(mapper, "class_", None)
-        if cls and getattr(cls, "__immutable_fact__", False):
-            if hasattr(mapper, "local_table") and mapper.local_table is not None:
-                names.add(mapper.local_table.name)
-    return tuple(sorted(names))
-
-
-def obsolete_inventory_catalogue_guards(dialect: str) -> list[str]:
-    tables = ("inventory_items", "inventory_warehouses")
-    if dialect == "postgresql":
-        return [f"DROP TRIGGER IF EXISTS immutable_fact ON {table}" for table in tables]
-    return [
-        f"DROP TRIGGER IF EXISTS immutable_{table}_{operation}"
-        for table in tables
-        for operation in ("UPDATE", "DELETE")
-    ]
 
 
 if engine.dialect.name == "sqlite":
@@ -124,115 +45,6 @@ if engine.dialect.name == "sqlite":
     def pragmas(connection, _record):
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA journal_mode=WAL")
-
-
-def postgres_security_statements() -> list[str]:
-    statements = []
-    for table in Base.metadata.sorted_tables:
-        if "company_id" in table.c:
-            name = table.name
-            statements.extend(
-                [
-                    f"ALTER TABLE {name} ENABLE ROW LEVEL SECURITY",
-                    f"ALTER TABLE {name} FORCE ROW LEVEL SECURITY",
-                    f"DROP POLICY IF EXISTS tenant_isolation ON {name}",
-                    f"CREATE POLICY tenant_isolation ON {name} USING (company_id = current_setting('didban.company_id',true)) WITH CHECK (company_id = current_setting('didban.company_id',true))",
-                ]
-            )
-    statements.extend(
-        [
-            "DROP POLICY IF EXISTS own_membership ON memberships",
-            "CREATE POLICY own_membership ON memberships FOR SELECT USING (user_id = current_setting('didban.user_id',true))",
-        ]
-    )
-    statements.append(
-        "CREATE OR REPLACE FUNCTION deny_fact_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'immutable fact'; END $$"
-    )
-    for name in resolve_immutable_tables():
-        statements.extend(
-            [
-                f"DROP TRIGGER IF EXISTS immutable_fact ON {name}",
-                f"CREATE TRIGGER immutable_fact BEFORE UPDATE OR DELETE ON {name} FOR EACH ROW EXECUTE FUNCTION deny_fact_change()",
-            ]
-        )
-    statements.extend(obsolete_inventory_catalogue_guards("postgresql"))
-    statements.extend(native_invoice_source_guards("postgresql"))
-    return statements
-
-
-def native_invoice_source_guards(dialect: str) -> list[str]:
-    columns = ("id", "company_id", "operation_id", "direction", "source", "actor_id", "created_at")
-    if dialect == "postgresql":
-        changes = " OR ".join(
-            f"NEW.{column}::jsonb IS DISTINCT FROM OLD.{column}::jsonb"
-            if column == "source"
-            else f"NEW.{column} IS DISTINCT FROM OLD.{column}"
-            for column in columns
-        )
-        return [
-            "CREATE OR REPLACE FUNCTION deny_native_invoice_source_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
-            "IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'immutable native invoice source'; END IF; "
-            f"IF {changes} THEN RAISE EXCEPTION 'immutable native invoice source'; END IF; RETURN NEW; END $$",
-            "DROP TRIGGER IF EXISTS immutable_native_invoice_source ON native_invoices",
-            "CREATE TRIGGER immutable_native_invoice_source BEFORE UPDATE OR DELETE ON native_invoices FOR EACH ROW EXECUTE FUNCTION deny_native_invoice_source_change()",
-        ]
-    changes = " OR ".join(f"NEW.{column} IS NOT OLD.{column}" for column in columns)
-    return [
-        f"CREATE TRIGGER IF NOT EXISTS immutable_native_invoice_source_update BEFORE UPDATE ON native_invoices WHEN {changes} BEGIN SELECT RAISE(ABORT, 'immutable native invoice source'); END",
-        "CREATE TRIGGER IF NOT EXISTS immutable_native_invoice_source_delete BEFORE DELETE ON native_invoices BEGIN SELECT RAISE(ABORT, 'immutable native invoice source'); END",
-    ]
-
-
-def _ensure_money_column(
-    conn: Connection,
-    dialect: str,
-    table_name: str,
-    column_name: str,
-    default_value: str,
-    *,
-    nullable: bool,
-) -> None:
-    """Add or normalize a Money column to PostgreSQL NUMERIC(38, 6) or SQLite TEXT."""
-    cols = {c["name"]: c for c in inspect(conn).get_columns(table_name)}
-    null_sql = "" if nullable else " NOT NULL"
-    if column_name not in cols:
-        ddl = (
-            f"NUMERIC(38, 6){null_sql} DEFAULT {default_value}"
-            if dialect == "postgresql"
-            else f"TEXT{null_sql} DEFAULT '{default_value}'"
-        )
-        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {ddl}"))
-        return
-    if dialect == "postgresql" and "NUMERIC" not in str(cols[column_name]["type"]).upper():
-        conn.execute(text(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} DROP DEFAULT"))
-        expr = (
-            f"NULLIF(TRIM({column_name}), '')::numeric(38, 6)"
-            if nullable
-            else f"COALESCE(NULLIF(TRIM({column_name}), ''), '{default_value}')::numeric(38, 6)"
-        )
-        conn.execute(
-            text(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} TYPE NUMERIC(38, 6) USING {expr}")
-        )
-        conn.execute(text(f"ALTER TABLE {table_name} ALTER COLUMN {column_name} SET DEFAULT {default_value}"))
-
-
-def install_missing_money_constraints(connection: Connection) -> None:
-    """Add and validate bounds on existing tables without rewriting financial data."""
-    inspector = inspect(connection)
-    for table in Base.metadata.sorted_tables:
-        expected = [
-            constraint
-            for constraint in table.constraints
-            if isinstance(constraint, CheckConstraint)
-            and constraint.name
-            and constraint.name.startswith("finite_")
-        ]
-        if not expected:
-            continue
-        installed = {item["name"] for item in inspector.get_check_constraints(table.name)}
-        for constraint in sorted(expected, key=lambda item: item.name):
-            if constraint.name not in installed:
-                connection.execute(AddConstraint(constraint))
 
 
 def initialize() -> None:
@@ -276,12 +88,18 @@ def _prepare_schema(*, upgrade: bool) -> None:
         tracked = inspector.has_table("didban_schema_version")
         installed = tracked or inspector.has_table("companies")
         version = conn.execute(text("SELECT version FROM didban_schema_version WHERE id=1")).scalar() if tracked else None
+        if not installed and not upgrade:
+            raise RuntimeError(
+                "Database is not initialized. Run python -m didban.migrate before starting."
+            )
         if version == SCHEMA_VERSION:
             if not upgrade:
                 require_current_schema(conn, Base.metadata)
+                verify_migrations_applied(conn, SCHEMA_VERSION)
                 return
             try:
                 require_current_schema(conn, Base.metadata)
+                verify_migrations_applied(conn, SCHEMA_VERSION)
                 return
             except RuntimeError:
                 pass
@@ -290,10 +108,14 @@ def _prepare_schema(*, upgrade: bool) -> None:
                 f"Database schema version {version if version is not None else 'untracked'} is incompatible "
                 f"with version {SCHEMA_VERSION}. Run python -m didban.migrate before starting."
             )
-        if inspector.has_table("memberships") and not any(
-            column["name"] == "module_access" for column in inspector.get_columns("memberships")
-        ):
-            conn.execute(text("ALTER TABLE memberships ADD COLUMN module_access JSON NOT NULL DEFAULT '{}'"))
+        if inspector.has_table("memberships"):
+            membership_cols = {column["name"] for column in inspector.get_columns("memberships")}
+            if "module_access" not in membership_cols:
+                conn.execute(text("ALTER TABLE memberships ADD COLUMN module_access JSON NOT NULL DEFAULT '{}'"))
+            if "role_id" not in membership_cols:
+                conn.execute(text("ALTER TABLE memberships ADD COLUMN role_id VARCHAR(36)"))
+
+
         if inspector.has_table("companies") and not any(
             column["name"] == "business_mode" for column in inspector.get_columns("companies")
         ):
@@ -395,9 +217,23 @@ def _prepare_schema(*, upgrade: bool) -> None:
                 ("calculation_meta", "JSON"),
                 ("project_allocations", "JSON NOT NULL DEFAULT '[]'"),
                 ("payment_journal_id", "VARCHAR(36)"),
+                ("shift_type", "VARCHAR(30) NOT NULL DEFAULT 'none'"),
+                ("arrears_detail", "JSON"),
             ):
                 if col_name not in cols:
                     conn.execute(text(f"ALTER TABLE payroll_slips ADD COLUMN {col_name} {col_ddl}"))
+            for money_col in (
+                "night_work_hours",
+                "holiday_work_hours",
+                "absence_hours",
+                "night_work_pay",
+                "holiday_work_pay",
+                "shift_pay",
+                "absence_deduction",
+                "uncollected_deductions",
+                "arrears_amount",
+            ):
+                _ensure_money_column(conn, engine.dialect.name, "payroll_slips", money_col, "0", nullable=False)
         if inspect(conn).has_table("moadian_transmissions"):
             cols = {c["name"] for c in inspect(conn).get_columns("moadian_transmissions")}
             needs_subject_upgrade = "invoice_subject" not in cols or "commercial_document_id" not in cols
@@ -637,6 +473,15 @@ def _prepare_schema(*, upgrade: bool) -> None:
             cols = {c["name"] for c in inspect(conn).get_columns("users")}
             if "avatar" not in cols:
                 conn.execute(text("ALTER TABLE users ADD COLUMN avatar TEXT"))
+        if inspect(conn).has_table("companies"):
+            cols = {c["name"] for c in inspect(conn).get_columns("companies")}
+            for col_name, col_ddl in (
+                ("national_id", "VARCHAR(11)"),
+                ("economic_code", "VARCHAR(14)"),
+                ("logo", "TEXT"),
+            ):
+                if col_name not in cols:
+                    conn.execute(text(f"ALTER TABLE companies ADD COLUMN {col_name} {col_ddl}"))
         if inspect(conn).has_table("accounting_account_hierarchy"):
             from .account_catalogue_service import is_code_pattern_valid
             from .accounting_models import ACCOUNT_HIERARCHY_PARENT_CHECK
@@ -973,13 +818,29 @@ def _prepare_schema(*, upgrade: bool) -> None:
                 conn.execute(text("ALTER TABLE native_dimension_allocations ADD COLUMN journal_line_id VARCHAR(36)"))
         if inspect(conn).has_table("accounting_permissions"):
             cols = {c["name"] for c in inspect(conn).get_columns("accounting_permissions")}
+            bool_false = "FALSE" if engine.dialect.name == "postgresql" else "0"
             if "view_payroll" not in cols:
-                bool_false = "FALSE" if engine.dialect.name == "postgresql" else "0"
                 conn.execute(
                     text(
                         f"ALTER TABLE accounting_permissions ADD COLUMN view_payroll BOOLEAN NOT NULL DEFAULT {bool_false}"
                     )
                 )
+            if "manage_payroll_rates" not in cols:
+                conn.execute(
+                    text(
+                        f"ALTER TABLE accounting_permissions ADD COLUMN manage_payroll_rates BOOLEAN NOT NULL DEFAULT {bool_false}"
+                    )
+                )
+        if inspect(conn).has_table("payroll_runs"):
+            cols = {c["name"] for c in inspect(conn).get_columns("payroll_runs")}
+            for col_name, col_ddl in (
+                ("rate_set_id", "VARCHAR(36)"),
+                ("rate_set_version", "INTEGER"),
+                ("rate_status", "VARCHAR(40) NOT NULL DEFAULT 'unverified_period_rates'"),
+                ("rate_snapshot", "JSON"),
+            ):
+                if col_name not in cols:
+                    conn.execute(text(f"ALTER TABLE payroll_runs ADD COLUMN {col_name} {col_ddl}"))
         if inspect(conn).has_table("accounting_drafts"):
             cols = {c["name"] for c in inspect(conn).get_columns("accounting_drafts")}
             if "reference_number" not in cols:
@@ -999,6 +860,7 @@ def _prepare_schema(*, upgrade: bool) -> None:
         _upgrade_commercial_additions(conn)
         Base.metadata.create_all(conn)
         _backfill_phase2_data(conn, engine.dialect.name)
+        _backfill_payroll_rate_sets(conn, engine.dialect.name)
         require_current_schema(conn, Base.metadata)
         if engine.dialect.name == "postgresql":
             install_missing_money_constraints(conn)
@@ -1024,6 +886,7 @@ def _prepare_schema(*, upgrade: bool) -> None:
             ),
             {"version": SCHEMA_VERSION},
         )
+        record_applied_migrations(conn, SCHEMA_VERSION)
 
 
 def _upgrade_commercial_vat(conn: Connection) -> None:
@@ -1272,6 +1135,72 @@ def _backfill_phase2_data(conn: Connection, dialect: str) -> None:
                         "nc": bool(needs_completion),
                     },
                 )
+    if dialect == "postgresql":
+        conn.execute(text("SELECT set_config('didban.company_id', '', true)"))
+
+
+def _backfill_payroll_rate_sets(conn: Connection, dialect: str) -> None:
+    """Seed historical payroll rates into payroll_rate_sets in draft status for existing companies."""
+    import json
+    from uuid import NAMESPACE_URL, uuid5
+
+    from .payroll_rate_seed import LEGACY_PAYROLL_RATE_SEEDS
+
+    inspector = inspect(conn)
+    if not inspector.has_table("companies") or not inspector.has_table("payroll_rate_sets"):
+        return
+    company_ids = conn.execute(text("SELECT id FROM companies")).scalars().all()
+    for cid in company_ids:
+        if dialect == "postgresql":
+            conn.execute(text("SELECT set_config('didban.company_id', :company, true)"), {"company": cid})
+        existing_count = conn.execute(
+            text("SELECT COUNT(*) FROM payroll_rate_sets WHERE company_id = :c"),
+            {"c": cid},
+        ).scalar()
+        if existing_count and int(existing_count) > 0:
+            continue
+        for seed in LEGACY_PAYROLL_RATE_SEEDS:
+            rate_id = str(uuid5(NAMESPACE_URL, f"didban:prs:{cid}:{seed['jalali_year']}:{seed['effective_from']}"))
+            brackets_val = json.dumps(seed["tax_brackets_monthly"])
+            conn.execute(
+                text(
+                    "INSERT INTO payroll_rate_sets ("
+                    "id, created_at, company_id, jalali_year, effective_from, "
+                    "daily_min_wage, monthly_grocery_allowance, monthly_housing_allowance, "
+                    "monthly_marital_allowance, monthly_child_allowance_per_child, daily_tenure_base, "
+                    "insurance_ceiling_multiplier, insurance_ceiling, "
+                    "employee_insurance_rate, employer_insurance_rate, unemployment_insurance_rate, "
+                    "standard_monthly_hours, overtime_multiplier, tax_exempt_threshold_monthly, "
+                    "tax_brackets_monthly, source_reference, status, version"
+                    ") VALUES ("
+                    ":id, CURRENT_TIMESTAMP, :c, :yr, :eff, "
+                    ":dmw, :mga, :mha, :mma, :mca, :dtb, :icm, :ic, "
+                    ":eir, :empr, :uir, :smh, :om, :tet, :tb, :src, 'draft', 1"
+                    ")"
+                ),
+                {
+                    "id": rate_id,
+                    "c": cid,
+                    "yr": seed["jalali_year"],
+                    "eff": seed["effective_from"] if dialect == "postgresql" else seed["effective_from"].isoformat(),
+                    "dmw": Decimal(seed["daily_min_wage"]) if dialect == "postgresql" else seed["daily_min_wage"],
+                    "mga": Decimal(seed["monthly_grocery_allowance"]) if dialect == "postgresql" else seed["monthly_grocery_allowance"],
+                    "mha": Decimal(seed["monthly_housing_allowance"]) if dialect == "postgresql" else seed["monthly_housing_allowance"],
+                    "mma": Decimal(seed["monthly_marital_allowance"]) if dialect == "postgresql" else seed["monthly_marital_allowance"],
+                    "mca": Decimal(seed["monthly_child_allowance_per_child"]) if dialect == "postgresql" else seed["monthly_child_allowance_per_child"],
+                    "dtb": Decimal(seed["daily_tenure_base"]) if dialect == "postgresql" else seed["daily_tenure_base"],
+                    "icm": Decimal(seed["insurance_ceiling_multiplier"]) if dialect == "postgresql" else seed["insurance_ceiling_multiplier"],
+                    "ic": Decimal(seed["insurance_ceiling"]) if dialect == "postgresql" else seed["insurance_ceiling"],
+                    "eir": Decimal(seed["employee_insurance_rate"]) if dialect == "postgresql" else seed["employee_insurance_rate"],
+                    "empr": Decimal(seed["employer_insurance_rate"]) if dialect == "postgresql" else seed["employer_insurance_rate"],
+                    "uir": Decimal(seed["unemployment_insurance_rate"]) if dialect == "postgresql" else seed["unemployment_insurance_rate"],
+                    "smh": Decimal(seed["standard_monthly_hours"]) if dialect == "postgresql" else seed["standard_monthly_hours"],
+                    "om": Decimal(seed["overtime_multiplier"]) if dialect == "postgresql" else seed["overtime_multiplier"],
+                    "tet": Decimal(seed["tax_exempt_threshold_monthly"]) if dialect == "postgresql" else seed["tax_exempt_threshold_monthly"],
+                    "tb": brackets_val,
+                    "src": seed["source_reference"],
+                },
+            )
     if dialect == "postgresql":
         conn.execute(text("SELECT set_config('didban.company_id', '', true)"))
 

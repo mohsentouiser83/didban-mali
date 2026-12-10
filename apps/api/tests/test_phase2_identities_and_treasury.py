@@ -175,9 +175,9 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
     g1 = save_account(db, company, owner, {"code": "11", "name": "دارایی", "level": "group"})
     gen1 = save_account(db, company, owner, {"code": "1101", "name": "نقد و مطالبات", "level": "general", "parent_id": g1["id"]})
     sub_bank = save_account(db, company, owner, {"code": "110101", "name": "بانک‌ها", "level": "subsidiary", "parent_id": gen1["id"]})
-    sub_ar = save_account(db, company, owner, {"code": "110102", "name": "مطالبات تجاری", "level": "subsidiary", "parent_id": gen1["id"], "role": "trade_receivable"})
+    sub_ar = save_account(db, company, owner, {"code": "110102", "name": "مطالبات تجاری", "level": "subsidiary", "parent_id": gen1["id"], "role": "trade_receivable", "accepts_dimension": True})
     sub_ap = save_account(db, company, owner, {"code": "110103", "name": "سایر حساب‌ها", "level": "subsidiary", "parent_id": gen1["id"], "role": "other_asset"})
-    det_cp = save_account(db, company, owner, {"code": "11010201", "name": "تفصیلی مشتری", "level": "detail", "parent_id": sub_ar["id"], "accepts_dimension": True})
+    det_cp = save_account(db, company, owner, {"code": "1001", "name": "تفصیلی مشتری", "level": "detail"})
 
     g4 = save_account(db, company, owner, {"code": "41", "name": "درآمد", "level": "group"})
     gen4 = save_account(db, company, owner, {"code": "4101", "name": "فروش", "level": "general", "parent_id": g4["id"]})
@@ -249,7 +249,8 @@ def test_persistent_journal_lines_detail_links_treasury_cheques_and_double_spend
         "unit": "IRR",
         "lines": [
             {
-                "account_id": det_cp["id"],
+                "account_id": sub_ar["id"],
+                "detail_account_id": det_cp["id"],
                 "party_id": cp["code"],
                 "debit": "1000000",
                 "credit": "0",

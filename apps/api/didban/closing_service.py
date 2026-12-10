@@ -4,7 +4,7 @@ import json
 from decimal import Decimal, localcontext
 from hashlib import sha256
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from . import models as m
@@ -60,6 +60,131 @@ def _source_ids(db: Session, company: str, period_id: str) -> list[str]:
     )
 
 
+def _permanent_closing_chain(db: Session, company: str, period_id: str) -> set[str]:
+    """Posted permanent-closing journals of a period plus their reversals and replacements."""
+    draft_ids = list(
+        db.scalars(
+            select(PeriodAccountingDraft.draft_id).where(
+                PeriodAccountingDraft.company_id == company,
+                PeriodAccountingDraft.kind == "permanent_closing",
+                PeriodAccountingDraft.source_period_id == period_id,
+            )
+        )
+    )
+    if not draft_ids:
+        return set()
+    chain = set(
+        db.scalars(
+            select(NativeJournal.id).where(
+                NativeJournal.company_id == company, NativeJournal.draft_id.in_(draft_ids)
+            )
+        )
+    )
+    frontier = set(chain)
+    while frontier:
+        found = set(
+            db.scalars(
+                select(NativeJournal.id).where(
+                    NativeJournal.company_id == company,
+                    or_(NativeJournal.reversal_of.in_(frontier), NativeJournal.replacement_of.in_(frontier)),
+                )
+            )
+        ) - chain
+        chain |= found
+        frontier = found
+    return chain
+
+
+STAGE_PREREQUISITES = {
+    "profit_transfer": (
+        frozenset(NOMINAL_ROLES),
+        "period_nominal_open",
+        "ابتدا حساب‌های درآمد و هزینه را به خلاصهٔ سود و زیان ببندید.",
+    ),
+    "permanent_closing": (
+        frozenset(NOMINAL_ROLES | {"profit_loss"}),
+        "period_result_untransferred",
+        "پیش از سند اختتامیه، حساب‌های موقت را ببندید و ماندهٔ خلاصهٔ سود و زیان را به سود (زیان) انباشته منتقل کنید.",
+    ),
+    "opening": (
+        frozenset(NOMINAL_ROLES | {"profit_loss"}),
+        "period_result_untransferred",
+        "دورهٔ مبدأ هنوز حساب موقت یا خلاصهٔ سود و زیانِ دارای مانده دارد؛ ابتدا بستن و انتقال سود (زیان) را ثبت کنید.",
+    ),
+}
+
+
+def _require_stage_order(db: Session, company: str, kind: str, period: m.Period) -> None:
+    """Server-side stage order: nominal -> P&L summary -> retained earnings -> permanent closing/opening."""
+    rule = STAGE_PREREQUISITES.get(kind)
+    if not rule:
+        return
+    roles, code, message = rule
+    account_ids = set(
+        db.scalars(
+            select(NativeAccountRole.account_id).where(
+                NativeAccountRole.company_id == company, NativeAccountRole.role.in_(roles)
+            )
+        )
+    )
+    if not account_ids:
+        return
+    open_rows = [
+        row
+        for row in _opening_balances(db, company, period)
+        if row["account_id"] in account_ids and row["balance"] != 0
+    ]
+    require(not open_rows, code, message, 409)
+
+
+def _opening_balances(db: Session, company: str, period: m.Period) -> list[dict]:
+    """Source balances before the permanent closing journal, so opening mirrors the pre-closing position."""
+    excluded = _permanent_closing_chain(db, company, period.id)
+    rows: dict[tuple[str, str], Decimal] = {}
+    with localcontext() as context:
+        context.prec = 60
+        for journal in db.scalars(
+            select(NativeJournal)
+            .where(
+                NativeJournal.company_id == company,
+                NativeJournal.period_id == period.id,
+                NativeJournal.date <= period.end,
+            )
+            .order_by(NativeJournal.sequence)
+        ):
+            if journal.id in excluded:
+                continue
+            for line in journal.snapshot["lines"]:
+                key = (line["account_id"], line.get("party_id", ""))
+                rows[key] = rows.get(key, Decimal(0)) + Decimal(line["debit"]) - Decimal(line["credit"])
+    return [{"account_id": key[0], "party_id": key[1], "balance": value} for key, value in rows.items()]
+
+
+CARRIED_ROLES = PERMANENT_ROLES - {"opening_closing", "profit_loss"}
+
+
+def _allowed_roles(kind: str, is_result: bool) -> frozenset:
+    if kind == "closing":
+        # Either via the P&L summary (then profit_transfer) or directly to retained earnings.
+        return frozenset({"profit_loss", "equity"}) if is_result else frozenset(NOMINAL_ROLES)
+    if kind == "profit_transfer":
+        return frozenset({"equity"}) if is_result else frozenset({"profit_loss"})
+    if kind == "permanent_closing":
+        return frozenset({"equity", "opening_closing"}) if is_result else frozenset(CARRIED_ROLES)
+    return frozenset(CARRIED_ROLES)
+
+
+ROLE_MESSAGES = {
+    ("closing", True): "حساب مقصد بستن حساب‌های موقت باید خلاصهٔ سود و زیان یا سود (زیان) انباشته با نقش حقوق مالکانه باشد.",
+    ("closing", False): "فقط حساب‌های درآمد یا هزینه را برای بستن حساب‌های موقت انتخاب کنید.",
+    ("profit_transfer", True): "حساب سود (زیان) انباشته باید نقش حقوق مالکانه داشته باشد.",
+    ("profit_transfer", False): "فقط حساب خلاصهٔ سود و زیان را برای انتقال نتیجهٔ دوره انتخاب کنید.",
+    ("permanent_closing", True): "حساب تراز اختتامیه باید نقش حقوق مالکانه یا تراز افتتاحیه/اختتامیه داشته باشد.",
+    ("permanent_closing", False): "فقط حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) را برای سند اختتامیه انتخاب کنید.",
+    ("opening", False): "فقط حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) را برای سند افتتاحیه انتخاب کنید.",
+}
+
+
 def _role_pins(
     db: Session, company: str, kind: str, account_ids: list[str], result_id: str | None = None
 ) -> list[dict]:
@@ -76,27 +201,13 @@ def _role_pins(
             "پیش از بستن یا انتقال مانده، نقش حساب‌های منتخب را مشخص کنید.",
             409,
         )
-        allowed = (
-            ({"profit_loss", "equity", "opening_closing"} if kind == "closing" else {"equity", "opening_closing"})
-            if account_id == result_id
-            else (NOMINAL_ROLES | {"profit_loss"})
-            if kind == "closing"
-            else (PERMANENT_ROLES - {"opening_closing"})
+        is_result = account_id == result_id
+        require(
+            role.role in _allowed_roles(kind, is_result),
+            "period_account_role_invalid",
+            ROLE_MESSAGES[(kind, is_result)],
+            409,
         )
-        message = (
-            (
-                "حساب نتیجه باید نقش سود و زیان یا حقوق مالکانه داشته باشد."
-                if kind == "closing"
-                else "حساب تراز اختتامیه باید نقش حقوق مالکانه داشته باشد."
-            )
-            if account_id == result_id
-            else (
-                "فقط حساب درآمد یا هزینه (سود و زیانی) را برای بستن حساب‌های موقت انتخاب کنید."
-                if kind == "closing"
-                else "فقط حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) را برای سند اختتامیه یا افتتاحیه انتخاب کنید."
-            )
-        )
-        require(role.role in allowed, "period_account_role_invalid", message, 409)
         pins.append({"account_id": account_id, "role": role.role, "version": role.version})
     return pins
 
@@ -146,6 +257,8 @@ def _save(
     title = (
         "بستن حساب‌های منتخب"
         if kind == "closing"
+        else "انتقال نتیجهٔ دوره به سود (زیان) انباشته"
+        if kind == "profit_transfer"
         else "سند اختتامیه حساب‌های دائم"
         if kind == "permanent_closing"
         else "انتقال ماندهٔ حساب‌های منتخب"
@@ -208,9 +321,10 @@ def create_closing(db: Session, company: str, user: m.User, data: dict) -> dict:
     require(
         not _active_posted(db, company, closing_kind, period.id),
         "period_closing_exists",
-        "سند بستن حساب‌ها قبلاً ثبت شده؛ ابتدا آن را با دلیل اصلاح کنید.",
+        "سند این مرحلهٔ بستن قبلاً ثبت شده؛ ابتدا آن را با دلیل اصلاح کنید.",
         409,
     )
+    _require_stage_order(db, company, closing_kind, period)
     report = trial_balance(db, company, user, period.id)
     lines = []
     with localcontext() as context:
@@ -272,9 +386,9 @@ def create_opening(db: Session, company: str, user: m.User, data: dict) -> dict:
         "انتقال ماندهٔ این دوره قبلاً ثبت شده است.",
         409,
     )
-    report = trial_balance(db, company, user, source.id)
+    _require_stage_order(db, company, "opening", source)
     lines = []
-    for row in report["items"]:
+    for row in _opening_balances(db, company, source):
         if row["account_id"] not in data["account_ids"]:
             continue
         value = Decimal(row["balance"])
@@ -348,6 +462,7 @@ def validate_posting(db: Session, company: str, draft: Draft) -> bool:
     if link.kind == "opening":
         lock = lock_for(db, company, link.source_period_id)
         require(lock is not None and lock.closed, "opening_source_open", "دورهٔ مبدأ بازگشایی شده است.", 409)
+    _require_stage_order(db, company, link.kind, get_entity(db, m.Period, company, link.source_period_id))
     return True
 
 

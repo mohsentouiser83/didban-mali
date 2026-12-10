@@ -108,6 +108,7 @@ export interface AccountingCapabilities {
   can_post: boolean;
   can_reopen: boolean;
   can_view_payroll?: boolean;
+  can_manage_payroll_rates?: boolean;
   posting_available: boolean;
   posting_reason: string;
 }
@@ -119,6 +120,7 @@ export interface AccountingPermission {
   post_journal: boolean;
   reopen_period: boolean;
   view_payroll: boolean;
+  manage_payroll_rates?: boolean;
   implicit_authority: boolean;
 }
 export const emptyDraftLine = (): JournalDraftLine => ({

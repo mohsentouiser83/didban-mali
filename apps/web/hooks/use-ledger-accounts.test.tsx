@@ -94,7 +94,15 @@ it("creates independent detail records with multiple target levels", async () =>
   act(() => result.current.save());
   await waitFor(() => expect(api).toHaveBeenCalledWith("/companies/c/accounting/accounts", expect.objectContaining({
     method: "POST",
-    body: expect.objectContaining({ code: "10000000", level: "detail", parent_id: null, linked_account_ids: ["s", "grp"] }),
+    body: expect.objectContaining({
+      code: "1001",
+      level: "detail",
+      nature: "none",
+      role: null,
+      accepts_dimension: false,
+      parent_id: null,
+      linked_account_ids: ["s", "grp"],
+    }),
   })));
 });
 

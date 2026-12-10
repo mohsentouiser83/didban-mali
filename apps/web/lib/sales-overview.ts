@@ -18,8 +18,8 @@ export interface SalesOverviewSummary {
   cheque_amount_irr: string;
   on_account_amount_irr: string;
   applied_credit_irr: string;
-  cost_total_irr: string;
-  gross_profit_irr: string;
+  cost_total_irr: string | null;
+  gross_profit_irr: string | null;
 }
 
 export interface SalesBySettlementRow {
@@ -50,8 +50,8 @@ export interface SalesByItemRow {
   discount_irr: string;
   vat_amount_irr: string;
   net_amount_irr: string;
-  cost_irr: string;
-  gross_profit_irr: string;
+  cost_irr: string | null;
+  gross_profit_irr: string | null;
   share_pct: string;
 }
 
@@ -69,8 +69,8 @@ export interface SalesByWarehouseRow {
   discount_irr: string;
   vat_amount_irr: string;
   net_amount_irr: string;
-  cost_irr: string;
-  gross_profit_irr: string;
+  cost_irr: string | null;
+  gross_profit_irr: string | null;
   share_pct: string;
 }
 
@@ -121,6 +121,12 @@ export interface SalesInvoiceRow {
 }
 
 export interface SalesOverviewResponse {
+  company_id?: string;
+  basis?: string;
+  unit?: string;
+  generated_at?: string;
+  cost_available?: boolean;
+  limitations?: string[];
   period_id: string | null;
   date_from: string | null;
   date_to: string | null;

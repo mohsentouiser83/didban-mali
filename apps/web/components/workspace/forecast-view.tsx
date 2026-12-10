@@ -1,5 +1,4 @@
 "use client";
-import { TrendUpIcon as HeaderIcon } from "@phosphor-icons/react";
 import { StatusBadge } from "@/components/ui/badge";
 import {
   EmptyState,
@@ -15,7 +14,6 @@ import { amount, displayDate } from "@/lib/utils";
 import {
   NoCompany,
   NoResult,
-  PageHeader,
   Panel,
 } from "./page-parts";
 
@@ -97,13 +95,5 @@ export function ImportedForecastWorkspace() {
 export function ForecastView() {
   const { workspace, scope } = useScenarioSource();
   if (!workspace.company) return <NoCompany />;
-  return (
-    <>
-      <PageHeader
-        icon={HeaderIcon}
-        title="پیش‌بینی ۳۰روزه"
-      />
-      <NativeForecastWorkspace key={scope} />
-    </>
-  );
+  return <NativeForecastWorkspace key={scope} />;
 }

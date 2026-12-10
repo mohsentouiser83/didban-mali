@@ -63,7 +63,7 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
               <Badge tone="danger">{persian(c.invalidCount)} ردیف خطادار</Badge>
             )}
           </div>
-          <Table toolbar={false} title="ردیف‌های فایل کدینگ">
+          <Table title="ردیف‌های فایل کدینگ" toolbarSearch={false} toolbarExport={false}>
             <TableHeader>
               <TableRow>
                 <TableHead columnFilter={c.columnFilter("code")}>کد حساب <RequiredIndicator /></TableHead>
@@ -122,18 +122,22 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                     </div> : "—"}
                   </TableCell>
                   <TableCell>
-                    <Select
-                      aria-required
-                      label={`ماهیت حساب ردیف ${row.index + 1}`}
-                      value={row.nature ?? "debit"}
-                      disabled={c.command.busy}
-                      onValueChange={(nature) =>
-                        c.change(row.index, {
-                          nature: nature as AccountNature,
-                        })
-                      }
-                      options={ACCOUNT_NATURE_OPTIONS}
-                    />
+                    {row.level === "detail" ? (
+                      "—"
+                    ) : (
+                      <Select
+                        aria-required
+                        label={`ماهیت حساب ردیف ${row.index + 1}`}
+                        value={row.nature ?? "debit"}
+                        disabled={c.command.busy}
+                        onValueChange={(nature) =>
+                          c.change(row.index, {
+                            nature: nature as AccountNature,
+                          })
+                        }
+                        options={ACCOUNT_NATURE_OPTIONS}
+                      />
+                    )}
                   </TableCell>
                   <TableCell>
                     <Checkbox
@@ -147,16 +151,20 @@ export function ChartSetupPanel({ onImported }: { onImported: () => void }) {
                     />
                   </TableCell>
                   <TableCell>
-                    <Checkbox
-                      id={`chart-accepts-dimension-${row.index}`}
-                      label={`حساب ${row.index + 1} مرکزپذیر`}
-                      hideLabel
-                      checked={!!row.accepts_dimension}
-                      disabled={c.command.busy}
-                      onCheckedChange={(accepts_dimension) =>
-                        c.change(row.index, { accepts_dimension })
-                      }
-                    />
+                    {row.level === "subsidiary" ? (
+                      <Checkbox
+                        id={`chart-accepts-dimension-${row.index}`}
+                        label={`حساب ${row.index + 1} مرکزپذیر`}
+                        hideLabel
+                        checked={!!row.accepts_dimension}
+                        disabled={c.command.busy}
+                        onCheckedChange={(accepts_dimension) =>
+                          c.change(row.index, { accepts_dimension })
+                        }
+                      />
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                   <TableCell>
                     {row.error ? (

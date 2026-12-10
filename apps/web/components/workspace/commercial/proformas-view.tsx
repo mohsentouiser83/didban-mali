@@ -8,10 +8,24 @@ import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Drawer } from "@/components/ui/drawer";
 import { Pagination } from "@/components/ui/pagination";
-import { Table, TableBody, TableCell, TableEmptyCell, TableHead, TableHeader, TableRow, TableRowHeader } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmptyCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowHeader,
+  TableSelectAllHead,
+  TableSelectCell,
+} from "@/components/ui/table";
 import { tehranToday } from "@/lib/native-invoices";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
 import { useProformas } from "@/hooks/use-commercial";
+import { api } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
 import type { Proforma } from "@/lib/commercial";
 import { amount, displayDate, persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "../page-parts";
@@ -41,6 +55,11 @@ function ProformasWorkspace() {
   const [conversion, setConversion] = useState<Proforma>();
   const [converted, setConverted] = useState(false);
   const [deleting, setDeleting] = useState<Proforma>();
+  const items = view.resource.data?.items ?? [];
+  const selection = useTableSelection(items, {
+    getRowId: (row) => row.id,
+    isSelectable: (row) => view.canPrepare && deletableStatuses.has(row.status),
+  });
   return (
     <>
       <PageHeader title="پیش‌فاکتورها" icon={FilesIcon} action={
@@ -56,16 +75,74 @@ function ProformasWorkspace() {
           <ErrorState message={view.resource.error.message} />
         ) : (
           <>
-            <Table>
+            <Table
+              title="پیش‌فاکتورها"
+              importTarget="proformas"
+              onImport={view.canPrepare ? view.importFromExcel : undefined}
+              batchSelection={
+                view.canPrepare
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "delete",
+                          label: "حذف انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `حذف ${persian(selected.length)} پیش‌فاکتور`,
+                            description: "پیش‌فاکتورهای انتخاب‌شده حذف می‌شوند.",
+                            confirmLabel: "حذف",
+                          },
+                          onAction: async (selected) => {
+                            const { succeededIds } = await runBatchRowAction(
+                              selected,
+                              (row) =>
+                                api(view.workspace.companyPath(`commercial/proformas/${row.id}`)!, {
+                                  method: "DELETE",
+                                  version: row.version,
+                                }),
+                              {
+                                getId: (row) => row.id,
+                                itemLabel: "پیش‌فاکتور",
+                                verb: "حذف",
+                                onDone: view.resource.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            >
               <TableHeader><TableRow>
+                {view.canPrepare && (
+                  <TableSelectAllHead
+                    checked={selection.headerChecked}
+                    onCheckedChange={(checked) => selection.toggleAll(checked)}
+                    disabled={selection.selectableRows.length === 0}
+                  />
+                )}
                 <TableHead>شماره</TableHead><TableHead>مشتری</TableHead>
                 <TableHead>تاریخ صدور</TableHead><TableHead>اعتبار تا</TableHead>
                 <TableHead numeric>مبلغ</TableHead><TableHead>وضعیت</TableHead>
                 <TableHead>عملیات</TableHead>
               </TableRow></TableHeader>
               <TableBody>
-                {view.resource.data?.items.map((row) => (
-                  <TableRow key={row.id}>
+                {items.map((row) => (
+                  <TableRow key={row.id} selected={selection.isSelected(row)}>
+                    {view.canPrepare && (
+                      <TableSelectCell
+                        selectable={deletableStatuses.has(row.status)}
+                        checked={selection.isSelected(row)}
+                        onCheckedChange={(checked) => selection.toggleRow(row, checked)}
+                        label={`انتخاب پیش‌فاکتور ${row.number}`}
+                      />
+                    )}
                     <TableRowHeader><bdi>{row.number}</bdi></TableRowHeader>
                     <TableCell>
                       <span>{row.party_name ? `${row.party_name} (${row.party_code || row.party_id})` : <bdi>{row.party_id}</bdi>}</span>
@@ -141,8 +218,8 @@ function ProformasWorkspace() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!view.resource.data?.items.length && (
-                  <TableEmptyCell colSpan={7} title="پیش‌فاکتوری ثبت نشده است" />
+                {!items.length && (
+                  <TableEmptyCell colSpan={view.canPrepare ? 8 : 7} title="پیش‌فاکتوری ثبت نشده است" />
                 )}
               </TableBody>
             </Table>

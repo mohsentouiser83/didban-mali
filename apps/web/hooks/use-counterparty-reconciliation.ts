@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { api, ApiError } from "@/lib/api";
 import { useWorkspace } from "./workspace";
 import { useResource } from "./use-resource";
 import { useCommand } from "./use-command";
@@ -62,9 +63,11 @@ export interface CounterpartyLedger {
   };
 }
 
-export interface ReconciliationRunResult {
+export type ReconciliationStatus = "open" | "reviewed" | "disputed" | "completed" | "reconciled";
+export type DecisionStatus = "reviewed" | "disputed" | "completed";
+
+export interface ReconciliationRunSummaryRow {
   id: string;
-  company_id: string;
   counterparty_id: string;
   party_name: string;
   as_of_date: string;
@@ -74,16 +77,16 @@ export interface ReconciliationRunResult {
   matched_count: number;
   open_book_count: number;
   open_statement_count: number;
-  status: string;
+  status: ReconciliationStatus | string;
   notes?: string;
-  created_at?: string;
+  created_at?: string | null;
+}
+
+export interface ReconciliationRunResult extends ReconciliationRunSummaryRow {
+  company_id: string;
   payload: {
     as_of_date: string;
-    counterparty: {
-      id: string;
-      code: string;
-      name: string;
-    };
+    counterparty: { id: string; code: string; name: string };
     tolerance_days: number;
     matched_items: Array<{
       type: string;
@@ -109,7 +112,9 @@ export interface ReconciliationRunResult {
       statement_debit_total: string;
       statement_credit_total: string;
       statement_balance: string;
+      statement_direction?: "debtor" | "creditor" | "settled";
       discrepancy: string;
+      discrepancy_direction?: "book_higher" | "statement_higher" | "none";
       is_fully_reconciled: boolean;
       matched_count: number;
       open_book_count: number;
@@ -119,14 +124,90 @@ export interface ReconciliationRunResult {
   };
 }
 
+const DATE_PATTERN = /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/;
+
+/** Normalize a user-entered amount: Persian/Arabic digits, thousands separators and spaces. */
+export function normalizeAmount(value: unknown): string {
+  const raw = asciiDigits(String(value ?? ""))
+    .replace(/[,٬،\s\u200c]/g, "")
+    .replace(/^\((.*)\)$/, "-$1");
+  return raw === "" ? "0" : raw;
+}
+
+export function normalizeDate(value: unknown): string {
+  return asciiDigits(String(value ?? "").trim()).replace(/-/g, "/");
+}
+
+function isNumeric(value: string) {
+  return /^-?\d+(\.\d+)?$/.test(value);
+}
+
+function splitLine(line: string): string[] {
+  // Comma is never a column separator: Excel copies amounts like 100,000,000.
+  const separator = line.includes("\t") ? "\t" : line.includes(";") ? ";" : line.includes("|") ? "|" : null;
+  return (separator ? line.split(separator) : [line]).map((part) => part.trim());
+}
+
+/** Split a signed amount into debit/credit. Negative values are credits. */
+function signedToSides(value: string): { debit: string; credit: string } {
+  if (!isNumeric(value)) return { debit: value, credit: "0" };
+  return value.startsWith("-") ? { debit: "0", credit: value.slice(1) } : { debit: value, credit: "0" };
+}
+
+/**
+ * Parse a table copied from Excel or a statement.
+ * Supported layouts:
+ *   date, reference, debit, credit[, description]
+ *   date, reference, signed amount[, description]
+ * Header rows (first cell not a date) are skipped.
+ */
+export function parseStatementText(text: string): StatementRow[] {
+  const rows: StatementRow[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const parts = splitLine(line);
+    const date = normalizeDate(parts[0]);
+    if (parts.length < 3 || !DATE_PATTERN.test(date)) continue;
+    const reference = parts[1] ?? "";
+    const third = normalizeAmount(parts[2]);
+    const fourth = parts[3] !== undefined ? normalizeAmount(parts[3]) : undefined;
+    if (fourth !== undefined && isNumeric(fourth)) {
+      rows.push({ date, reference, debit: third, credit: fourth, description: parts.slice(4).join(" ").trim() });
+    } else {
+      rows.push({ date, reference, ...signedToSides(third), description: parts.slice(3).join(" ").trim() });
+    }
+  }
+  return rows;
+}
+
+/** Return a Persian validation message for a statement row, or null when valid. */
+export function validateStatementRow(row: StatementRow): string | null {
+  if (!DATE_PATTERN.test(normalizeDate(row.date))) return "تاریخ معتبر نیست.";
+  const debit = normalizeAmount(row.debit);
+  const credit = normalizeAmount(row.credit);
+  if (!isNumeric(debit) || !isNumeric(credit)) return "مبلغ باید عدد باشد.";
+  if (Number(debit) < 0 || Number(credit) < 0) return "مبلغ منفی مجاز نیست.";
+  if (Number(debit) > 0 && Number(credit) > 0) return "هر ردیف فقط بدهکار یا بستانکار داشته باشد.";
+  if (Number(debit) === 0 && Number(credit) === 0) return "مبلغ ردیف صفر است.";
+  return null;
+}
+
+function swapSides(row: StatementRow): StatementRow {
+  return { ...row, debit: row.credit, credit: row.debit };
+}
+
 export function useCounterpartyReconciliation(initialPartyId = "") {
   const workspace = useWorkspace();
-  const [selectedPartyId, setSelectedPartyId] = useState<string>(initialPartyId);
+  const [selectedPartyId, setSelectedPartyIdState] = useState<string>(initialPartyId);
   const [asOfDate, setAsOfDate] = useState<string>(isoDate(new Date()));
   const [toleranceDays, setToleranceDays] = useState<number>(7);
   const [statementSource, setStatementSource] = useState<"manual" | "paste" | "excel" | "none">("none");
   const [statementRows, setStatementRows] = useState<StatementRow[]>([]);
+  /** "party": statement columns are from the counterparty's books (their debit = our credit). */
+  const [perspective, setPerspective] = useState<"party" | "ours">("party");
   const [activeRun, setActiveRun] = useState<ReconciliationRunResult | null>(null);
+  const [runLoading, setRunLoading] = useState(false);
+  const [runError, setRunError] = useState<string | null>(null);
   const [rawPastedText, setRawPastedText] = useState("");
 
   const candidates = useResource<{ items: CounterpartyCandidate[] }>(
@@ -139,63 +220,75 @@ export function useCounterpartyReconciliation(initialPartyId = "") {
       : null,
   );
 
-  const history = useResource<{ items: ReconciliationRunResult[] }>(
+  const history = useResource<{ items: ReconciliationRunSummaryRow[] }>(
     selectedPartyId
-      ? workspace.companyPath(`counterparties/reconciliations?counterparty_id=${selectedPartyId}`)
+      ? workspace.companyPath(`counterparties/reconciliations?counterparty_id=${encodeURIComponent(selectedPartyId)}`)
       : workspace.companyPath("counterparties/reconciliations"),
   );
 
   const reconcileCommand = useCommand();
   const decideCommand = useCommand();
 
+  const clearRows = useCallback(() => {
+    setStatementRows([]);
+    setRawPastedText("");
+    setStatementSource("none");
+  }, []);
+
+  /** Changing the counterparty discards rows and results that belong to the previous one. */
+  const setSelectedPartyId = useCallback(
+    (partyId: string) => {
+      setSelectedPartyIdState((previous) => {
+        if (previous !== partyId) {
+          clearRows();
+          setActiveRun(null);
+          setRunError(null);
+        }
+        return partyId;
+      });
+    },
+    [clearRows],
+  );
+
   const parsePastedTable = (text: string) => {
     setRawPastedText(text);
-    if (!text.trim()) return;
-    const lines = text.trim().split(/\r?\n/);
-    const parsed: StatementRow[] = [];
-    for (const line of lines) {
-      const parts = line.split(/[\t,;]/).map((p) => p.trim());
-      if (parts.length >= 3) {
-        // format: [date, reference, debit, credit, description] or [date, reference, amount, description]
-        const rawDate = asciiDigits(parts[0] || "");
-        const ref = parts[1] || "";
-        const p2 = asciiDigits(parts[2]?.replace(/[,\s]/g, "") || "0");
-        const p3 = parts[3] ? asciiDigits(parts[3]?.replace(/[,\s]/g, "") || "0") : "0";
-        const desc = parts[4] || parts[3] || "";
-
-        // If 4 parts: date, ref, amount, desc (assume credit if positive or check deb/cred)
-        parsed.push({
-          date: rawDate,
-          reference: ref,
-          debit: p2,
-          credit: p3,
-          description: desc,
-        });
-      }
-    }
+    const parsed = parseStatementText(text);
     if (parsed.length > 0) {
       setStatementRows(parsed);
       setStatementSource("paste");
     }
+    return parsed.length;
   };
 
   const addManualRow = (row: StatementRow) => {
-    setStatementRows((prev) => [...prev, row]);
+    setStatementRows((prev) => [...prev, { ...row, date: normalizeDate(row.date) }]);
     setStatementSource((prev) => (prev === "none" ? "manual" : prev));
+  };
+
+  const updateRow = (index: number, patch: Partial<StatementRow>) => {
+    setStatementRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
   const removeRow = (index: number) => {
     setStatementRows((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const clearRows = () => {
-    setStatementRows([]);
-    setRawPastedText("");
-    setStatementSource("none");
-  };
+  const rowErrors = useMemo(() => statementRows.map(validateStatementRow), [statementRows]);
+  const hasRowErrors = rowErrors.some(Boolean);
+  const canReconcile = !!selectedPartyId && !!asOfDate && !hasRowErrors && workspace.canWrite;
 
   const executeReconcile = async () => {
-    if (!selectedPartyId || !asOfDate) return;
+    if (!canReconcile) return;
+    const rows = statementRows.map((row) => {
+      const normalized = {
+        ...row,
+        date: normalizeDate(row.date),
+        debit: normalizeAmount(row.debit),
+        credit: normalizeAmount(row.credit),
+      };
+      // The server compares statement credit with our debit, i.e. it expects the party's perspective.
+      return perspective === "ours" ? swapSides(normalized) : normalized;
+    });
     const result = await reconcileCommand.run<ReconciliationRunResult>(
       workspace.companyPath("counterparties/reconcile"),
       {
@@ -203,7 +296,7 @@ export function useCounterpartyReconciliation(initialPartyId = "") {
           counterparty_id: selectedPartyId,
           as_of_date: asOfDate,
           tolerance_days: toleranceDays,
-          statement_rows: statementRows,
+          statement_rows: rows,
         },
       },
     );
@@ -214,21 +307,35 @@ export function useCounterpartyReconciliation(initialPartyId = "") {
     return result;
   };
 
-  const decideRun = async (runId: string, status: "reviewed" | "disputed" | "completed", notes: string) => {
-    const result = await decideCommand.run(
-      workspace.companyPath(`counterparties/reconciliations/${runId}/decide`),
-      {
-        body: {
-          run_id: runId,
-          status,
-          notes,
-        },
-      },
-    );
-    if (result && activeRun?.id === runId) {
-      setActiveRun((prev) => prev ? { ...prev, status, notes } : null);
+  /** Load the full run (with payload) from the details API; history rows have no payload. */
+  const openRun = async (runId: string) => {
+    setRunLoading(true);
+    setRunError(null);
+    try {
+      const path = workspace.companyPath(`counterparties/reconciliations/${runId}`);
+      if (!path) return null;
+      const run = await api<ReconciliationRunResult>(path);
+      setActiveRun(run);
+      return run;
+    } catch (error) {
+      setRunError(error instanceof ApiError ? error.message : "جزئیات تطبیق دریافت نشد.");
+      return null;
+    } finally {
+      setRunLoading(false);
     }
-    void history.refresh();
+  };
+
+  const decideRun = async (runId: string, status: DecisionStatus, notes: string) => {
+    const result = await decideCommand.run<{ id: string; status: string; notes?: string }>(
+      workspace.companyPath(`counterparties/reconciliations/${runId}/decide`),
+      { body: { run_id: runId, status, notes } },
+    );
+    if (result) {
+      setActiveRun((prev) =>
+        prev && prev.id === runId ? { ...prev, status: result.status, notes: result.notes ?? notes } : prev,
+      );
+      void history.refresh();
+    }
     return result;
   };
 
@@ -244,19 +351,30 @@ export function useCounterpartyReconciliation(initialPartyId = "") {
     setStatementSource,
     statementRows,
     setStatementRows,
+    perspective,
+    setPerspective,
     rawPastedText,
     parsePastedTable,
     addManualRow,
+    updateRow,
     removeRow,
     clearRows,
+    rowErrors,
+    hasRowErrors,
+    canReconcile,
     candidates,
     ledger,
     history,
     activeRun,
     setActiveRun,
+    openRun,
+    runLoading,
+    runError,
     reconcileCommand,
     decideCommand,
     executeReconcile,
     decideRun,
   };
 }
+
+export const isFinalStatus = (status: string) => status === "reconciled";

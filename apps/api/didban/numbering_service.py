@@ -78,6 +78,12 @@ DEFAULT_NUMBERING_ENTITIES = [
         "entity_title": "کارکنان و پرسنل",
         "description": "کد پرسنلی کارکنان شرکت",
     },
+    {
+        "entity_type": "employee_loan",
+        "entity_title": "وام و مساعده کارکنان",
+        "description": "شماره وام و مساعده کارکنان",
+        "prefix": "LN-",
+    },
 ]
 
 

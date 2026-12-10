@@ -39,7 +39,10 @@ export function CounterpartiesView() {
           <ErrorState message={view.resource.error.message} />
         ) : (
           <>
-            <Table>
+            <Table
+              title="طرف‌حساب‌ها"
+              templateFreeImport={view.canCreate ? { targetFamily: "counterparties", entryPoint: "commercial_counterparties" } : undefined}
+            >
               <TableHeader>
                 <TableRow>
                   <TableHead columnFilter={view.columnFilter("name")}>نام</TableHead>

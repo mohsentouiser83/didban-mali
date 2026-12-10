@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from sqlalchemy import select
 
 from .. import cheque_service as service
@@ -18,6 +18,12 @@ def listing(company_id: str, request: Request, limit: int = 25, cursor: str | No
     with access(request, company_id) as (db, _u, _m):
         filters = [Cheque.direction == direction] if direction else []
         return paginate(db, Cheque, company_id, limit, cursor, filters, transform=service._public)
+
+
+@router.get(P + "/due-summary")
+def due_summary(company_id: str, request: Request, horizon_days: int = Query(30, ge=1, le=90)):
+    with access(request, company_id) as (db, _u, _m):
+        return service.due_summary(db, company_id, horizon_days)
 
 
 @router.post(P, status_code=201)

@@ -33,6 +33,55 @@ export function visibleAccessModules(
     : [...accessModules];
 }
 
+/** Server default when a member has no explicit override (security.membership): every active member may view; only owner, finance manager and advisor may write. */
+export function roleDefaultAllows(role: string, action: AccessAction) {
+  if (action === "view") return true;
+  return role === "owner" || role === "finance_manager" || role === "advisor";
+}
+
+export function effectiveModuleAccess(
+  role: string,
+  access: ModuleAccess,
+  module: AccessModule,
+  action: AccessAction,
+) {
+  const override = access[module]?.[action];
+  return {
+    allowed: override ?? roleDefaultAllows(role, action),
+    explicit: override !== undefined,
+  };
+}
+
+export const accessPresets = [
+  { value: "full", label: "دسترسی کامل", actions: { view: true, create: true, edit: true, delete: true } },
+  { value: "view_only", label: "فقط مشاهده", actions: { view: true, create: false, edit: false, delete: false } },
+  { value: "none", label: "بدون دسترسی", actions: { view: false, create: false, edit: false, delete: false } },
+  { value: "role", label: "طبق نقش", actions: {} },
+] as const satisfies readonly { value: string; label: string; actions: Partial<Record<AccessAction, boolean>> }[];
+
+export type AccessPreset = (typeof accessPresets)[number]["value"];
+
+export function applyAccessPreset(
+  access: ModuleAccess,
+  modules: readonly AccessModule[],
+  preset: AccessPreset,
+): ModuleAccess {
+  const actions = accessPresets.find((item) => item.value === preset)?.actions ?? {};
+  const next: ModuleAccess = { ...access };
+  for (const item of modules) {
+    if (Object.keys(actions).length) next[item] = { ...actions };
+    else delete next[item];
+  }
+  return next;
+}
+
+export function countAccessOverrides(access: ModuleAccess) {
+  return Object.values(access).reduce(
+    (total, actions) => total + Object.values(actions ?? {}).filter((item) => item !== undefined).length,
+    0,
+  );
+}
+
 export function moduleAllows(
   company: { module_access?: ModuleAccess } | null | undefined,
   module: AccessModule,
@@ -48,6 +97,7 @@ const routeModules: [string, AccessModule][] = [
   ["/settings/treasury", "treasury"],
   ["/settings/chequebooks", "treasury"],
   ["/settings/periods", "periods"],
+  ["/settings/payroll-rates", "payroll"],
   ["/settings/documents", "documents"],
   ["/settings/company", "settings"],
   ["/settings/dimensions", "accounting"],

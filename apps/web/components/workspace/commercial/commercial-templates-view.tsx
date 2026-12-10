@@ -26,6 +26,8 @@ import type {
   CommercialTemplateScope,
 } from "@/lib/commercial-documents";
 import { moduleAllows } from "@/lib/module-access";
+import { api } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
 import { amount, asciiDigits, persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "../page-parts";
 
@@ -251,7 +253,50 @@ function CommercialTemplatesInner({
               description="با تعریف الگو می‌توانید هنگام صدور فاکتور و پیش‌فاکتور آن را سریع انتخاب کنید."
             />
           ) : (
-            <DataTable data={rows} columns={columns} title={kindLabel} />
+            <DataTable
+              data={rows}
+              columns={columns}
+              title={kindLabel}
+              batchSelection={
+                canDelete
+                  ? {
+                      actions: [
+                        {
+                          id: "delete",
+                          label: "حذف انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `حذف ${persian(selected.length)} ${kindLabel}`,
+                            description: "آیا از حذف موارد انتخاب‌شده مطمئن هستید؟",
+                            confirmLabel: "حذف",
+                          },
+                          onAction: async (selected) => {
+                            const endpoint =
+                              kind === "discount"
+                                ? "commercial/discount-templates"
+                                : "commercial/addition-templates";
+                            const base = workspace.companyPath(endpoint);
+                            if (!base) return;
+                            await runBatchRowAction(
+                              selected,
+                              (row) => api(`${base}/${row.id}`, { method: "DELETE", version: row.version }),
+                              {
+                                itemLabel: kindLabel,
+                                verb: "حذف",
+                                onDone: () => {
+                                  if (kind === "discount") discounts.refresh();
+                                  else additions.refresh();
+                                },
+                              },
+                            );
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            />
           )}
         </div>
       </Panel>

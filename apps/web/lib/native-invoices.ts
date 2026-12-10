@@ -49,11 +49,7 @@ export interface InvoiceTermsInput {
 export const emptyTerms = (): InvoiceTermsInput => ({ due_date: "", due_unknown: false, expected_date: "", expected_unknown: false, effective_date: "", reason: "", expected_mode: "" });
 export const termsValid = (terms: InvoiceTermsInput) => !!terms.due_date !== terms.due_unknown && (terms.expected_mode === "history" || terms.expected_mode === "unknown" || terms.expected_mode === "date" && !!terms.expected_date);
 export const termsPayload = (terms: InvoiceTermsInput) => ({ due_date: terms.due_unknown ? null : terms.due_date, due_unknown: terms.due_unknown, expected_date: terms.expected_mode === "date" ? terms.expected_date : null, expected_unknown: terms.expected_mode === "unknown" });
-export function tehranToday() {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
-  const part = (type: string) => parts.find(item => item.type === type)!.value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
+export { tehranToday } from "@/lib/date-utils";
 
 const invoiceReasons: Record<string,string> = {
   native_invoice_terms_missing: "برای این تاریخ شرایط فاکتور ثبت نشده است.",

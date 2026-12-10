@@ -104,6 +104,63 @@ def queue_source_processing(
     audit(db, session.company_id, user.id, "session.sealed", session.id, {"file_ids": file_ids})
 
 
+def import_bank_source(
+    db: Session,
+    company_id: str,
+    user: m.User,
+    period_id: str,
+    parent_id: str | None,
+    bank_account: str,
+    name: str,
+    content: bytes,
+    scanned: str,
+    sheets: list[Sheet],
+) -> dict:
+    """Import a bank statement through the normal source-processing pipeline."""
+    get_entity(db, m.Period, company_id, period_id)
+    require_open_period(db, company_id, period_id)
+    bank_account = bank_account.strip()
+    require(
+        0 < len(bank_account) <= 100,
+        "bank_account_required",
+        "شناسه حساب بانکی را وارد کنید (حداکثر ۱۰۰ نویسه).",
+    )
+    if parent_id:
+        get_entity(db, m.ResultManifest, company_id, parent_id)
+    else:
+        parent_id = db.scalar(
+            select(m.ResultManifest.id)
+            .where(m.ResultManifest.company_id == company_id, m.ResultManifest.period_id == period_id)
+            .order_by(m.ResultManifest.created_at.desc(), m.ResultManifest.id.desc())
+            .limit(1)
+        )
+
+    proposals = [interpret(sheet, f"bank-{bank_account}") for sheet in sheets]
+    require(
+        all(set(REQUIRED["bank"]) <= proposal["mapping"].keys() for proposal in proposals),
+        "invalid_bank_file",
+        "فایل گردش بانک باید ستون‌های تاریخ، مبلغ و مرجع را داشته باشد.",
+    )
+    for proposal in proposals:
+        proposal["family"] = "bank"
+        proposal["evidence"] = proposal.get("evidence", {}) | {"account": bank_account.strip()}
+
+    session = m.ProcessingSession(
+        company_id=company_id,
+        period_id=period_id,
+        parent_id=parent_id,
+        actor_id=user.id,
+    )
+    db.add(session)
+    db.flush()
+    audit(db, company_id, user.id, "session.created", session.id, {"family": "bank", "account": bank_account})
+    source = store_source(
+        db, company_id, user, session.id, name, content, scanned, sheets, proposals=proposals
+    )
+    queue_source_processing(db, session, user, [source.id])
+    return serialize_fact(session)
+
+
 def import_moadian_source(
     db: Session,
     company_id: str,

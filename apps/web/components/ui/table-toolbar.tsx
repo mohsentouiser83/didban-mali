@@ -32,6 +32,8 @@ export interface TableToolbarProps {
   toolbarVariant?: "primary" | "secondary" | "soft" | "crimson";
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
+  showSearch?: boolean;
+  showExport?: boolean;
 }
 
 export function TableToolbar({
@@ -44,6 +46,8 @@ export function TableToolbar({
   toolbarVariant = "primary",
   searchQuery = "",
   onSearchChange,
+  showSearch = true,
+  showExport = true,
 }: TableToolbarProps) {
   // Button styling harmonized with the Didban Mali design system (primary token #5556DE)
   const actionButtonClass = cn(
@@ -62,7 +66,7 @@ export function TableToolbar({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-surface border-b border-border/70 rounded-t-control">
-      {onSearchChange ? (
+      {showSearch && onSearchChange ? (
         <div className="relative min-w-48 flex-1 max-w-xs">
           <MagnifyingGlassIcon
             size={15}
@@ -109,6 +113,7 @@ export function TableToolbar({
         </Tooltip>
 
         {/* 2. Download / Export Button */}
+        {showExport && (
         <DropdownMenu>
           <Tooltip content="دانلود خروجی (اکسل / PDF)">
             <DropdownMenuTrigger asChild>
@@ -147,6 +152,7 @@ export function TableToolbar({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        )}
 
         {onOpenImport && (
           <Tooltip content="ورود اطلاعات از اکسل">

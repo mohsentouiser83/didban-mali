@@ -1,11 +1,11 @@
-"""Quantity-only warehouse receipts and issues without financial valuation."""
+"""Warehouse receipts and issues recorded as FIFO stock movements without separate journal posting."""
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models as m
-from .accounting_models import Draft
+from .accounting_models import Account, Draft
 from .errors import require
 from .http import paginate
 from .inventory_models import InventoryItem, InventoryMovement, InventoryWarehouse
@@ -27,7 +27,7 @@ def voucher_options(db: Session, company: str, user: m.User, member: m.Membershi
     """Return active goods items and warehouses for quantity-only vouchers."""
     grant = module_override(member, CREATE_SCOPE)
     if grant is False or (grant is None and member.role not in ("owner", "finance_manager", "advisor")):
-        return {"can_create": False, "items": [], "warehouses": []}
+        return {"can_create": False, "items": [], "warehouses": [], "accounts": []}
 
     goods = list(db.scalars(
         select(InventoryItem)
@@ -39,6 +39,12 @@ def voucher_options(db: Session, company: str, user: m.User, member: m.Membershi
         .where(InventoryWarehouse.company_id == company, InventoryWarehouse.active.is_(True))
         .order_by(InventoryWarehouse.code)
     )
+    from .account_catalogue_service import non_postable_account_ids
+
+    accounts = db.scalars(
+        select(Account).where(Account.company_id == company, Account.active.is_(True)).order_by(Account.code)
+    )
+    blocked = non_postable_account_ids(db, company) | {item.inventory_account_id for item in goods}
     return {
         "can_create": True,
         "items": [
@@ -46,6 +52,10 @@ def voucher_options(db: Session, company: str, user: m.User, member: m.Membershi
             for item in goods if item.active
         ],
         "warehouses": [{"value": warehouse.id, "label": warehouse.name} for warehouse in warehouses],
+        "accounts": [
+            {"value": account.id, "label": f"{account.code} · {account.name}"}
+            for account in accounts if account.id not in blocked
+        ],
     }
 
 

@@ -376,3 +376,56 @@ def test_counterparty_and_moadian_api_endpoints(recon_env, db_session):
     assert "summary" in moadian_summary
     assert moadian_summary["summary"]["invoices_count"] == 0
 
+
+
+def test_parse_jalali_date_and_formatted_amounts():
+    from decimal import Decimal
+
+    assert service._parse_date("۱۴۰۳/۰۲/۱۰") == date(2024, 4, 29)
+    assert service._parse_date("1403-02-21") == date(2024, 5, 10)
+    assert service._parse_date("2024-05-10") == date(2024, 5, 10)
+    assert service._parse_amount("100,000,000", "x") == Decimal("100000000")
+    assert service._parse_amount("۱۰٬۰۰۰", "x") == Decimal("10000")
+    with pytest.raises(Exception):
+        service._parse_date("1403/13/40")
+    with pytest.raises(Exception):
+        service._parse_amount("-5", "x")
+    with pytest.raises(Exception):
+        service._parse_amount("abc", "x")
+
+
+def test_reconcile_with_jalali_statement_dates(recon_env, db_session):
+    u, c, cp1 = recon_env["user"], recon_env["company"], recon_env["cp1"]
+    run = service.reconcile(db_session, c.id, u, {
+        "counterparty_id": cp1["id"], "as_of_date": "2024-05-30", "tolerance_days": 7,
+        "statement_rows": [
+            {"date": "۱۴۰۳/۰۲/۲۱", "reference": "INV-101", "credit": "100,000,000", "debit": "0"},
+            {"date": "1403/02/26", "reference": "PAY-201", "credit": "0", "debit": "40000000"},
+        ],
+    })
+    assert run["matched_count"] == 2
+    assert run["payload"]["summary"]["statement_direction"] in {"debtor", "creditor", "settled"}
+
+
+def test_statement_row_with_both_sides_is_rejected(recon_env, db_session):
+    u, c, cp1 = recon_env["user"], recon_env["company"], recon_env["cp1"]
+    with pytest.raises(Exception):
+        service.reconcile(db_session, c.id, u, {
+            "counterparty_id": cp1["id"], "as_of_date": "2024-05-30", "tolerance_days": 7,
+            "statement_rows": [{"date": "2024-05-10", "reference": "X", "credit": "10", "debit": "10"}],
+        })
+
+
+def test_final_decision_requires_reason_and_locks_run(recon_env, db_session):
+    u, c, cp1 = recon_env["user"], recon_env["company"], recon_env["cp1"]
+    run = service.reconcile(db_session, c.id, u, {
+        "counterparty_id": cp1["id"], "as_of_date": "2024-05-30", "tolerance_days": 7,
+        "statement_rows": [{"date": "2024-05-10", "reference": "EXTRA-9", "credit": "0", "debit": "7000000"}],
+    })
+    assert run["status"] == "open"
+    with pytest.raises(Exception):
+        service.decide_run(db_session, c.id, u, run["id"], "completed", "   ")
+    final = service.decide_run(db_session, c.id, u, run["id"], "completed", "اختلاف با طرف‌حساب توافق شد.")
+    assert final["status"] == "reconciled"
+    with pytest.raises(Exception):
+        service.decide_run(db_session, c.id, u, run["id"], "reviewed", "تغییر بعد از نهایی")

@@ -86,9 +86,13 @@ def test_floating_detail_links_span_levels_without_changing_chart_tree(db_sessio
 
     detail = save_account(db, company, owner, {
         "name": "تفصیلی مشترک", "level": "detail", "linked_account_ids": target_ids,
+        "nature": "debit", "role": "bank", "accepts_dimension": True,
     })
     assert detail["parent_id"] is None
-    assert detail["code"] == "10000000" and detail["code_status"] == "standard"
+    assert detail["code"] == "1001" and detail["code_status"] == "standard"
+    assert detail["nature"] == "none"
+    assert detail["role"] is None
+    assert detail["accepts_dimension"] is False
     assert set(detail["linked_account_ids"]) == set(target_ids)
     target = enrich_accounts(db, company, [serialize_fact(db.get(Account, subsidiary["id"]))])[0]
     assert target["postable"] and not target["has_children"]
@@ -142,7 +146,7 @@ def test_manual_journal_keeps_separate_detail_through_posting_and_reversal(db_se
     db.add(AccountHierarchy(company_id=foreign.company_id, account_id=foreign.id, level="detail"))
     db.flush()
     data = DraftInput(
-        period_id=period.id, date=date(2026, 4, 1), description="سند با تفصیلی", unit="IRR",
+        period_id=period.id, date=date(2026, 4, 1), description="سند با تفصیلی", document_number="DOC-1", unit="IRR",
         lines=[
             {"account_id": debit["id"], "detail_account_id": detail["id"], "debit": "100", "credit": "0"},
             {"account_id": credit["id"], "debit": "0", "credit": "100"},

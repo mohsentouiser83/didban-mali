@@ -1,6 +1,5 @@
 "use client";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
-import { UsersThreeIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Field } from "@/components/ui/field";
@@ -23,7 +22,7 @@ import { amount, displayDate } from "@/lib/utils";
 import { ControlCasePanel } from "./control-case-panel";
 import { CollectionReminderDialog } from "./collection-reminder-dialog";
 import { NativeInvoicesView } from "./native-invoices-view";
-import { NoCompany, PageHeader, Panel } from "./page-parts";
+import { NoCompany, Panel } from "./page-parts";
 
 export function ImportedCollectionFollowupsView() {
   const workspace = useWorkspace();
@@ -227,13 +226,5 @@ export function CollectionFollowupsView() {
   const workspace = useWorkspace();
   if (!workspace.company) return <NoCompany />;
   const scope = `${workspace.user?.id}:${workspace.company?.id}`;
-  return (
-    <>
-      <PageHeader
-        icon={UsersThreeIcon}
-        title="پیگیری وصول"
-      />
-      <NativeInvoicesView key={scope} direction="sale" followups />
-    </>
-  );
+  return <NativeInvoicesView key={scope} direction="sale" followups />;
 }

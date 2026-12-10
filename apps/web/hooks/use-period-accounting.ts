@@ -17,6 +17,7 @@ interface TrialBalanceRow {
 const DEFAULT_REASONS: Record<string, string> = {
   temporary_closing: "بستن خودکار حساب‌های موقت پایان دوره",
   closing: "بستن خودکار حساب‌های موقت پایان دوره",
+  profit_transfer: "انتقال ماندهٔ خلاصهٔ سود و زیان به سود (زیان) انباشته",
   permanent_closing: "صدور خودکار سند اختتامیه پایان دوره",
   opening: "صدور خودکار سند افتتاحیه دوره",
 };
@@ -41,8 +42,13 @@ export function usePeriodAccounting() {
   ) : [];
   const source = current?.previous_period_id || (adjacent.length === 1 ? adjacent[0].id : "");
   const sourcePeriod = workspace.periods.find((item) => item.id === source);
-  const isClosing = kind === "temporary_closing" || kind === "permanent_closing" || kind === "closing";
+  const isClosing =
+    kind === "temporary_closing" ||
+    kind === "profit_transfer" ||
+    kind === "permanent_closing" ||
+    kind === "closing";
   const isTemporaryClosing = kind === "temporary_closing" || kind === "closing";
+  const isProfitTransfer = kind === "profit_transfer";
   const period = isClosing ? target : source;
   const [manualResultAccount, setManualResultAccount] = useState<string | null>(null);
   const [manualSelected, setManualSelected] = useState<string[] | null>(null);
@@ -58,7 +64,8 @@ export function usePeriodAccounting() {
     workspace.companyPath("accounting/drafts?limit=15"),
   );
 
-  const closingPayloadKind = kind === "permanent_closing" ? "permanent_closing" : "closing";
+  const closingPayloadKind =
+    kind === "permanent_closing" || kind === "profit_transfer" ? kind : "closing";
 
   const balanceByAccount = useMemo(() => {
     const map = new Map<string, number>();
@@ -69,9 +76,12 @@ export function usePeriodAccounting() {
   }, [trialBalance.data?.items]);
 
   const accountOptions = useMemo(() => {
+    // Must mirror the server's per-step role rules in closing_service.py.
     const allowed = isTemporaryClosing
-      ? new Set(["profit_loss", "equity", "opening_closing"])
-      : new Set(["equity", "opening_closing"]);
+      ? new Set(["profit_loss", "equity"])
+      : isProfitTransfer
+        ? new Set(["equity"])
+        : new Set(["equity", "opening_closing"]);
     return accounts.items
       .filter((item) => item.active && allowed.has(roleOf(item.id) || ""))
       .map((item) => ({
@@ -79,17 +89,21 @@ export function usePeriodAccounting() {
         label: `${item.code} · ${item.name}`,
         role: roleOf(item.id) || "",
       }));
-  }, [accounts.items, roleOf, isTemporaryClosing]);
+  }, [accounts.items, roleOf, isTemporaryClosing, isProfitTransfer]);
 
   const autoResultAccount = useMemo(() => {
     if (isTemporaryClosing) {
       const pl = accountOptions.filter((opt) => opt.role === "profit_loss");
       if (pl.length === 1) return pl[0].value;
     }
+    if (kind === "permanent_closing") {
+      const oc = accountOptions.filter((opt) => opt.role === "opening_closing");
+      if (oc.length === 1) return oc[0].value;
+    }
     const eq = accountOptions.filter((opt) => opt.role === "equity" || opt.role === "opening_closing");
     if (eq.length === 1) return eq[0].value;
     return "";
-  }, [accountOptions, isTemporaryClosing]);
+  }, [accountOptions, isTemporaryClosing, kind]);
 
   const resultAccount = manualResultAccount ?? autoResultAccount;
 
@@ -99,10 +113,12 @@ export function usePeriodAccounting() {
         if (!item.active) return false;
         const r = roleOf(item.id);
         if (!r) return false;
-        if (isTemporaryClosing) return (TEMPORARY_ACCOUNT_ROLES.has(r) || r === "profit_loss") && item.id !== resultAccount;
-        return !TEMPORARY_ACCOUNT_ROLES.has(r) && r !== "profit_loss" && r !== "opening_closing" && item.id !== resultAccount;
+        if (item.id === resultAccount) return false;
+        if (isTemporaryClosing) return TEMPORARY_ACCOUNT_ROLES.has(r);
+        if (isProfitTransfer) return r === "profit_loss";
+        return !TEMPORARY_ACCOUNT_ROLES.has(r) && r !== "profit_loss" && r !== "opening_closing";
       }),
-    [accounts.items, roleOf, isTemporaryClosing, resultAccount],
+    [accounts.items, roleOf, isTemporaryClosing, isProfitTransfer, resultAccount],
   );
 
   const autoSelected = useMemo(() => {
@@ -158,8 +174,10 @@ export function usePeriodAccounting() {
   if (isClosing && !resultAccount) {
     prerequisites.push(
       kind === "permanent_closing"
-        ? "حساب تراز اختتامیه (با نقش حقوق مالکانه) انتخاب نشده است."
-        : "حساب سود و زیان جاری (با نقش سود و زیان یا حقوق مالکانه) انتخاب نشده است.",
+        ? "حساب تراز اختتامیه (با نقش حساب افتتاحیه و اختتامیه یا حقوق مالکانه) انتخاب نشده است."
+        : isProfitTransfer
+          ? "حساب سود (زیان) انباشته (با نقش حقوق مالکانه) انتخاب نشده است."
+          : "حساب خلاصهٔ سود و زیان یا سود (زیان) انباشته انتخاب نشده است.",
     );
   }
   if (!selected.length) {
@@ -190,6 +208,8 @@ export function usePeriodAccounting() {
     command,
     kind,
     isClosing,
+    isTemporaryClosing,
+    isProfitTransfer,
     period,
     target,
     currentPeriod: current,

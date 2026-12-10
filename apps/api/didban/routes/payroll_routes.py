@@ -1,21 +1,35 @@
 """API endpoints for employee records, contracts, and periodic payroll calculations."""
 
-from fastapi import APIRouter, Query, Request
+from datetime import date
 
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import Response
+
+from .. import payroll_documents as documents
+from .. import payroll_rate_service as rate_service
 from .. import payroll_service as service
 from ..http import C, access, expected, mutate
 from ..payroll_schemas import (
     BatchTimesheetInput,
     ContractInput,
     EmployeeInput,
+    ImportPayrollRateDraftInput,
+    PayrollAccrualDraftInput,
+    PayrollArrearsInput,
     PayrollPaymentDraftInput,
     PayrollPostJournalInput,
+    PayrollRateSetInput,
     PayrollRunCreateInput,
+    PayrollSettlementDraftInput,
     PayrollSlipTimesheetInput,
+    SettlementPaymentDraftInput,
     PayrollWorkshopInput,
+    ReversePayrollInput,
     UpdateContractInput,
     UpdateEmployeeInput,
+    UpdatePayrollRateSetInput,
     UpdatePayrollWorkshopInput,
+    VerifyPayrollRateSetInput,
 )
 
 router = APIRouter()
@@ -43,9 +57,7 @@ def add_workshop(company_id: str, data: PayrollWorkshopInput, request: Request):
 
 
 @router.patch(C + "/payroll/workshops/{workshop_id}")
-def update_workshop(
-    company_id: str, workshop_id: str, data: UpdatePayrollWorkshopInput, request: Request
-):
+def update_workshop(company_id: str, workshop_id: str, data: UpdatePayrollWorkshopInput, request: Request):
     payload = data.model_dump(exclude_unset=True)
     return mutate(
         request,
@@ -69,6 +81,64 @@ def create_payroll_payment_draft(
         payload,
         "read",
         lambda db, user: service.create_payroll_payment_draft(db, company_id, user, run_id, payload),
+    )
+
+
+@router.get(C + "/payroll/runs/{run_id}/slips/{slip_id}/arrears")
+def preview_slip_arrears(
+    company_id: str,
+    run_id: str,
+    slip_id: str,
+    request: Request,
+    source_run_ids: list[str] | None = Query(None),
+):
+    with access(request, company_id) as (db, user, _m):
+        return service.preview_slip_arrears(db, company_id, user, run_id, slip_id, source_run_ids)
+
+
+@router.post(C + "/payroll/runs/{run_id}/slips/{slip_id}/arrears")
+def apply_slip_arrears(
+    company_id: str, run_id: str, slip_id: str, data: PayrollArrearsInput, request: Request
+):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.apply_slip_arrears(db, company_id, user, run_id, slip_id, payload),
+    )
+
+
+@router.delete(C + "/payroll/runs/{run_id}/slips/{slip_id}/arrears")
+def clear_slip_arrears(company_id: str, run_id: str, slip_id: str, request: Request):
+    version = expected(request)
+    return mutate(
+        request,
+        company_id,
+        {},
+        "read",
+        lambda db, user: service.clear_slip_arrears(db, company_id, user, run_id, slip_id, version),
+    )
+
+
+@router.get(C + "/payroll/runs/{run_id}/accrual")
+def get_payroll_accrual(company_id: str, run_id: str, request: Request, include_leave: bool = False):
+    with access(request, company_id) as (db, user, _m):
+        return service.get_payroll_accrual_preview(db, company_id, user, run_id, include_leave=include_leave)
+
+
+@router.post(C + "/payroll/runs/{run_id}/accrual-draft", status_code=201)
+def create_payroll_accrual_draft(
+    company_id: str, run_id: str, data: PayrollAccrualDraftInput, request: Request
+):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_payroll_accrual_draft(db, company_id, user, run_id, payload),
     )
 
 
@@ -277,13 +347,56 @@ def get_employee_settlement(
     company_id: str,
     employee_id: str,
     request: Request,
-    used_leave_days: str = Query("0"),
+    used_leave_days: str = Query("0", pattern=r"^\d{1,4}(\.\d{1,2})?$"),
+    calculation_date: date | None = Query(None),
 ):
     from decimal import Decimal
+
     with access(request, company_id) as (db, user, _m):
         return service.get_employee_settlement(
-            db, company_id, user, employee_id, used_leave_days=Decimal(used_leave_days)
+            db,
+            company_id,
+            user,
+            employee_id,
+            calculation_date=calculation_date,
+            used_leave_days=Decimal(used_leave_days),
         )
+
+
+@router.get(C + "/employees/{employee_id}/settlements")
+def list_employee_settlements(company_id: str, employee_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return service.list_employee_settlements(db, company_id, user, employee_id)
+
+
+@router.post(C + "/employees/{employee_id}/settlements/{operation_id}/payment-draft", status_code=201)
+def create_settlement_payment_draft(
+    company_id: str, employee_id: str, operation_id: str, data: SettlementPaymentDraftInput, request: Request
+):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_settlement_payment_draft(
+            db, company_id, user, employee_id, operation_id, payload
+        ),
+    )
+
+
+@router.post(C + "/employees/{employee_id}/settlement-draft", status_code=201)
+def create_employee_settlement_draft(
+    company_id: str, employee_id: str, data: PayrollSettlementDraftInput, request: Request
+):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_employee_settlement_draft(db, company_id, user, employee_id, payload),
+    )
 
 
 @router.get(C + "/payroll/runs/{run_id}/insurance-disk")
@@ -292,8 +405,162 @@ def export_insurance_disk(company_id: str, run_id: str, request: Request):
         return service.export_insurance_disk(db, company_id, user, run_id)
 
 
+@router.get(C + "/payroll/runs/{run_id}/insurance-disk.zip")
+def download_insurance_disk_zip(company_id: str, run_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        filename, content = service.export_insurance_disk_zip(db, company_id, user, run_id)
+        return Response(
+            content=content,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+
 @router.get(C + "/payroll/runs/{run_id}/tax-disk")
 def export_tax_disk(company_id: str, run_id: str, request: Request):
     with access(request, company_id) as (db, user, _m):
         return service.export_tax_disk(db, company_id, user, run_id)
 
+
+@router.get(C + "/payroll/runs/{run_id}/tax-disk.zip")
+def download_tax_disk_zip(company_id: str, run_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        filename, content = service.export_tax_disk_zip(db, company_id, user, run_id)
+        return Response(
+            content=content,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+
+
+def _download(filename: str, content: bytes, media_type: str) -> Response:
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@router.get(C + "/payroll/runs/{run_id}/bank-transfer.xlsx")
+def download_bank_transfer_xlsx(company_id: str, run_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return _download(*documents.bank_transfer_xlsx(db, company_id, user, run_id), XLSX)
+
+
+@router.get(C + "/payroll/runs/{run_id}/bank-transfer.csv")
+def download_bank_transfer_csv(company_id: str, run_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return _download(
+            *documents.bank_transfer_csv(db, company_id, user, run_id), "text/csv; charset=utf-8"
+        )
+
+
+@router.get(C + "/payroll/runs/{run_id}/payslips.pdf")
+def download_payslips_pdf(company_id: str, run_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return _download(*documents.payslips_pdf(db, company_id, user, run_id), "application/pdf")
+
+
+@router.get(C + "/payroll/runs/{run_id}/slips/{slip_id}/payslip.pdf")
+def download_payslip_pdf(company_id: str, run_id: str, slip_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return _download(*documents.payslip_pdf(db, company_id, user, run_id, slip_id), "application/pdf")
+
+
+@router.post(C + "/payroll/reverse-calculate")
+def reverse_calculate_payroll(company_id: str, data: ReversePayrollInput, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        return service.reverse_calculate_payroll(db, company_id, user, data.model_dump())
+
+
+# --- Versioned Payroll Rate Sets Endpoints ---
+
+
+@router.get(C + "/payroll/rates")
+def list_payroll_rates(
+    company_id: str,
+    request: Request,
+    jalali_year: int | None = Query(None, ge=1300, le=1500),
+    status: str | None = Query(None),
+):
+    with access(request, company_id) as (db, user, _m):
+        return rate_service.list_rate_sets(db, company_id, user, jalali_year=jalali_year, status=status)
+
+
+@router.get(C + "/payroll/rates/next-year-status")
+def get_next_year_payroll_rate_status(company_id: str, request: Request):
+    with access(request, company_id) as (db, user, _m):
+        from ..security import require_payroll_access
+
+        require_payroll_access(db, company_id, user, write=False)
+        return rate_service.next_year_rate_reminder_status(db, company_id)
+
+
+@router.post(C + "/payroll/rates", status_code=201)
+def create_payroll_rate_draft(company_id: str, data: PayrollRateSetInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: rate_service.create_rate_set_draft(db, company_id, user, payload),
+    )
+
+
+@router.patch(C + "/payroll/rates/{rate_set_id}")
+def update_payroll_rate_draft(
+    company_id: str,
+    rate_set_id: str,
+    data: UpdatePayrollRateSetInput,
+    request: Request,
+):
+    payload = data.model_dump(exclude_unset=True)
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: rate_service.update_rate_set_draft(
+            db, company_id, user, rate_set_id, payload, expected(request)
+        ),
+    )
+
+
+@router.post(C + "/payroll/rates/{rate_set_id}/verify")
+def verify_payroll_rate_set(
+    company_id: str,
+    rate_set_id: str,
+    data: VerifyPayrollRateSetInput,
+    request: Request,
+):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: rate_service.verify_rate_set(
+            db,
+            company_id,
+            user,
+            rate_set_id,
+            expected_version=data.expected_version,
+            source_reference=data.source_reference,
+        ),
+    )
+
+
+@router.post(C + "/payroll/rates/import-draft", status_code=201)
+def import_payroll_rate_draft(company_id: str, data: ImportPayrollRateDraftInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: rate_service.import_rate_set_draft(db, company_id, user, payload),
+    )

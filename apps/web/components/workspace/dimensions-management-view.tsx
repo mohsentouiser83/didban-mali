@@ -22,10 +22,15 @@ import {
   TableCell,
   TableRowHeader,
   TableEmptyCell,
+  TableSelectAllHead,
+  TableSelectCell,
 } from "@/components/ui/table";
 import { useDimensionManagement } from "@/hooks/use-dimensions";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
+import { api } from "@/lib/api";
 import { dimensionKinds } from "@/lib/dimensions";
+import { runBatchRowAction } from "@/lib/table-batch";
 import { persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
@@ -40,6 +45,10 @@ export function DimensionsManagementView() {
 
 function Workspace() {
   const view = useDimensionManagement();
+  const selection = useTableSelection(view.rows, {
+    getRowId: (item) => item.id,
+    isSelectable: () => view.workspace.canWrite,
+  });
   const kindLabel = (kind: string) =>
     dimensionKinds.find((k) => k.value === kind)?.label || kind;
 
@@ -76,11 +85,84 @@ function Workspace() {
           <>
             <Table
               title="پروژه، شعبه و مرکز هزینه"
-              importTarget="dimensions"
-              onImport={view.workspace.canWrite ? view.importFromExcel : undefined}
+              templateFreeImport={view.workspace.canWrite ? { targetFamily: "dimensions", entryPoint: "financial_dimensions" } : undefined}
+              batchSelection={
+                view.workspace.canWrite
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "archive",
+                          label: "بایگانی انتخاب‌شده‌ها",
+                          kind: "archive",
+                          disabled: (selected) => !selected.some((item) => item.active),
+                          confirm: {
+                            title: (selected) => `بایگانی ${persian(selected.filter((i) => i.active).length)} مورد`,
+                            description: "موارد فعال انتخاب‌شده بایگانی می‌شوند و در اسناد جدید قابل انتخاب نخواهند بود.",
+                            confirmLabel: "بایگانی",
+                          },
+                          onAction: async (selected) => {
+                            const targets = selected.filter((item) => item.active);
+                            const { succeededIds } = await runBatchRowAction(
+                              targets,
+                              (item) =>
+                                api(view.workspace.companyPath(`dimensions/${item.id}`)!, {
+                                  method: "PATCH",
+                                  version: item.version,
+                                  body: { kind: item.kind, name: item.name, active: false },
+                                }),
+                              {
+                                getId: (item) => item.id,
+                                itemLabel: "مورد",
+                                verb: "بایگانی",
+                                onDone: view.resource.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                        {
+                          id: "activate",
+                          label: "فعال‌سازی انتخاب‌شده‌ها",
+                          kind: "approve",
+                          icon: <PowerIcon size={15} aria-hidden />,
+                          disabled: (selected) => !selected.some((item) => !item.active),
+                          onAction: async (selected) => {
+                            const targets = selected.filter((item) => !item.active);
+                            const { succeededIds } = await runBatchRowAction(
+                              targets,
+                              (item) =>
+                                api(view.workspace.companyPath(`dimensions/${item.id}`)!, {
+                                  method: "PATCH",
+                                  version: item.version,
+                                  body: { kind: item.kind, name: item.name, active: true },
+                                }),
+                              {
+                                getId: (item) => item.id,
+                                itemLabel: "مورد",
+                                verb: "فعال",
+                                onDone: view.resource.refresh,
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
             >
               <TableHeader>
                 <TableRow>
+                  {view.workspace.canWrite && (
+                    <TableSelectAllHead
+                      checked={selection.headerChecked}
+                      onCheckedChange={(checked) => selection.toggleAll(checked)}
+                      disabled={selection.selectableRows.length === 0}
+                    />
+                  )}
                   <TableHead>نام</TableHead>
                   <TableHead>کد</TableHead>
                   <TableHead>نوع</TableHead>
@@ -91,7 +173,14 @@ function Workspace() {
               <TableBody>
                 {view.rows.length ? (
                   view.rows.map((item) => (
-                    <TableRow key={item.id}>
+                    <TableRow key={item.id} selected={selection.isSelected(item)}>
+                      {view.workspace.canWrite && (
+                        <TableSelectCell
+                          checked={selection.isSelected(item)}
+                          onCheckedChange={(checked) => selection.toggleRow(item, checked)}
+                          label={`انتخاب ${item.name}`}
+                        />
+                      )}
                       <TableRowHeader>{item.name}</TableRowHeader>
                       <TableCell dir="ltr" className="font-mono">
                         {item.code}
@@ -142,7 +231,7 @@ function Workspace() {
                   ))
                 ) : (
                   <TableEmptyCell
-                    colSpan={5}
+                    colSpan={view.workspace.canWrite ? 6 : 5}
                     title="پروژه، شعبه یا مرکز هزینه‌ای تعریف نشده"
                   />
                 )}

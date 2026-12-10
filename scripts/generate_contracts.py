@@ -12,6 +12,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 from didban.api import app
 from didban.db import SCHEMA_LOCK, SCHEMA_TABLE_DDL, SCHEMA_VERSION, postgres_security_statements
+from didban.migrations import MIGRATION_TABLE_DDL
 from didban.models import Base
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ def main() -> None:
         "-- Use the limited application owner role. Do not run as a bypass-RLS application role.",
         "BEGIN;", f"SELECT pg_advisory_xact_lock({SCHEMA_LOCK});",
         SCHEMA_TABLE_DDL + ";",
+        MIGRATION_TABLE_DDL + ";",
         f"INSERT INTO didban_schema_version (id, version) VALUES (1, {SCHEMA_VERSION}) ON CONFLICT (id) DO NOTHING;",
     ]
     for table in Base.metadata.sorted_tables:

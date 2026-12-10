@@ -181,15 +181,19 @@ function Workspace() {
                 options={[
                   {
                     value: "temporary_closing",
-                    label: "مرحله ۱: بستن حساب‌های موقت (هزینه‌ها و درآمدها به سود و زیان جاری)",
+                    label: "مرحله ۱: بستن حساب‌های موقت (درآمدها و هزینه‌ها به خلاصهٔ سود و زیان)",
+                  },
+                  {
+                    value: "profit_transfer",
+                    label: "مرحله ۲: انتقال نتیجهٔ دوره (خلاصهٔ سود و زیان به سود (زیان) انباشته)",
                   },
                   {
                     value: "permanent_closing",
-                    label: "مرحله ۲: صدور سند اختتامیه (بستن حساب‌های دائم به تراز اختتامیه)",
+                    label: "مرحله ۳: صدور سند اختتامیه (بستن حساب‌های دائم به تراز اختتامیه)",
                   },
                   {
                     value: "opening",
-                    label: "مرحله ۳: صدور سند افتتاحیه (انتقال مانده‌های دائم به سال جدید)",
+                    label: "مرحله ۴: صدور سند افتتاحیه (انتقال مانده‌های دائم به سال جدید)",
                   },
                 ]}
               />
@@ -199,9 +203,11 @@ function Workspace() {
                 <Field
                   id="closing-result"
                   label={
-                    c.kind === "temporary_closing" || c.kind === "closing"
-                      ? "حساب سود و زیان جاری (خلاصه سود و زیان)"
-                      : "حساب تراز اختتامیه"
+                    c.isTemporaryClosing
+                      ? "حساب مقصد (خلاصهٔ سود و زیان یا سود و زیان انباشته)"
+                      : c.isProfitTransfer
+                        ? "حساب سود و زیان انباشته"
+                        : "حساب تراز اختتامیه"
                   }
                   required
                 >
@@ -223,6 +229,12 @@ function Workspace() {
                 </div>
               )}
             </div>
+            {c.isTemporaryClosing && (
+              <StatusMessage tone="primary">
+                اگر مقصد خلاصهٔ سود و زیان باشد، پس از ثبت این سند مرحلهٔ «انتقال نتیجهٔ دوره» لازم است؛
+                اگر مستقیماً به سود (زیان) انباشته ببندید، آن مرحله لازم نیست.
+              </StatusMessage>
+            )}
             {c.kind === "opening" && !c.period && (
               <FormMessage error>دورهٔ قبل به دورهٔ انتخابی متصل نیست.</FormMessage>
             )}
@@ -251,9 +263,11 @@ function Workspace() {
             </div>
             <fieldset className="max-h-80 space-y-3 overflow-y-auto rounded-panel border border-border p-4">
               <legend className="px-2 font-medium">
-                {c.kind === "temporary_closing" || c.kind === "closing"
-                  ? "حساب‌های موقت (سود و زیان) انتخابی"
-                  : "حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) انتخابی"}
+                {c.isTemporaryClosing
+                  ? "حساب‌های موقت (درآمد و هزینه) انتخابی"
+                  : c.isProfitTransfer
+                    ? "حساب خلاصهٔ سود و زیان"
+                    : "حساب‌های دائم (دارایی، بدهی و حقوق مالکانه) انتخابی"}
               </legend>
               {!c.visibleAccounts.length && (
                 <p className="text-sm text-muted">حسابی با نقش موردنیاز تعریف نشده است.</p>

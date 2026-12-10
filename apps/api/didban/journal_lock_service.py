@@ -7,8 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import models as m
+from .accounting_capabilities import capabilities
 from .accounting_models import Draft
-from .accounting_service import capabilities
 from .errors import require
 from .period_lock_models import JournalRangeLock
 from .period_lock_service import require_open_period

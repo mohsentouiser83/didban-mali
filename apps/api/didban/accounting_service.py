@@ -15,39 +15,14 @@ from .account_catalogue_service import (
     validate_hierarchy,
 )
 from .account_detail_service import list_links, replace_links, require_compatible_link_level, save_link
+from .accounting_capabilities import capabilities  # noqa: F401
 from .accounting_models import Account, AccountHierarchy, AccountingPermission, Draft
-from .accounting_setup_models import CompanyAccountingSetup
 from .errors import DomainError, require
 from .module_access import Action, Module
 from .money_type import canonical_money
-from .security import has_request_write_grant, may_manage_accounts, membership
+from .security import membership
 from .services import check_version, get_entity
 from .workflow import audit, serialize_fact
-
-
-def capabilities(db: Session, company: str, user: m.User) -> dict[str, Any]:
-    member = membership(db, company, user, "read")
-    permission = db.scalar(
-        select(AccountingPermission).where(
-            AccountingPermission.company_id == company, AccountingPermission.membership_id == member.id
-        )
-    )
-    setup = db.get(CompanyAccountingSetup, company)
-    primary = setup is not None and setup.mode == "primary"
-    scoped_write = has_request_write_grant(db, company, user)
-    return {
-        "can_prepare": scoped_write or member.role in ("owner", "finance_manager", "advisor"),
-        "can_manage_accounts": scoped_write or may_manage_accounts(member),
-        "can_manage_permissions": member.role == "owner",
-        "can_post": member.role == "finance_manager"
-        or (member.role in ("owner", "advisor") and bool(permission and permission.post_journal)),
-        "can_reopen": member.role == "finance_manager"
-        or (member.role in ("owner", "advisor") and bool(permission and permission.reopen_period)),
-        "can_view_payroll": member.role == "finance_manager"
-        or (member.role in ("owner", "advisor") and bool(permission and permission.view_payroll)),
-        "posting_available": primary,
-        "posting_reason": None if primary else "primary_accounting_required",
-    }
 
 
 def _inherited_account_defaults(
@@ -144,12 +119,16 @@ def save_account(
         item,
         preserve_legacy=hierarchy_unchanged,
     )
-    if item is None and ("nature" not in data or "role" not in data):
+    if level == "detail":
+        data = {**data, "nature": "none", "role": None}
+    elif item is None and ("nature" not in data or "role" not in data):
         inherited_nature, inherited_role = _inherited_account_defaults(db, company, parent_id, target_ids)
         if "nature" not in data and inherited_nature is not None:
             data = {**data, "nature": inherited_nature}
         if "role" not in data and inherited_role is not None:
             data = {**data, "role": inherited_role}
+    if level != "subsidiary":
+        data = {**data, "accepts_dimension": False}
     if item:
         item.version += 1
     else:
@@ -631,6 +610,10 @@ _PAYROLL_KINDS = {
 }
 
 
+_PAYROLL_KINDS["payroll_settlement"] = "حقوق و دستمزد · تسویه حساب پایان کار"
+_PAYROLL_KINDS["payroll_accrual"] = "حقوق و دستمزد · ذخیره عیدی، سنوات و مرخصی"
+
+
 def _describe_draft_source(journal, operation, period_draft, petty_cash) -> tuple[str, str, str]:
     from .operation_service import LABELS as OP_LABELS
 
@@ -753,6 +736,7 @@ def permissions(db: Session, company: str, user: m.User) -> dict[str, Any]:
                 "post_journal": bool(item and item.post_journal),
                 "reopen_period": bool(item and item.reopen_period),
                 "view_payroll": bool(item and item.view_payroll),
+                "manage_payroll_rates": bool(item and item.manage_payroll_rates),
                 "implicit_authority": member.role == "finance_manager",
             }
         )
@@ -780,6 +764,7 @@ def grant(
         "post_journal": bool(item and item.post_journal),
         "reopen_period": bool(item and item.reopen_period),
         "view_payroll": bool(item and item.view_payroll),
+        "manage_payroll_rates": bool(item and item.manage_payroll_rates),
     }
     if item:
         check_version(item, version)
@@ -790,12 +775,14 @@ def grant(
     item.post_journal = data["post_journal"]
     item.reopen_period = data["reopen_period"]
     item.view_payroll = bool(data.get("view_payroll", False))
+    item.manage_payroll_rates = bool(data.get("manage_payroll_rates", False))
     db.add(item)
     db.flush()
     after = {
         "post_journal": item.post_journal,
         "reopen_period": item.reopen_period,
         "view_payroll": item.view_payroll,
+        "manage_payroll_rates": item.manage_payroll_rates,
     }
     audit(
         db,

@@ -4,21 +4,11 @@ from typing import Literal
 from pydantic import Field
 
 from .accounting_schemas import StrictInput
+from .native_roles_service import ROLE_KEYS
 
-NativeRole = Literal[
-    "bank",
-    "trade_receivable",
-    "trade_payable",
-    "revenue",
-    "expense",
-    "other_asset",
-    "other_liability",
-    "equity",
-    "payroll_payable",
-    "insurance_payable",
-    "payroll_tax_payable",
-    "other_payroll_deductions",
-]
+# Single source of truth: every catalogue role (including profit_loss/opening_closing) is assignable.
+# Sorted so the generated OpenAPI contract is deterministic.
+NativeRole = Literal[tuple(sorted(ROLE_KEYS))]
 
 
 class NativeRoleInput(StrictInput):

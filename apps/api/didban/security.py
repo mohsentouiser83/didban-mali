@@ -43,6 +43,25 @@ def module_override(member: Membership, scope: tuple[Module, Action]) -> bool | 
     return (member.module_access or {}).get(module, {}).get(action)
 
 
+def role_module_override(db: Session, member: Membership, scope: tuple[Module, Action]) -> bool | None:
+    direct = module_override(member, scope)
+    if direct is not None:
+        return direct
+    if not member.role_id:
+        return None
+    from .models import CustomRole
+
+    module, action = scope
+    access = db.scalar(
+        select(CustomRole.module_access).where(
+            CustomRole.company_id == member.company_id,
+            CustomRole.id == member.role_id,
+            CustomRole.active.is_(True),
+        )
+    )
+    return (access or {}).get(module, {}).get(action)
+
+
 def has_request_write_grant(db: Session, company: str, user: User) -> bool:
     return db.info.get("authorized_module_write") == (company, user.id)
 
@@ -62,7 +81,7 @@ def membership(
     )
     require(member is not None, "not_found", "شرکت پیدا نشد.", 404)
     assert member
-    override = module_override(member, scope) if scope is not None else None
+    override = role_module_override(db, member, scope) if scope is not None else None
     require(override is not False, "module_access_denied", "مجوز این عملیات را ندارید.", 403)
     if operation in ("write", "manage_accounts") and (
         override is True or (scope is None and has_request_write_grant(db, company, user))
@@ -74,7 +93,8 @@ def membership(
         require(may_manage_accounts(member), "permission_denied", "مجوز مدیریت حساب‌ها را ندارید.", 403)
     elif operation == "write":
         require(
-            member.role in ("owner", "finance_manager", "advisor"),
+            member.role in ("owner", "finance_manager", "advisor")
+            or role_module_override(db, member, ("accounting", "create")) is True,
             "permission_denied",
             "اجازه ثبت ندارید.",
             403,
@@ -93,7 +113,7 @@ def membership(
 def require_payroll_access(db: Session, company: str, user: User, *, write: bool = False) -> Membership:
     """Enforce company-scoped confidentiality guard (D36) for payroll and employee endpoints."""
     member = membership(db, company, user, "write" if write else "read")
-    view_override = module_override(member, ("payroll", "view"))
+    view_override = role_module_override(db, member, ("payroll", "view"))
     require(view_override is not False, "module_access_denied", "مجوز این عملیات را ندارید.", 403)
     if write and has_request_write_grant(db, company, user):
         return member
@@ -114,6 +134,29 @@ def require_payroll_access(db: Session, company: str, user: User, *, write: bool
         allowed,
         "payroll_access_required",
         "مجوز مشاهده یا مدیریت اطلاعات حقوق و دستمزد را ندارید.",
+        403,
+    )
+    return member
+
+
+def require_payroll_rate_management(db: Session, company: str, user: User) -> Membership:
+    """Enforce independent company-scoped permission for creating, editing, or verifying payroll rate sets."""
+    member = membership(db, company, user, "read")
+    if member.role == "finance_manager":
+        return member
+    from .accounting_models import AccountingPermission
+
+    permission = db.scalar(
+        select(AccountingPermission).where(
+            AccountingPermission.company_id == company,
+            AccountingPermission.membership_id == member.id,
+        )
+    )
+    allowed = member.role in ("owner", "advisor") and bool(permission and permission.manage_payroll_rates)
+    require(
+        allowed,
+        "payroll_rate_permission_required",
+        "مجوز مستقل مدیریت و تأیید نرخ‌های حقوق را ندارید.",
         403,
     )
     return member

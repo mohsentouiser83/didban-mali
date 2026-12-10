@@ -135,6 +135,7 @@ function CompanyDashboard() {
   const [activeDashboard, setActiveDashboard] =
     useState<ActiveDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"custom" | "native">("custom");
 
   const companyId = workspace.company?.id;
@@ -150,12 +151,14 @@ function CompanyDashboard() {
       .then((data) => {
         if (active) {
           setActiveDashboard(data);
+          setLoadError(null);
           setLoading(false);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (active) {
           setActiveDashboard(null);
+          setLoadError(error instanceof Error ? error.message : "داشبورد بارگذاری نشد.");
           setLoading(false);
         }
       });
@@ -181,6 +184,14 @@ function CompanyDashboard() {
 
   if (loading) {
     return <LoadingState label="بارگذاری داشبورد مالی..." />;
+  }
+
+  if (loadError) {
+    return (
+      <Panel>
+        <ErrorState message={loadError} />
+      </Panel>
+    );
   }
 
   const hasCustom = Boolean(

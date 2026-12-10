@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   ENTITY_OPTIONS,
+  TABLE_ONLY_METRICS,
   WIDGET_TYPE_OPTIONS,
+  type StudioBasisType,
   type StudioEntityType,
   type StudioWidgetSpec,
   type StudioWidgetType,
@@ -46,28 +48,23 @@ const METRIC_OPTIONS: Record<StudioEntityType, { value: string; label: string }[
   ],
   payroll: [
     { value: "imported_payroll", label: "حقوق و کسورات واردشده" },
-    { value: "gross_salary", label: "مجموع ناخالص حقوق" },
-    { value: "net_payable", label: "خالص پرداختی پرسنل" },
-    { value: "insurance_tax", label: "بیمه و مالیات حقوق" },
-    { value: "headcount", label: "تعداد پرسنل" },
   ],
   inventory: [
     { value: "stock_value", label: "ارزش ریالی موجودی انبار" },
-    { value: "item_turnover", label: "گردش اقلام کالا" },
   ],
   dimensions: [
     { value: "dimension_totals", label: "درآمد و هزینه به تفکیک مرکز هزینه" },
-    { value: "cost_by_dimension", label: "هزینه به تفکیک مرکز هزینه" },
-    { value: "revenue_by_dimension", label: "درآمد به تفکیک پروژه" },
   ],
 };
 
 function WidgetConfigForm({
   initialWidget,
+  sectionBasis = "all",
   onSave,
   onCancel,
 }: {
   initialWidget?: StudioWidgetSpec | null;
+  sectionBasis?: StudioBasisType;
   onSave: (widget: StudioWidgetSpec) => void;
   onCancel: () => void;
 }) {
@@ -78,6 +75,7 @@ function WidgetConfigForm({
   const [groupBy, setGroupBy] = useState<StudioWidgetSpec["group_by"]>(
     initialWidget?.group_by || "none",
   );
+  const [limit, setLimit] = useState<number>(initialWidget?.limit ?? 8);
   const [direction, setDirection] = useState<"all" | "sales" | "purchases">(
     initialWidget?.filters?.direction || "sales",
   );
@@ -86,25 +84,51 @@ function WidgetConfigForm({
   );
   const [color, setColor] = useState(initialWidget?.color || "primary");
 
+  function filterMetricsForBasis(options: { value: string; label: string }[]) {
+    return options.filter((opt) => {
+      if (opt.value === "imported_payroll" && sectionBasis !== "all" && sectionBasis !== "payroll") {
+        return false;
+      }
+      if (opt.value === "daily_cash" && sectionBasis !== "all" && sectionBasis !== "bank") {
+        return false;
+      }
+      return true;
+    });
+  }
+
   function handleEntityChange(newEntity: StudioEntityType) {
     setEntity(newEntity);
-    const validMetrics = METRIC_OPTIONS[newEntity] || [];
+    const validMetrics = filterMetricsForBasis(METRIC_OPTIONS[newEntity] || []);
     if (validMetrics.length > 0) {
-      setMetric(validMetrics[0].value);
+      const nextMetric = validMetrics[0].value;
+      setMetric(nextMetric);
+      if (TABLE_ONLY_METRICS.has(nextMetric)) {
+        setType("data_table");
+      }
+    }
+  }
+
+  function handleMetricChange(newMetric: string) {
+    setMetric(newMetric);
+    if (TABLE_ONLY_METRICS.has(newMetric)) {
+      setType("data_table");
     }
   }
 
   function handleSave() {
+    const safeType: StudioWidgetType = TABLE_ONLY_METRICS.has(metric) ? "data_table" : type;
+    const safeLimit = Math.min(50, Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : 8));
     const spec: StudioWidgetSpec = {
       id: initialWidget?.id || `w-${Date.now()}`,
       title: title.trim() || "ویجت بدون عنوان",
-      type,
+      type: safeType,
       entity,
       metric,
       group_by: groupBy,
-      limit: 8,
+      limit: safeLimit,
       unit: initialWidget?.unit || "IRR",
       color,
+      col_span: initialWidget?.col_span,
       filters: {
         direction,
         overdue_only: overdueOnly,
@@ -113,7 +137,11 @@ function WidgetConfigForm({
     onSave(spec);
   }
 
-  const currentMetricOptions = METRIC_OPTIONS[entity] || [];
+  const currentMetricOptions = filterMetricsForBasis(METRIC_OPTIONS[entity] || []);
+  const isTableOnlyMetric = TABLE_ONLY_METRICS.has(metric);
+  const availableWidgetTypes = isTableOnlyMetric
+    ? WIDGET_TYPE_OPTIONS.filter((opt) => opt.value === "data_table")
+    : WIDGET_TYPE_OPTIONS;
 
   return (
     <div className="space-y-4 py-2">
@@ -130,9 +158,9 @@ function WidgetConfigForm({
         <Field id="w-type" label="نوع ویجت" required>
           <Select
             id="w-type"
-            value={type}
+            value={isTableOnlyMetric ? "data_table" : type}
             onValueChange={(val) => setType(val as StudioWidgetType)}
-            options={WIDGET_TYPE_OPTIONS}
+            options={availableWidgetTypes}
           />
         </Field>
 
@@ -151,7 +179,7 @@ function WidgetConfigForm({
           <Select
             id="w-metric"
             value={metric}
-            onValueChange={setMetric}
+            onValueChange={handleMetricChange}
             options={currentMetricOptions}
           />
         </Field>
@@ -164,12 +192,25 @@ function WidgetConfigForm({
             options={[
               { value: "none", label: "بدون گروه‌بندی" },
               { value: "month", label: "ماهانه" },
+              { value: "direction", label: "بر اساس فروش/خرید" },
+              { value: "status", label: "بر اساس وضعیت" },
               { value: "party", label: "به تفکیک طرف‌حساب" },
               { value: "category", label: "به تفکیک دسته‌بندی" },
             ]}
           />
         </Field>
       </div>
+
+      <Field id="w-limit" label="حداکثر تعداد ردیف / مورد">
+        <Input
+          id="w-limit"
+          type="number"
+          min={1}
+          max={50}
+          value={limit}
+          onChange={(e) => setLimit(Number(e.target.value) || 8)}
+        />
+      </Field>
 
       {entity === "invoices" && (
         <div className="grid grid-cols-2 gap-4 rounded-control border border-border/60 bg-neutral-soft/30 p-3">
@@ -227,11 +268,13 @@ export function WidgetConfigDialog({
   open,
   onOpenChange,
   initialWidget,
+  sectionBasis = "all",
   onSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialWidget?: StudioWidgetSpec | null;
+  sectionBasis?: StudioBasisType;
   onSave: (widget: StudioWidgetSpec) => void;
 }) {
   return (
@@ -244,6 +287,7 @@ export function WidgetConfigDialog({
         <WidgetConfigForm
           key={initialWidget?.id || "new-widget"}
           initialWidget={initialWidget}
+          sectionBasis={sectionBasis}
           onSave={(widget) => {
             onSave(widget);
             onOpenChange(false);

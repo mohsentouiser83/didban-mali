@@ -25,11 +25,50 @@ def setup(db):
     result = save_account(db, "c", user, {"code": "003", "name": "نتیجه", "active": True})
     save_role(db, "c", user, accounts[0].id, "bank", 1)
     save_role(db, "c", user, accounts[1].id, "revenue", 1)
-    save_role(db, "c", user, result["id"], "equity", 1)
+    save_role(db, "c", user, result["id"], "profit_loss", 1)
     draft = save_draft(db, "c", user, data(db, "100"))
     post_batch(db, "c", user, [approval(db, draft)])
     return user, accounts, result
 
+
+def new_equity(db, user, code, name):
+    item = save_account(db, "c", user, {"code": code, "name": name, "active": True})
+    save_role(db, "c", user, item["id"], "equity", 1)
+    return item["id"]
+
+
+def close_and_transfer(db, user, accounts, result):
+    """Close nominal accounts to the P&L summary, then transfer the result to retained earnings."""
+    from didban.closing_service import _active_posted
+
+    if not _active_posted(db, "c", "closing", "p"):
+        temp = create_closing(
+            db,
+            "c",
+            user,
+            {
+                "period_id": "p",
+                "account_ids": [accounts[1].id],
+                "result_account_id": result["id"],
+                "reason": "بستن حساب موقت",
+            },
+        )
+        post_batch(db, "c", user, [approval(db, temp)])
+    retained = new_equity(db, user, "014", "سود انباشته")
+    transfer = create_closing(
+        db,
+        "c",
+        user,
+        {
+            "period_id": "p",
+            "kind": "profit_transfer",
+            "account_ids": [result["id"]],
+            "result_account_id": retained,
+            "reason": "انتقال نتیجهٔ دوره",
+        },
+    )
+    post_batch(db, "c", user, [approval(db, transfer)])
+    return retained
 
 def test_explicit_closing_preserves_originals_and_opening_carries_only_selected_balances(book):
     db = book
@@ -72,8 +111,11 @@ def test_explicit_closing_preserves_originals_and_opening_carries_only_selected_
         "account_ids": [accounts[0].id, result["id"]],
         "reason": "حساب‌های ترازنامه انتخاب شد",
     }
-    with pytest.raises(DomainError):
+    with pytest.raises(DomainError) as error:
         create_opening(db, "c", user, opening_data)
+    assert error.value.code == "opening_source_open"
+    retained = close_and_transfer(db, user, accounts, result)
+    opening_data["account_ids"] = [accounts[0].id, retained]
     db.add(PeriodLock(company_id="c", period_id="p", closed=True))
     db.flush()
     opening = create_opening(db, "c", user, opening_data)
@@ -131,6 +173,7 @@ def test_period_draft_cannot_share_posting_batch_and_reopened_source_invalidates
     assert db.get(Draft, other["id"]).state == "draft"
     post_batch(db, "c", user, [approval(db, closing)])
     discard_draft(db, "c", user, other["id"], "کنارگذاشتن", 1)
+    retained = close_and_transfer(db, user, accounts, result)
     db.add(m.Period(id="next", company_id="c", name="بعد", start=date(2027, 1, 1), end=date(2027, 12, 31)))
     lock = PeriodLock(company_id="c", period_id="p", closed=True)
     db.add(lock)
@@ -142,7 +185,7 @@ def test_period_draft_cannot_share_posting_batch_and_reopened_source_invalidates
         {
             "source_period_id": "p",
             "target_period_id": "next",
-            "account_ids": [accounts[0].id, result["id"]],
+            "account_ids": [accounts[0].id, retained],
             "reason": "انتقال",
         },
     )
@@ -152,7 +195,7 @@ def test_period_draft_cannot_share_posting_batch_and_reopened_source_invalidates
     with pytest.raises(DomainError) as error:
         post_batch(db, "c", user, [checked])
     assert error.value.code == "opening_source_open"
-    assert len(list(db.scalars(select(PeriodAccountingDraft)))) == 2
+    assert len(list(db.scalars(select(PeriodAccountingDraft)))) == 3
 
 
 def test_http_closing_draft_replay_and_immutable_provenance(tmp_path):
@@ -172,12 +215,17 @@ for code in ("001","002","003"):
     response=command(owner,"POST",path+"/accounts",{"code":code,"name":code,"active":True})
     assert response.status_code==201,response.text
     accounts.append(response.json()["id"])
-for account_id,role in zip(accounts,("bank","revenue","equity")):
-    assert command(owner,"PATCH",path+"/account-roles/"+account_id,{"role":role}).status_code==200
-body={"period_id":period_id,"date":"2026-09-01","description":"خدمات","unit":"IRR","lines":[{"account_id":accounts[0],"party_id":"customer","debit":"100","credit":"0"},{"account_id":accounts[1],"party_id":"customer","debit":"0","credit":"100"}]}
-draft=command(manager,"POST",path+"/drafts",body).json()
+for account_id,role in zip(accounts,("bank","revenue","profit_loss")):
+    response=command(owner,"PATCH",path+"/account-roles/"+account_id,{"role":role})
+    assert response.status_code==200,response.text
+body={"period_id":period_id,"date":"2026-09-01","description":"خدمات","document_number":"HTTP-1","unit":"IRR","lines":[{"account_id":accounts[0],"party_id":"customer","debit":"100","credit":"0"},{"account_id":accounts[1],"party_id":"customer","debit":"0","credit":"100"}]}
+draft=command(manager,"POST",path+"/drafts",body)
+assert draft.status_code==201,draft.text
+draft=draft.json()
 def confirm(draft):
-    checked=manager.get(path+"/drafts/"+draft["id"]+"/posting-preview").json()
+    checked=manager.get(path+"/drafts/"+draft["id"]+"/posting-preview")
+    assert checked.status_code==200,checked.text
+    checked=checked.json()
     return command(manager,"POST",path+"/postings",{"items":[{key:checked[key] for key in ("draft_id","expected_version","digest")}]})
 assert confirm(draft).status_code==201
 proposal={"period_id":period_id,"account_ids":[accounts[1]],"result_account_id":accounts[2],"reason":"انتخاب صریح درآمد و نتیجه"}
@@ -226,6 +274,57 @@ def test_roles_prevent_closing_bank_and_pin_exact_assignment_versions(book):
     with pytest.raises(DomainError) as error:
         create_closing(db, "c", user, proposal)
     assert error.value.code == "period_account_role_missing"
+
+
+def test_profit_transfer_requires_closed_nominals_and_moves_result_to_retained(book):
+    db = book
+    user, accounts, result = setup(db)
+    retained = new_equity(db, user, "014", "سود انباشته")
+    transfer_proposal = {
+        "period_id": "p",
+        "kind": "profit_transfer",
+        "account_ids": [result["id"]],
+        "result_account_id": retained,
+        "reason": "انتقال نتیجهٔ دوره",
+    }
+    with pytest.raises(DomainError) as error:
+        create_closing(db, "c", user, transfer_proposal)
+    assert error.value.code == "period_nominal_open"
+    closing = create_closing(
+        db,
+        "c",
+        user,
+        {
+            "period_id": "p",
+            "account_ids": [accounts[1].id],
+            "result_account_id": result["id"],
+            "reason": "بستن حساب موقت",
+        },
+    )
+    post_batch(db, "c", user, [approval(db, closing)])
+    with pytest.raises(DomainError) as error:
+        create_closing(db, "c", user, {**transfer_proposal, "result_account_id": accounts[0].id})
+    assert error.value.code == "period_account_role_invalid"
+    with pytest.raises(DomainError) as error:
+        create_closing(
+            db,
+            "c",
+            user,
+            {
+                "period_id": "p",
+                "kind": "permanent_closing",
+                "account_ids": [accounts[0].id],
+                "result_account_id": new_equity(db, user, "015", "تراز اختتامیه"),
+                "reason": "اختتامیه",
+            },
+        )
+    assert error.value.code == "period_result_untransferred"
+    transfer = create_closing(db, "c", user, transfer_proposal)
+    post_batch(db, "c", user, [approval(db, transfer)])
+    bal = {row["code"]: row["balance"] for row in trial_balance(db, "c", user, "p")["items"]}
+    assert bal.get("002", "0") == "0"
+    assert bal.get("003", "0") == "0"
+    assert bal["014"] == "-1000"
 
 
 def test_opening_does_not_carry_revenue_accounts(book):
@@ -294,23 +393,8 @@ def test_active_replacement_closing_blocks_second_closing(book):
 def test_permanent_closing_closes_permanent_accounts_after_temporary_closing(book):
     db = book
     user, accounts, result = setup(db)
-    # Close revenue (temporary) to equity first
-    temp_draft = create_closing(
-        db,
-        "c",
-        user,
-        {
-            "period_id": "p",
-            "kind": "closing",
-            "account_ids": [accounts[1].id],
-            "result_account_id": result["id"],
-            "reason": "بستن حساب موقت",
-        },
-    )
-    post_batch(db, "c", user, [approval(db, temp_draft)])
-    # Now close permanent bank account using closing balance sheet account
-    closing_bs = save_account(db, "c", user, {"code": "004", "name": "تراز اختتامیه", "active": True})
-    save_role(db, "c", user, closing_bs["id"], "equity", 1)
+    retained = close_and_transfer(db, user, accounts, result)
+    closing_bs = new_equity(db, user, "015", "تراز اختتامیه")
     perm_draft = create_closing(
         db,
         "c",
@@ -318,8 +402,8 @@ def test_permanent_closing_closes_permanent_accounts_after_temporary_closing(boo
         {
             "period_id": "p",
             "kind": "permanent_closing",
-            "account_ids": [accounts[0].id, result["id"]],
-            "result_account_id": closing_bs["id"],
+            "account_ids": [accounts[0].id, retained],
+            "result_account_id": closing_bs,
             "reason": "سند اختتامیه دوره",
         },
     )
@@ -327,5 +411,46 @@ def test_permanent_closing_closes_permanent_accounts_after_temporary_closing(boo
     post_batch(db, "c", user, [approval(db, perm_draft)])
     bal = {row["code"]: row["balance"] for row in trial_balance(db, "c", user, "p")["items"]}
     assert bal["001"] == "0"
-    assert bal["003"] == "0"
-    assert bal.get("004", "0") == "0"
+    assert bal.get("003", "0") == "0"
+    assert bal.get("014", "0") == "0"
+    assert bal.get("015", "0") == "0"
+
+
+def test_opening_after_permanent_closing_carries_pre_closing_balances(book):
+    db = book
+    user, accounts, result = setup(db)
+    retained = close_and_transfer(db, user, accounts, result)
+    closing_bs = new_equity(db, user, "015", "تراز اختتامیه")
+    perm = create_closing(
+        db,
+        "c",
+        user,
+        {
+            "period_id": "p",
+            "kind": "permanent_closing",
+            "account_ids": [accounts[0].id, retained],
+            "result_account_id": closing_bs,
+            "reason": "سند اختتامیه دوره",
+        },
+    )
+    post_batch(db, "c", user, [approval(db, perm)])
+    db.add(m.Period(id="next", company_id="c", name="بعد", start=date(2027, 1, 1), end=date(2027, 12, 31)))
+    db.add(PeriodLock(company_id="c", period_id="p", closed=True))
+    db.flush()
+    opening = create_opening(
+        db,
+        "c",
+        user,
+        {
+            "source_period_id": "p",
+            "target_period_id": "next",
+            "account_ids": [accounts[0].id, retained],
+            "reason": "افتتاحیه پس از اختتامیه",
+        },
+    )
+    post_batch(db, "c", user, [approval(db, opening)])
+    bal = {row["code"]: row["balance"] for row in trial_balance(db, "c", user, "next")["items"]}
+    assert bal["001"] == "1000"
+    assert bal["014"] == "-1000"
+    assert "003" not in bal
+    assert "015" not in bal

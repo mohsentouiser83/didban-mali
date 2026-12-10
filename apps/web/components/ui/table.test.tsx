@@ -243,16 +243,14 @@ describe("Table Advanced Features (Sort, Pin, Filter, Export, Import, Fullscreen
     const importBtn = screen.getByLabelText("ورود اطلاعات از اکسل");
     fireEvent.click(importBtn);
 
-    expect(screen.getByRole("button", { name: "چسباندن از اکسل" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "چسباندن از اکسل" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("top-1/2", "-translate-y-1/2");
+    expect(screen.queryByRole("button", { name: "چسباندن از اکسل" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "انصراف" })).not.toBeInTheDocument();
 
-    const textarea = screen.getByPlaceholderText(/کد\s+نام\s+مبلغ/);
-    fireEvent.change(textarea, {
-      target: { value: "کد\tنام\n105\tرضا محمدی\n106\tسارا راد" },
-    });
-
-    const processBtn = screen.getByText("پردازش متن کپی‌شده");
-    fireEvent.click(processBtn);
+    const file = new File(["\uFEFFکد,نام\n105,رضا محمدی\n106,سارا راد"], "accounts.csv", { type: "text/csv" });
+    const chooser = dialog.querySelector("input[type=file]")!;
+    fireEvent.change(chooser, { target: { files: [file] } });
 
     await waitFor(() => {
       expect(screen.getByText(/پیش‌نمایش داده‌های خوانده‌شده/)).toBeInTheDocument();
@@ -261,7 +259,9 @@ describe("Table Advanced Features (Sort, Pin, Filter, Export, Import, Fullscreen
     const confirmBtn = screen.getByText("تأیید و ورود به جدول");
     fireEvent.click(confirmBtn);
 
-    expect(handleImport).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(handleImport).toHaveBeenCalledTimes(1);
+    });
     expect(handleImport).toHaveBeenCalledWith(
       expect.objectContaining({
         headers: ["کد", "نام"],
@@ -452,4 +452,130 @@ it("preserves React row order when child rows are dynamically inserted in unsort
 
   const cells = Array.from(container.querySelectorAll("tbody td")).map((td) => td.textContent);
   expect(cells).toEqual(["1", "101", "102", "2", "3"]);
+});
+
+it("always renders toolbar with fullscreen on ColumnFilteredTable and minimal Table", () => {
+  const { unmount } = render(
+    <ColumnFilteredTable
+      label="فهرست اسناد"
+      columns={[{ label: "مرجع", value: (row: { ref: string }) => row.ref }]}
+      rows={[{ ref: "1001" }]}
+      emptyTitle="خالی"
+      renderRow={(row) => <TableRow key={row.ref}><TableCell>{row.ref}</TableCell></TableRow>}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "نمایش تمام صفحه" })).toBeInTheDocument();
+  unmount();
+
+  render(
+    <Table title="جدول فشرده" toolbarSearch={false} toolbarExport={false}>
+      <TableHeader>
+        <TableRow><TableHead>ستون</TableHead></TableRow>
+      </TableHeader>
+      <TableBody>
+        <TableRow><TableCell>مقدار</TableCell></TableRow>
+      </TableBody>
+    </Table>,
+  );
+  expect(screen.getByRole("button", { name: "نمایش تمام صفحه" })).toBeInTheDocument();
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "دانلود خروجی اکسل و PDF" })).not.toBeInTheDocument();
+});
+
+it("supports multi-row selection, select-all, and confirmed batch delete on DataTable", async () => {
+  const onBatchDelete = vi.fn().mockResolvedValue(undefined);
+  const rows = [
+    { id: "1", name: "ردیف اول", locked: false },
+    { id: "2", name: "ردیف دوم", locked: true },
+    { id: "3", name: "ردیف سوم", locked: false },
+  ];
+
+  render(
+    <DataTable
+      title="جدول نمونه"
+      columns={[{ key: "name", header: "عنوان" }]}
+      data={rows}
+      batchSelection={{
+        isSelectable: (row) => !row.locked,
+        actions: [
+          {
+            id: "delete",
+            label: "حذف انتخاب‌شده‌ها",
+            kind: "delete",
+            danger: true,
+            confirm: {
+              title: (selected) => `حذف ${selected.length} ردیف`,
+              confirmLabel: "تأیید حذف",
+            },
+            onAction: onBatchDelete,
+          },
+        ],
+      }}
+    />,
+  );
+
+  // Only 2 selectable rows + 1 select-all header checkbox = 3 checkboxes
+  const checkboxes = screen.getAllByRole("checkbox");
+  expect(checkboxes).toHaveLength(3);
+
+  // Select all selectable rows
+  fireEvent.click(screen.getByRole("checkbox", { name: "انتخاب همه ردیف‌ها" }));
+  expect(screen.getByText("۲ ردیف انتخاب شده")).toBeInTheDocument();
+
+  // Trigger batch delete -> opens ConfirmDialog
+  fireEvent.click(screen.getByRole("button", { name: "حذف انتخاب‌شده‌ها" }));
+  expect(await screen.findByText("حذف 2 ردیف")).toBeInTheDocument();
+
+  // Confirm deletion
+  fireEvent.click(screen.getByRole("button", { name: "تأیید حذف" }));
+  await waitFor(() => {
+    expect(onBatchDelete).toHaveBeenCalledTimes(1);
+    expect(onBatchDelete).toHaveBeenCalledWith([
+      { id: "1", name: "ردیف اول", locked: false },
+      { id: "3", name: "ردیف سوم", locked: false },
+    ]);
+  });
+});
+
+it("supports batch selection and action on ColumnFilteredTable", async () => {
+  const onArchive = vi.fn().mockResolvedValue(undefined);
+  const rows = [
+    { id: "a", title: "آیتم الف" },
+    { id: "b", title: "آیتم ب" },
+  ];
+
+  render(
+    <ColumnFilteredTable
+      label="فهرست آیتم‌ها"
+      columns={[{ label: "عنوان", value: (row) => row.title }]}
+      rows={rows}
+      emptyTitle="خالی"
+      renderRow={(row) => (
+        <TableRow key={row.id}>
+          <TableCell>{row.title}</TableCell>
+        </TableRow>
+      )}
+      batchSelection={{
+        getRowId: (row) => row.id,
+        actions: [
+          {
+            id: "archive",
+            label: "بایگانی",
+            kind: "archive",
+            onAction: onArchive,
+          },
+        ],
+      }}
+    />,
+  );
+
+  const rowCheckboxes = screen.getAllByRole("checkbox", { name: "انتخاب ردیف" });
+  expect(rowCheckboxes).toHaveLength(2);
+  fireEvent.click(rowCheckboxes[0]);
+  expect(screen.getByText("۱ ردیف انتخاب شده")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "بایگانی" }));
+  await waitFor(() => {
+    expect(onArchive).toHaveBeenCalledWith([{ id: "a", title: "آیتم الف" }]);
+  });
 });

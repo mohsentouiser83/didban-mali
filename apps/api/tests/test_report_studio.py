@@ -515,3 +515,42 @@ def test_studio_api_routes():
         member.role = "viewer"
     denied = client.patch(target, headers={**headers, "If-Match": "2", "Idempotency-Key": str(uuid4())}, json=payload)
     assert denied.status_code == 403
+
+
+def test_studio_section_dimensions_basis_and_cheques_maturity_contract():
+    from didban.report_studio_registry import validate_widget_contract
+
+    sec = StudioSectionSpec(id="s-dim", title="ابعاد", basis="dimensions", widgets=[])
+    assert sec.basis == "dimensions"
+    assert validate_widget_contract("cheques", "cheques_maturity", "bar_chart", "all") is None
+    assert validate_widget_contract("payroll", "imported_payroll", "kpi_card", "all") is not None
+
+
+def test_studio_save_rejects_invalid_widget_contract():
+    from types import SimpleNamespace
+    from didban.report_studio_service import save
+
+    bad_spec = StudioLayoutSpec(
+        title="تست قرارداد",
+        global_filters=StudioGlobalFilters(period_id="p1", unit="IRR"),
+        sections=[
+            StudioSectionSpec(
+                id="sec-bad",
+                title="حقوق نامعتبر",
+                basis="all",
+                widgets=[
+                    StudioWidgetSpec(
+                        id="w-bad",
+                        title="حقوق کارت",
+                        type="kpi_card",
+                        entity="payroll",
+                        metric="imported_payroll",
+                    )
+                ],
+            )
+        ],
+    )
+    payload = StudioSaveDefinitionInput(name="تست", spec=bad_spec)
+    with raises(DomainError) as exc:
+        save(None, "c1", SimpleNamespace(id="u1"), payload)
+    assert exc.value.code == "report_widget_contract"

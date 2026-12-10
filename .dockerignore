@@ -10,3 +10,7 @@
 var
 outputs
 .impeccable
+
+tmp
+**/.env
+**/.env.*

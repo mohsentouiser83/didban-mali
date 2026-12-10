@@ -23,8 +23,8 @@ class SalesOverviewSummary(BaseModel):
     cheque_amount_irr: StrictStr
     on_account_amount_irr: StrictStr
     applied_credit_irr: StrictStr
-    cost_total_irr: StrictStr
-    gross_profit_irr: StrictStr
+    cost_total_irr: StrictStr | None = None
+    gross_profit_irr: StrictStr | None = None
 
 
 class SalesBySettlementRow(BaseModel):
@@ -55,8 +55,8 @@ class SalesByItemRow(BaseModel):
     discount_irr: StrictStr
     vat_amount_irr: StrictStr
     net_amount_irr: StrictStr
-    cost_irr: StrictStr
-    gross_profit_irr: StrictStr
+    cost_irr: StrictStr | None = None
+    gross_profit_irr: StrictStr | None = None
     share_pct: StrictStr
 
 
@@ -74,8 +74,8 @@ class SalesByWarehouseRow(BaseModel):
     discount_irr: StrictStr
     vat_amount_irr: StrictStr
     net_amount_irr: StrictStr
-    cost_irr: StrictStr
-    gross_profit_irr: StrictStr
+    cost_irr: StrictStr | None = None
+    gross_profit_irr: StrictStr | None = None
     share_pct: StrictStr
 
 
@@ -126,6 +126,12 @@ class SalesInvoiceRow(BaseModel):
 
 
 class SalesOverviewResponse(BaseModel):
+    company_id: str
+    basis: str = "commercial_documents"
+    unit: str = "IRR"
+    generated_at: str
+    cost_available: bool = True
+    limitations: list[str] = []
     period_id: str | None
     date_from: date | None
     date_to: date | None

@@ -37,8 +37,11 @@ def _correction(db: Session, company: str, draft_id: str) -> JournalCorrectionDr
 
 def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
     from .closing_models import PeriodAccountingDraft
+    from .commercial_doc_service import COMMERCIAL_OPERATION_KINDS
+    from .commercial_doc_service import validate_posting as validate_commercial_posting
     from .inventory_service import validate_posting as validate_inventory_posting
     from .journal_lock_service import require_unlocked_date
+    from .operation_models import OperationDraft
     from .payroll_service import payroll_posting_evidence
 
     draft = get_entity(db, Draft, company, draft_id)
@@ -153,7 +156,21 @@ def _prepared(db: Session, company: str, draft_id: str) -> dict[str, Any]:
             "reason": period_origin.reason,
             "scope": "explicit_selected_accounts",
         }
-    inventory = validate_inventory_posting(db, company, draft, correction or {})
+    commercial_origin = (
+        db.scalar(
+            select(OperationDraft.id).where(
+                OperationDraft.company_id == company,
+                OperationDraft.draft_id == draft.id,
+                OperationDraft.kind.in_(COMMERCIAL_OPERATION_KINDS),
+            )
+        )
+        if not correction
+        else None
+    )
+    if commercial_origin is not None:
+        inventory = validate_commercial_posting(db, company, draft, correction or {})
+    else:
+        inventory = validate_inventory_posting(db, company, draft, correction or {})
     if inventory is not None:
         if correction and correction["kind"] == "reversal":
             from .native_invoice_models import NativeInvoice
@@ -365,6 +382,9 @@ def post_batch(db: Session, company: str, user: m.User, items: list[dict]) -> di
             run.journal_id = journal.id
             run.status = "posted"
             run.version += 1
+            from .loan_ledger import on_payroll_run_posted
+
+            on_payroll_run_posted(db, company, run, journal.id)
         created_movements = []
         if "inventory" in journal.snapshot:
             created_movements = add_posted_movement(db, company, journal, journal.snapshot["inventory"])

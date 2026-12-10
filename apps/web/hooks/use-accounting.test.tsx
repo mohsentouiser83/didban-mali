@@ -232,13 +232,15 @@ it("manages ledger accounts with nature in creation and editing", async () => {
     });
   });
 
-  // Open existing account for edit
+  // Open existing subsidiary account for edit
   act(() =>
     result.current.open({
       id: "acc-1",
-      code: "11",
+      code: "110101",
       name: "بانک",
       nature: "debit",
+      level: "subsidiary",
+      parent_id: "g-1",
       active: true,
       version: 1,
     }),
@@ -246,8 +248,8 @@ it("manages ledger accounts with nature in creation and editing", async () => {
   expect(result.current.editing?.id).toBe("acc-1");
   expect(result.current.value.nature).toBe("debit");
 
-  // Change nature to floating and enable accepts_dimension, then save
-  act(() => result.current.change({ nature: "floating", level: "group", accepts_dimension: true }));
+  // Change nature to floating and enable accepts_dimension on subsidiary, then save
+  act(() => result.current.change({ nature: "floating", accepts_dimension: true }));
   act(() => result.current.save());
   await waitFor(() => {
     const patchCall = vi
@@ -258,13 +260,13 @@ it("manages ledger accounts with nature in creation and editing", async () => {
       );
     expect(patchCall).toBeTruthy();
     expect(patchCall?.[1]?.body).toEqual({
-      code: "11",
+      code: "110101",
       name: "بانک",
       nature: "floating",
       active: true,
       accepts_dimension: true,
-      level: "group",
-      parent_id: null,
+      level: "subsidiary",
+      parent_id: "g-1",
       role: null,
     });
   });

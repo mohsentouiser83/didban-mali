@@ -108,6 +108,18 @@ class DraftInput(StrictInput):
     lines: list[DraftLine] = Field(min_length=2, max_length=200)
 
 
+class DraftUpdateInput(DraftInput):
+    document_number: str | None = Field(default=None, max_length=64)
+
+    @field_validator("document_number", mode="before")
+    @classmethod
+    def normalize_document_number(cls, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+
 class MergeDraftItem(StrictInput):
     draft_id: str = Field(min_length=1, max_length=36)
     expected_version: int = Field(ge=1)
@@ -168,6 +180,7 @@ class PermissionInput(StrictInput):
     post_journal: bool
     reopen_period: bool
     view_payroll: bool = False
+    manage_payroll_rates: bool = False
 
 
 class AccountDetailLinkInput(StrictInput):

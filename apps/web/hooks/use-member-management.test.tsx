@@ -71,11 +71,14 @@ vi.mock("./use-resource", () => ({
               post_journal: false,
               reopen_period: false,
               view_payroll: false,
+              manage_payroll_rates: false,
               implicit_authority: false,
             },
           ]
         : path.endsWith("/members")
           ? sampleMembers
+          : path.endsWith("/roles")
+            ? [{ id: "role-1", name: "مدیر عملیات", description: "", module_access: {}, version: 1, active: true }]
           : path === "/admin/users"
             ? sampleUsers
             : [],
@@ -101,6 +104,7 @@ it("stages role and permission edits without writing until explicit save", async
       post_journal: true,
       reopen_period: false,
       view_payroll: true,
+      manage_payroll_rates: false,
     }),
   );
   expect(api).not.toHaveBeenCalled();
@@ -112,7 +116,7 @@ it("stages role and permission edits without writing until explicit save", async
     "/companies/c/accounting/permissions/m",
     expect.objectContaining({
       version: 4,
-      body: { post_journal: true, reopen_period: false, view_payroll: true },
+      body: { post_journal: true, reopen_period: false, view_payroll: true, manage_payroll_rates: false },
     }),
   );
 });

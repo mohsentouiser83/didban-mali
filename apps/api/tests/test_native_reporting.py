@@ -243,10 +243,11 @@ for code,role in (("001","bank"),("002","equity"),("003","revenue")):
     response=command(owner,"PATCH",path+"/account-roles/"+account["id"],{"role":role})
     assert response.status_code==200,response.text
     assert command(owner,"PATCH",path+"/account-roles/"+account["id"],{"role":role}).status_code==409
-assert len(manager.get(path+"/account-roles").json()["catalog"])==20
+from didban.native_roles_service import ROLE_CATALOG
+assert len(manager.get(path+"/account-roles").json()["catalog"])==len(ROLE_CATALOG)
 
 def post_entry(amount,stamp,credit_account):
-    data={"period_id":period_id,"date":stamp,"description":"آزمون","unit":"IRR","lines":[{"account_id":accounts[0],"party_id":"","debit":amount,"credit":"0"},{"account_id":credit_account,"party_id":"","debit":"0","credit":amount}]}
+    data={"period_id":period_id,"date":stamp,"description":"آزمون","document_number":"N-"+stamp+"-"+amount[:6],"unit":"IRR","lines":[{"account_id":accounts[0],"party_id":"","debit":amount,"credit":"0"},{"account_id":credit_account,"party_id":"","debit":"0","credit":amount}]}
     draft=command(manager,"POST",path+"/drafts",data).json()
     checked=manager.get(path+"/drafts/"+draft["id"]+"/posting-preview").json()
     posted=command(manager,"POST",path+"/postings",{"items":[{key:checked[key] for key in ("draft_id","expected_version","digest")}]})

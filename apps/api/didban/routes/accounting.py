@@ -99,7 +99,7 @@ def merge_drafts(company_id: str, data: s.MergeDraftsInput, request: Request):
 
 
 @router.patch(A + "/drafts/{draft_id}")
-def update_draft(company_id: str, draft_id: str, data: s.DraftInput, request: Request):
+def update_draft(company_id: str, draft_id: str, data: s.DraftUpdateInput, request: Request):
     return mutate(
         request,
         company_id,

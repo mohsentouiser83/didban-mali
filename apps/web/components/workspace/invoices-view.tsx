@@ -8,7 +8,17 @@ import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content
 import { Drawer } from "@/components/ui/drawer";
 import { DetailField } from "@/components/ui/field-layout";
 import { ColumnFilteredTable, type ListColumn } from "@/components/ui/column-filtered-table";
-import { TableCell, TableRow, TableRowHeader } from "@/components/ui/table";
+import {
+  TableCell,
+  TableRow,
+  TableRowHeader,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
+import { api } from "@/lib/api";
+import type { Counterparty } from "@/lib/commercial";
+import { tehranToday } from "@/lib/date-utils";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import { useInvoiceList, type InvoiceListRow } from "@/hooks/use-invoice-list";
 import { useWorkspace } from "@/hooks/workspace";
 import { moduleAllows } from "@/lib/module-access";
@@ -77,15 +87,101 @@ function InvoiceList({ direction, operationId, partyId, initialReference }: Invo
     }
   }
 
+  const handleImportExcel = async (parsed: ParsedTableImport) => {
+    const company = native.workspace.company;
+    const periodId = native.workspace.periodId;
+    if (!canCreate || !company || !periodId || !parsed.rows.length) return;
+
+    const refIdx = resolveImportedColumnIndex(parsed, "vendor_reference", ["شماره فاکتور", "شماره", "مرجع", "invoice_number", "vendor_reference"]);
+    const issueIdx = resolveImportedColumnIndex(parsed, "issue_date", ["تاریخ", "تاریخ صدور", "issue_date", "date"]);
+    const dueIdx = resolveImportedColumnIndex(parsed, "due_date", ["سررسید", "تاریخ سررسید", "due_date"]);
+    const partyIdx = resolveImportedColumnIndex(parsed, "party_name", ["طرف حساب", "طرف‌حساب", "مشتری", "فروشنده", "خریدار", "party", "party_name"]);
+    const itemIdx = resolveImportedColumnIndex(parsed, "item_description", ["شرح", "شرح کالا", "کالا", "خدمت", "item_description", "description"]);
+    const qtyIdx = resolveImportedColumnIndex(parsed, "quantity", ["تعداد", "مقدار", "quantity", "qty"]);
+    const priceIdx = resolveImportedColumnIndex(parsed, "unit_price", ["بهای واحد", "فی", "قیمت واحد", "مبلغ", "unit_price", "price", "amount"]);
+    const discIdx = resolveImportedColumnIndex(parsed, "discount", ["تخفیف", "discount"]);
+
+    const cpResp = await api<{ items: Counterparty[] }>(
+      `/companies/${company.id}/commercial/counterparties?active_only=true&limit=200`,
+    ).catch(() => ({ items: [] as Counterparty[] }));
+    const cpList = cpResp.items ?? [];
+    const resolvePartyCode = (raw: string) => {
+      const key = raw.trim().toLowerCase();
+      const found = cpList.find((c) => c.code.toLowerCase() === key || c.name.toLowerCase() === key);
+      return found ? found.code : raw.trim();
+    };
+
+    type DocGroup = {
+      vendor_reference?: string;
+      issue_date: string;
+      due_date: string | null;
+      party_id: string;
+      lines: { line_kind: "service"; description: string; quantity: number; unit_price: string; discount: string }[];
+    };
+    const groups = new Map<string, DocGroup>();
+    const fallbackDate = tehranToday();
+    const docDirection = direction === "sales" ? "sale" : "purchase";
+
+    for (const row of parsed.rows) {
+      const rawParty = partyIdx >= 0 ? String(row[partyIdx] ?? "").trim() : "";
+      const desc = itemIdx >= 0 ? String(row[itemIdx] ?? "").trim() : "";
+      const priceVal = priceIdx >= 0 ? parseImportNumber(row[priceIdx]) : NaN;
+      if (!rawParty || !desc || !Number.isFinite(priceVal) || priceVal < 0) continue;
+
+      const qtyVal = qtyIdx >= 0 ? parseImportNumber(row[qtyIdx]) : 1;
+      const discVal = discIdx >= 0 ? parseImportNumber(row[discIdx]) : 0;
+      const issue_date = (issueIdx >= 0 ? parseImportDate(row[issueIdx]) : null) ?? fallbackDate;
+      const due_date = dueIdx >= 0 ? parseImportDate(row[dueIdx]) : null;
+      const ref = refIdx >= 0 ? String(row[refIdx] ?? "").trim() : "";
+      const key = ref || `${issue_date}|${rawParty}`;
+
+      let grp = groups.get(key);
+      if (!grp) {
+        grp = {
+          vendor_reference: ref || undefined,
+          issue_date,
+          due_date,
+          party_id: resolvePartyCode(rawParty),
+          lines: [],
+        };
+        groups.set(key, grp);
+      }
+      grp.lines.push({
+        line_kind: "service",
+        description: desc,
+        quantity: Number.isFinite(qtyVal) && qtyVal > 0 ? qtyVal : 1,
+        unit_price: String(Math.round(priceVal)),
+        discount: Number.isFinite(discVal) && discVal > 0 ? String(Math.round(discVal)) : "0",
+      });
+    }
+
+    await runBatchImport(
+      Array.from(groups.values()),
+      (body) =>
+        api(`/companies/${company.id}/commercial/documents`, {
+          method: "POST",
+          body: {
+            ...body,
+            direction: docDirection,
+            period_id: periodId,
+            currency: unit,
+            invoice_discount: "0",
+            additions: [],
+            settlement_type: "on_account",
+          },
+        }),
+      direction === "sales" ? "فاکتور فروش" : "فاکتور خرید",
+      () => {
+        commercial.docs.refresh();
+        native.report.refresh();
+      },
+    );
+  };
+
   return (
     <>
       <PageHeader title={title} icon={ReceiptIcon} action={
         <div className="flex flex-wrap gap-2">
-          {direction === "sales" && (
-            <ButtonLink href="/reports/sales" variant="secondary">
-              مرور فروش
-            </ButtonLink>
-          )}
           {canCreate && (
             <>
               <ButtonLink href={direction === "sales" ? "/receivables/new" : "/payables/new"}>
@@ -110,6 +206,8 @@ function InvoiceList({ direction, operationId, partyId, initialReference }: Invo
             columns={columns}
             rows={rows}
             emptyTitle="هنوز فاکتوری ثبت نشده است"
+            importTarget="commercial_invoices"
+            onImport={canCreate ? handleImportExcel : undefined}
             initialFilters={{
               ...(reference ? { 0: { textCondition: reference } } : {}),
               ...(partyId ? { 3: { selectedValues: new Set(rows.filter((row) => row.partyIds.includes(partyId)).map((row) => row.party)) } } : {}),

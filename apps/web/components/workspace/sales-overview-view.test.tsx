@@ -236,4 +236,27 @@ describe("SalesOverviewView", () => {
       "/receivables?reference=SL-101",
     );
   });
+
+  it("renders ناموجود when cost or gross profit is null", () => {
+    useResourceMock.mockReturnValue({
+      data: {
+        ...sampleData,
+        cost_available: false,
+        limitations: ["missing_valid_goods_cost"],
+        summary: {
+          ...sampleData.summary,
+          cost_total_irr: null,
+          gross_profit_irr: null,
+        },
+        by_item: [{ ...sampleData.by_item[0], cost_irr: null, gross_profit_irr: null }],
+        by_warehouse: [{ ...sampleData.by_warehouse[0], cost_irr: null, gross_profit_irr: null }],
+      },
+      loading: false,
+      error: null,
+    });
+    render(<SalesOverviewView />);
+
+    expect(screen.getByText(/بهای تمام‌شده: ناموجود/)).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getAllByText("ناموجود").length).toBeGreaterThanOrEqual(2);
+  });
 });

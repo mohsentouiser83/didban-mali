@@ -93,7 +93,8 @@ describe("GearMenu", () => {
     expect(
       screen.getByRole("navigation", { name: "شرکت و دسترسی" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /دسترسی و کاربران/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /^اعضا/ })).toBeVisible();
+    expect(screen.getByRole("link", { name: /نقش‌ها/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /اطلاعات شرکت/ })).toBeVisible();
 
     const backBtn = screen.getByRole("button", { name: /بازگشت به دسته‌بندی‌ها/ });

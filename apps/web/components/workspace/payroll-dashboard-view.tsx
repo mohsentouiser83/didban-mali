@@ -18,9 +18,24 @@ import {
   CalendarCheckIcon,
 } from "@phosphor-icons/react";
 import { usePayrollDashboard } from "@/hooks/use-payroll-dashboard";
+import { SlipArrearsDrawer } from "./slip-arrears-drawer";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
-import { Table, TableHeader, TableBody, TableHead, TableRow, TableRowHeader, TableCell, TableEmptyCell } from "@/components/ui/table";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableHead,
+  TableRow,
+  TableRowHeader,
+  TableCell,
+  TableEmptyCell,
+  resolveImportedColumnIndex,
+  type ParsedTableImport,
+} from "@/components/ui/table";
+import { api, type PayrollShiftType } from "@/lib/api";
+import { tehranToday } from "@/lib/date-utils";
+import { parseImportDate, parseImportNumber, runBatchImport } from "@/lib/excel-import-helpers";
 import { Drawer } from "@/components/ui/drawer";
 import { Field } from "@/components/ui/field";
 import { Input, AmountInput } from "@/components/ui/input";
@@ -46,6 +61,14 @@ function downloadFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+const SHIFT_TYPE_OPTIONS: { value: PayrollShiftType; label: string }[] = [
+  { value: "none", label: "بدون نوبتکاری" },
+  { value: "morning_evening", label: "صبح و عصر (۱۰٪)" },
+  { value: "morning_evening_night", label: "صبح، عصر و شب (۱۵٪)" },
+  { value: "morning_night", label: "صبح و شب (۲۲.۵٪)" },
+  { value: "evening_night", label: "عصر و شب (۲۲.۵٪)" },
+];
+
 export function PayrollDashboardView() {
   const v = usePayrollDashboard();
   if (!v.workspace.company) return <NoCompany />;
@@ -65,6 +88,10 @@ export function PayrollDashboardView() {
                 ایجاد لیست حقوق جدید
               </Button>
             )}
+            <Button variant="secondary" onClick={v.openReverseCalculator}>
+              <CalculatorIcon size={18} aria-hidden />
+              محاسبه معکوس حقوق
+            </Button>
             {currentRun && (
               <>
                 {v.canPrepare && currentRun.status === "calculated" && (
@@ -81,12 +108,34 @@ export function PayrollDashboardView() {
                   <ReceiptIcon size={18} aria-hidden />
                   لیست مالیات حقوق
                 </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => v.downloadRunFile("bank-transfer.xlsx")}
+                  disabled={!v.selectedRunId}
+                >
+                  <DownloadSimpleIcon size={18} aria-hidden />
+                  فایل انتقال بانکی
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => v.downloadRunFile("payslips.pdf")}
+                  disabled={!v.selectedRunId}
+                >
+                  <DownloadSimpleIcon size={18} aria-hidden />
+                  فیشهای حقوقی PDF
+                </Button>
               </>
             )}
             {v.canPrepare && currentRun?.status === "calculated" && (
               <Button variant="secondary" onClick={v.openDraft} busy={v.command.busy}>
                 <BooksIcon size={18} aria-hidden />
                 صدور پیش‌نویس سند حسابداری
+              </Button>
+            )}
+            {v.canPrepare && (currentRun?.status === "approved" || currentRun?.status === "posted") && (
+              <Button variant="secondary" onClick={v.openAccrualDraft} busy={v.command.busy}>
+                <BooksIcon size={18} aria-hidden />
+                پیشنویس ذخیره عیدی و سنوات
               </Button>
             )}
             {v.canPrepare && currentRun?.status === "posted" && (
@@ -105,21 +154,41 @@ export function PayrollDashboardView() {
         <LoadingState label="در حال بارگذاری لیست‌های حقوق..." />
       ) : v.error ? (
         <ErrorState message={v.error.message} />
-      ) : v.runs.length === 0 ? (
-        <Panel>
-          <EmptyState
-            title="هیچ لیست حقوقی ایجاد نشده است"
-            action={v.canPrepare && (
-              <Button variant="primary" onClick={v.openCreateRun} disabled={!v.workspace.periodId}>
-                ایجاد اولین لیست حقوق
-              </Button>
-            )}
-          />
-        </Panel>
       ) : (
         <div className="space-y-6">
           <Panel title="فهرست لیست‌های حقوق ماهانه">
-            <Table>
+            <Table
+              title="فهرست لیست‌های حقوق ماهانه"
+              importTarget="payroll_runs"
+              onImport={v.canPrepare && v.workspace.periodId ? async (parsed: ParsedTableImport) => {
+                if (!v.workspace.company || !v.workspace.periodId || !parsed.rows.length) return;
+                const titleIdx = resolveImportedColumnIndex(parsed, "title", ["عنوان", "عنوان لیست", "title"]);
+                const yearIdx = resolveImportedColumnIndex(parsed, "year", ["سال", "year"]);
+                const monthIdx = resolveImportedColumnIndex(parsed, "month", ["ماه", "month"]);
+                const dateIdx = resolveImportedColumnIndex(parsed, "calculation_date", ["تاریخ", "تاریخ محاسبه", "calculation_date"]);
+                const fallbackDate = tehranToday();
+                const payloads: Record<string, unknown>[] = [];
+                for (const row of parsed.rows) {
+                  const rowTitle = titleIdx >= 0 ? String(row[titleIdx] ?? "").trim() : "";
+                  const yearVal = yearIdx >= 0 ? parseImportNumber(row[yearIdx]) : NaN;
+                  const monthVal = monthIdx >= 0 ? parseImportNumber(row[monthIdx]) : NaN;
+                  if (!rowTitle || !Number.isFinite(yearVal) || !Number.isFinite(monthVal)) continue;
+                  payloads.push({
+                    period_id: v.workspace.periodId,
+                    title: rowTitle,
+                    year: Math.round(yearVal),
+                    month: Math.min(12, Math.max(1, Math.round(monthVal))),
+                    calculation_date: (dateIdx >= 0 ? parseImportDate(row[dateIdx]) : null) ?? fallbackDate,
+                  });
+                }
+                await runBatchImport(
+                  payloads,
+                  (body) => api(`/companies/${v.workspace.company!.id}/payroll/runs`, { method: "POST", body }),
+                  "لیست حقوق",
+                  () => v.refresh(),
+                );
+              } : undefined}
+            >
               <TableHeader>
                 <TableRow>
                   <TableHead>عنوان لیست</TableHead>
@@ -131,7 +200,9 @@ export function PayrollDashboardView() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {v.runs.map((run) => {
+                {v.runs.length === 0 ? (
+                  <TableEmptyCell colSpan={6} title="هیچ لیست حقوقی ایجاد نشده است" />
+                ) : v.runs.map((run) => {
                   const isSelected = run.id === v.selectedRunId;
                   return (
                     <TableRow key={run.id} className={isSelected ? "bg-primary-soft/30" : undefined}>
@@ -143,10 +214,10 @@ export function PayrollDashboardView() {
                       <TableCell>
                         {run.rate_status === "unverified_period_rates" ? (
                           <span className="inline-flex rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
-                            جدول ۱۴۰۳ (نیاز به بررسی نرخ)
+                            جدول {persian(run.rate_table_year ?? 1403)} (نیاز به بررسی نرخ)
                           </span>
                         ) : (
-                          <span className="text-xs text-muted">نرخ ۱۴۰۳</span>
+                          <span className="text-xs text-muted">نرخ {persian(run.year)}</span>
                         )}
                       </TableCell>
                       <TableCell>
@@ -339,12 +410,28 @@ export function PayrollDashboardView() {
                                 ثبت کارکرد / کسورات
                               </TableRowAction>
                             )}
+                            {v.canPrepare && currentRun.status === "calculated" && (
+                              <TableRowAction
+                                onClick={() => v.setArrearsSlip(slip)}
+                                title="اعمال مابهالتفاوت حقوق معوق"
+                                icon={<CalculatorIcon size={16} />}
+                              >
+                                اعمال مابهالتفاوت حقوق معوق
+                              </TableRowAction>
+                            )}
                             <TableRowAction
                               onClick={() => v.setSettlementEmployeeId(slip.employee_id)}
                               title="محاسبه تسویه، عیدی و سنوات"
                               icon={<CalculatorIcon size={16} />}
                             >
                               محاسبه تسویه، عیدی و سنوات
+                            </TableRowAction>
+                            <TableRowAction
+                              onClick={() => v.downloadRunFile(`slips/${slip.id}/payslip.pdf`)}
+                              title="دانلود فیش PDF"
+                              icon={<DownloadSimpleIcon size={16} />}
+                            >
+                              دانلود فیش PDF
                             </TableRowAction>
                             <TableRowAction
                               onClick={() => v.setViewingSlip(slip)}
@@ -513,6 +600,90 @@ export function PayrollDashboardView() {
         )}
       </Drawer>
 
+      <Drawer
+        open={v.accrualOpen}
+        onOpenChange={(open) => !open && v.closeAccrualDraft()}
+        title="پیشنویس سند ذخیره عیدی، سنوات و مرخصی"
+        footer={
+          <Button
+            className="w-full"
+            onClick={v.handleCreateAccrualDraft}
+            disabled={!v.canCreateAccrualDraft || !v.accrualPreview.data || Number(v.accrualPreview.data.total) <= 0}
+            busy={v.command.busy}
+          >
+            ثبت پیشنویس ذخیره
+          </Button>
+        }
+      >
+        {v.accountsLoading ? <LoadingState /> : v.accountsError ? <ErrorState message={v.accountsError} /> : (
+          <div className="space-y-4">
+            <Field id="accrual-date" label="تاریخ سند" required>
+              <PersianDatePicker
+                id="accrual-date"
+                value={v.accrualForm.date}
+                onChange={(date) => v.setAccrualForm({ ...v.accrualForm, date })}
+              />
+            </Field>
+            <Field id="accrual-expense" label="حساب هزینه عیدی و سنوات (بدهکار)" required>
+              <Select
+                id="accrual-expense"
+                searchable
+                value={v.accrualForm.settlement_expense_account_id}
+                options={v.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
+                onValueChange={(settlement_expense_account_id) =>
+                  v.setAccrualForm({ ...v.accrualForm, settlement_expense_account_id })
+                }
+              />
+            </Field>
+            <Field id="accrual-provision" label="حساب ذخیره مزایای پایان کار (بستانکار)" required>
+              <Select
+                id="accrual-provision"
+                searchable
+                value={v.accrualForm.benefits_provision_account_id}
+                options={v.accountOptions}
+                {...ENTITY_CREATE_PROPS.account}
+                onValueChange={(benefits_provision_account_id) =>
+                  v.setAccrualForm({ ...v.accrualForm, benefits_provision_account_id })
+                }
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={v.accrualForm.include_leave}
+                onChange={(e) => v.setAccrualForm({ ...v.accrualForm, include_leave: e.target.checked })}
+              />
+              ذخیره مرخصی استفادهنشده هم محاسبه شود
+            </label>
+            {v.accrualPreview.loading ? (
+              <LoadingState label="در حال محاسبه ذخیره..." />
+            ) : v.accrualPreview.error ? (
+              <ErrorState message={v.accrualPreview.error.message} />
+            ) : v.accrualPreview.data ? (
+              <div className="space-y-1 text-sm">
+                <div className="flex justify-between"><span>عیدی:</span><span>{amount(v.accrualPreview.data.totals.eydi, v.workspace.unit)}</span></div>
+                <div className="flex justify-between"><span>سنوات:</span><span>{amount(v.accrualPreview.data.totals.sanavat, v.workspace.unit)}</span></div>
+                {v.accrualForm.include_leave && (
+                  <div className="flex justify-between"><span>مرخصی:</span><span>{amount(v.accrualPreview.data.totals.leave, v.workspace.unit)}</span></div>
+                )}
+                <div className="flex justify-between font-semibold text-primary"><span>جمع ذخیره:</span><span>{amount(v.accrualPreview.data.total, v.workspace.unit)}</span></div>
+                <div className="text-xs text-muted">{persian(v.accrualPreview.data.items.length)} نفر</div>
+              </div>
+            ) : null}
+            {v.command.error && <p role="alert" className="text-sm text-danger">{v.command.error.message}</p>}
+          </div>
+        )}
+      </Drawer>
+
+      <SlipArrearsDrawer
+        key={v.arrearsSlip?.id ?? "closed"}
+        runId={v.selectedRunId}
+        slip={v.arrearsSlip}
+        onClose={() => v.setArrearsSlip(null)}
+        onApplied={v.refreshRun}
+      />
+
       {/* مودال ویرایش کارکرد و کسورات کارمند */}
       <Drawer
         open={v.canPrepare && !!v.editingSlip}
@@ -562,6 +733,41 @@ export function PayrollDashboardView() {
               />
             </Field>
           </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <Field id="edit-night-hours" label="ساعات کار شب (۳۵٪ اضافه)">
+              <Input
+                type="number"
+                min="0"
+                value={v.slipForm.night_work_hours}
+                onChange={(e) => v.setSlipForm({ ...v.slipForm, night_work_hours: e.target.value })}
+              />
+            </Field>
+            <Field id="edit-holiday-hours" label="ساعات کار در تعطیل (ضریب ۱.۴)">
+              <Input
+                type="number"
+                min="0"
+                value={v.slipForm.holiday_work_hours}
+                onChange={(e) => v.setSlipForm({ ...v.slipForm, holiday_work_hours: e.target.value })}
+              />
+            </Field>
+            <Field id="edit-absence-hours" label="ساعات غیبت/تأخیر (کسر از پایه)">
+              <Input
+                type="number"
+                min="0"
+                value={v.slipForm.absence_hours}
+                onChange={(e) => v.setSlipForm({ ...v.slipForm, absence_hours: e.target.value })}
+              />
+            </Field>
+          </div>
+
+          <Field id="edit-shift-type" label="نوبتکاری (ماده ۵۵)">
+            <Select
+              value={v.slipForm.shift_type}
+              onValueChange={(val) => v.setSlipForm({ ...v.slipForm, shift_type: val as PayrollShiftType })}
+              options={SHIFT_TYPE_OPTIONS}
+            />
+          </Field>
 
           <div className="grid grid-cols-3 gap-3">
             <Field id="edit-advance" label="مساعده (ریال)">
@@ -620,6 +826,18 @@ export function PayrollDashboardView() {
                 <div className="flex justify-between text-xs"><span>حق اولاد:</span> <span>{amount(v.viewingSlip.child_pay, v.workspace.unit)}</span></div>
                 <div className="flex justify-between text-xs"><span>پایه سنوات:</span> <span>{amount(v.viewingSlip.tenure_pay, v.workspace.unit)}</span></div>
                 <div className="flex justify-between text-xs"><span>اضافه‌کاری:</span> <span>{amount(v.viewingSlip.overtime_pay, v.workspace.unit)}</span></div>
+                {Number(v.viewingSlip.night_work_pay ?? 0) > 0 && (
+                  <div className="flex justify-between text-xs"><span>شبکاری:</span> <span>{amount(v.viewingSlip.night_work_pay ?? "0", v.workspace.unit)}</span></div>
+                )}
+                {Number(v.viewingSlip.holiday_work_pay ?? 0) > 0 && (
+                  <div className="flex justify-between text-xs"><span>تعطیلکاری:</span> <span>{amount(v.viewingSlip.holiday_work_pay ?? "0", v.workspace.unit)}</span></div>
+                )}
+                {Number(v.viewingSlip.shift_pay ?? 0) > 0 && (
+                  <div className="flex justify-between text-xs"><span>نوبتکاری:</span> <span>{amount(v.viewingSlip.shift_pay ?? "0", v.workspace.unit)}</span></div>
+                )}
+                {Number(v.viewingSlip.absence_deduction ?? 0) > 0 && (
+                  <div className="flex justify-between text-xs text-rose-700"><span>کسر غیبت ساعتی:</span> <span>−{amount(v.viewingSlip.absence_deduction ?? "0", v.workspace.unit)}</span></div>
+                )}
                 {Number(v.viewingSlip.bonus_amount) > 0 && (
                   <div className="flex justify-between text-xs"><span>پاداش:</span> <span>{amount(v.viewingSlip.bonus_amount, v.workspace.unit)}</span></div>
                 )}
@@ -801,6 +1019,20 @@ export function PayrollDashboardView() {
               <Button
                 variant="primary"
                 onClick={() => {
+                  if (v.workspace.company && v.selectedRunId) {
+                    window.location.assign(
+                      `/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/insurance-disk.zip`,
+                    );
+                  }
+                }}
+                disabled={!v.insuranceDiskData || !v.selectedRunId}
+              >
+                <DownloadSimpleIcon size={16} aria-hidden />
+                دانلود زیپ دیسکت رسمی (DBF)
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
                   if (v.insuranceDiskData?.dskkar00) {
                     downloadFile("DSKKAR00.TXT", v.insuranceDiskData.dskkar00);
                   }
@@ -808,10 +1040,10 @@ export function PayrollDashboardView() {
                 disabled={!v.insuranceDiskData}
               >
                 <DownloadSimpleIcon size={16} aria-hidden />
-                دانلود فایل کارگاه (DSKKAR00.TXT)
+                DSKKAR00.TXT
               </Button>
               <Button
-                variant="primary"
+                variant="secondary"
                 onClick={() => {
                   if (v.insuranceDiskData?.dskwor00) {
                     downloadFile("DSKWOR00.TXT", v.insuranceDiskData.dskwor00);
@@ -820,7 +1052,7 @@ export function PayrollDashboardView() {
                 disabled={!v.insuranceDiskData}
               >
                 <DownloadSimpleIcon size={16} aria-hidden />
-                دانلود فایل پرسنل (DSKWOR00.TXT)
+                DSKWOR00.TXT
               </Button>
             </div>
             <Button variant="secondary" onClick={() => v.setInsuranceDiskOpen(false)}>بستن</Button>
@@ -889,19 +1121,35 @@ export function PayrollDashboardView() {
         onOpenChange={(open) => !open && v.setTaxDiskOpen(false)}
         title="لیست مالیات حقوق و دستمزد"
         footer={
-          <div className="flex justify-between items-center w-full">
-            <Button
-              variant="primary"
-              onClick={() => {
-                if (v.taxDiskData?.tax_file) {
-                  downloadFile(`TAX_PAYROLL_${v.taxDiskData.year}_${v.taxDiskData.month}.CSV`, v.taxDiskData.tax_file);
-                }
-              }}
-              disabled={!v.taxDiskData}
-            >
-              <DownloadSimpleIcon size={16} aria-hidden />
-              دانلود فایل مالیات (CSV)
-            </Button>
+          <div className="flex justify-between items-center w-full gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                onClick={() => {
+                  if (v.workspace.company && v.selectedRunId) {
+                    window.location.assign(
+                      `/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/tax-disk.zip`,
+                    );
+                  }
+                }}
+                disabled={!v.taxDiskData || !v.selectedRunId}
+              >
+                <DownloadSimpleIcon size={16} aria-hidden />
+                دانلود بسته مالیات (WK / WP / CSV)
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (v.taxDiskData?.tax_file) {
+                    downloadFile(`TAX_PAYROLL_${v.taxDiskData.year}_${v.taxDiskData.month}.CSV`, v.taxDiskData.tax_file);
+                  }
+                }}
+                disabled={!v.taxDiskData}
+              >
+                <DownloadSimpleIcon size={16} aria-hidden />
+                دانلود CSV
+              </Button>
+            </div>
             <Button variant="secondary" onClick={() => v.setTaxDiskOpen(false)}>بستن</Button>
           </div>
         }
@@ -1031,6 +1279,202 @@ export function PayrollDashboardView() {
             </>
           ) : null}
         </div>
+      </Drawer>
+
+      {/* مودال محاسبه معکوس حقوق */}
+      <Drawer
+        open={v.reverseOpen}
+        onOpenChange={(open) => !open && v.setReverseOpen(false)}
+        title="محاسبه معکوس حقوق و استخراج اقلام حکم"
+        className="max-w-2xl"
+      >
+        <form onSubmit={v.handleReverseCalculate} className="space-y-4 py-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field id="rev-target-mode" label="مبنای محاسبه">
+              <Select
+                id="rev-target-mode"
+                value={v.reverseForm.target_mode}
+                onValueChange={(val) =>
+                  v.setReverseForm({ ...v.reverseForm, target_mode: val as "net" | "gross" })
+                }
+                options={[
+                  { value: "net", label: "خالص دریافتی (پرداختی به کارمند)" },
+                  { value: "gross", label: "ناخالص حقوق و مزایا" },
+                ]}
+              />
+            </Field>
+            <Field id="rev-target-amount" label="مبلغ هدف (ریال)">
+              <AmountInput
+                id="rev-target-amount"
+                value={v.reverseForm.target_amount}
+                onValueChange={(val: string) => v.setReverseForm({ ...v.reverseForm, target_amount: val })}
+                required
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Field id="rev-decomp-mode" label="نحوه سرشکن مابه‌التفاوت">
+              <Select
+                id="rev-decomp-mode"
+                value={v.reverseForm.decomposition_mode}
+                onValueChange={(val) =>
+                  v.setReverseForm({
+                    ...v.reverseForm,
+                    decomposition_mode: val as "custom_allowances" | "base_salary",
+                  })
+                }
+                options={[
+                  { value: "custom_allowances", label: "حداقل دستمزد پایه + حق جذب/مزایای مستمر" },
+                  { value: "base_salary", label: "افزایش حقوق پایه (با مزایای مصوب)" },
+                ]}
+              />
+            </Field>
+            <Field id="rev-marital" label="وضعیت تأهل">
+              <Select
+                id="rev-marital"
+                value={v.reverseForm.marital_status}
+                onValueChange={(val) =>
+                  v.setReverseForm({ ...v.reverseForm, marital_status: val as "single" | "married" })
+                }
+                options={[
+                  { value: "single", label: "مجرد" },
+                  { value: "married", label: "متأهل" },
+                ]}
+              />
+            </Field>
+            <Field id="rev-children" label="تعداد فرزندان">
+              <Input
+                id="rev-children"
+                type="number"
+                min={0}
+                max={20}
+                value={v.reverseForm.children_count}
+                onChange={(e) => v.setReverseForm({ ...v.reverseForm, children_count: e.target.value })}
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field id="rev-work-days" label="روز کارکرد">
+              <Input
+                id="rev-work-days"
+                type="number"
+                min={1}
+                max={31}
+                value={v.reverseForm.work_days}
+                onChange={(e) => v.setReverseForm({ ...v.reverseForm, work_days: e.target.value })}
+              />
+            </Field>
+            <Field id="rev-overtime" label="ساعت اضافه‌کار">
+              <Input
+                id="rev-overtime"
+                type="number"
+                min={0}
+                step="0.5"
+                value={v.reverseForm.overtime_hours}
+                onChange={(e) => v.setReverseForm({ ...v.reverseForm, overtime_hours: e.target.value })}
+              />
+            </Field>
+            <Field id="rev-insured" label="شمول بیمه">
+              <Select
+                id="rev-insured"
+                value={v.reverseForm.is_insured ? "yes" : "no"}
+                onValueChange={(val) => v.setReverseForm({ ...v.reverseForm, is_insured: val === "yes" })}
+                options={[
+                  { value: "yes", label: "بله (۷٪ کارمند / ۲۳٪ کارفرما)" },
+                  { value: "no", label: "خیر" },
+                ]}
+              />
+            </Field>
+            <Field id="rev-taxable" label="شمول مالیات">
+              <Select
+                id="rev-taxable"
+                value={v.reverseForm.is_taxable ? "yes" : "no"}
+                onValueChange={(val) => v.setReverseForm({ ...v.reverseForm, is_taxable: val === "yes" })}
+                options={[
+                  { value: "yes", label: "بله (پلکانی ماده ۸۴)" },
+                  { value: "no", label: "خیر" },
+                ]}
+              />
+            </Field>
+          </div>
+
+          {v.command.error && <ErrorState message={v.command.error.message} />}
+
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => v.setReverseOpen(false)}>
+              بستن
+            </Button>
+            <Button type="submit" variant="primary" busy={v.command.busy}>
+              <CalculatorIcon size={16} aria-hidden />
+              محاسبه اقلام حقوق
+            </Button>
+          </div>
+
+          {v.reverseResult && (
+            <div className="space-y-3 border-t border-border pt-4">
+              {v.reverseResult.below_statutory_minimum && (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800">
+                  مبلغ هدف کمتر از جمع حداقل دستمزد و مزایای مصوب است؛ حقوق پایه متناسب کاهش داده شد.
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 rounded-panel bg-canvas p-3 text-xs sm:grid-cols-3">
+                <div>
+                  <span className="text-muted">حقوق پایه ماهانه:</span>{" "}
+                  <span className="font-semibold text-foreground">{amount(v.reverseResult.contract_items.base_salary, v.workspace.unit)}</span>
+                </div>
+                <div>
+                  <span className="text-muted">حق مسکن:</span>{" "}
+                  <span className="font-semibold text-foreground">{amount(v.reverseResult.contract_items.housing_allowance, v.workspace.unit)}</span>
+                </div>
+                <div>
+                  <span className="text-muted">بن کارگری:</span>{" "}
+                  <span className="font-semibold text-foreground">{amount(v.reverseResult.contract_items.grocery_allowance, v.workspace.unit)}</span>
+                </div>
+                <div>
+                  <span className="text-muted">حق تأهل:</span>{" "}
+                  <span className="font-semibold text-foreground">{amount(v.reverseResult.contract_items.marital_allowance, v.workspace.unit)}</span>
+                </div>
+                <div>
+                  <span className="text-muted">حق اولاد:</span>{" "}
+                  <span className="font-semibold text-foreground">{amount(v.reverseResult.contract_items.child_allowance, v.workspace.unit)}</span>
+                </div>
+                <div>
+                  <span className="text-muted">حق جذب / مزایای مستمر:</span>{" "}
+                  <span className="font-semibold text-primary">{amount(v.reverseResult.contract_items.custom_fixed_allowances, v.workspace.unit)}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 rounded-panel border border-border p-3 text-xs sm:grid-cols-4">
+                <div>
+                  <span className="text-muted">ناخالص فیش:</span>{" "}
+                  <div className="font-semibold text-foreground mt-0.5">{amount(v.reverseResult.slip.gross_pay, v.workspace.unit)}</div>
+                </div>
+                <div>
+                  <span className="text-muted">بیمه کارمند (۷٪):</span>{" "}
+                  <div className="font-semibold text-sky-700 mt-0.5">{amount(v.reverseResult.slip.employee_insurance, v.workspace.unit)}</div>
+                </div>
+                <div>
+                  <span className="text-muted">مالیات حقوق:</span>{" "}
+                  <div className="font-semibold text-amber-700 mt-0.5">{amount(v.reverseResult.slip.payroll_tax, v.workspace.unit)}</div>
+                </div>
+                <div>
+                  <span className="text-muted">بیمه کارفرما (۲۳٪):</span>{" "}
+                  <div className="font-semibold text-indigo-700 mt-0.5">{amount(v.reverseResult.slip.employer_insurance, v.workspace.unit)}</div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-panel bg-primary-soft p-3.5 border border-primary/20">
+                <div className="text-xs font-semibold text-primary">خالص دریافتی محاسبه‌شده:</div>
+                <div className="text-lg font-bold text-primary">
+                  {amount(v.reverseResult.slip.net_pay, v.workspace.unit)}
+                </div>
+              </div>
+            </div>
+          )}
+        </form>
       </Drawer>
     </>
   );

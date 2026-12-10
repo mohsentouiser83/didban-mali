@@ -231,6 +231,43 @@ export interface SourceFile {
   period_id?: string | null;
   period_name?: string | null;
 }
+export interface ImportQuestionOption {
+  key: string;
+  label: string;
+  confidence?: number;
+}
+export interface ImportQuestion {
+  id: string;
+  session_id: string;
+  file_id?: string | null;
+  sheet_name?: string | null;
+  question_key: string;
+  question_type: string;
+  prompt: string;
+  options: ImportQuestionOption[];
+  fields: string[];
+  expected_version: number;
+  version: number;
+  state: "open" | "answered";
+  answer?: { value: string } | null;
+}
+export interface ImportProfile {
+  file_id: string;
+  version: number;
+  parser_version: string;
+  profile: { sheets: Array<Record<string, unknown>> };
+}
+export interface ImportPreview {
+  validation_id: string;
+  interpretation_id: string;
+  version: number;
+  status: string;
+  digest: string;
+  summary: { row_count: number; valid_row_count: number; error_count: number; warning_count: number; status: string };
+  errors: Array<Record<string, unknown>>;
+  warnings: Array<Record<string, unknown>>;
+  rows: Array<{ source_row: number; values: Record<string, string>; cells: Record<string, { raw: string; normalized: string | null }> }>;
+}
 export interface Issue {
   id: string;
   code: string;
@@ -273,13 +310,24 @@ export interface Report {
     permission_provenance: string;
   }[];
 }
+export interface Role {
+  id: string;
+  name: string;
+  description: string;
+  module_access: ModuleAccess;
+  version: number;
+  active: boolean;
+}
+
 export interface Member {
-  module_access?: ModuleAccess;
   id: string;
   user_id: string;
   name?: string;
   email?: string;
   role: string;
+  role_id?: string | null;
+  role_name?: string | null;
+  module_access?: ModuleAccess;
   approve_financial_report: boolean;
   active: boolean;
   version: number;
@@ -646,6 +694,10 @@ export interface PayrollSlip {
   loan_installment: string;
   other_deductions: string;
   bonus_amount: string;
+  night_work_hours?: string;
+  holiday_work_hours?: string;
+  absence_hours?: string;
+  shift_type?: PayrollShiftType;
   base_pay: string;
   housing_pay: string;
   grocery_pay: string;
@@ -653,6 +705,10 @@ export interface PayrollSlip {
   child_pay: string;
   tenure_pay: string;
   overtime_pay: string;
+  night_work_pay?: string;
+  holiday_work_pay?: string;
+  shift_pay?: string;
+  absence_deduction?: string;
   gross_pay: string;
   insured_earnings: string;
   taxable_earnings: string;
@@ -661,10 +717,20 @@ export interface PayrollSlip {
   payroll_tax: string;
   total_deductions: string;
   net_pay: string;
+  uncollected_deductions?: string;
   status: "unpaid" | "paid";
   applied_exemptions: Record<string, boolean | string | number | null>;
   version: number;
+  arrears_amount?: string;
+  arrears_detail?: { months?: { source_run_id: string; title: string; difference: string }[] };
 }
+
+export type PayrollShiftType =
+  | "none"
+  | "morning_evening"
+  | "morning_evening_night"
+  | "morning_night"
+  | "evening_night";
 
 export interface SettlementCalculation {
   days_worked: number;
@@ -753,6 +819,53 @@ export interface TaxDiskResponse {
     taxable_earnings: string;
     payroll_tax: string;
   }>;
+}
+
+export interface ReversePayrollResponse {
+  target_mode: "net" | "gross";
+  target_amount: string;
+  achieved_amount: string;
+  difference: string;
+  exact_match: boolean;
+  decomposition_mode: "custom_allowances" | "base_salary";
+  below_statutory_minimum: boolean;
+  rate_table_year: number;
+  rate_status: string;
+  contract_items: {
+    contract_type: string;
+    base_salary: string;
+    daily_rate: string;
+    housing_allowance: string;
+    grocery_allowance: string;
+    marital_allowance: string;
+    child_allowance: string;
+    tenure_allowance: string;
+    custom_fixed_allowances: string;
+    is_insured: boolean;
+    is_taxable: boolean;
+  };
+  slip: {
+    base_pay: string;
+    housing_pay: string;
+    grocery_pay: string;
+    marital_pay: string;
+    child_pay: string;
+    tenure_pay: string;
+    custom_pay: string;
+    overtime_pay: string;
+    bonus_amount: string;
+    gross_pay: string;
+    insured_earnings: string;
+    taxable_earnings: string;
+    employee_insurance: string;
+    employer_insurance: string;
+    payroll_tax: string;
+    advance_payment: string;
+    loan_installment: string;
+    other_deductions: string;
+    total_deductions: string;
+    net_pay: string;
+  };
 }
 
 

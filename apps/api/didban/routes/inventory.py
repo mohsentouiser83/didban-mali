@@ -15,6 +15,8 @@ from ..inventory_schemas import (
     InventoryUnitsResponse,
     ItemWarehouseInput,
     ItemWarehousesResponse,
+    NrvAdjustmentDraftInput,
+    NrvAssessmentInput,
     OpeningStockInput,
     StockAdjustmentInput,
     StocktakingInput,
@@ -280,3 +282,76 @@ def get_kardex(
             start_date=start_date,
             end_date=end_date,
         )
+
+@router.get(P + "/cardex")
+def cardex(
+    company_id: str,
+    request: Request,
+    item_id: str | None = None,
+    warehouse_id: str | None = None,
+    from_date: date | None = None,
+    to_date: date | None = None,
+    kind: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    with access(request, company_id) as (db, user, _member):
+        return service.cardex(
+            db,
+            company_id,
+            user,
+            item_id=item_id,
+            warehouse_id=warehouse_id,
+            from_date=from_date,
+            to_date=to_date,
+            kind=kind,
+            limit=limit,
+            offset=offset,
+        )
+
+
+@router.get(P + "/valuation")
+def valuation(company_id: str, request: Request, as_of: date | None = None):
+    with access(request, company_id) as (db, user, _member):
+        return service.valuation_report(db, company_id, user, as_of=as_of)
+
+
+@router.get(P + "/profit")
+def profit_report(
+    company_id: str,
+    request: Request,
+    from_date: date | None = None,
+    to_date: date | None = None,
+):
+    with access(request, company_id) as (db, user, _member):
+        return service.item_profit_report(db, company_id, user, from_date=from_date, to_date=to_date)
+
+
+@router.get(P + "/nrv-assessment")
+def get_nrv_assessment(company_id: str, request: Request, as_of: date | None = None):
+    with access(request, company_id) as (db, user, _member):
+        return service.assess_nrv(db, company_id, user, as_of=as_of)
+
+
+@router.post(P + "/nrv-assessment")
+def post_nrv_assessment(company_id: str, data: NrvAssessmentInput, request: Request):
+    with access(request, company_id) as (db, user, _member):
+        return service.assess_nrv(
+            db,
+            company_id,
+            user,
+            as_of=data.as_of,
+            market_prices=[item.model_dump() for item in data.items],
+        )
+
+
+@router.post(P + "/nrv-draft", status_code=201)
+def create_nrv_draft(company_id: str, data: NrvAdjustmentDraftInput, request: Request):
+    payload = data.model_dump()
+    return mutate(
+        request,
+        company_id,
+        payload,
+        "read",
+        lambda db, user: service.create_nrv_adjustment_draft(db, company_id, user, payload),
+    )

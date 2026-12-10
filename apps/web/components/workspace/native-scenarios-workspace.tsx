@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { FlaskIcon } from "@phosphor-icons/react";
 import { Drawer } from "@/components/ui/drawer";
 import { ScenarioList } from "./scenario-list";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import {
 } from "@/components/ui/content-states";
 import { useNativeCashScenarios } from "@/hooks/use-native-cash-scenarios";
 import { displayDate } from "@/lib/utils";
-import { Panel } from "./page-parts";
+import { PageHeader, Panel } from "./page-parts";
 import { ScenarioForm } from "./scenario-form";
 import { ScenarioResults } from "./scenario-results";
 type Controller = ReturnType<typeof useNativeCashScenarios>;
@@ -161,18 +162,24 @@ export function NativeScenariosWorkspace() {
   const [mode, setMode] = useState<"edit" | "details" | null>(null);
   return (
     <>
+      <PageHeader
+        icon={FlaskIcon}
+        title="سناریوهای نقدینگی"
+        action={
+          c.canWrite && (
+            <Button disabled={c.command.busy} onClick={() => {
+              c.startNew();
+              setMode("edit");
+            }}>
+              سناریوی جدید
+            </Button>
+          )
+        }
+      />
       <ScenarioList
         title="سناریوهای دفتر اصلی"
         list={c.list}
         busy={c.command.busy}
-        onAdd={
-          c.canWrite
-            ? () => {
-                c.startNew();
-                setMode("edit");
-              }
-            : undefined
-        }
         onOpen={(item) => {
           c.startNew();
           c.select(item.id);

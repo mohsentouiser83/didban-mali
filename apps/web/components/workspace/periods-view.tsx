@@ -28,14 +28,18 @@ import {
   TableHeader,
   TableRow,
   TableRowHeader,
+  TableSelectAllHead,
+  TableSelectCell,
 } from "@/components/ui/table";
 import {
   usePeriodManagement,
   periodDateRangeStatus,
 } from "@/hooks/use-period-management";
+import { useTableSelection } from "@/hooks/use-table-selection";
 import { useWorkspace } from "@/hooks/workspace";
-import { listItems, type Period } from "@/lib/api";
-import { displayDate } from "@/lib/utils";
+import { api, listItems, type Period } from "@/lib/api";
+import { runBatchRowAction } from "@/lib/table-batch";
+import { displayDate, persian } from "@/lib/utils";
 import { NoCompany, PageHeader, Panel } from "./page-parts";
 
 const rangeLabels = {
@@ -75,9 +79,13 @@ function PeriodWorkspace() {
     remove,
   } = usePeriodManagement();
 
-  if (!workspace.company) return <NoCompany />;
-
   const items = listItems(resource.data);
+  const selection = useTableSelection(items, {
+    getRowId: (period) => period.id,
+    isSelectable: (period) => canDelete && !period.closed && !period.in_use,
+  });
+
+  if (!workspace.company) return <NoCompany />;
 
   return (
     <>
@@ -102,9 +110,60 @@ function PeriodWorkspace() {
           />
         ) : (
           <>
-            <Table title="دوره‌های مالی">
+            <Table
+              title="دوره‌های مالی"
+              batchSelection={
+                canDelete
+                  ? {
+                      selectedCount: selection.selectedCount,
+                      selectedRows: selection.selectedRows,
+                      onClear: selection.clear,
+                      actions: [
+                        {
+                          id: "delete",
+                          label: "حذف انتخاب‌شده‌ها",
+                          kind: "delete",
+                          danger: true,
+                          confirm: {
+                            title: (selected) => `حذف ${persian(selected.length)} دوره مالی`,
+                            description: "دوره‌های مالی انتخاب‌شده حذف می‌شوند. فقط دوره‌های باز و بدون سند قابل حذف هستند.",
+                            confirmLabel: "حذف",
+                          },
+                          onAction: async (selected) => {
+                            const { succeededIds } = await runBatchRowAction(
+                              selected,
+                              (period) =>
+                                api(workspace.companyPath(`financial-periods/${period.id}`)!, {
+                                  method: "DELETE",
+                                  version: period.version,
+                                }),
+                              {
+                                getId: (period) => period.id,
+                                itemLabel: "دوره مالی",
+                                verb: "حذف",
+                                onDone: () => {
+                                  resource.refresh();
+                                  workspace.refreshPeriods();
+                                },
+                              },
+                            );
+                            selection.removeIds(succeededIds);
+                          },
+                        },
+                      ],
+                    }
+                  : undefined
+              }
+            >
               <TableHeader>
                 <TableRow>
+                  {canDelete && (
+                    <TableSelectAllHead
+                      checked={selection.headerChecked}
+                      onCheckedChange={(checked) => selection.toggleAll(checked)}
+                      disabled={selection.selectableRows.length === 0}
+                    />
+                  )}
                   <TableHead>نام دوره</TableHead>
                   <TableHead>از تاریخ</TableHead>
                   <TableHead>تا تاریخ</TableHead>
@@ -122,7 +181,15 @@ function PeriodWorkspace() {
                     const deleteBlocked = Boolean(period.in_use || locked);
                     const deleteReason = blockReason(period);
                     return (
-                      <TableRow key={period.id}>
+                      <TableRow key={period.id} selected={selection.isSelected(period)}>
+                        {canDelete && (
+                          <TableSelectCell
+                            selectable={!deleteBlocked}
+                            checked={selection.isSelected(period)}
+                            onCheckedChange={(checked) => selection.toggleRow(period, checked)}
+                            label={`انتخاب ${period.name}`}
+                          />
+                        )}
                         <TableRowHeader>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-foreground">{period.name}</span>
@@ -198,7 +265,7 @@ function PeriodWorkspace() {
                     );
                   })
                 ) : (
-                  <TableEmptyCell colSpan={6} title="هنوز دوره مالی تعریف نشده است" />
+                  <TableEmptyCell colSpan={canDelete ? 7 : 6} title="هنوز دوره مالی تعریف نشده است" />
                 )}
               </TableBody>
             </Table>

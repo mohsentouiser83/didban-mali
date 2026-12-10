@@ -82,6 +82,15 @@ ROLE_LABELS = {
     "vat_sale_payable": "مالیات بر ارزش افزوده فروش",
     "vat_purchase_receivable": "مالیات بر ارزش افزوده خرید",
 }
+# End-of-service settlement: eydi, sanavat and leave buy-out recognised as payable to the employee.
+PAIRS["payroll_settlement"] = ("settlement_expense", "payroll_payable")
+LABELS["payroll_settlement"] = "تسویه حساب پایان کار"
+ROLE_LABELS["settlement_expense"] = "هزینه عیدی، سنوات و بازخرید مرخصی"
+# Monthly provision for eydi, sanavat and leave (expense against accrued staff benefits).
+PAIRS["payroll_accrual"] = ("settlement_expense", "benefits_provision")
+LABELS["payroll_accrual"] = "ذخیره ماهانه عیدی، سنوات و مرخصی"
+ROLE_LABELS["benefits_provision"] = "ذخیره عیدی، سنوات و مرخصی"
+
 VAT_ROLES = {
     "sale_service": "vat_sale_payable",
     "purchase_service": "vat_purchase_receivable",
@@ -550,7 +559,7 @@ def create(db: Session, company: str, user: m.User, data: dict) -> dict:
     kind = data["kind"]
     if kind in ("receipt", "payment", "transfer") or kind.startswith("cheque_"):
         module = "treasury"
-    if kind == "payroll_payment":
+    if kind in ("payroll_payment", "payroll_settlement", "payroll_accrual"):
         module = "payroll"
     membership(db, company, user, "write", scope=(module, "create"))
     from .operation_numbering import allocate_reference

@@ -2,7 +2,7 @@
 
 # قرارداد API جاری
 
-بازبینی کد: ۲۰۲۶/۱۱/۲۶. [OpenAPI تولیدشده](../contracts/openapi.json) با برنامهٔ جاری ۲۸۵ مسیر و ۳۴۸ عملیات HTTP دارد. مرجع اجرا `apps/api/didban/api.py` و `routes/` است. روش‌های متفاوت روی یک مسیر جداگانه شمارش می‌شوند.
+بازبینی کد: ۲۰۲۶/۱۲/۰۹. [OpenAPI تولیدشده](../contracts/openapi.json) با برنامهٔ جاری ۳۳۸ مسیر و ۴۱۸ عملیات HTTP دارد. مرجع اجرا `apps/api/didban/api.py` و `routes/` است. روش‌های متفاوت روی یک مسیر جداگانه شمارش می‌شوند.
 
 ## قواعد مشترک
 
@@ -10,13 +10,13 @@
 
 مسیرهای سابق `/modules` بازنشسته شده‌اند. مجوز و اعتبار دادهٔ هر گردش در همان حوزه اعمال می‌شود.
 
-در `PATCH /members/{member_id}`، مالک می‌تواند با `If-Match` نقشهٔ کامل `module_access` عضو همان شرکت را جایگزین کند. کلیدهای عملیات `view`، `create`، `edit` و `delete` هستند. مقدار بولی تنظیم صریح است و حذف کلید، پیش‌فرض نقش را بازمی‌گرداند. عضویت فعال و مجوزهای مستقل همچنان طبق قواعد همان عملیات بررسی می‌شوند. `GET /financial-periods/options` فرادادهٔ انتخاب دوره برای اعضای فعال را ارائه می‌دهد.
+در `PATCH /members/{member_id}`، مالک می‌تواند با `If-Match` نقشهٔ کامل `module_access` عضو همان شرکت را جایگزین کند. `role_id` نیز فقط به نقش فعال همان شرکت اشاره می‌کند و ماتریس مؤثر نقش سفارشی را فراهم می‌کند. کلیدهای عملیات `view`، `create`، `edit` و `delete` هستند.
 
 ## خانواده‌های موجود
 
 | حوزه | قرارداد رفتاری |
 |---|---|
-| auth / شرکت / اعضا | حساب مدیریت‌شده بدون signup عمومی، رمز اولیهٔ حداقل ۱۲ کاراکتر، عضویت جاری، دسترسی ماژولی و اختیارات مستقل با ممیزی |
+| auth / شرکت / اعضا | حساب مدیریت‌شده بدون signup عمومی، رمز اولیهٔ حداقل ۸ کاراکتر، عضویت جاری، دسترسی ماژولی و اختیارات مستقل با ممیزی |
 | periods / period-locks | CRUD، فهرست سبک `financial-periods/options` برای انتخاب دوره در هدر، منع تغییر بازه استفاده‌شده، قفل و بازگشایی مجاز با دلیل |
 | processing-sessions / processing-issues / source-files | بازخوانی گزارشِ پردازش مشخص، محاسبه از نتیجهٔ موجود، پاسخ نسخه‌دار، تلاش مجدد/لغو و دریافت/بایگانی شواهد. فهرست نوبت‌ها و API عمومی ایجاد نوبت، ارسال فایل و پایان دریافت حذف شده‌اند. |
 | moadian/import/{direction} | ورود فایل کارپوشه در جهت خرید یا فروش، با شرکت و دورهٔ معتبر. پس از اعتبارسنجی و اسکن، کار برای پردازش ثبت می‌شود. |
@@ -92,3 +92,24 @@
 ## رسید و خروج انبار — ۲۰۲۶/۱۱/۲۶
 
 زیر مسیر شرکتی `/accounting/inventory`، `GET /voucher-options` گزینه‌های ساخت را طبق مجوز ایجاد برمی‌گرداند. `GET /vouchers/{direction}` با `receipts` یا `issues`، فهرست همان نوع را با `limit` و `cursor` می‌دهد. `POST /vouchers/receipts` و `POST /vouchers/issues` مجوز ایجاد و شناسهٔ درخواست را کنترل می‌کنند و پیش‌نویس سند حسابداری را بدون اثر مالی برمی‌گردانند. ورودی شامل `warehouse_id`، `period_id`، `date`، `offset_account_id`، `reference`، `description` و `items` است. هر قلم شامل `item_id` و `quantity` است. رسید برای هر قلم `unit_price_irr` هم می‌گیرد. خروج بهای مصرفی را با FIFO تعیین می‌کند. تأیید و برگشت از مسیر جاری ثبت سند انجام می‌شوند.
+
+## بینش‌های تحلیلی — ۲۰۲۶/۱۲/۰۹
+
+سه مسیر فقط‌خواندنی با عضویت فعال همان شرکت:
+
+- `GET /companies/{company_id}/analysis-insights`: فهرست صفحه‌بندی‌شده با `limit` و `cursor`؛ فیلترهای اختیاری `source_type` (`native_statement` یا `native_forecast`)، `kind` و `period_id`.
+- `GET /companies/{company_id}/analysis-insights/current`: بینش‌های آخرین صورت مالی و آخرین پیش‌بینی، اختیاری محدود به `period_id` همان شرکت. نبود منبع با `null` اعلام می‌شود.
+- `GET /companies/{company_id}/analysis-insights/{insight_id}`: جزئیات یک بینش.
+
+هر بینش علاوه بر فیلدهای ثابت، `stale` محاسبه‌شده دارد؛ `true` یعنی برای همان دوره منبع تازه‌تری ثبت شده است. هیچ مسیر نوشتنی وجود ندارد؛ تولید فقط هنگام ذخیرهٔ صورت مالی بومی و انتشار پیش‌بینی بومی انجام می‌شود.
+
+## حقوق، سربرگ، ورود بانک و سررسید چک — ۲۰۲۶/۱۲/۰۹
+
+همهٔ مسیرها زیر `/api/v1/companies/{company_id}` و محدود به عضویت فعال همان شرکت‌اند.
+
+- نرخ‌های قانونی حقوق: `GET /payroll/rates` (فیلتر `jalali_year` و `status`)، `GET /payroll/rates/next-year-status`، `POST /payroll/rates` (پیش‌نویس)، `PATCH /payroll/rates/{rate_set_id}` (ویرایش پیش‌نویس با نسخهٔ مورد انتظار)، `POST /payroll/rates/{rate_set_id}/verify` (با `expected_version` و `source_reference` الزامی) و `POST /payroll/rates/import-draft` (ورود JSON فقط به‌صورت پیش‌نویس). نوشتن و تأیید به نقش مدیر مالی یا اختیار مستقل `manage_payroll_rates` برای مالک/مشاور نیاز دارد؛ در غیر این صورت `403 payroll_rate_permission_required`.
+- `POST /payroll/reverse-calculate`: محاسبهٔ معکوس اقلام حقوق از `target_amount` با `target_mode` (`net` یا `gross`) و `decomposition_mode` (`custom_allowances` یا `base_salary`)؛ نتیجهٔ محاسبه را برمی‌گرداند.
+- `GET /payroll/runs/{run_id}/insurance-disk.zip` و `GET /payroll/runs/{run_id}/tax-disk.zip`: فایل ZIP دیسک بیمه (`TAMIN_DBF_{year}_{month}.zip`) و دیسک مالیات حقوق (`TAX_PAYROLL_{year}_{month}.zip`). این مسیرها فقط فایل می‌سازند و چیزی به سامانهٔ بیرونی ارسال نمی‌کنند.
+- `POST /bank/import` (multipart با `file`؛ پارامترهای `period_id`، `bank_account` و اختیاری `parent_id`): ورود تخصصی گردش بانک از جریان عادی پردازش منبع با پاسخ `202`. دورهٔ باز و ستون‌های تاریخ، مبلغ و مرجع الزامی‌اند.
+- `GET /cheques/due-summary?horizon_days=30`: جمع و تعداد چک‌های دریافتنی (`received`/`deposited`) و پرداختنی (`issued`) تا پایان افق، با مبلغ و تعداد سررسیدگذشته و `financial_effect: false`. مبنای تاریخ منطقهٔ زمانی تهران است.
+- ورودی ایجاد/ویرایش شرکت فیلدهای اختیاری `national_id` (شناسهٔ ملی ۱۱رقمی با رقم کنترل)، `economic_code` (۱۲ یا ۱۴ رقم) و `logo` (data URL تصویر؛ `remove` یا رشتهٔ خالی پاک می‌کند) را می‌پذیرد. فیلد حذف‌شده مقدار ذخیره‌شده را حفظ می‌کند و لوگو به PNG نرمال‌شده تبدیل می‌شود.

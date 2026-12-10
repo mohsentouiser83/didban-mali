@@ -18,22 +18,24 @@ CODE_REGEX = {
     "subsidiary": re.compile(r"^[0-9]{6}$"),
     "detail": re.compile(r"^[0-9]{8,12}$"),
 }
+FLOATING_DETAIL_CODE_REGEX = re.compile(r"^[0-9]{4,12}$")
 CODE_ERRORS = {
     "group": "کد گروه باید دقیقاً ۲ رقم عددی باشد (مثلاً 11).",
     "general": "کد کل باید دقیقاً ۴ رقم عددی باشد و با کد گروه بالادست شروع شود.",
     "subsidiary": "کد معین باید دقیقاً ۶ رقم عددی باشد و با کد کل بالادست شروع شود.",
     "detail": "کد تفصیلی باید ۸ تا ۱۲ رقم عددی باشد.",
 }
+FLOATING_DETAIL_CODE_ERROR = "کد تفصیلی شناور باید ۴ تا ۱۲ رقم عددی باشد."
 
 
 def is_code_pattern_valid(code: str, level: str | None, parent_code: str | None = None) -> bool:
     if level is None:
         return True
+    if level == "detail" and parent_code is None:
+        return bool(FLOATING_DETAIL_CODE_REGEX.fullmatch(code))
     pattern = CODE_REGEX.get(level)
     if pattern is None or not pattern.fullmatch(code):
         return False
-    if level == "detail" and parent_code is None:
-        return True
     if level != "group":
         if not parent_code or not code.startswith(parent_code):
             return False
@@ -44,9 +46,12 @@ def validate_code_pattern(code: str, level: str | None, parent_code: str | None 
     if level is None:
         return
     if not is_code_pattern_valid(code, level, parent_code):
-        message = CODE_ERRORS[level]
-        if level == "detail" and parent_code is not None:
-            message += " کد باید با کد معین بالادست شروع شود."
+        if level == "detail" and parent_code is None:
+            message = FLOATING_DETAIL_CODE_ERROR
+        else:
+            message = CODE_ERRORS[level]
+            if level == "detail" and parent_code is not None:
+                message += " کد باید با کد معین بالادست شروع شود."
         raise DomainError("invalid_account_code_pattern", message, fields={"code": message})
 
 
@@ -63,7 +68,7 @@ def generate_next_code(db: Session, company: str, level: str, parent_code: str |
                     return candidate
         raise DomainError("account_code_exhausted", "ظرفیت کدهای دو رقمی گروه تکمیل شده است.", 409, {"code": "ظرفیت کدهای گروه تکمیل شده است."})
     if level == "detail" and not parent_code:
-        candidate = 10_000_000
+        candidate = 1001
         while str(candidate) in existing:
             candidate += 1
         return str(candidate)

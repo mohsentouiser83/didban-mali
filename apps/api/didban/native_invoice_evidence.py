@@ -143,7 +143,11 @@ def _proof(db: Session, company: str, operation_id: str, as_of: date, journal_id
             "گردش انبار با سند تأییدشده برابر نیست.",
             409,
         )
-        return _source(op, journal, data, stock["amount_irr"]) | {
+        invoice_amt = stock["amount_irr"]
+        if data.get("settlement_type") in ("cash", "mixed") and data.get("amounts", {}).get("on_account_amount") is not None:
+            factor = 10 if data.get("unit", "IRR") == "TOMAN" else 1
+            invoice_amt = canonical_money(Decimal(data["amounts"]["on_account_amount"]) * factor)
+        return _source(op, journal, data, invoice_amt) | {
             "item_id": stock["item_id"],
             "item_code": stock["item_code"],
             "item_name": stock["item_name"],

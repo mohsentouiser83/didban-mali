@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from . import models as m
 from . import system_report_templates as system_reports
 from .cheque_models import Cheque
-from .custom_reports.exports import export_custom_report_pdf
+from .custom_reports.exports import export_custom_report_pdf, export_custom_report_xlsx
 from .errors import DomainError, require
 from .exports import localized
 from .ingestion import normalized
@@ -28,6 +28,7 @@ from .report_studio_schemas import (
     StudioWidgetFilters,
     StudioWidgetSpec,
 )
+from .report_studio_registry import validate_widget_contract
 from .security import require_payroll_access
 from .services import check_version, get_entity
 from .workflow import audit
@@ -623,6 +624,23 @@ def _evaluate_widget(
         assert actor is not None
         require_payroll_access(db, company_id, actor)
 
+    if metric == "stock_value":
+        from .inventory_reporting_service import valuation_report
+        result = valuation_report(db, company_id, actor, as_of=period.end)
+        rows = result.get("rows", [])
+        return {
+            "columns": [
+                {"key": "item_name", "label": "کالا", "format": "text"},
+                {"key": "warehouse_name", "label": "انبار", "format": "text"},
+                {"key": "quantity", "label": "موجودی", "format": "number"},
+                {"key": "total_value_irr", "label": "ارزش موجودی (ریال)", "format": "money"},
+            ],
+            "rows": rows[: widget.limit],
+            "total_count": len(rows),
+            "reason": None,
+            "source": {"inventory_as_of": period.end.isoformat()},
+        }
+
     if metric in system_reports.TABLE_METRICS:
         expected_basis = "bank" if metric == "daily_cash" else "payroll" if metric == "imported_payroll" else "ledger"
         require(section_basis in {"all", expected_basis}, "system_report_basis", "مبنای بخش با منبع جدول سازگار نیست.")
@@ -746,6 +764,11 @@ def _evaluate_widget(
                 value = sum(Decimal(str(c.amount or 0)) for c in bounced)
                 subtitle = f"{len(bounced)} فقره چک برگشتی"
                 status = "danger" if value > 0 else "positive"
+            elif metric == "cheques_maturity":
+                active = [c for c in cheques if c.state in ("in_transit", "registered") and c.due_date is not None]
+                value = sum(Decimal(str(c.amount or 0)) for c in active)
+                subtitle = f"{len(active)} فقره چک در انتظار سررسید"
+                status = "warning" if active else "normal"
 
         if entity == "ledger" and m_data.get("unit") not in (None, "IRR", "TOMAN"):
             return {
@@ -805,6 +828,40 @@ def _evaluate_widget(
             return [
                 {"name": localized(f"{year}/{month:02}"), "فروش": _format_currency(total, unit)[0]}
                 for (year, month), total in sorted(month_totals.items())
+            ]
+
+        if entity == "cheques":
+            cheques = db.scalars(select(Cheque).where(Cheque.company_id == company_id)).all()
+            month_buckets: dict[tuple[int, int], dict[str, Decimal]] = {}
+            for ch in cheques:
+                if not ch.due_date:
+                    continue
+                if metric == "cheques_bounced" and ch.state != "bounced":
+                    continue
+                if metric in ("cheques_in_transit", "cheques_payable", "cheques_maturity") and ch.state not in (
+                    "in_transit",
+                    "registered",
+                ):
+                    continue
+                if metric == "cheques_in_transit" and ch.direction != "sales":
+                    continue
+                if metric == "cheques_payable" and ch.direction != "purchases":
+                    continue
+                jalali = jdatetime.date.fromgregorian(date=ch.due_date)
+                mkey = (jalali.year, jalali.month)
+                bucket = month_buckets.setdefault(mkey, {"receivable": Decimal(0), "payable": Decimal(0)})
+                amt = Decimal(str(ch.amount or 0))
+                if ch.direction == "purchases":
+                    bucket["payable"] += amt
+                else:
+                    bucket["receivable"] += amt
+            return [
+                {
+                    "name": localized(f"{year}/{month:02}"),
+                    "دریافتنی": _format_currency(vals["receivable"], unit)[0],
+                    "پرداختنی": _format_currency(vals["payable"], unit)[0],
+                }
+                for (year, month), vals in sorted(month_buckets.items())[:limit]
             ]
 
         return chart_data
@@ -936,6 +993,21 @@ def _evaluate_widget(
     return {}
 
 
+def _drill_down(entity: str, metric: str, period_id: str) -> dict[str, str]:
+    targets = {
+        "invoices": ("/receivables", "مشاهده فاکتورها"),
+        "ledger": ("/accounting/journals", "مشاهده دفتر"),
+        "parties": ("/receivables", "مشاهده طرف‌حساب‌ها"),
+        "cheques": ("/settlements/cheques", "مشاهده چک‌ها"),
+        "payroll": ("/employee-reports", "مشاهده گزارش حقوق"),
+        "inventory": ("/inventory", "مشاهده انبار"),
+        "dimensions": ("/settings/dimensions", "مشاهده ابعاد"),
+    }
+    href, label = targets.get(entity, ("/reports", "مشاهده گزارش منبع"))
+    separator = "&" if "?" in href else "?"
+    return {"href": f"{href}{separator}period_id={period_id}", "label": label}
+
+
 def preview(
     db: Session,
     company_id: str,
@@ -948,6 +1020,10 @@ def preview(
     """Renders the entire Studio Layout by computing all section and widget data."""
     effective_actor = actor or live_actor
     _require_payroll_if_needed(db, company_id, effective_actor, spec)
+    for section in spec.sections:
+        for widget in section.widgets:
+            contract_error = validate_widget_contract(widget.entity, widget.metric, widget.type, section.basis)
+            require(contract_error is None, "report_widget_contract", contract_error or "ویجت نامعتبر است.", 422)
     period = None
     if spec.global_filters.period_id and spec.global_filters.period_id != "default-period":
         period = db.scalar(
@@ -974,6 +1050,10 @@ def preview(
             "description": spec.description,
             "period_title": "بدون دوره مالی",
             "company_name": company_name,
+            "period": None,
+            "global_filters": spec.global_filters.model_dump(),
+            "basis_label": "بدون دوره مالی",
+            "as_of": None,
             "rendered_at": m.now().isoformat(),
             "sections": [
                 {
@@ -981,6 +1061,7 @@ def preview(
                     "title": section.title,
                     "description": section.description,
                     "layout": section.layout,
+                    "basis": getattr(section, "basis", "all"),
                     "widgets": [
                         {
                             "id": widget.id,
@@ -994,7 +1075,8 @@ def preview(
                             "unit": widget.unit or spec.global_filters.unit,
                             "color": widget.color or "primary",
                             "col_span": getattr(widget, "col_span", None) or (3 if widget.type == "kpi_card" else 6 if "chart" in widget.type else 12),
-                            "data": {},
+                            "drill_down": _drill_down(widget.entity, widget.metric, spec.global_filters.period_id),
+                            "data": None,
                         }
                         for widget in section.widgets
                     ],
@@ -1016,6 +1098,13 @@ def preview(
         invoices = _get_company_invoices(db, company_id, period)
         ledger_metrics = _get_company_ledger_metrics(db, company_id, period)
 
+    if invoices and (spec.global_filters.date_from or spec.global_filters.date_to):
+        start = spec.global_filters.date_from or str(period.start)
+        end = spec.global_filters.date_to or str(period.end)
+        invoices = [
+            invoice for invoice in invoices
+            if start <= str(invoice.get("date") or "9999-12-31") <= end
+        ]
     rendered_sections = []
     for section in spec.sections:
         sec_basis = getattr(section, "basis", "all")
@@ -1045,6 +1134,7 @@ def preview(
                     "unit": widget.unit or spec.global_filters.unit,
                     "color": widget.color or "primary",
                     "col_span": getattr(widget, "col_span", None) or (3 if widget.type == "kpi_card" else 6 if "chart" in widget.type else 12),
+                    "drill_down": _drill_down(widget.entity, widget.metric, spec.global_filters.period_id),
                     "data": data,
                 }
             )
@@ -1132,6 +1222,10 @@ def save(
     manifest: m.ResultManifest | None = None,
 ) -> dict:
     """Saves or updates a Studio Dashboard definition."""
+    for section in data.spec.sections:
+        for widget in section.widgets:
+            contract_error = validate_widget_contract(widget.entity, widget.metric, widget.type, section.basis)
+            require(contract_error is None, "report_widget_contract", contract_error or "ویجت نامعتبر است.", 422)
     layout_dict = data.spec.model_dump()
     is_dashboard = bool(getattr(data, "is_dashboard", False))
 
@@ -1484,6 +1578,57 @@ def _configure_dashboard(
             "dashboard": preview(db, company_id, layout, manifest=manifest, actor=actor),
         }
     definition.spec = spec
+
+
+
+
+def export_definition_xlsx(
+    db: Session,
+    company_id: str,
+    definition_id: str,
+    period_id: str | None = None,
+    *,
+    actor: m.User | None = None,
+) -> bytes:
+    """Exports the same evaluated Studio snapshot as PDF, with one Excel sheet per block."""
+    definition = get_entity(db, SavedReportDefinition, company_id, definition_id)
+    _require_payroll_if_needed(db, company_id, actor, definition.spec)
+    company = db.get(m.Company, company_id)
+    company_name = company.name if company else company_id
+    if isinstance(definition.spec, dict) and definition.spec.get("layout_kind") == "studio":
+        spec_data = dict(definition.spec["studio_spec"])
+        if period_id:
+            spec_data["global_filters"] = dict(spec_data.get("global_filters", {}), period_id=period_id)
+        rendered = preview(db, company_id, StudioLayoutSpec.model_validate(spec_data), actor=actor)
+        blocks: list[dict[str, Any]] = []
+        for section in rendered.get("sections", []):
+            section_title = section.get("title") or "بخش گزارش"
+            kpis: list[dict[str, Any]] = []
+            for widget in section.get("widgets", []):
+                data = widget.get("data") or {}
+                title = widget.get("title") or "ویجت"
+                if widget.get("type") == "kpi_card":
+                    kpis.append({"title": title, "value": data.get("formatted_value", data.get("value")), "unit": data.get("unit", "")})
+                elif widget.get("type") == "data_table":
+                    columns = data.get("columns") or []
+                    rows = data.get("rows") or []
+                    if columns:
+                        blocks.append({"title": f"{section_title} - {title}", "columns": columns, "rows": rows})
+                elif "chart" in str(widget.get("type")):
+                    categories = data.get("categories") or []
+                    series = data.get("series") or []
+                    values = series[0].get("data", []) if series and isinstance(series[0], dict) else []
+                    if categories and values:
+                        blocks.append({"title": f"{section_title} - {title}", "columns": [{"key": "category", "label_fa": "دسته‌بندی"}, {"key": "value", "label_fa": "مقدار"}], "rows": [{"category": c, "value": v} for c, v in zip(categories, values, strict=False)]})
+                elif widget.get("type") == "ai_summary" and data.get("insight"):
+                    blocks.append({"title": f"{section_title} - {title}", "columns": [{"key": "summary", "label_fa": "خلاصه"}], "rows": [{"summary": data["insight"]}]})
+            if kpis:
+                blocks.insert(0, {"title": f"{section_title} - شاخص‌های کلیدی", "columns": [{"key": "title", "label_fa": "عنوان"}, {"key": "value", "label_fa": "مقدار"}, {"key": "unit", "label_fa": "واحد"}], "rows": kpis})
+        return export_custom_report_xlsx(company_name, definition.name, blocks)
+    from . import report_builder_service
+    from .report_builder_exports import xlsx_run
+    from .report_builder_schemas import ReportSpec
+    return xlsx_run({"snapshot": report_builder_service.preview(db, company_id, ReportSpec.model_validate(definition.spec))})
 
 
 def export_definition_pdf(

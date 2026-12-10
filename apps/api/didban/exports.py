@@ -11,31 +11,30 @@ from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
 from typing import Any
 
-import arabic_reshaper
 import jdatetime
-from bidi.algorithm import get_display
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
-from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Flowable, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .config import settings
+from .export_primitives import (
+    BRAND,
+    FONT_BOLD,
+    FONT_EXTRA_BOLD,
+    FONT_MEDIUM,
+    FONT_REGULAR,
+    INK,
+    LINE,
+    MUTED,
+    SOFT,
+    register_fonts,
+    shaped,
+)
 
-FONT_REGULAR = "DidbanIRANYekanX"
-FONT_MEDIUM = "DidbanIRANYekanXMedium"
-FONT_BOLD = "DidbanIRANYekanXBold"
-FONT_EXTRA_BOLD = "DidbanIRANYekanXExtraBold"
-FONT_LOCK = threading.Lock()
 DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
-BRAND = colors.HexColor("#5556DE")
-INK = colors.HexColor("#20243F")
-MUTED = colors.HexColor("#68718A")
-LINE = colors.HexColor("#E9ECF5")
-SOFT = colors.HexColor("#EEEDFF")
 STATUS_LABELS = {
     "available": "موجود",
     "limited": "محدود",
@@ -91,27 +90,6 @@ FIELD_LABELS = {
     "payroll": "حقوق",
     "other": "سایر",
 }
-
-
-def register_fonts() -> None:
-    """Fail explicitly rather than silently substituting a Persian font."""
-    with FONT_LOCK:
-        registered = set(pdfmetrics.getRegisteredFontNames())
-        for name, filename in (
-            (FONT_REGULAR, "IRANYekanX-Regular.ttf"),
-            (FONT_MEDIUM, "IRANYekanX-Medium.ttf"),
-            (FONT_BOLD, "IRANYekanX-Bold.ttf"),
-            (FONT_EXTRA_BOLD, "IRANYekanX-ExtraBold.ttf"),
-        ):
-            if name not in registered:
-                path = settings.fonts / filename
-                if not path.is_file():
-                    raise FileNotFoundError(f"Required PDF font is missing: {filename}")
-                pdfmetrics.registerFont(TTFont(name, str(path)))
-
-
-def shaped(value: Any) -> str:
-    return get_display(arabic_reshaper.reshape(str(value)))
 
 
 def localized(value: Any, *, amount: bool = False) -> str:
@@ -349,16 +327,21 @@ def forecast_sections(forecast: Mapping[str, Any], width: float) -> list[Flowabl
     return section
 
 
-def pdf_report(manifest: Mapping[str, Any], report: Mapping[str, Any], company_name: str) -> bytes:
+def pdf_report(
+    manifest: Mapping[str, Any], report: Mapping[str, Any], company_name: str, brand: Any = None
+) -> bytes:
     register_fonts()
     output = io.BytesIO()
+    if brand is not None:
+        from .export_branding import pdf_margins
+
+        margins = pdf_margins()
+    else:
+        margins = {"rightMargin": 20 * mm, "leftMargin": 20 * mm, "topMargin": 20 * mm, "bottomMargin": 20 * mm}
     doc = SimpleDocTemplate(
         output,
         pagesize=A4,
-        rightMargin=20 * mm,
-        leftMargin=20 * mm,
-        topMargin=20 * mm,
-        bottomMargin=20 * mm,
+        **margins,
         title=str(report.get("title", "گزارش مالی")),
         author="دیدبان مالی",
         lang="fa-IR",
@@ -456,7 +439,12 @@ def pdf_report(manifest: Mapping[str, Any], report: Mapping[str, Any], company_n
         canvas.drawString(20 * mm, 11 * mm, shaped(f"صفحه {localized(document.page)}"))
         canvas.restoreState()
 
-    doc.build(story, onFirstPage=page_footer, onLaterPages=page_footer)
+    if brand is not None:
+        from .export_branding import build_pdf
+
+        build_pdf(doc, story, brand)
+    else:
+        doc.build(story, onFirstPage=page_footer, onLaterPages=page_footer)
     return output.getvalue()
 
 
@@ -588,9 +576,15 @@ def _records_sheet(workbook: Workbook, title: str, values: Any, overflow: list[t
             _sheet(workbook, title, ["value"], ([row] for row in values), overflow=overflow)
 
 
-def xlsx_report(manifest: Mapping[str, Any], report: Mapping[str, Any], company_name: str) -> bytes:
+def xlsx_report(
+    manifest: Mapping[str, Any], report: Mapping[str, Any], company_name: str, brand: Any = None
+) -> bytes:
     # Streaming keeps source-row/evidence manifests usable at the 20k-row target.
     book = Workbook(write_only=True)
+    if brand is not None:
+        from .export_branding import add_cover_sheet
+
+        add_cover_sheet(book, brand)
     overflow: list[tuple] = []
     selection = manifest.get("selection") or {}
     metadata = [
@@ -739,6 +733,10 @@ def xlsx_report(manifest: Mapping[str, Any], report: Mapping[str, Any], company_
             overflow,
             overflow=[],
         )
+    if brand is not None:
+        from .export_branding import finalize_workbook
+
+        finalize_workbook(book, brand)
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()

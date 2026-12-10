@@ -1,6 +1,7 @@
 "use client";
 import { TableRowAction, TableRowActions } from "@/components/ui/table-row-actions";
 import { useState } from "react";
+import { UsersThreeIcon } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +33,7 @@ import type { Proforma } from "@/lib/commercial";
 import type { InvoiceDirection } from "@/lib/native-invoices";
 import { expectedDateLabel, invoiceHistoryDelayLabel } from "@/lib/native-invoices";
 import { amount, displayDate, persian } from "@/lib/utils";
-import { Panel } from "./page-parts";
+import { PageHeader, Panel } from "./page-parts";
 import { ProformaConversion } from "./commercial/proforma-conversion";
 import { NativeInvoiceTermsDialog } from "./native-invoice-terms-dialog";
 import { NativeInvoiceAllocationDialog } from "./native-invoice-allocation-dialog";
@@ -60,44 +61,48 @@ export function NativeInvoicesView({
   );
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <Field id="native-invoice-asof" label="تاریخ برش (مانده تا تاریخ)">
-            <PersianDatePicker
-              id="native-invoice-asof"
-              value={view.asOf}
-              onChange={view.setAsOf}
-            />
-          </Field>
-          <Badge tone="neutral" className="mb-2">
-            مبنای مانده: دفتر بومی دیدبان
-          </Badge>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {direction === "sale" && view.workspace.canWrite && (
-            <Button
-              variant="secondary"
-              onClick={() => setConvertProformaOpen(true)}
-            >
-              تبدیل پیش‌فاکتور به فاکتور
-            </Button>
-          )}
-          {view.preferredInvoice && (
-            <Button
-              variant="secondary"
-              onClick={() => view.select(view.preferredInvoice!.id)}
-            >
-              مشاهده فاکتور {view.preferredInvoice.reference}
-            </Button>
-          )}
-          {view.workspace.canWrite && (
-            <Button onClick={() => view.openTerms()}>
-              {view.preferredCandidate
-                ? `ثبت فاکتور از سند ${view.preferredCandidate.reference}`
-                : "ثبت فاکتور از سند حسابداری"}
-            </Button>
-          )}
-        </div>
+      <PageHeader
+        icon={UsersThreeIcon}
+        title="پیگیری وصول"
+        action={
+          <div className="flex flex-wrap gap-2">
+            {direction === "sale" && view.workspace.canWrite && (
+              <Button
+                variant="secondary"
+                onClick={() => setConvertProformaOpen(true)}
+              >
+                تبدیل پیش‌فاکتور به فاکتور
+              </Button>
+            )}
+            {view.preferredInvoice && (
+              <Button
+                variant="secondary"
+                onClick={() => view.select(view.preferredInvoice!.id)}
+              >
+                مشاهده فاکتور {view.preferredInvoice.reference}
+              </Button>
+            )}
+            {view.workspace.canWrite && (
+              <Button onClick={() => view.openTerms()}>
+                {view.preferredCandidate
+                  ? `ثبت فاکتور از سند ${view.preferredCandidate.reference}`
+                  : "ثبت فاکتور از سند حسابداری"}
+              </Button>
+            )}
+          </div>
+        }
+      />
+      <div className="mb-5 flex flex-wrap items-end gap-3">
+        <Field id="native-invoice-asof" label="تاریخ برش (مانده تا تاریخ)">
+          <PersianDatePicker
+            id="native-invoice-asof"
+            value={view.asOf}
+            onChange={view.setAsOf}
+          />
+        </Field>
+        <Badge tone="neutral" className="mb-2">
+          مبنای مانده: دفتر بومی دیدبان
+        </Badge>
       </div>
       {followups && (
         <div className="mb-4 flex flex-wrap items-end gap-3">

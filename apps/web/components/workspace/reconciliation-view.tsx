@@ -299,32 +299,28 @@ export function ImportedReconciliationWorkspace() {
   );
 }
 
-const reconciliationTitles = {
-  bank: "تطبیق بانک و دفتر",
-  counterparty: "تطبیق طرف‌حساب‌ها",
-  moadian: "تطبیق کارپوشه مؤدیان",
-};
-
 export function ReconciliationView({
   initialTab = "bank",
   initialPartyId,
+  initialBankAccount,
 }: {
   initialTab?: "bank" | "counterparty" | "moadian";
   initialPartyId?: string;
+  initialBankAccount?: string;
 } = {}) {
   const view = useReconciliationBasis();
   if (!view.workspace.company) return <NoCompany />;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={HeaderIcon}
-        title={reconciliationTitles[initialTab]}
-      />
-
-      {initialTab === "bank" && <NativeBankMatchesPanel key={view.scope + ":native"} />}
+    <>
+      {initialTab === "bank" && <NativeBankMatchesPanel key={view.scope + ":native"} initialBankAccount={initialBankAccount} />}
       {initialTab === "counterparty" && <CounterpartyReconciliationPanel initialPartyId={initialPartyId} />}
-      {initialTab === "moadian" && <MoadianReconciliationPanel />}
-    </div>
+      {initialTab === "moadian" && (
+        <>
+          <PageHeader icon={HeaderIcon} title="تطبیق کارپوشه مؤدیان" />
+          <MoadianReconciliationPanel />
+        </>
+      )}
+    </>
   );
 }

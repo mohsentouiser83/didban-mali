@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     voice_enabled: bool = False
     voice_model: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9._/-]*$")
     voice_max_bytes: int = Field(default=10 * 1024 * 1024, ge=1024, le=10 * 1024 * 1024)
+    payroll_rate_reminder_enabled: bool = False
+    payroll_rate_draft_json_path: str | None = None
 
 
 settings = Settings()

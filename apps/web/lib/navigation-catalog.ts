@@ -50,6 +50,14 @@ export const navigationGroups: NavigationGroup[] = [
         ],
       },
       {
+        href: "/cashflow", label: "نقدینگی", icon: WalletIcon,
+        children: [
+          { href: "/cashflow", label: "نقدینگی دوره", icon: WalletIcon },
+          { href: "/cashflow/forecast", label: "پیش‌بینی ۳۰روزه", icon: ChartLineUpIcon },
+          { href: "/cashflow/scenarios", label: "سناریوهای نقدینگی", icon: FilesIcon },
+        ],
+      },
+      {
         href: "/accounting/inventory", label: "انبار", icon: PackageIcon,
         children: [
           { href: "/accounting/inventory/receipts", label: "رسید انبار", icon: ArrowDownIcon },
@@ -79,14 +87,8 @@ export const navigationGroups: NavigationGroup[] = [
         href: "/reports", label: "گزارش‌ها", icon: FilesIcon,
         matches: [
           "/reports/studio", "/reports/builder", "/accounting/journals",
-          ...builtInReports.map(({ href }) => href),
-        ],
-      },
-      {
-        href: "/cashflow", label: "نقدینگی", icon: WalletIcon,
-        children: [
-          { href: "/cashflow/forecast", label: "پیش‌بینی ۳۰روزه", icon: ChartLineUpIcon },
-          { href: "/cashflow/scenarios", label: "سناریوهای نقدینگی", icon: FilesIcon },
+          // The period cashflow report also has its own sidebar entry under liquidity.
+          ...builtInReports.filter(({ href }) => href !== "/cashflow").map(({ href }) => href),
         ],
       },
     ],

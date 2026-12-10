@@ -1,7 +1,7 @@
 "use client";
 
 import { amount, displayDate, persian } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { RenderedWidget } from "@/lib/report-studio";
@@ -122,6 +122,11 @@ export function WidgetRenderer({
         {type === "donut_chart" && <DonutChartContent data={data as DonutPoint[] | null} />}
         {type === "data_table" && <DataTableContent data={data as TableData | null} />}
         {type === "ai_summary" && <AiSummaryContent data={data as AiData | null} />}
+        {widget.drill_down && (
+          <ButtonLink href={widget.drill_down.href} variant="ghost" className="mt-3 gap-1.5 px-0 text-xs text-primary">
+            {widget.drill_down.label}
+          </ButtonLink>
+        )}
       </div>
     </div>
   );

@@ -174,6 +174,24 @@ def report_export(company_id: str, report_id: str, request: Request, format: str
         ]
         manifest_data["period"] = manifest.selection.get("period", {})
         company_name = db.get(m.Company, company_id).name
+        from ..export_branding import branding_for
+        from ..exports import display_date
+
+        period = manifest_data["period"] or {}
+        period_label = (
+            "دوره: " + display_date(period["start"]) + " تا " + display_date(period["end"])
+            if period.get("start") and period.get("end")
+            else None
+        )
+        brand = branding_for(
+            db,
+            company_id,
+            user,
+            report_data.get("title") or "گزارش مالی",
+            period_label=period_label,
+            version=report_data.get("version", 1),
+            draft=not report_data["approvals"],
+        )
         audit(
             db,
             company_id,
@@ -183,9 +201,9 @@ def report_export(company_id: str, report_id: str, request: Request, format: str
             {"format": format, "manifest_id": manifest.id},
         )
     content = (
-        pdf_report(manifest_data, report_data, company_name)
+        pdf_report(manifest_data, report_data, company_name, brand)
         if format == "pdf"
-        else xlsx_report(manifest_data, report_data, company_name)
+        else xlsx_report(manifest_data, report_data, company_name, brand)
     )
     media = (
         "application/pdf"

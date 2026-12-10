@@ -91,8 +91,8 @@ export function TruncatedText({
       <Tooltip content={children} disabled={expanded}>
         <PopoverPrimitive.Trigger asChild>
           <Button
-            variant="ghost"
-            className="h-6 min-h-0 w-full min-w-0 max-w-full justify-start rounded-sm p-0 text-start font-normal leading-6 hover:bg-transparent"
+            variant="menu"
+            className="inline-flex h-6 min-h-0 w-full min-w-0 max-w-full cursor-pointer items-center justify-start rounded-sm p-0 text-start font-normal leading-6 text-inherit outline-none focus-visible:ring-2 focus-visible:ring-primary"
             aria-label={children}
           >
             {text}

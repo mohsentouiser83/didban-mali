@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { PlusIcon, TrendUpIcon as HeaderIcon } from "@phosphor-icons/react";
+import { Drawer } from "@/components/ui/drawer";
 import { Field } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -25,65 +27,31 @@ import {
 } from "@/components/ui/table";
 import { useNativeForecasts } from "@/hooks/use-native-forecasts";
 import { amount, displayDate } from "@/lib/utils";
-import { Panel } from "./page-parts";
+import { PageHeader, Panel } from "./page-parts";
 import { NativeForecastQuestionDialog } from "./native-forecast-question-dialog";
 export function NativeForecastWorkspace() {
   const c = useNativeForecasts();
   const forecast = c.forecast;
+  const [createOpen, setCreateOpen] = useState(false);
   const [selectedDay, setSelectedDay] = useState("");
   const visibleEvents = selectedDay && forecast
     ? forecast.events.filter((ev) => ev.date === selectedDay)
     : c.events;
   return (
-    <div className="space-y-5">
-      <Panel title="پیش‌بینی دفتر اصلی">
-        {c.statements.loading ? (
-          <LoadingState />
-        ) : c.statements.error ? (
-          <ErrorState
-            message={c.statements.error.message}
-          />
-        ) : c.statements.data?.items.length ? (
-          <div className="space-y-4">
-            <Field id="forecast-basis-statement" label="گزارش ثابت ماندهٔ نقد" required>
-<Select
-              label="گزارش ثابت ماندهٔ نقد"
-              value={c.statementId}
-              onValueChange={c.setStatementId}
-              options={c.statements.data.items.map((row) => ({
-                value: row.id,
-                label: `${displayDate(row.snapshot.as_of)} · ${row.id.slice(0, 8)}`,
-              }))}
-            />
-</Field>
-            <CursorPagination {...c.statements} />
-            {c.workspace.canWrite && (
-              <>
-                <Checkbox
-                  id="native-forecast-complete"
-                  label="فاکتورها و برنامه‌های پرداخت، تعهدهای آیندهٔ این پیش‌بینی را کامل پوشش می‌دهند"
-                  checked={c.complete}
-                  onCheckedChange={c.setComplete}
-                />
-                <Button
-                  disabled={!c.statementId}
-                  busy={c.command.busy}
-                  onClick={c.create}
-                >
-                  ساخت پیش‌بینی ۳۰روزه
-                </Button>
-              </>
-            )}
-          </div>
-        ) : (
-          <EmptyState
-            title="گزارش ثابت نقد موجود نیست"
-            description="برای ساخت پیش‌بینی ۳۰روزه و بررسی مسیر D09، ابتدا یک گزارش ثابت دفتر بومی تولید کنید."
-            action={<ButtonLink href="/reports/native">تولید نخستین گزارش ثابت</ButtonLink>}
-          />
-        )}
-        <FormMessage error>{c.command.error?.message}</FormMessage>
-      </Panel>
+    <>
+      <PageHeader
+        icon={HeaderIcon}
+        title="پیش‌بینی ۳۰روزه"
+        action={
+          c.workspace.canWrite && (
+            <Button onClick={() => setCreateOpen(true)}>
+              <PlusIcon size={18} aria-hidden />
+              ساخت پیش‌بینی ۳۰روزه
+            </Button>
+          )
+        }
+      />
+      <div className="space-y-5">
       <Panel title="برنامه‌های ذخیره‌شده">
         {c.plans.loading ? (
           <LoadingState />
@@ -302,7 +270,63 @@ export function NativeForecastWorkspace() {
           )}
         </Panel>
       )}
+      <Drawer
+        title="ساخت پیش‌بینی ۳۰روزه"
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open && !c.command.busy) setCreateOpen(false);
+        }}
+        className="sm:max-w-2xl"
+      >
+        {c.statements.loading ? (
+          <LoadingState />
+        ) : c.statements.error ? (
+          <ErrorState message={c.statements.error.message} />
+        ) : c.statements.data?.items.length ? (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              c.create(() => setCreateOpen(false));
+            }}
+          >
+            <Field id="forecast-basis-statement" label="گزارش ثابت ماندهٔ نقد" required>
+              <Select
+                label="گزارش ثابت ماندهٔ نقد"
+                value={c.statementId}
+                onValueChange={c.setStatementId}
+                options={c.statements.data.items.map((row) => ({
+                  value: row.id,
+                  label: `${displayDate(row.snapshot.as_of)} · ${row.id.slice(0, 8)}`,
+                }))}
+              />
+            </Field>
+            <CursorPagination {...c.statements} />
+            <Checkbox
+              id="native-forecast-complete"
+              label="فاکتورها و برنامه‌های پرداخت، تعهدهای آیندهٔ این پیش‌بینی را کامل پوشش می‌دهند"
+              checked={c.complete}
+              onCheckedChange={c.setComplete}
+            />
+            <FormMessage error>{c.command.error?.message}</FormMessage>
+            <Button
+              type="submit"
+              disabled={!c.statementId}
+              busy={c.command.busy}
+            >
+              ساخت پیش‌بینی ۳۰روزه
+            </Button>
+          </form>
+        ) : (
+          <EmptyState
+            title="گزارش ثابت نقد موجود نیست"
+            description="برای ساخت پیش‌بینی ۳۰روزه و بررسی مسیر D09، ابتدا یک گزارش ثابت دفتر بومی تولید کنید."
+            action={<ButtonLink href="/reports/native">تولید نخستین گزارش ثابت</ButtonLink>}
+          />
+        )}
+      </Drawer>
       <NativeForecastQuestionDialog controller={c} />
     </div>
+    </>
   );
 }
