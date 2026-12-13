@@ -8,6 +8,7 @@ import { Dialog } from "./dialog";
 import { Button } from "./button";
 import { Badge } from "./badge";
 import { Select } from "./select";
+import { Hint, TruncatedText } from "./tooltip";
 import {
   UploadSimpleIcon,
   TableIcon,
@@ -385,9 +386,17 @@ export function TableImportDialog({
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {mappingFields.map((field) => (
                       <div key={field.key} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="truncate text-muted" title={field.description || field.label}>
-                          {field.label}
-                          {field.required ? <span className="text-danger"> *</span> : null}
+                        <span className="flex min-w-0 items-center gap-1 text-muted">
+                          <TruncatedText>{field.label}</TruncatedText>
+                          {field.required ? (
+                            <span className="shrink-0 text-danger">
+                              <span aria-hidden="true">*</span>
+                              <span className="sr-only">الزامی</span>
+                            </span>
+                          ) : null}
+                          {field.description ? (
+                            <Hint label={`راهنمای ${field.label}`}>{field.description}</Hint>
+                          ) : null}
                         </span>
                         <Select
                           className="w-40 shrink-0"

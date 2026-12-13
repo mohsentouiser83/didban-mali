@@ -19,8 +19,8 @@ import {
 } from "@phosphor-icons/react";
 import { usePayrollDashboard } from "@/hooks/use-payroll-dashboard";
 import { SlipArrearsDrawer } from "./slip-arrears-drawer";
-import { Button } from "@/components/ui/button";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
+import { Button, buttonClass } from "@/components/ui/button";
+import { ErrorState, LoadingState } from "@/components/ui/content-states";
 import {
   Table,
   TableHeader,
@@ -213,7 +213,7 @@ export function PayrollDashboardView() {
                       </TableCell>
                       <TableCell>
                         {run.rate_status === "unverified_period_rates" ? (
-                          <span className="inline-flex rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                          <span className="inline-flex rounded bg-warning-soft px-2 py-0.5 text-xs text-warning">
                             جدول {persian(run.rate_table_year ?? 1403)} (نیاز به بررسی نرخ)
                           </span>
                         ) : (
@@ -222,7 +222,7 @@ export function PayrollDashboardView() {
                       </TableCell>
                       <TableCell>
                         {run.status === "posted" ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2 py-0.5 text-xs text-emerald-800">
+                          <span className="inline-flex items-center gap-1 rounded bg-success-soft px-2 py-0.5 text-xs text-success">
                             سند ثبت‌شده
                           </span>
                         ) : run.status === "approved" ? (
@@ -230,7 +230,7 @@ export function PayrollDashboardView() {
                             پیش‌نویس سند صادرشده
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">
+                          <span className="inline-flex items-center gap-1 rounded bg-warning-soft px-2 py-0.5 text-xs text-warning">
                             محاسبه‌شده (پیش‌نویس)
                           </span>
                         )}
@@ -271,17 +271,17 @@ export function PayrollDashboardView() {
               </div>
               <div className="flex items-center gap-2">
                 {currentRun?.rate_status === "unverified_period_rates" && (
-                  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
                     بر اساس جدول ۱۴۰۳ (نرخ دوره بررسی شود)
                   </span>
                 )}
                 {currentRun?.slips?.some((s) => Number(s.net_pay || 0) <= 0 || (!Number(s.work_days || 0) && !Number(s.work_hours || 0))) && (
-                  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
                     برخی فیش‌ها کارکرد یا خالص صفر دارند (داده ناقص)
                   </span>
                 )}
                 {currentRun?.status === "posted" ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-100 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                  <span className="inline-flex items-center gap-1 rounded bg-success-soft px-2.5 py-1 text-xs font-medium text-success">
                     <CheckCircleIcon size={16} weight="fill" /> سند شناسایی حقوق ثبت شده
                   </span>
                 ) : currentRun?.status === "approved" ? (
@@ -289,7 +289,7 @@ export function PayrollDashboardView() {
                     <CheckCircleIcon size={16} /> پیش‌نویس سند ایجاد شده
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded bg-warning-soft px-2.5 py-1 text-xs font-medium text-warning">
                     <ClockIcon size={16} /> محاسبه‌شده (پیش‌نویس)
                   </span>
                 )}
@@ -310,7 +310,7 @@ export function PayrollDashboardView() {
               </div>
               <div className="rounded-panel border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-muted mb-1">
-                  <ShieldCheckIcon size={16} className="text-sky-600" /> بیمه کارمند (۷٪)
+                  <ShieldCheckIcon size={16} className="text-analytical" /> بیمه کارمند (۷٪)
                 </div>
                 <div className="text-xl font-semibold text-foreground">
                   {amount(currentRun.total_employee_insurance, v.workspace.unit)}
@@ -318,7 +318,7 @@ export function PayrollDashboardView() {
               </div>
               <div className="rounded-panel border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-muted mb-1">
-                  <ShieldCheckIcon size={16} className="text-indigo-600" /> بیمه کارفرما (۲۳٪)
+                  <ShieldCheckIcon size={16} className="text-analytical" aria-hidden /> بیمه کارفرما (۲۳٪)
                 </div>
                 <div className="text-xl font-semibold text-foreground">
                   {amount(currentRun.total_employer_insurance, v.workspace.unit)}
@@ -326,7 +326,7 @@ export function PayrollDashboardView() {
               </div>
               <div className="rounded-panel border border-border bg-surface p-4">
                 <div className="flex items-center gap-2 text-xs text-muted mb-1">
-                  <ReceiptIcon size={16} className="text-amber-600" /> مالیات حقوق (م ۸۴)
+                  <ReceiptIcon size={16} className="text-warning" /> مالیات حقوق (م ۸۴)
                 </div>
                 <div className="text-xl font-semibold text-foreground">
                   {amount(currentRun.total_tax, v.workspace.unit)}
@@ -376,7 +376,7 @@ export function PayrollDashboardView() {
                             <span className="ms-2 rounded bg-primary-soft px-1 text-[10px] text-primary">ایثارگر</span>
                           )}
                           {Boolean(slip.applied_exemptions?.foreign_national_no_unemployment_insurance) && (
-                            <span className="ms-2 rounded bg-amber-100 px-1 text-[10px] text-amber-800">اتباع</span>
+                            <span className="ms-2 rounded bg-warning-soft px-1 text-[10px] text-warning">اتباع</span>
                           )}
                         </TableCell>
                         <TableCell>
@@ -818,7 +818,7 @@ export function PayrollDashboardView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {/* ستون مزایا */}
               <div className="rounded-panel border border-border p-3 space-y-2">
-                <div className="text-xs font-semibold text-emerald-700 border-b border-border pb-1">اقلام پرداختی و مزایا</div>
+                <div className="text-xs font-semibold text-success border-b border-border pb-1">اقلام پرداختی و مزایا</div>
                 <div className="flex justify-between text-xs"><span>حقوق پایه:</span> <span>{amount(v.viewingSlip.base_pay, v.workspace.unit)}</span></div>
                 <div className="flex justify-between text-xs"><span>حق مسکن:</span> <span>{amount(v.viewingSlip.housing_pay, v.workspace.unit)}</span></div>
                 <div className="flex justify-between text-xs"><span>بن خواروبار:</span> <span>{amount(v.viewingSlip.grocery_pay, v.workspace.unit)}</span></div>
@@ -836,12 +836,12 @@ export function PayrollDashboardView() {
                   <div className="flex justify-between text-xs"><span>نوبتکاری:</span> <span>{amount(v.viewingSlip.shift_pay ?? "0", v.workspace.unit)}</span></div>
                 )}
                 {Number(v.viewingSlip.absence_deduction ?? 0) > 0 && (
-                  <div className="flex justify-between text-xs text-rose-700"><span>کسر غیبت ساعتی:</span> <span>−{amount(v.viewingSlip.absence_deduction ?? "0", v.workspace.unit)}</span></div>
+                  <div className="flex justify-between text-xs text-danger"><span>کسر غیبت ساعتی:</span> <span>−{amount(v.viewingSlip.absence_deduction ?? "0", v.workspace.unit)}</span></div>
                 )}
                 {Number(v.viewingSlip.bonus_amount) > 0 && (
                   <div className="flex justify-between text-xs"><span>پاداش:</span> <span>{amount(v.viewingSlip.bonus_amount, v.workspace.unit)}</span></div>
                 )}
-                <div className="flex justify-between text-xs font-bold pt-2 border-t border-border text-emerald-800">
+                <div className="flex justify-between text-xs font-bold pt-2 border-t border-border text-success">
                   <span>جمع ناخالص مزایا:</span>
                   <span>{amount(v.viewingSlip.gross_pay, v.workspace.unit)}</span>
                 </div>
@@ -849,7 +849,7 @@ export function PayrollDashboardView() {
 
               {/* ستون کسورات */}
               <div className="rounded-panel border border-border p-3 space-y-2">
-                <div className="text-xs font-semibold text-rose-700 border-b border-border pb-1">کسورات قانونی و اختیاری</div>
+                <div className="text-xs font-semibold text-danger border-b border-border pb-1">کسورات قانونی و اختیاری</div>
                 <div className="flex justify-between text-xs"><span>بیمه سهم کارمند (۷٪):</span> <span>{amount(v.viewingSlip.employee_insurance, v.workspace.unit)}</span></div>
                 <div className="flex justify-between text-xs"><span>مالیات حقوق (ماده ۸۴):</span> <span>{amount(v.viewingSlip.payroll_tax, v.workspace.unit)}</span></div>
                 {Number(v.viewingSlip.advance_payment) > 0 && (
@@ -861,7 +861,7 @@ export function PayrollDashboardView() {
                 {Number(v.viewingSlip.other_deductions) > 0 && (
                   <div className="flex justify-between text-xs"><span>سایر کسورات:</span> <span>{amount(v.viewingSlip.other_deductions, v.workspace.unit)}</span></div>
                 )}
-                <div className="flex justify-between text-xs font-bold pt-2 border-t border-border text-rose-800">
+                <div className="flex justify-between text-xs font-bold pt-2 border-t border-border text-danger">
                   <span>جمع کل کسورات:</span>
                   <span>{amount(v.viewingSlip.total_deductions, v.workspace.unit)}</span>
                 </div>
@@ -1016,20 +1016,21 @@ export function PayrollDashboardView() {
         footer={
           <div className="flex flex-wrap justify-between items-center w-full gap-2">
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="primary"
-                onClick={() => {
-                  if (v.workspace.company && v.selectedRunId) {
-                    window.location.assign(
-                      `/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/insurance-disk.zip`,
-                    );
-                  }
-                }}
-                disabled={!v.insuranceDiskData || !v.selectedRunId}
-              >
-                <DownloadSimpleIcon size={16} aria-hidden />
-                دانلود زیپ دیسکت رسمی (DBF)
-              </Button>
+              {v.workspace.company && v.selectedRunId && v.insuranceDiskData ? (
+                <a
+                  href={`/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/insurance-disk.zip`}
+                  download
+                  className={buttonClass("primary")}
+                >
+                  <DownloadSimpleIcon size={16} aria-hidden />
+                  دانلود زیپ دیسکت رسمی (DBF)
+                </a>
+              ) : (
+                <Button variant="primary" disabled>
+                  <DownloadSimpleIcon size={16} aria-hidden />
+                  دانلود زیپ دیسکت رسمی (DBF)
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -1123,20 +1124,21 @@ export function PayrollDashboardView() {
         footer={
           <div className="flex justify-between items-center w-full gap-2">
             <div className="flex flex-wrap gap-2">
-              <Button
-                variant="primary"
-                onClick={() => {
-                  if (v.workspace.company && v.selectedRunId) {
-                    window.location.assign(
-                      `/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/tax-disk.zip`,
-                    );
-                  }
-                }}
-                disabled={!v.taxDiskData || !v.selectedRunId}
-              >
-                <DownloadSimpleIcon size={16} aria-hidden />
-                دانلود بسته مالیات (WK / WP / CSV)
-              </Button>
+              {v.workspace.company && v.selectedRunId && v.taxDiskData ? (
+                <a
+                  href={`/api/v1/companies/${v.workspace.company.id}/payroll/runs/${v.selectedRunId}/tax-disk.zip`}
+                  download
+                  className={buttonClass("primary")}
+                >
+                  <DownloadSimpleIcon size={16} aria-hidden />
+                  دانلود بسته مالیات (WK / WP / CSV)
+                </a>
+              ) : (
+                <Button variant="primary" disabled>
+                  <DownloadSimpleIcon size={16} aria-hidden />
+                  دانلود بسته مالیات (WK / WP / CSV)
+                </Button>
+              )}
               <Button
                 variant="secondary"
                 onClick={() => {
@@ -1237,7 +1239,7 @@ export function PayrollDashboardView() {
                 <div className="rounded-panel border border-border p-3.5 space-y-2">
                   <div className="flex justify-between items-center text-xs border-b border-border pb-1.5 font-semibold text-foreground">
                     <span>۱. عیدی و پاداش سالانه (قانون نحوه پرداخت عیدی مصوب ۱۳۷۰)</span>
-                    <span className="font-bold text-emerald-700">{amount(v.settlementData.settlement.eydi_amount, v.workspace.unit)}</span>
+                    <span className="font-bold text-success">{amount(v.settlementData.settlement.eydi_amount, v.workspace.unit)}</span>
                   </div>
                   <div className="text-[11px] text-muted space-y-1">
                     <div>کارکرد سال جاری: {persian(v.settlementData.settlement.days_worked_in_year)} روز از ۳۶۵ روز</div>
@@ -1249,7 +1251,7 @@ export function PayrollDashboardView() {
                 <div className="rounded-panel border border-border p-3.5 space-y-2">
                   <div className="flex justify-between items-center text-xs border-b border-border pb-1.5 font-semibold text-foreground">
                     <span>۲. حق سنوات پایان خدمت (ماده ۲۴ قانون کار)</span>
-                    <span className="font-bold text-indigo-700">{amount(v.settlementData.settlement.sanavat_amount, v.workspace.unit)}</span>
+                    <span className="font-bold text-analytical">{amount(v.settlementData.settlement.sanavat_amount, v.workspace.unit)}</span>
                   </div>
                 </div>
 
@@ -1257,7 +1259,7 @@ export function PayrollDashboardView() {
                 <div className="rounded-panel border border-border p-3.5 space-y-2">
                   <div className="flex justify-between items-center text-xs border-b border-border pb-1.5 font-semibold text-foreground">
                     <span>۳. محاسبه و تسویه مانده مرخصی (ماده ۶۴ و ۶۶ قانون کار)</span>
-                    <span className="font-bold text-amber-700">{amount(v.settlementData.settlement.leave_settlement_amount, v.workspace.unit)}</span>
+                    <span className="font-bold text-warning">{amount(v.settlementData.settlement.leave_settlement_amount, v.workspace.unit)}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-[11px] text-muted">
                     <div>مرخصی متعلقه سال: {persian(v.settlementData.settlement.accrued_leave_days)} روز</div>
@@ -1415,7 +1417,7 @@ export function PayrollDashboardView() {
           {v.reverseResult && (
             <div className="space-y-3 border-t border-border pt-4">
               {v.reverseResult.below_statutory_minimum && (
-                <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800">
+                <div className="rounded-lg bg-warning-soft border border-warning/30 p-2.5 text-xs text-warning">
                   مبلغ هدف کمتر از جمع حداقل دستمزد و مزایای مصوب است؛ حقوق پایه متناسب کاهش داده شد.
                 </div>
               )}
@@ -1454,15 +1456,15 @@ export function PayrollDashboardView() {
                 </div>
                 <div>
                   <span className="text-muted">بیمه کارمند (۷٪):</span>{" "}
-                  <div className="font-semibold text-sky-700 mt-0.5">{amount(v.reverseResult.slip.employee_insurance, v.workspace.unit)}</div>
+                  <div className="font-semibold text-analytical mt-0.5">{amount(v.reverseResult.slip.employee_insurance, v.workspace.unit)}</div>
                 </div>
                 <div>
                   <span className="text-muted">مالیات حقوق:</span>{" "}
-                  <div className="font-semibold text-amber-700 mt-0.5">{amount(v.reverseResult.slip.payroll_tax, v.workspace.unit)}</div>
+                  <div className="font-semibold text-warning mt-0.5">{amount(v.reverseResult.slip.payroll_tax, v.workspace.unit)}</div>
                 </div>
                 <div>
                   <span className="text-muted">بیمه کارفرما (۲۳٪):</span>{" "}
-                  <div className="font-semibold text-indigo-700 mt-0.5">{amount(v.reverseResult.slip.employer_insurance, v.workspace.unit)}</div>
+                  <div className="font-semibold text-analytical mt-0.5">{amount(v.reverseResult.slip.employer_insurance, v.workspace.unit)}</div>
                 </div>
               </div>
 

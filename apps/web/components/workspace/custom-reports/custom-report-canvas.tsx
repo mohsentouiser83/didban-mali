@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/content-states";
 import { Field } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -152,17 +153,19 @@ export function CustomReportCanvas() {
 
       {/* 3. Block Grid / Canvas */}
       {c.blocks.length === 0 ? (
-        <div className="rounded-panel border-2 border-dashed border-border py-12 text-center">
-          <p className="text-sm font-medium text-foreground">هیچ بلاکی در گزارش وجود ندارد.</p>
-          <Button
+        <EmptyState
+          title="هیچ بلاکی در گزارش وجود ندارد."
+          action={
+            <Button
             variant="soft"
             onClick={() => c.addBlock()}
-            className="mt-4 gap-1.5 text-xs"
+            className="gap-1.5 text-xs"
           >
             <PlusIcon size={16} />
             افزودن اولین بلاک
           </Button>
-        </div>
+          }
+        />
       ) : (
         <div className="grid grid-cols-12 gap-5">
           {c.blocks.map((block, idx) => {

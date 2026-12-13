@@ -1,8 +1,9 @@
 "use client";
 
-import { ErrorState, LoadingState } from "@/components/ui/content-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { FormMessage } from "@/components/ui/field";
 import { useReportStudio } from "@/hooks/use-report-studio";
 import { useWorkspace } from "@/hooks/workspace";
@@ -114,15 +115,16 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
                   داشبورد فعال شرکت
                 </Badge>
               ) : (
-                <Button
-                  variant="soft"
-                  onClick={handleConvertToDashboard}
-                  className="gap-1.5 border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
-                  title="تنظیم این گزارش به‌عنوان داشبورد اصلی شرکت در صفحه نخست"
-                >
-                  <SquaresFourIcon size={18} />
-                  تبدیل به داشبورد
-                </Button>
+                <ActionTooltip content="تنظیم این گزارش به‌عنوان داشبورد اصلی شرکت در صفحه نخست">
+                  <Button
+                    variant="soft"
+                    onClick={handleConvertToDashboard}
+                    className="gap-1.5 border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
+                  >
+                    <SquaresFourIcon size={18} />
+                    تبدیل به داشبورد
+                  </Button>
+                </ActionTooltip>
               )}
 
               <Button
@@ -144,14 +146,16 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
                 خروجی Excel
               </Button>
 
-              <Button
-                variant="ghost"
-                onClick={studio.resetToDefault}
-                className="p-2 text-muted hover:text-foreground"
-                title="بازنشانی"
-              >
-                <EraserIcon size={18} />
-              </Button>
+              <ActionTooltip content="بازنشانی">
+                <Button
+                  variant="ghost"
+                  onClick={studio.resetToDefault}
+                  className="p-2 text-muted hover:text-foreground"
+                  aria-label="بازنشانی"
+                >
+                  <EraserIcon size={18} />
+                </Button>
+              </ActionTooltip>
             </div>
           }
         />
@@ -208,12 +212,11 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
             />
           ))
         ) : (
-          <div className="flex flex-col items-center justify-center rounded-panel border border-dashed border-border bg-surface/50 py-16 text-center animate-[scale-in_280ms_cubic-bezier(0.2,0.7,0.2,1)_both]">
-            <ChartBarIcon size={48} className="text-muted/60" />
-            <h3 className="mt-4 font-heading text-base font-medium text-foreground">
-              هنوز هیچ بخشی در این گزارش تعریف نشده است
-            </h3>
-            <div className="mt-6 flex gap-3">
+          <div className="rounded-panel border border-dashed border-border bg-surface/50">
+            <EmptyState
+              title="هنوز هیچ بخشی در این گزارش تعریف نشده است"
+              action={
+                <div className="flex flex-wrap justify-center gap-3">
               <Button variant="primary" onClick={() => setAiOpen(true)} className="gap-1.5">
                 <SparkleIcon size={18} />
                 طراحی خودکار با هوش مصنوعی
@@ -223,6 +226,8 @@ function StudioWorkspace({ definitionId }: { definitionId?: string }) {
                 افزودن دستی اولین بخش
               </Button>
             </div>
+              }
+            />
           </div>
         )}
       </div>

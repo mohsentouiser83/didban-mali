@@ -8,6 +8,7 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import {
   EmptyState,
   ErrorState,
@@ -224,26 +225,28 @@ function CompanyDashboard() {
                   activeDashboard.mode === "live" ? "نمای زنده" : "داشبورد اختصاصی"}
               </Badge>
 
-              <Button
-                variant="ghost"
-                onClick={() => setViewMode("native")}
-                className="gap-1.5 text-xs text-muted hover:text-foreground"
-                title="مشاهده داشبورد استاندارد دفتر کل دیدبان"
-              >
-                داشبورد استاندارد دیدبان
-              </Button>
-
-              {workspace.canWrite && (
+              <ActionTooltip content="مشاهده داشبورد استاندارد دفتر کل دیدبان">
                 <Button
                   variant="ghost"
-                  disabled={command.busy}
-                  onClick={handleReset}
-                  className="gap-1 text-xs text-muted hover:text-destructive"
-                  title="حذف داشبورد اختصاصی و بازگشت به داشبورد پیش‌فرض"
+                  onClick={() => setViewMode("native")}
+                  className="gap-1.5 text-xs text-muted hover:text-foreground"
                 >
-                  <ArrowCounterClockwiseIcon size={15} />
-                  بازنشانی به پیش‌فرض
+                  داشبورد استاندارد دیدبان
                 </Button>
+              </ActionTooltip>
+
+              {workspace.canWrite && (
+                <ActionTooltip content="حذف داشبورد اختصاصی و بازگشت به داشبورد پیش‌فرض">
+                  <Button
+                    variant="ghost"
+                    disabled={command.busy}
+                    onClick={handleReset}
+                    className="gap-1 text-xs text-muted hover:text-destructive"
+                  >
+                    <ArrowCounterClockwiseIcon size={15} />
+                    بازنشانی به پیش‌فرض
+                  </Button>
+                </ActionTooltip>
               )}
             </div>
           }

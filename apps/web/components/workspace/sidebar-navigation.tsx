@@ -70,9 +70,9 @@ export function SidebarNavigation({ onNavigate, sidebarNav, idPrefix }: Navigati
               {isSubActive && !isSubExpanded && (
                 <span
                   className="size-1.5 rounded-full bg-primary shrink-0"
-                  title="شامل صفحه فعال"
-                  aria-label="شامل صفحه فعال"
-                />
+                >
+                  <span className="sr-only">شامل صفحه فعال</span>
+                </span>
               )}
             </span>
             <CaretDownIcon
@@ -200,9 +200,9 @@ export function SidebarNavigation({ onNavigate, sidebarNav, idPrefix }: Navigati
                 {isGroupActive && !isExpanded && (
                   <span
                     className="size-1.5 rounded-full bg-primary"
-                    title="شامل صفحه فعال"
-                    aria-label="شامل صفحه فعال"
-                  />
+                  >
+                    <span className="sr-only">شامل صفحه فعال</span>
+                  </span>
                 )}
               </span>
               <CaretDownIcon

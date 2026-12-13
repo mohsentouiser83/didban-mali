@@ -136,13 +136,13 @@ export function ContractsManagementView() {
                       </TableCell>
                       <TableCell>
                         {con.status === "active" ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-emerald-600">
+                          <span className="inline-flex items-center gap-1 text-xs text-success">
                             <CheckCircleIcon size={14} weight="fill" /> فعال
                           </span>
                         ) : con.status === "terminated" ? (
-                          <span className="text-xs text-rose-600">خاتمه‌یافته</span>
+                          <span className="text-xs text-danger">خاتمه‌یافته</span>
                         ) : (
-                          <span className="text-xs text-amber-600">پیش‌نویس</span>
+                          <span className="text-xs text-warning">پیش‌نویس</span>
                         )}
                       </TableCell>
                       <TableCell>

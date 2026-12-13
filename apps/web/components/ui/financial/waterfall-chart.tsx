@@ -50,28 +50,28 @@ const TYPE_CONFIG: Record<
   { fill: string; stroke: string; labelFa: string }
 > = {
   initial: {
-    fill: "#5556DE",
-    stroke: "#4345BF",
+    fill: "var(--chart-1)",
+    stroke: "var(--chart-1-strong)",
     labelFa: "موجودی اولیه",
   },
   inflow: {
-    fill: "#10B981",
-    stroke: "#059669",
+    fill: "var(--chart-3)",
+    stroke: "var(--chart-3-strong)",
     labelFa: "ورودی / درآمد",
   },
   outflow: {
-    fill: "#EF4444",
-    stroke: "#DC2626",
+    fill: "var(--chart-5)",
+    stroke: "var(--chart-5-strong)",
     labelFa: "خروجی / هزینه",
   },
   subtotal: {
-    fill: "#368C98",
-    stroke: "#2B707A",
+    fill: "var(--chart-2)",
+    stroke: "var(--chart-2-strong)",
     labelFa: "جمع میانی",
   },
   final: {
-    fill: "#5556DE",
-    stroke: "#4345BF",
+    fill: "var(--chart-1)",
+    stroke: "var(--chart-1-strong)",
     labelFa: "موجودی نهایی",
   },
 };
@@ -505,7 +505,7 @@ export function WaterfallChart({
               <span
                 className="rounded-full px-2 py-0.5 text-[10px] font-medium"
                 style={{
-                  backgroundColor: `${activeStep.fillColor}20`,
+                  backgroundColor: `color-mix(in srgb, ${activeStep.fillColor} 12%, transparent)`,
                   color: activeStep.fillColor,
                 }}
               >

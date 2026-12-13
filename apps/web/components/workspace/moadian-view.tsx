@@ -323,19 +323,19 @@ function MoadianContent({ view }: { view: ReturnType<typeof useFinancialView> })
               </div>
               <div className="rounded-xl border border-border/80 bg-surface p-4 shadow-xs">
                 <p className="text-xs text-muted">تأییدشده در کارپوشه</p>
-                <p className="mt-1 font-semibold text-lg tabular-nums text-emerald-600">{amount(summary.total_sales_accepted, unit)}</p>
+                <p className="mt-1 font-semibold text-lg tabular-nums text-success">{amount(summary.total_sales_accepted, unit)}</p>
                 <p className="text-xs text-muted">{persian(summary.accepted_count)} فاکتور موفق</p>
               </div>
               <div className="rounded-xl border border-border/80 bg-surface p-4 shadow-xs">
                 <p className="text-xs text-muted">فروش ارسال‌نشده</p>
-                <p className={`mt-1 font-semibold text-lg tabular-nums ${summary.untransmitted_count > 0 ? "text-rose-600" : "text-muted"}`}>
+                <p className={`mt-1 font-semibold text-lg tabular-nums ${summary.untransmitted_count > 0 ? "text-danger" : "text-muted"}`}>
                   {amount(summary.total_sales_untransmitted, unit)}
                 </p>
                 <p className="text-xs text-muted">{persian(summary.untransmitted_count)} فاکتور معلق</p>
               </div>
               <div className="rounded-xl border border-border/80 bg-surface p-4 shadow-xs">
                 <p className="text-xs text-muted">مغایرت ارزش افزوده</p>
-                <p className={`mt-1 font-semibold text-lg tabular-nums ${summary.vat_discrepancy !== "0" ? "text-amber-600" : "text-emerald-600"}`}>
+                <p className={`mt-1 font-semibold text-lg tabular-nums ${summary.vat_discrepancy !== "0" ? "text-warning" : "text-success"}`}>
                   {amount(reconciliation.hasPortalEvidence ? summary.vat_discrepancy : null, unit)}
                 </p>
               </div>
@@ -393,7 +393,7 @@ function MoadianContent({ view }: { view: ReturnType<typeof useFinancialView> })
                     <TableCell numeric className="whitespace-nowrap">
                       <div>{row.portalAmount ? amount(row.portalAmount, unit) : "—"}</div>
                       {row.difference && row.difference !== "0" && (
-                        <div className="text-xs text-amber-600">اختلاف: {amount(row.difference, unit)}</div>
+                        <div className="text-xs text-warning">اختلاف: {amount(row.difference, unit)}</div>
                       )}
                     </TableCell>
                     <TableCell>

@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/content-states";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { Select } from "@/components/ui/select";
 import {
   BASIS_OPTIONS,
@@ -448,15 +450,16 @@ export function SectionRenderer({
         <div className="flex items-center gap-2.5">
           {/* Section Drag Handle */}
           {!readOnly && onReorder && (
-            <div
-              draggable
-              onDragStart={handleDragStart}
-              onDragEnd={handleDragEnd}
-              className="cursor-grab active:cursor-grabbing rounded-control p-1 text-muted hover:bg-surface hover:text-primary active:scale-95 transition-all"
-              title="جابه‌جایی بخش"
-            >
-              <DotsSixVerticalIcon size={20} />
-            </div>
+            <ActionTooltip content="جابه‌جایی بخش">
+              <div
+                draggable
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                className="cursor-grab active:cursor-grabbing rounded-control p-1 text-muted hover:bg-surface hover:text-primary active:scale-95 transition-all"
+              >
+                <DotsSixVerticalIcon size={20} />
+              </div>
+            </ActionTooltip>
           )}
 
           {/* Quick Order Badge & Selector (e.g. ردیف ۱، ردیف ۲) */}
@@ -504,27 +507,31 @@ export function SectionRenderer({
 
             {/* Move Up / Down 1-step shortcuts with click bounce animation */}
             {onMoveUp && (
-              <button
-                type="button"
-                onClick={onMoveUp}
-                disabled={index === 0}
-                className="rounded-control border border-border p-1.5 text-muted hover:bg-surface hover:text-foreground active:scale-90 disabled:opacity-30 disabled:pointer-events-none transition-all"
-                title="انتقال یک ردیف به بالا"
-              >
-                <ArrowUpIcon size={16} />
-              </button>
+              <ActionTooltip content="انتقال یک ردیف به بالا">
+                <button
+                  type="button"
+                  onClick={onMoveUp}
+                  disabled={index === 0}
+                  className="rounded-control border border-border p-1.5 text-muted hover:bg-surface hover:text-foreground active:scale-90 disabled:opacity-30 disabled:pointer-events-none transition-all"
+                  aria-label="انتقال یک ردیف به بالا"
+                >
+                  <ArrowUpIcon size={16} />
+                </button>
+              </ActionTooltip>
             )}
 
             {onMoveDown && (
-              <button
-                type="button"
-                onClick={onMoveDown}
-                disabled={index === totalSections - 1}
-                className="rounded-control border border-border p-1.5 text-muted hover:bg-surface hover:text-foreground active:scale-90 disabled:opacity-30 disabled:pointer-events-none transition-all"
-                title="انتقال یک ردیف به پایین"
-              >
-                <ArrowDownIcon size={16} />
-              </button>
+              <ActionTooltip content="انتقال یک ردیف به پایین">
+                <button
+                  type="button"
+                  onClick={onMoveDown}
+                  disabled={index === totalSections - 1}
+                  className="rounded-control border border-border p-1.5 text-muted hover:bg-surface hover:text-foreground active:scale-90 disabled:opacity-30 disabled:pointer-events-none transition-all"
+                  aria-label="انتقال یک ردیف به پایین"
+                >
+                  <ArrowDownIcon size={16} />
+                </button>
+              </ActionTooltip>
             )}
 
             {/* Add Widget */}
@@ -541,14 +548,16 @@ export function SectionRenderer({
 
             {/* Delete Section with smooth animation */}
             {onDeleteSection && (
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="rounded-control border border-border p-1.5 text-muted hover:border-danger/30 hover:bg-danger-soft hover:text-danger active:scale-90 transition-all"
-                title="حذف سکشن"
-              >
-                <TrashIcon size={16} />
-              </button>
+              <ActionTooltip content="حذف سکشن">
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="rounded-control border border-border p-1.5 text-muted hover:border-danger/30 hover:bg-danger-soft hover:text-danger active:scale-90 transition-all"
+                  aria-label="حذف سکشن"
+                >
+                  <TrashIcon size={16} />
+                </button>
+              </ActionTooltip>
             )}
           </div>
         )}
@@ -573,18 +582,23 @@ export function SectionRenderer({
           ))}
         </div>
       ) : (
-        <div className="flex flex-col items-center justify-center rounded-control border border-dashed border-border py-12 text-center transition-all animate-[fade-in_200ms_ease-out]">
-          <p className="text-sm text-muted">این بخش هنوز هیچ ویجتی ندارد</p>
-          {!readOnly && onAddWidget && (
-            <Button
+        <div className="rounded-control border border-dashed border-border">
+          <EmptyState
+            compact
+            title="این بخش هنوز هیچ ویجتی ندارد"
+            action={
+              !readOnly && onAddWidget ? (
+                <Button
               variant="ghost"
               onClick={onAddWidget}
-              className="mt-3 gap-1 py-1 px-2.5 text-xs active:scale-95 transition-transform"
+              className="gap-1 py-1 px-2.5 text-xs active:scale-95 transition-transform"
             >
               <PlusIcon size={16} />
               افزودن اولین ویجت
             </Button>
-          )}
+              ) : undefined
+            }
+          />
         </div>
       )}
     </div>

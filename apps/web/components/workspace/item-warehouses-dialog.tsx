@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { ErrorState, LoadingState } from "@/components/ui/content-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/content-states";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, FormMessage } from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
@@ -35,7 +35,7 @@ export function ItemWarehousesDialog({ view }: { view: ReturnType<typeof useItem
                 </li>
               ))}
             </ul>
-          ) : <p className="text-sm text-muted">انباری متصل نشده است.</p>}
+          ) : <EmptyState compact title="انباری متصل نشده است." />}
           {links.data?.can_link && (
             view.options.length > 0 ? (
               <Form id="item-warehouse-link" onSubmit={(event) => { event.preventDefault(); view.save(); }}>

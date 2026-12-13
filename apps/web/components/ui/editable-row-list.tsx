@@ -3,6 +3,7 @@
 import type { Key, ReactNode } from "react";
 import { PlusIcon, TrashIcon } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { cn, persian } from "@/lib/utils";
 
 export interface EditableRowListProps<T> {
@@ -91,17 +92,18 @@ export function EditableRowList<T>({
           <div className="flex flex-wrap items-center gap-2">
             {headerExtra}
             {showAdd && (
-              <Button
-                type="button"
-                variant="soft"
-                className="size-9 min-h-9 min-w-9 p-0"
-                aria-label={addLabel}
-                title={addLabel}
-                disabled={addDisabled}
-                onClick={onAdd}
-              >
-                <PlusIcon size={18} weight="bold" aria-hidden />
-              </Button>
+              <ActionTooltip content={addLabel}>
+                <Button
+                  type="button"
+                  variant="soft"
+                  className="size-9 min-h-9 min-w-9 p-0"
+                  aria-label={addLabel}
+                  disabled={addDisabled}
+                  onClick={onAdd}
+                >
+                  <PlusIcon size={18} weight="bold" aria-hidden />
+                </Button>
+              </ActionTooltip>
             )}
           </div>
         )}
@@ -141,17 +143,18 @@ export function EditableRowList<T>({
                 <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-2">
                   <span className="text-sm font-medium text-foreground">{label}</span>
                   {showRemove && onRemove && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="size-8 min-h-8 min-w-8 p-0 text-muted hover:bg-danger-soft hover:text-danger [&>svg]:text-current"
-                      disabled={isRemoveDisabled}
-                      aria-label={deleteTitle}
-                      title={deleteTitle}
-                      onClick={() => onRemove(item, index)}
-                    >
-                      <TrashIcon size={17} aria-hidden />
-                    </Button>
+                    <ActionTooltip content={deleteTitle}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="size-8 min-h-8 min-w-8 p-0 text-muted hover:bg-danger-soft hover:text-danger [&>svg]:text-current"
+                        disabled={isRemoveDisabled}
+                        aria-label={deleteTitle}
+                        onClick={() => onRemove(item, index)}
+                      >
+                        <TrashIcon size={17} aria-hidden />
+                      </Button>
+                    </ActionTooltip>
                   )}
                 </div>
                 {renderRow(item, index)}

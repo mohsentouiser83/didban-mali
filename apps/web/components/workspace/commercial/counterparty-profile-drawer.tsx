@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
+import { EmptyState, ErrorState, LoadingState, StatusMessage } from "@/components/ui/content-states";
 import { Drawer } from "@/components/ui/drawer";
 import { Field } from "@/components/ui/field";
 import { DetailField, DetailGroup } from "@/components/ui/field-layout";
@@ -173,7 +173,7 @@ export function CounterpartyProfileDrawer({
                       تعداد ردیف دفتر: {persian(ledger.data.totals.entry_count)}
                     </div>
                   </div>
-                ) : <p className="text-sm text-muted">گردش دفتر بومی در این تاریخ موجود نیست.</p>}
+                ) : <EmptyState compact title="گردش دفتر بومی در این تاریخ موجود نیست." />}
               </div>
 
               <div className="space-y-2 rounded-control border border-border bg-surface p-3.5">

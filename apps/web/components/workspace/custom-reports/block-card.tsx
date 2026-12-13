@@ -2,7 +2,8 @@
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ActionTooltip } from "@/components/ui/tooltip";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableEmptyCell } from "@/components/ui/table";
 import type { BlockResult, CustomReportBlock, ReportDataSource } from "@/lib/custom-reports";
 import { VISUALIZATION_LABELS } from "@/lib/custom-reports";
 import { persian } from "@/lib/utils";
@@ -33,7 +34,7 @@ import {
   YAxis,
 } from "recharts";
 
-const CHART_COLORS = ["#5556DE", "#0EA5E9", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899"];
+const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)", "var(--chart-6)", "var(--chart-7)"];
 
 function formatNum(val: unknown): string {
   if (val === null || val === undefined || val === "") return "-";
@@ -128,49 +129,59 @@ export function BlockCard({
           )}
 
           {onMoveUp && (
-            <button
-              type="button"
-              onClick={onMoveUp}
-              title="انتقال به بالا"
-              className="rounded-control p-1 text-muted hover:bg-neutral-soft hover:text-foreground"
-            >
-              <ArrowUpIcon size={15} />
-            </button>
+            <ActionTooltip content="انتقال به بالا">
+              <button
+                type="button"
+                onClick={onMoveUp}
+                aria-label="انتقال به بالا"
+                className="rounded-control p-1 text-muted hover:bg-neutral-soft hover:text-foreground"
+              >
+                <ArrowUpIcon size={15} />
+              </button>
+            </ActionTooltip>
           )}
           {onMoveDown && (
+            <ActionTooltip content="انتقال به پایین">
+              <button
+                type="button"
+                onClick={onMoveDown}
+                aria-label="انتقال به پایین"
+                className="rounded-control p-1 text-muted hover:bg-neutral-soft hover:text-foreground"
+              >
+                <ArrowDownIcon size={15} />
+              </button>
+            </ActionTooltip>
+          )}
+          <ActionTooltip content="تکثیر بلاک">
             <button
               type="button"
-              onClick={onMoveDown}
-              title="انتقال به پایین"
+              onClick={onDuplicate}
+              aria-label="تکثیر بلاک"
               className="rounded-control p-1 text-muted hover:bg-neutral-soft hover:text-foreground"
             >
-              <ArrowDownIcon size={15} />
+              <CopyIcon size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={onDuplicate}
-            title="تکثیر بلاک"
-            className="rounded-control p-1 text-muted hover:bg-neutral-soft hover:text-foreground"
-          >
-            <CopyIcon size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={onEdit}
-            title="تنظیمات و فیلترها"
-            className="rounded-control p-1 text-primary hover:bg-primary-soft hover:text-primary-strong"
-          >
-            <PencilSimpleIcon size={15} />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            title="حذف بلاک"
-            className="rounded-control p-1 text-rose hover:bg-rose-soft hover:text-rose-strong"
-          >
-            <TrashIcon size={15} />
-          </button>
+          </ActionTooltip>
+          <ActionTooltip content="تنظیمات و فیلترها">
+            <button
+              type="button"
+              onClick={onEdit}
+              aria-label="تنظیمات و فیلترها"
+              className="rounded-control p-1 text-primary hover:bg-primary-soft hover:text-primary-strong"
+            >
+              <PencilSimpleIcon size={15} />
+            </button>
+          </ActionTooltip>
+          <ActionTooltip content="حذف بلاک">
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="حذف بلاک"
+              className="rounded-control p-1 text-rose hover:bg-rose-soft hover:text-rose-strong"
+            >
+              <TrashIcon size={15} />
+            </button>
+          </ActionTooltip>
         </div>
       </div>
 
@@ -208,11 +219,7 @@ export function BlockCard({
               </TableHeader>
               <TableBody>
                 {preview.rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={preview.columns.length} className="text-center text-xs text-muted">
-                      هیچ رکوردی یافت نشد.
-                    </TableCell>
-                  </TableRow>
+                  <TableEmptyCell colSpan={preview.columns.length} title="هیچ رکوردی یافت نشد." />
                 ) : (
                   preview.rows.slice(0, 8).map((row, rIdx) => (
                     <TableRow key={rIdx}>
@@ -270,14 +277,14 @@ export function BlockCard({
                     val: preview.chart_data.datasets[0]?.data[idx] || 0,
                   }))}
                 >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip
                     formatter={(val: unknown) => [formatNum(val), ""]}
                     contentStyle={{ direction: "rtl", borderRadius: 8 }}
                   />
-                  <Line type="monotone" dataKey="val" stroke="#5556DE" strokeWidth={2.5} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="val" stroke="var(--chart-1)" strokeWidth={2.5} dot={{ r: 3 }} />
                 </LineChart>
               ) : (
                 <BarChart
@@ -286,14 +293,14 @@ export function BlockCard({
                     val: preview.chart_data.datasets[0]?.data[idx] || 0,
                   }))}
                 >
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--chart-grid)" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} />
                   <Tooltip
                     formatter={(val: unknown) => [formatNum(val), ""]}
                     contentStyle={{ direction: "rtl", borderRadius: 8 }}
                   />
-                  <Bar dataKey="val" fill="#5556DE" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="val" fill="var(--chart-1)" radius={[4, 4, 0, 0]} />
                 </BarChart>
               )}
             </ResponsiveContainer>

@@ -83,7 +83,7 @@ export function MoadianReconciliationPanel() {
 
           <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
             <p className="text-xs text-muted">تأییدشده در کارپوشه</p>
-            <p className="mt-1 font-semibold text-emerald-600 text-lg">
+            <p className="mt-1 font-semibold text-success text-lg">
               {amount(summary?.total_sales_accepted, unit)}
             </p>
             <p className="text-xs text-muted">{persian(summary?.accepted_count || 0)} فاکتور موفق</p>
@@ -91,7 +91,7 @@ export function MoadianReconciliationPanel() {
 
           <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
             <p className="text-xs text-muted">فروش ارسال‌نشده (ریسک جریمه)</p>
-            <p className={`mt-1 font-semibold text-lg ${Number(summary?.untransmitted_count || 0) > 0 ? "text-rose-600" : "text-muted"}`}>
+            <p className={`mt-1 font-semibold text-lg ${Number(summary?.untransmitted_count || 0) > 0 ? "text-danger" : "text-muted"}`}>
               {amount(summary?.total_sales_untransmitted, unit)}
             </p>
             <p className="text-xs text-muted">{persian(summary?.untransmitted_count || 0)} فاکتور معلق</p>
@@ -99,7 +99,7 @@ export function MoadianReconciliationPanel() {
 
           <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
             <p className="text-xs text-muted">مغایرت مالیات بر ارزش افزوده</p>
-            <p className={`mt-1 font-semibold text-lg ${summary?.vat_discrepancy !== "0" ? "text-amber-600" : "text-emerald-600"}`}>
+            <p className={`mt-1 font-semibold text-lg ${summary?.vat_discrepancy !== "0" ? "text-warning" : "text-success"}`}>
               {amount(moadian.hasPortalEvidence ? summary.vat_discrepancy : null, unit)}
             </p>
           </div>
@@ -115,7 +115,7 @@ export function MoadianReconciliationPanel() {
         {summary && summary.untransmitted_count > 0 && (
           <div className="mt-4">
             <StatusMessage tone="warning">
-              <WarningCircleIcon size={20} className="text-amber-600" />
+              <WarningCircleIcon size={20} className="text-warning" />
               {persian(summary.untransmitted_count)} فاکتور فروش نهایی به سامانه مؤدیان ارسال نشده است.
             </StatusMessage>
           </div>

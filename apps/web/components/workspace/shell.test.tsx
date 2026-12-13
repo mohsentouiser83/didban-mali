@@ -122,7 +122,7 @@ describe("Sidebar Navigation Collapsible Categories in Shell", () => {
     expect(accountingButton).toHaveAttribute("aria-expanded", "false");
 
     // Indicator dot for active page inside collapsed group
-    expect(screen.getAllByTitle("شامل صفحه فعال").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("شامل صفحه فعال").length).toBeGreaterThan(0);
   });
 
   it("renders the financial period selector next to company name in header", () => {

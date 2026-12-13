@@ -92,13 +92,13 @@ export function ScenarioResults({
           </div>
           <div className="rounded-xl border border-border bg-canvas/50 p-3">
             <div className="text-muted">ورودی‌های سناریو</div>
-            <div className="mt-1 font-medium tabular-nums text-emerald-700">
+            <div className="mt-1 font-medium tabular-nums text-success">
               {amount(String(totalInflows), c.view.workspace.unit)} {unitName}
             </div>
           </div>
           <div className="rounded-xl border border-border bg-canvas/50 p-3">
             <div className="text-muted">خروجی‌های سناریو</div>
-            <div className="mt-1 font-medium tabular-nums text-rose-700">
+            <div className="mt-1 font-medium tabular-nums text-danger">
               {amount(String(totalOutflows), c.view.workspace.unit)} {unitName}
             </div>
           </div>

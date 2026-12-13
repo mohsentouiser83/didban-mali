@@ -186,7 +186,7 @@ export function EmployeesManagementView() {
                       <TableCell>{emp.job_title || emp.department || "—"}</TableCell>
                       <TableCell>
                         {emp.active ? (
-                          <span className="inline-flex items-center gap-1 text-xs text-emerald-600">
+                          <span className="inline-flex items-center gap-1 text-xs text-success">
                             <CheckCircleIcon size={14} weight="fill" /> فعال
                           </span>
                         ) : (

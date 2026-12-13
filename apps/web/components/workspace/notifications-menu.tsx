@@ -9,6 +9,7 @@ import {
 } from "@phosphor-icons/react";
 import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import {
   Popover,
   PopoverContent,
@@ -326,20 +327,21 @@ export function NotificationsMenu() {
                     </ButtonLink>
                   )}
                   {!notification.read && (
-                    <Button
-                      variant="ghost"
-                      disabled={busyId === notification.id}
-                      onClick={() => void markAsRead(notification)}
-                      title="علامت‌گذاری به‌عنوان خوانده‌شده"
-                      aria-label="علامت‌گذاری به‌عنوان خوانده‌شده"
-                      className="size-7 min-h-0 rounded-lg p-0 text-muted hover:bg-canvas hover:text-foreground"
-                    >
-                      <CheckCircleIcon
-                        size={18}
-                        className="text-primary"
-                        aria-hidden
-                      />
-                    </Button>
+                    <ActionTooltip content="علامت‌گذاری به‌عنوان خوانده‌شده">
+                      <Button
+                        variant="ghost"
+                        disabled={busyId === notification.id}
+                        onClick={() => void markAsRead(notification)}
+                        aria-label="علامت‌گذاری به‌عنوان خوانده‌شده"
+                        className="size-7 min-h-0 rounded-lg p-0 text-muted hover:bg-canvas hover:text-foreground"
+                      >
+                        <CheckCircleIcon
+                          size={18}
+                          className="text-primary"
+                          aria-hidden
+                        />
+                      </Button>
+                    </ActionTooltip>
                   )}
                 </div>
               </div>

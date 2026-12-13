@@ -3,6 +3,23 @@
 @source "../components";
 @source "../hooks";
 @source "../lib";
+/* Chart palette — single source for every chart (recharts, SVG and bar segments). */
+:root {
+  --chart-1: #5556de;
+  --chart-1-strong: #4345bf;
+  --chart-2: #368c98;
+  --chart-2-strong: #2b707a;
+  --chart-3: #2f9a78;
+  --chart-3-strong: #237b64;
+  --chart-4: #c58a2c;
+  --chart-5: #c25766;
+  --chart-5-strong: #9e3f4c;
+  --chart-6: #8a6fd1;
+  --chart-7: #6b7a99;
+  --chart-grid: #e9ecf5;
+  --chart-axis: #68718a;
+  --chart-tooltip-bg: #ffffff;
+}
 @theme inline {
   --font-body: var(--font-yekan);
   --font-display: var(--font-yekan);
@@ -26,6 +43,13 @@
   --color-warning-soft: #fcf5e7;
   --color-danger: #b34b59;
   --color-danger-soft: #fff0f2;
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
   --text-page: 24px;
   --text-page--line-height: 1.5;
   --text-dialog: 20px;

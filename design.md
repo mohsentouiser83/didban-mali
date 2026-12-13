@@ -1,210 +1,417 @@
-> بازبینی مستند ۲۰۲۶/۱۱/۱۳: این فایل همچنان مرجع مصوب طراحی ساخت تازه است؛ هدف محصول و حدود اجرا در [وضعیت جاری](docs/current-implementation.fa.md) و کارهای بعدی در [todo.md](todo.md) است. این بازبینی رنگ، فونت، اندازه، ناوبری یا تصمیم طراحی تازه‌ای ایجاد نمی‌کند.
+> Documentation review on November 13, 2026. This file remains the approved design reference for the rebuild. See [Current Status](docs/current-status.md) for the product baseline and implementation scope and [Backlog](docs/backlog.md) for upcoming work. The review reaffirmed the existing color, font, sizing, navigation, and design decisions.
 
-# قرارداد طراحی بازسازی دیدبان مالی
+# Didban Mali Design Specification
 
-تاریخ نهایی‌سازی: ۲۰۲۶/۱۰/۲۵. مرجع دامنه و رفتار: [مشخصات بازسازی](docs/rebuild-spec.fa.md). وضعیت: کاربر نسخه اصلاح‌شده نمونه، شامل طراحی و اندازه و وزن فونت‌ها، را صریحاً نهایی کرده است. این سند مبنای الزامی رابط ساخت تازه در همین مخزن است. وضعیت پیاده‌سازی و بررسی مرورگر در [گزارش هماهنگی تم](docs/ui-theme-review.fa.md) ثبت می‌شود؛ مرجع مصوب بصری تغییر نکرده است.
+The user approved the revised prototype, including its type sizes and weights, on October 25, 2026. This specification governs the user interface in this repository. See [Product and Scope](docs/product.md) for product scope and behavior. The historical theme review is available at `docs/reference/ui-theme-review.fa.md` in Git revision `84ceef15`.
 
-## مرجع نهایی و دامنه تأیید
+## Approved Reference and Scope
 
-مرجع نهایی، نسخه اصلاح‌شده نمونه تعاملی [didban-luminous](docs/design-reference/didban-luminous.html) است. یک نسخه ثابت با فونت‌های تعبیه‌شده داخل مخزن نگهداری می‌شود تا بازسازی به فایل خارج از پروژه یا حافظه گفتگو وابسته نباشد. فایل HTML یک fragment مخصوص میزبان پیش‌نمایش است، نه وب‌سایت مستقل یا کد محصول آماده استفاده.
+The approved reference is the revised interactive [didban-luminous prototype](docs/design-reference/didban-luminous.html). The repository keeps a fixed snapshot with embedded fonts so the rebuild can rely on a local reference. Open the HTML fragment in a preview host and use it as a design reference.
 
-پالت، ترکیب‌بندی، سطوح، فاصله‌گذاری، تایپوگرافی اصلاح‌شده و حس حرکت نمونه تأیید شده‌اند. این مبنا برای صفحات جدید نیز با توجه به وظیفه آن‌ها استفاده شود؛ بازطراحی سلیقه‌ای، افزایش دوباره اندازه و وزن عنوان‌ها یا بازگشت به پالت نسخه قدیمی بدون درخواست کاربر انجام نشود. برای اجرای همین مبنا تأیید مجدد لازم نیست.
+Approval covers the palette, composition, surfaces, spacing, revised typography, and motion. Apply the same baseline to new pages according to their purpose. Seek the user's direction before changing the visual style, increasing heading sizes or weights, or restoring the previous palette. The existing approval authorizes use of this baseline.
 
-این تأیید به معنی تأیید داده نمایشی، فرمول مالی، اتصال Luna، همه حالت‌های پیاده‌سازی‌نشده یا آزمون عملی reduced motion نیست. منطق، اعداد، زمان‌بندی نمایشی و حالت‌های شبیه‌سازی‌شده نمونه به محصول منتقل نشوند؛ اجزای محصول تازه و مشترک ساخته شوند.
+Build shared product components with actual data and behavior. Treat the prototype's data, financial formulas, simulated states, and timing as illustrative. Verify the Luna integration, unimplemented states, and reduced-motion behavior separately.
 
-## توکن‌های نهایی رنگ
+## Color Tokens
 
-| نقش | مقدار |
-|---|---|
-| بوم | `#F6F7FC` |
-| سطح اصلی | `#FFFFFF` |
-| متن اصلی | `#20243F` |
-| متن پشتیبان | `#68718A` |
-| مرز | `#E9ECF5` |
-| رنگ امضا و اقدام اصلی | `#5556DE` |
-| hover اقدام اصلی | `#4345BF` |
-| سطح ملایم رنگ امضا | `#EEEDFF` |
-| فیروزه‌ای تحلیلی | `#368C98` |
-| سطح ملایم فیروزه‌ای | `#EDF6F7` |
-| یاسی غبارآلود | `#C9BCE8` |
-| سطح ملایم یاسی غبارآلود | `#F5F1FB` |
-| موفقیت | `#237B64` |
-| هشدار | `#93631B` |
-| خطا | `#B34B59` |
+| Role                     | Value     |
+| ------------------------ | --------- |
+| Canvas                   | `#F6F7FC` |
+| Primary surface          | `#FFFFFF` |
+| Primary text             | `#20243F` |
+| Supporting text          | `#68718A` |
+| Border                   | `#E9ECF5` |
+| Brand and primary action | `#5556DE` |
+| Primary action hover     | `#4345BF` |
+| Soft brand surface       | `#EEEDFF` |
+| Analytical teal          | `#368C98` |
+| Soft teal surface        | `#EDF6F7` |
+| Muted lilac              | `#C9BCE8` |
+| Soft muted lilac surface | `#F5F1FB` |
+| Success                  | `#237B64` |
+| Warning                  | `#93631B` |
+| Error                    | `#B34B59` |
 
-نسخه نیلی مبنای نهایی است؛ گزینه یشمی در ابزار بررسی، تم مصوب دیگری نیست. سطوح اصلی روشن و مات، مرزها ظریف و سایه‌ها محدود به جداسازی لایه و اقدام‌اند. گرادیان کم‌رنگ خلاصه مالی نمونه حفظ شود؛ به همه کارت‌ها تعمیم داده نشود. تمام مقادیر در توکن‌های معنایی تعریف و از طریق Tailwind مصرف شوند.
+Use the approved indigo theme. The preview tool also contains an exploratory jade option. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Reserve the prototype's subtle gradient for the financial summary. Define these values as semantic tokens and consume them through Tailwind.
 
-پیش‌نمایش سه‌رنگ با جایگزینی شامپاینی با یاسی به درخواست کاربر در ۲۰۲۶/۱۱/۰۶ اعمال شده و منتظر نظر بصری اوست: نیلی همچنان رنگ اصلی اقدامات و انتخاب‌هاست؛ فیروزه‌ای برای نمودار نقد و آیکون‌های منتخب تحلیلی، یاسی غبارآلود برای سطح و مرز ظریف خلاصه مالی و تأکیدهای محدود استفاده می‌شود. سفید، بوم روشن، تایپوگرافی و رنگ‌های معنایی وضعیت حفظ شده‌اند. یاسی غبارآلود رنگ متن نیست؛ متن روی آن از توکن اصلی متن یا نیلی استفاده می‌کند. نسبت ۷۰/۲۰/۱۰ راهنمای تأکید بین رنگ‌های هویتی است، نه سهمی از کل سطح صفحه.
+The user approved the accent colors on December 12, 2026. Use indigo for primary actions and selections, teal for selected analytical series such as the cash chart, and muted lilac for soft summary surfaces and subtle borders. On lilac surfaces, use the primary text token or indigo. Keep success, warning, and error colors consistent. Use the 70/20/10 ratio as a guide to relative emphasis among the brand colors.
 
-## تایپوگرافی نهایی
+## Typography
 
-| کاربرد | فونت | اندازه | وزن |
-|---|---|---|---|
-| عنوان صفحه | IRANYekanX Medium | ۲۴ پیکسل | ۵۰۰ |
-| عنوان Dialog و حالت خالی | IRANYekanX Medium | ۲۰ پیکسل | ۵۰۰ |
-| عنوان بزرگ بخش/پرونده/گزارش | IRANYekanX Medium | ۱۸ پیکسل | ۵۰۰ |
-| نام محصول در ناوبری | IRANYekanX Medium | ۱۶ پیکسل | ۵۰۰ |
-| عنوان بخش‌های عادی و نمودار | IRANYekanX Medium | ۱۴ پیکسل | ۵۰۰ |
-| عدد اصلی خلاصه نقد | IRANYekanX Medium | ۴۸ پیکسل | ۵۰۰ |
-| عدد برجسته نمای نقدینگی | IRANYekanX Medium | ۳۶ پیکسل | ۵۰۰ |
-| عدد شاخص‌های دوره | IRANYekanX Medium | ۲۸ پیکسل | ۵۰۰ |
-| متن اصلی | IRANYekanX Regular | ۱۴ پیکسل | ۴۰۰ |
-| کنترل و اقدام معمول | IRANYekanX Medium | ۱۴ پیکسل | ۵۰۰ |
-| کنترل فشرده و متن پشتیبان | IRANYekanX | ۱۲ پیکسل | ۵۰۰ برای اقدام، ۴۰۰ برای متن |
+| Role                                 | Font               | Size  | Weight                        |
+| ------------------------------------ | ------------------ | ----- | ----------------------------- |
+| Page title                           | IRANYekanX Medium  | 24 px | 500                           |
+| Dialog and empty-state title         | IRANYekanX Medium  | 20 px | 500                           |
+| Large section, case, or report title | IRANYekanX Medium  | 18 px | 500                           |
+| Product name in navigation           | IRANYekanX Medium  | 16 px | 500                           |
+| Standard section and chart title     | IRANYekanX Medium  | 14 px | 500                           |
+| Primary cash summary figure          | IRANYekanX Medium  | 48 px | 500                           |
+| Featured liquidity figure            | IRANYekanX Medium  | 36 px | 500                           |
+| Period metric figure                 | IRANYekanX Medium  | 28 px | 500                           |
+| Body text                            | IRANYekanX Regular | 14 px | 400                           |
+| Standard control and action          | IRANYekanX Medium  | 14 px | 500                           |
+| Compact control and supporting text  | IRANYekanX         | 12 px | 500 for actions, 400 for text |
 
-برای اطلاعات ریز کمکی، الگوی ۱۱ پیکسل نمونه مرجع است؛ اعتبارسنجی، محدودیت مالی و متن ضروری به متن ریز تبدیل نشوند. اعداد جدول و شاخص‌ها tabular باشند. عنوان‌ها در موبایل نیز با اندازه و وزن مصوب reflow شوند و با کوچک‌کردن کل صفحه یا بریدن متن جا داده نشوند.
+Use the prototype's 11 px size for minor supporting details. Give validation, financial limitations, and essential copy a readable size. Use tabular numerals in tables and metrics. Let headings wrap on mobile at the approved sizes and weights, with room for their full text.
 
-فونت فارسی، لاتین و ارقام در کل رابط از خانوادهٔ IRANYekanX است. فایل‌های واقعی Regular، Medium، Bold و ExtraBold به‌ترتیب با وزن‌های ۴۰۰، ۵۰۰، ۷۰۰ و ۸۰۰ ثبت می‌شوند. استفاده از فایل Bold با نام Medium، کاهش صوری وزن فایل Bold، faux bold و جایگزینی فونت مجاز نیست. Bold/ExtraBold در دسترس‌اند، اما وزن پیش‌فرض عنوان‌های رابط نیستند؛ قرارداد مستقل PDF حفظ شود.
+Use IRANYekanX for Persian text, Latin text, and numerals throughout the interface. Register the actual Regular, Medium, Bold, and ExtraBold files as weights 400, 500, 700, and 800. Use the matching file for each weight and disable synthetic bold and font substitution. Use weight 500 as the default interface heading weight. Follow the separate PDF font requirements.
 
-## هندسه و حرکت مرجع
+## Geometry and Motion
 
-- سطوح اصلی خلاصه: شعاع ۲۴ پیکسل؛ پنل‌های عادی: ۲۰؛ Dialog: ۲۴؛ دکمه و انتخاب ناوبری: ۱۲. این تفاوت‌ها حفظ شوند و همه اجزا شعاع یکسان نگیرند.
-- فاصله محتوا در نمونه: ۲۰ پیکسل موبایل و ۲۸ پیکسل فضای بزرگ؛ فاصله بخش‌ها معمولاً ۲۰ و گروه‌های کوچک ۸ تا ۱۲ پیکسل. ناوبری راست دسکتاپ و دسترسی فشرده موبایل حفظ شوند.
-- کنترل‌های معمول حداقل ۴۴ پیکسل ارتفاع، انتخاب‌های کارتی واحد ۴۸ پیکسل و فیلد نمایشی مشترک ۶۴ پیکسل مطابق قواعد پایین دارند. متن بلند و خطا ارتفاع قابل رشد داشته باشند.
-- گذار کنترل‌ها ۲۰۰ میلی‌ثانیه؛ reveal تغییر صفحه ۲۸۰ میلی‌ثانیه با جابه‌جایی عمودی ۵ پیکسل و easing برابر `cubic-bezier(.2,.7,.2,1)`؛ ورود Dialog برابر ۲۴۰ میلی‌ثانیه با جابه‌جایی ۷ پیکسل. ترجمه به توکن مشترک انجام شود.
-- حرکت نمونه حس مرجع است، نه مجوز تأخیر مصنوعی. چرخش نشانگر فقط هنگام انتظار واقعی، اعداد مالی دقیق و وضعیت متکی به سرور باشند. reduced motion و بازخورد ثابت در پیاده‌سازی الزامی‌اند.
+- Use a 24 px radius for primary summary surfaces and dialogs, 20 px for standard panels, and 12 px for buttons and navigation selections.
+- Use 20 px content padding on mobile and 28 px in larger layouts. Typical spacing is 20 px between sections and 8–12 px within small groups. Preserve right-side desktop navigation and compact mobile access.
+- Standard controls are at least 44 px high. Unit choice cards are 48 px high. Shared read-only fields are 64 px high under the field rules below. Let long text and errors grow as needed.
+- Use 200 ms control transitions. Use a 280 ms page reveal with 5 px of vertical travel and `cubic-bezier(.2,.7,.2,1)` easing. Use a 240 ms dialog entrance with 7 px of vertical travel. Define these values as shared motion tokens.
+- Match the prototype's motion using real loading states, exact financial figures, and server-reported status. Use spinners during actual waits. Support reduced motion and provide equivalent static feedback.
 
-## جهت هنری و مرجع
+## Art Direction
 
-- حس موردنظر کاربر: لوکس، مدرن، روشن و زنده، روان و نرم، با حس انجام خودکار کارها.
-- طیف نیلی زنده و مرجع اصلاح‌شده توسط کاربر نهایی شده‌اند؛ در ساخت از توکن‌های همین سند استفاده شود.
-- شرط بررسی نمونه بصری انجام شده است. صفحات و حالت‌های تازه مطابق همین قرارداد طراحی و کنترل شوند؛ کد نمونه به‌عنوان محصول یا پردازش واقعی معرفی نشود.
-- IRANYekanX برای تیتر، بدنه، کد، متن لاتین و ارقام به‌کار می‌رود. تصمیم ۲۰۲۶/۱۱/۲۲ خانوادهٔ فونت مرجع نمایش را یکپارچه کرد.
-- اسناد design-system-v1 و v2 و توکن‌های قبلی مرجع تاریخی و دارایی قابل بررسی‌اند؛ پالت دریایی یا قواعد حرکت قبلی خودکار برای نسخه تازه تصویب‌شده نیستند. قواعد خوانایی، دسترس‌پذیری و اجزای مشترک حفظ شوند.
-- حس لوکس از تناسب، تایپوگرافی دقیق، فاصله، کیفیت سطوح و بازخورد می‌آید. رنگ/درخشش/گرادیان ظریف فقط در جای هدفمند بررسی شود؛ جلوه نباید خوانایی، سرعت یا تشخیص وضعیت را کم کند.
+- Keep the interface modern, bright, refined, and fluid. Use purposeful feedback so automatic work feels continuous.
+- Use the approved indigo palette and the tokens in this specification.
+- The prototype has passed visual review. Apply the approved design to new pages and states and verify those pages and states in the product. Present the prototype as a design sample.
+- Use IRANYekanX for headings, body text, code, Latin text, and numerals. The November 22, 2026 decision standardized the display font family.
+- The earlier `design-system-v1` and `design-system-v2` documents, tokens, maritime palette, and motion rules are historical references. Preserve the requirements for readability, accessibility, and shared components.
+- Use precise hierarchy, typography, spacing, surfaces, and feedback to achieve the intended visual quality. Use glow, color, and gradients only where they preserve readability, speed, and recognition of status.
 
-## معماری تجربه
+## User Experience
 
-- صفحه شروع خلاصه مشترک و ساده برای مشاور، تیم مالی و مدیرعامل است؛ جزئیات تخصصی در بخش مستقل و مطابق مجوز نقش در دسترس‌اند.
-- بارگذاری اقدام اصلی و آسان است؛ انتخاب نوع فایل مالی، نگاشت و اجرای دستی تحلیل در مسیر بدون ابهام لازم نباشد.
-- پرونده پردازش، وضعیت واقعی مراحل، فایل‌ها، داده ناکافی، سؤال و نتیجه را نشان دهد. بعد از refresh یا خروج، وضعیت بازیابی شود.
-- سؤال ضروری با Dialog مشترک، شاهد فایل و گزینه روشن نمایش داده شود. سؤال‌ها یکی‌یکی و با حذف تکرار علت مشترک مطرح شوند. کل بسته تا پاسخ منتظر است؛ پنجره بسته‌شده از اعلان پایدار و پرونده دوباره باز شود. بازشدن پنجره خودکار روی به‌روزرسانی مکرر داده، تایپ و فوکوس را مختل نکند.
-- نتیجه محدود، قدیمی، متوقف، ناموفق و تکمیل‌شده از هم متمایز باشند. موفقیت انتقال فایل به‌عنوان موفقیت تحلیل نمایش داده نشود.
-- گزارش خودکار نشان «تولیدشده سامانه» و وضعیت جدا برای تأیید مالی دارد. اعلان صرفاً داخل محصول است.
-- دسکتاپ همه عملیات را پشتیبانی کند؛ موبایل برای مشاهده، بارگذاری و پاسخ سؤال‌ها طراحی شود. عملیات تخصصی ناموجود در موبایل با کنترل ظاهراً فعال یا دکمه بی‌اثر ارائه نشود.
-- مبالغ پیش‌فرض ریال، با واحد صریح و تغییر به تومان‌اند؛ داده ناموجود صفر نمایش داده نشود. تاریخ و رقم نمایشی فارسی و شناسه‌ها با جهت مناسب باشند.
+- Provide a simple shared home summary for advisers, finance teams, and executives. Put specialized details in dedicated areas with role-based access.
+- Start Excel imports from the table toolbar and receive documents through their specialized workflows. When inputs are unambiguous, prepare the document type and proposed mapping for the user to review in the preview.
+- Show actual processing stages, files, missing data, questions, and results in the processing case. Restore the case state after refresh or navigation.
+- Use a shared dialog for required questions, with supporting file evidence and clear choices. Ask one question at a time and combine questions that share a cause. Keep the entire batch paused until it receives an answer. Let users reopen a dismissed question from its persistent notification or case. Preserve typing and focus during repeated data updates.
+- Distinguish limited, stale, paused, failed, and complete results. Show file transfer and analysis completion as separate statuses.
+- Give automated reports the label «تولیدشده سامانه» and a separate financial approval status. Link in-app notifications to the item that needs attention. Deliver reports through the report delivery workflow using an authorized version and recipient.
+- Keep essential information and the primary action available at narrow widths. Support touch and keyboard use for entry, correction, and approval. Keep horizontal scrolling inside wide tables and make row details readable in the selected detail surface.
+- Default to rial, show the unit, and allow a switch to toman. Distinguish missing data from zero. Display Persian dates and numerals and use the appropriate reading direction for identifiers.
 
-## حرکت و حس خودکاربودن
+## Page Design Decisions
 
-- انتقال صفحه، تغییر مرحله، انتخاب، باز/بسته‌شدن پنجره و تبدیل loading به data پیوسته و بدون پرش چیدمان باشند. حرکت‌های هم‌زمان بی‌هدف و بازپخش در هر render مجاز نیستند.
-- قرارداد حرکت همین سند به توکن مشترک تبدیل شود؛ حرکت اختصاصی کارت آماری و تغییر واقعی مقدار با همین زبان بصری و بدون تکرار در renderهای نامرتبط تکمیل شود. زمان‌های نسخه قدیمی مرجع این بازسازی نیستند.
-- نمایش پیشرفت از رویداد واقعی سرور بیاید؛ درصد حدسی، تأخیر نمایشی و عدد مالی ساختگی برای انیمیشن ممنوع است. عدد نهایی دقیق و قابل خواندن بماند.
-- نتیجه معتبر قبلی هنگام بازپردازش با وضعیت قدیمی حفظ شود؛ داده موقت جای نتیجه نهایی جا زده نشود.
-- reduced motion، صفحه‌کلید، focus و لمس از ابتدا طراحی شوند؛ حرکت ضروری برای فهم وضعیت نباشد.
+Approved on December 12, 2026.
 
-## پوشش لازم هنگام اجرای UI
+- The implementing agent owns the page layout, grouping, information hierarchy, section order, and choice of shared components. Design each page around its primary user task and make the next action clear. Show the company, period, and reporting basis where they affect the decision. Use the reference workflows to review shared patterns.
+- Use one primary data table per page by default. Use additional tables when the same task requires several data sets in view, such as comparing two sources during reconciliation. Give each table a clear purpose and account for its effect on navigation, readability, and mobile layout in the UX review.
+- Choose a dedicated page, drawer, or another appropriate shared pattern for each entity's create, view, edit, and delete workflows. Base the choice on the fields and relationships, task complexity, space needed, and how much list or workspace context the user needs to retain. Different operations on the same entity may use different surfaces. Follow the established confirmation and approval rules for sensitive actions.
+- Follow the approved theme, shared component contracts, and financial controls. Apply the current permissions, record status, and exact version requirements. Link financial figures and AI suggestions to available evidence. Ask the user before changing an approved rule, product scope, or financial, permission, or approval behavior.
 
-خلاصه اصلی، بارگذاری، پرونده، سؤال، شواهد، گزارش و نماهای تخصصی از نمونه نهایی مبنا بگیرند. حالت خالی، loading، خطا، نتیجه محدود، قدیمی و توقف برای پاسخ در محصول واقعی و موبایل نیز بررسی شوند. این تکمیل و کنترل کیفیت ادامه همان طراحی است؛ تأیید نمونه با قبولی عملکرد تمام صفحات یکی نیست.
+## Motion and Automatic Feedback
 
-## قواعد مشترک پنجره‌ها و فرم‌ها
+- Give user interactions consistent animated feedback through shared motion tokens. Cover navigation, opening and closing components, button state changes, filter application, chart updates, and widget drag and resize. Start feedback when the interaction occurs and use the actual request state for pending and completed feedback.
+- Keep page transitions, step changes, selections, overlays, and loading-to-data transitions continuous and free of layout shifts. Coordinate simultaneous motion and preserve state across unrelated renders.
+- Implement the motion specification with shared tokens. Use the same motion language for metric card entrances and genuine value changes. Use this specification's timing for the rebuild.
+- Derive progress from actual server events. Use measured progress, actual wait times, and accurate financial figures. Keep the final number readable.
+- During reprocessing, keep the previous valid result visible and mark it as stale. Identify interim data as provisional.
+- Design for reduced motion, keyboard navigation, focus, and touch from the start. Give users a static way to understand every state.
 
-این سند ترجیحات طراحی کاربر برای بازطراحی تمام Drawerها، دیالوگ‌ها و مودال‌های محصول را ثبت می‌کند و مکمل دستورالعمل‌های `AGENTS.md` است.
+## UI Verification Coverage
 
-## جداسازی سه‌رقمی مبالغ
+- Review security and accessibility in every panel and overlay, including settings, dialogs, and drawers. Verify that each user sees only authorized data and actions. Verify keyboard operation, logical focus order and return, accessible names, readable contrast, and understandable error and status feedback.
+Use the approved prototype as the visual baseline for the main summary, imports, processing cases, questions, evidence, reports, and specialized views.
 
-- تمام فیلدهای قیمت و مبلغ در فرم‌ها، فیلترها، جدول‌ها، Drawerها و Dialogها باید رقم‌های بخش صحیح را از سمت راست سه‌تا‌سه با جداکنندهٔ هزارگان نمایش دهند؛ مانند `۱۲۳٬۴۵۶٬۷۸۹`. این قاعده برای ریال و تومان یکسان است و واحد مبلغ صریح باقی بماند.
-- جداسازی هنگام تایپ، ویرایش و چسباندن مقدار نیز فعال باشد؛ جای نشانگر و انتخاب متن حفظ شود و حذف یا اصلاح رقم‌ها مختل نشود. ورودی ارقام فارسی و لاتین پذیرفته و نمایش با ارقام فارسی یکسان شود.
-- قالب‌بندی فقط نمایشی است؛ مقدار خامِ بدون جداکننده با دقت کامل برای اعتبارسنجی، محاسبه، ذخیره و ارسال به سرور استفاده شود. علامت و بخش اعشاری مجازِ دامنه حفظ شوند؛ گردکردن یا تبدیل واحد ضمنی ممنوع است. مقدار خالی با صفر تفاوت دارد.
-- رفتار در کنترل مشترک مبلغ پیاده شود تا همهٔ فیلدها یکسان باشند. درصد، تعداد، تاریخ، شماره حساب و شناسه‌ها مشمول این قاعده نیستند.
+- Review the UX of each changed page in the built-in Codex Browser at desktop and mobile widths. Follow the primary task from its normal entry point through completion. Check that the next action, labels, feedback, and recovery are clear. For CRUD flows, check that the chosen surface fits the task and preserves useful context. When a page has several tables, verify that the user can tell what each table is for and use them together.
+- Exercise the relevant keyboard, focus, touch, RTL, and reduced-motion behavior. Verify loading, empty data, no filter matches, errors, and applicable limited, stale, or waiting-for-answer states in context. Keep drafts, posted records, estimates, actual zero, and unavailable values distinguishable wherever they appear.
+- Record the viewports, states, and user tasks that were actually reviewed, plus any remaining UX issues.
 
-## هدف تجربه و ظاهر
+## Shared Overlay and Form Rules
 
-- تمام Drawerها باید هم رابط بصری باکیفیت و هم تجربه کاربری روشن، روان و کاربردی داشته باشند.
-- ظاهر باید حس لوکس، زنده و پرداخت‌شده داشته باشد؛ از طراحی بی‌روح، خشک و اداری پرهیز شود.
-- حس لوکس بودن با سلسله‌مراتب دقیق، تایپوگرافی، فاصله‌گذاری، آیکون‌های هماهنگ، سطوح ظریف و حرکت هدفمند ایجاد شود؛ خوانایی اطلاعات مالی و سرعت انجام کار حفظ شود.
-- فونت و توکن‌های نهایی همین سند اعمال شوند؛ وزن عنوان‌ها ۵۰۰ است. تم قبلی الزام بازسازی نیست.
+This section records the user's design requirements for drawers, dialogs, and modals. It complements `AGENTS.md`.
 
-## ساختار و تعامل
+### Shared Component Specification — December 12, 2026
 
-- دکمهٔ ارسال یا ثبت فرم در کشو تمام عرض فضای فرم یا بخش پایینی کشو را بگیرد و ردیف مستقل داشته باشد.
-- داخل هیچ Drawerی از الگوی expand/collapse، آکاردئون یا بخش‌های بازوبسته‌شونده برای نمایش محتوا استفاده نشود.
-- اطلاعات و فیلدهای لازم به‌صورت مستقیم و با گروه‌بندی و سلسله‌مراتب واضح در دسترس باشند. برای کوتاه کردن محتوا، اطلاعات لازم پشت تعامل بازکردن بخش پنهان نشوند.
-- اگر حجم یا پیچیدگی یک کار در Drawer مناسب نیست، ساختار جریان و فضای مناسب آن ارزیابی شود؛ افزودن بخش‌های بازوبسته‌شونده راه‌حل نیست.
+Shared components derive their appearance and behavior from the approved theme tokens. Apply IRANYekanX typography, RTL layout, and reduced-motion support across forms, tables, filters, and overlays.
 
-## فیلدها و آیکون‌ها
+#### Shared Button (`Button`)
 
-- تصمیم کاربر ۲۰۲۶/۱۱/۲۳: همهٔ فیلدهای اجباری باید کنار برچسب ستارهٔ `*` قرمز با توکن `danger` داشته باشند. اجبار شرطی با وضعیت واقعی فرم تغییر کند؛ فیلد اختیاری ستاره نگیرد. وضعیت اجباری برای فناوری کمکی نیز اعلام شود.
+| Variant     | Surface             | Use                               | UI example             |
+| ----------- | ------------------- | --------------------------------- | ---------------------- |
+| Primary     | Indigo              | Main action for a form or section | «ذخیره سند»            |
+| Secondary   | White with a border | Peer or reversible action         | «انصراف», «خروجی اکسل» |
+| Soft        | Soft indigo         | Supporting action                 | «پیش‌نمایش گزارش»      |
+| Destructive | Soft red            | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
 
-- در تمام Drawerها فیلدهای نمایشی باید هم‌ارتفاع و هم‌تراز باشند؛ ارتفاع مشترک ۶۴ پیکسل است. در مقایسه‌های دوطرفه، ترتیب و جای فیلدهای متناظر هم یکسان بماند؛ متن بلند نباید ردیف بعدی را جابه‌جا کند.
-- کنترل‌های هم‌نوع در فرم‌ها ارتفاع یکسان داشته باشند. ورودی چندخطی، خطای اعتبارسنجی و محدودیت مؤثر بر نتیجه مالی باید خوانا باقی بمانند؛ قاعدهٔ کوتاه‌سازی برای پنهان کردن آن‌ها نیست.
-- مقدارهای متنی بلند، از جمله شرح ثبت، کوتاه و با سه‌نقطه نمایش داده شوند؛ متن کامل فقط در صورت بریده‌شدن، از طریق tooltip مشترک با ماوس، صفحه‌کلید و لمس در دسترس باشد.
-- هیچ فیلدی در Drawerها بدون آیکون نباشد؛ این قاعده شامل فیلدهای ورود اطلاعات و فیلدهای نمایشی جزئیات است.
-- هر فیلد آیکونی معنادار و متناسب با مفهوم خود داشته باشد و از کتابخانه آیکون موجود پروژه استفاده کند.
-- اندازه، ضخامت، جای‌گذاری و رنگ آیکون‌ها هماهنگ و مطابق RTL باشد. آیکون جای برچسب واضح فیلد را نگیرد و برای فناوری‌های کمکی باعث خواندن تکراری برچسب نشود.
-- این الگو با اجزای مشترک پروژه پیاده شود تا در تمام Drawerها یکسان باقی بماند.
+- Give each form or drawer one clear primary action. Put the drawer's submit button on a dedicated full-width row.
+- Provide targets of at least 44 × 44 px. Give icon-only buttons, including close and row menu controls, accessible names. Provide distinct hover, focus, pressed, busy, and disabled feedback.
+- Keep the button width stable during submission, show the actual state with a label such as «در حال ذخیره», and prevent duplicate submissions. On failure, keep the form open with the entered values and show the error in context.
 
-## نمونه مسئله‌دار و دامنه
+#### Shared Field and Input (`Field` and `Input`)
 
-- کاربر ظاهر فعلی Drawer تراکنش بانکی را نامناسب می‌داند؛ وضعیت فعلی آن مرجع قابل‌قبول طراحی نیست و باید در بازطراحی به‌طور مشخص بررسی شود.
-- این اصول برای تمام Drawerها اعمال می‌شوند، نه فقط Drawer تراکنش بانکی.
-- پیشنهاد قبلی استفاده از بازکردن تدریجی بخش‌ها در Drawerها با ترجیح صریح کاربر کنار گذاشته شده است.
-- قواعد این بخش برای همه Drawerها لازم‌اند؛ تأیید نهایی نمونه در ابتدای سند ثبت شده، اما پیاده‌سازی و آزمون هر Drawer همچنان باید انجام شود.
+- Give each field a persistent label. Show the red asterisk only for required fields and expose the required state to assistive technology. Give drawer fields relevant icons. Align read-only drawer fields using the approved 64 px height.
+- Show a specific validation message below the affected control and associate the message with the control for assistive technology. For example, «تاریخ سررسید را وارد کنید». After an invalid submission, focus the first field with an error.
+- Follow the [amount grouping rules](#amount-grouping), show the unit explicitly, and preserve the raw value at full precision. Keep empty values distinct from zero. Use the shared Jalali date picker and preserve the correct reading direction for identifiers.
 
-## دیالوگ‌ها و مودال‌ها
+#### Selection Controls (`Select`, `Checkbox`, and `Switch`)
 
-- همان الگوی مشترک آیکون، هم‌ارتفاعی و tooltip در دیالوگ و مودال هم اعمال شود؛ اجزای `DetailField`، `ControlLabel`، `DetailGroup` و `DetailSection` بین تمام این سطوح مشترک‌اند.
-- ارتفاع فیلد نمایشی ۶۴ پیکسل و کنترل‌های تک‌خطی هم‌نوع ۴۴ پیکسل باشد. متن قابل ویرایش چندخطی و پیام‌های خطا یا تأیید حساس کامل بمانند.
-- عنوان، بستن، فوکوس، Escape، اسکرول و محدودهٔ نمایش از اجزای مشترک Dialog پیروی کنند. محتوای بلند باید در محدودهٔ موبایل قابل پیمایش باشد.
-- هیچ محتوایی پشت expand/collapse قرار نگیرد. متن کاملِ بریده‌شده با ماوس، صفحه‌کلید و لمس قابل مشاهده باشد.
+| Control    | Use                                                                                | Approved behavior                                                                                                                                                                                         |
+| ---------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Select`   | Select one value, such as an account, warehouse, financial period, or counterparty | Always show the current value. Provide search for long lists such as the chart of accounts. Allow clearing only on optional fields.                                                                       |
+| `Checkbox` | Select several rows or options, including permissions                              | The header's «انتخاب همه» applies only to selectable rows on the current page. Use the indeterminate header state for partial selection and show the selected row count.                                  |
+| `Switch`   | Toggle a binary setting                                                            | In forms, persist changes with «ذخیره». Use immediate updates only for standalone, reversible settings. On a failed immediate update, restore the last saved value and show the error next to the switch. |
 
-## فرم‌های داخل صفحه‌ها
+Use the approved theme and support mouse, keyboard, and touch in RTL layouts. Provide a recognizable cue beyond color for selected, focused, disabled, and error states.
 
-- الگوی آیکون، هم‌ارتفاعی و tooltip شامل فرم‌های مستقل، جستجو و فیلترهای داخل صفحه هم می‌شود.
-- اجزای مشترک در `components/ui/field-layout.tsx` قرار دارند: `ControlLabel` برای برچسب آیکون‌دار و `DetailField`/`DetailGroup` برای مقادیر نمایشی. جستجوی تک‌خطی از `SearchInput` استفاده کند؛ انتخاب‌گر بدون برچسب بصری می‌تواند آیکون معنادار را داخل `SelectTrigger` داشته باشد.
-- ارتفاع کنترل تک‌خطی ۴۴ پیکسل، برچسب کوتاه ۲۴ پیکسل و مقدار نمایشی ۶۴ پیکسل باشد. پیام خطا ارتفاع ثابت نگیرد و متن چندخطی قابل ویرایش کوتاه نشود.
-- نام فایل یا مقدار نمایشی بلند در tooltip مشترک با لمس و صفحه‌کلید قابل مشاهده باشد. tooltip داخل دکمه، پیوند یا انتخاب‌گر تو‌در‌تو ایجاد نشود.
-- فرم ساخت شرکت، ورود/ثبت‌نام و فرم تطبیق باید در عرض موبایل هم بدون بیرون‌زدگی و با ارتباط صحیح برچسب و کنترل کار کنند.
+#### Status and Feedback
 
+| Component                                      | Approved behavior                                                                                                                                                                                                      |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Badge`                                        | Show persistent record states with a Persian label and consistent semantic color. Examples include «پیش‌نویس», «در انتظار تأیید», «ثبت قطعی», and «برگشت‌خورده». Show «ثبت قطعی» only after server confirmation.       |
+| `FieldError` and `FormMessage`                 | Keep a value error beside its field. Show a form-wide error, such as a journal version conflict, inside the form near the submit action.                                                                               |
+| `Toast` | Use the shared [server action notifications](#server-action-notifications) for user-initiated server operations. |
+| `LoadingState`, `EmptyState`, and `ErrorState` | Use a skeleton that matches the table or panel during loading. Give an empty list, filters with no matches, and a fetch failure distinct messages.                                                                     |
+| Financial result status                        | Identify limited, estimated, or unavailable results next to the metric and make the reason available there. For example, show «ناموجود» when an unknown collection date prevents calculation of the projected balance. |
 
-## فیلتر جدول‌ها — ۲۰۲۶/۱۱/۲۶
+#### Overlays
 
-- هر ستون داده فیلتر مستقل در سرستون خودش دارد. نوار فیلتر، جست‌وجوی سراسری جدول و پاک‌کردن سراسری از رابط جدول حذف می‌شوند. ستون‌های عملیات، انتخاب و شمارهٔ نمایشی ردیف کنترل فیلتر ندارند.
-- کنترل مشترک فیلتر ستون کنار نام ستون قرار می‌گیرد، نام دسترس‌پذیر و وضعیت فعال دارد و از همان‌جا پاک می‌شود. چند فیلتر هم‌زمان با شرط «و» اعمال می‌شوند. پس از بستن با Escape، تمرکز به دکمهٔ سرستون برمی‌گردد.
-- وقتی دادهٔ کامل در دسترس است، فیلتر ستون پیش از صفحه‌بندی اعمال می‌شود. فیلترهای دارای پشتیبانی API روی کل نتایج اجرا می‌شوند؛ سایر فیلترهای جدول‌های صفحه‌بندی‌شدهٔ سروری روی ردیف‌های بارگذاری‌شدهٔ همان صفحه اعمال می‌شوند. فیلتر پیش‌نمایش، دادهٔ ارسالی را تغییر نمی‌دهد.
-- انتخاب مبنای مالی، تاریخ ارزیابی و پارامترهای ساخت گزارش در گردش گزارش قرار دارند. دکمه‌های ثبت و دریافت خروجی در جایگاه تعریف‌شدهٔ همان گردش قرار می‌گیرند.
+| Component                    | Approved behavior                                                                                                                                                                          |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Dialog` and `ConfirmDialog` | Use a shared dialog for required questions and sensitive confirmations. Name the action in the title and confirmation button. Set initial focus to the safe option for a sensitive action. |
+| `Drawer`                     | When a drawer is the chosen surface, show details or a focused edit form for one record. Keep Save available while scrolling. When a user closes a form with unsaved changes, offer «ادامهٔ ویرایش» and «کنار گذاشتن تغییرات». |
+| `Popover`                    | Show a short selection, such as a column filter, next to its trigger. Keep the popover inside the viewport on mobile.                                                                      |
 
-## ورود اکسل و بازخوانی داده — ۲۰۲۶/۱۱/۲۸
+Use shared behavior for opening, closing, focus, and scrolling. On `Escape`, close only the topmost overlay and return focus to its trigger. Dismissing a required question preserves the question and its waiting state so the user can resume the workflow.
 
-- همهٔ ورودی‌های Excel و CSV، از جمله کدینگ حساب‌ها و کارپوشهٔ مؤدیان، با کنترل مشترک «ورود اطلاعات از اکسل» در نوار ابزار جدول مربوط شروع می‌شوند. انتخاب فایل، تنظیمات تخصصی، پیش‌نمایش و تأیید در ادامهٔ همان گردش انجام می‌شوند. دکمهٔ مستقل ورود فایل در سربرگ، پنل، حالت خالی و عملیات ردیف قرار نمی‌گیرد.
-- رابط دکمهٔ تازه‌سازی، بازخوانی یا دریافت دوبارهٔ داده ندارد. خطا در محل مربوط نمایش داده می‌شود و همگام‌سازی خودکار ادامه دارد. در تعارض نسخه، بازبینی نسخهٔ جاری پیش از تأیید دوباره الزامی است. استعلام مؤدیان و اجرای دوبارهٔ پردازش با برچسب صریح همان عملیات در دسترس‌اند.
+### Server Action Notifications
 
-## منوی عملیات ردیف جدول — ۲۰۲۶/۱۱/۲۶
+- Use one shared toast pattern for user-initiated server actions such as saving, posting, deleting, sending, exporting, and running batch actions. Keep appearance, placement, feedback states, and copy consistent. A short Persian message identifies the action and its result.
+- Announce success after server confirmation. For a long-running operation, show that it has started and then show the final outcome when available. For batch actions, report successful, skipped, and failed counts as applicable.
+- Keep field and row errors visible in context alongside the toast. Show the state of automatic data reads in the affected part of the page.
 
-- [تصویر مرجع منوی ردیف](docs/design-reference/table-row-actions.png) الگوی چیدمان است. در هر ردیف، انتخاب‌های همان ردیف از یک دکمهٔ سه‌نقطهٔ افقی در ستون عملیات باز می‌شوند. این الگو برای یک انتخاب هم به کار می‌رود. ردیف بدون انتخاب، دکمه ندارد.
-- دکمهٔ مشترک با محدودهٔ لمس ۴۴ پیکسل و نام دسترس‌پذیر است. منو در جهت راست‌به‌چپ به دکمه تکیه دارد و در لبهٔ نما جابه‌جا می‌شود. آیتم‌ها برچسب کوتاه فارسی و آیکون سمت راست دارند. دکمه و منو به ترکیب و اندازهٔ ستون‌های داده وابسته نیستند.
-- سطح سفید، حاشیهٔ `border`، شعاع پنل، سایهٔ `shadow-overlay` و متن IRANYekanX از تم دیدبان می‌آیند. آیکون‌ها نیلی روی `primary-soft` هستند. عملیات مخرب از رنگ معنایی خطر استفاده می‌کنند. تغییر حالت ورودی از توکن حرکت مشترک و تنظیم کاهش حرکت پیروی می‌کند.
-- کلیک، لمس یا صفحه‌کلید منو را باز می‌کند. جهت‌ها بین آیتم‌ها حرکت می‌کنند و Escape منو را می‌بندد و فوکوس را برمی‌گرداند. مجوز، حالت غیرفعال، تأیید عملیات مخرب و کشوی مربوط به هر اقدام در گردش همان ردیف اعمال می‌شوند.
-- ثبت جدید، فیلترها، ورود و خروج کل جدول در جایگاه نوار جدول می‌مانند. پیوندهایی که خود دادهٔ ستون‌اند و کنترل انتخاب ردیف یا بازکردن شاخه نقش مستقل خود را دارند.
+## Amount Grouping
 
-## تغییر ناوبری با انتخاب کاربر — ۲۰۲۶/۱۱/۰۱
+- In forms, filters, tables, drawers, and dialogs, group the integer part of monetary and price values into sets of three digits from the right, using a thousands separator such as `۱۲۳٬۴۵۶٬۷۸۹`. Use the same rule for rial and toman and display the unit explicitly.
+- Format the value while users type, edit, or paste. Preserve caret position, text selection, and normal digit deletion and replacement. Accept Persian and Latin digits and display Persian digits consistently.
+- Use the exact raw value without separators for validation, calculations, storage, and server requests. Preserve the sign and fractional precision allowed by the domain. Require explicit rounding or unit conversion. Keep empty values distinct from zero.
+- Centralize this behavior in the shared amount control. Apply it only to monetary amounts and prices, with dedicated formatting for percentages, quantities, dates, account numbers, and identifiers.
 
-- ظاهر و ساختار منوی چرخ‌دنده مطابق `pin/frontend/src/components/HeaderSettingsMenu.vue`: هدر، جستجوی فوری، کارت‌های دسته‌بندی، نتایج جستجو و نوار پایین؛ sidebar مستقل تنظیماتِ pin منتقل نشود.
-- با اصلاح صریح کاربر، ساختار منو از pin و رنگ‌های آن از توکن‌های مشترک دیدبان باشند: بنفش primary، primary-hover و primary-soft؛ پالت قرمز pin منتقل نشود. فونت‌های تأییدشده دیدبان حفظ شوند.
-- «اسناد و پردازش» و مدیریت منابع در همین منو قرار بگیرند؛ تنظیمات شرکت، اعضا، دوره، هزینه و مدل نیز از فهرست مجاز مشترک عرضه شوند. مسیرهای مستقل و کنترل مجوز حفظ شوند.
-- دستیار از ناوبری اصلی به آیکون شناور پایینِ چپ با فاصله ۱۶ پیکسل موبایل و ۲۴ پیکسل دسکتاپ منتقل شود. پنجره چت شناور و غیرمودال است؛ گفتگو در جابه‌جایی صفحات همان شرکت باقی بماند و با تغییر شرکت یا پایان نشست پاک شود. Enter ارسال، Shift+Enter خط جدید و Escape بستن با بازگشت فوکوس باشد.
-- پیام‌ها و شاخص‌ها واقعی و نسخه‌مند باشند؛ پاسخ نمایشی یا تأخیر ساختگی جای ارتباط با API قرار نگیرد. دستیار همچنان فقط خواندنی است.
+## Drawer Experience and Appearance
 
-## تکمیل آیکون و تعامل — ۲۰۲۶/۱۱/۰۱
+- Give every drawer a polished visual treatment and a clear, practical interaction flow.
+- Use precise hierarchy, typography, spacing, consistent icons, subtle surfaces, and purposeful motion. Keep financial information readable and tasks fast.
+- Apply the approved font and tokens in this specification. Use weight 500 for headings. Earlier themes remain historical references.
 
-- درخواست صریح کاربر: کارت‌های آمار آیکون متناسب با شاخص و انیمیشن داشته باشند. ورود کارت، تغییر واقعی مقدار/واحد و حالت انتظار با اجزای مشترک و قرارداد حرکت همین سند پیاده شوند؛ مبلغ دقیق باقی بماند.
-- درخواست صریح کاربر: هیچ آیکونی طوسی نباشد. رنگ پیش‌فرض آیکون‌ها نیلی `primary` است؛ رنگ‌های معنایی وضعیت و سفید روی سطح رنگی برای خوانایی حفظ شوند. متن ثانویه همچنان از توکن متن ثانویه استفاده می‌کند.
-- hover و فشردن دکمه، آیتم ناوبری و گزینه‌های انتخاب بازخورد کوتاه و هماهنگ داشته باشند. سطح‌های غیرقابل کلیک، نشانگر کلیک نگیرند. فیلد شرطی غیرفعال از DOM و اعتبارسنجی حذف شود؛ نمایان‌شدن آن فوکوس انتخاب‌گر را جابه‌جا نکند.
+## Drawer Layout and Interaction
 
-### اصلاح عنوان صفحه با درخواست کاربر — ۲۰۲۶/۱۱/۰۱
+- Put the submit or save action on a dedicated row spanning the form or drawer footer.
+- Expose content directly in clearly grouped sections with a consistent hierarchy. Keep required information and fields visible. Use static sections in drawers.
+- When a task's volume or complexity exceeds a drawer's capacity, reassess the workflow and move it to an appropriate surface.
 
-عنوان همهٔ صفحات با آیکون موضوعی ۲۴ پیکسلی و متن ۲۴ پیکسلی نمایش داده می‌شود. فونت IRANYekanX Medium و وزن ۵۰۰ حفظ می‌شود. این درخواست اندازهٔ قبلی ۲۶ پیکسل را جایگزین می‌کند.
+## Fields and Icons
 
-## افزودن و ویرایش در فهرست‌ها — ۲۰۲۶/۱۱/۰۲
+- The November 23, 2026 decision requires a red `*` using the `danger` token beside each required field label. Update conditional requirements with the actual form state. Reserve the asterisk for required fields and announce the requirement to assistive technology.
+- Align read-only fields in every drawer at the shared 64 px height. Keep corresponding fields in the same order and position in side-by-side comparisons. Keep subsequent rows aligned when display values are long.
+- Give controls of the same type a consistent height. Keep editable multiline text, validation errors, and limitations that affect financial results fully readable.
+- Truncate long display values, including journal descriptions, with an ellipsis. Offer the full text through the shared tooltip on mouse, keyboard, and touch when the value is visibly truncated.
+- Give every drawer field a meaningful icon from the existing icon library, including editable inputs and read-only details. Use consistent size, stroke, placement, and color in RTL layouts.
+- Keep visible field labels and hide decorative icons from assistive technology when they duplicate the label. Implement the pattern in shared components for every drawer.
 
-با درخواست کاربر، فرم ثبت و ویرایش رکوردهای جدول‌ها و فهرست‌ها در کشوی مشترک باز می‌شود؛ فرم همیشه‌باز زیر جدول یا پنجرهٔ وسط صفحه جایگزین آن نیست. خطای ثبت و پیش‌نمایش لازم در همان کشو دیده شوند. فیلتر ستون در سرستون قرار دارد. صفحات مستقل عملیات و تأییدهای حساس از گردش اختصاصی خود استفاده کنند.
+## Drawer Review Scope
 
-تصمیم کاربر در ۲۰۲۶/۱۲/۰۹. دکمهٔ اصلی افزودن رکورد در سمت مقابل عنوان، در سربرگ مشترک صفحه قرار می‌گیرد. همین دکمه در وضعیت خالی فهرست هم در سربرگ در دسترس است. ورود Excel/CSV از نوار ابزار جدول و عملیات وابسته به ردیف از همان ردیف آغاز می‌شوند.
+- The user identified the existing bank transaction drawer as a design problem. Review it explicitly during the redesign using this specification as the baseline.
+- Apply these principles to every drawer. The user's preference superseded the earlier proposal for expandable drawer sections.
+- Implement and test each drawer. The opening section records the separate visual approval of the prototype.
 
-تأکید دوبارهٔ کاربر: منظور «کشوی کناری از لبهٔ صفحه» است، نه مودال وسط صفحه. برای فرم افزودن از `Drawer` استفاده شود؛ تغییر نام یک Dialog وسط صفحه به کشو کافی نیست.
+## Dialogs and Modals
 
-تکمیل قاعدهٔ کشو — ۲۰۲۶/۱۱/۲۳: تمام فرم‌های CRUD باقیمانده، جزئیات رکورد و ورود فایل جدول از `Drawer` مشترک استفاده می‌کنند؛ پرسش‌های ضروری و تأییدهای حساس همچنان در Dialog/ConfirmDialog باقی می‌مانند.
+- Apply the same shared icon, alignment, and tooltip patterns in dialogs and modals. Reuse `DetailField`, `ControlLabel`, `DetailGroup`, and `DetailSection` across these surfaces.
+- Use 64 px read-only fields and 44 px single-line controls of the same type. Keep editable multiline text, error messages, and sensitive confirmation copy fully readable.
+- Use the shared dialog behavior for titles, closing, focus, Escape, scrolling, and viewport constraints. Let users scroll through long content within the mobile viewport.
+- Expose sections directly. Make the full value of truncated text accessible with mouse, keyboard, and touch.
 
-## پس‌زمینهٔ دکمه‌ها — ۲۰۲۶/۱۲/۰۹
+## In-Page Forms
 
-- درخواست صریح کاربر: هیچ دکمه‌ای در رابط نباید بدون پس‌زمینه (شفاف/ghost بدون سطح و حاشیه) نمایش داده شود؛ تمام دکمه‌ها و پیوندهای دکمه‌ای (`Button` و `ButtonLink`) در سربرگ صفحه‌ها، پنل‌ها، هشدارها، کشوها، جدول‌ها و کنترل‌های کمکی باید پس‌زمینهٔ مشخص (`primary`، `surface` با حاشیهٔ `border`، `primary-soft` یا `danger-soft`) داشته باشند.
-- متن کوتاه‌شدهٔ درون جدول یا متن (`TruncatedText`) به‌عنوان متن کلیک‌پذیر خطی از استایل دکمهٔ پس‌زمینه‌دار مستثناست و ظاهر متنی خود را حفظ می‌کند.
+- Apply the shared icon, alignment, and tooltip patterns to standalone forms, search, and in-page filters.
+- Reuse the components in `components/ui/field-layout.tsx`. Use `ControlLabel` for labels with icons and `DetailField` or `DetailGroup` for read-only values. Use `SearchInput` for single-line search. A selector with no visible label may use a meaningful icon inside `SelectTrigger`.
+- Use 44 px for single-line controls, 24 px for short labels, and 64 px for read-only values. Let error messages grow and keep editable multiline text fully available.
+- Make long file names and read-only values accessible through the shared tooltip on touch and keyboard. Keep the tooltip trigger free of nested interactive controls.
+- Company creation, sign-in or registration, and reconciliation forms must fit at mobile widths and maintain proper label associations.
+
+### Financial Forms and Page Patterns — December 12, 2026
+
+- Use shared page patterns for lists, record details, operations, reports, and dashboards. Apply the [page design decisions](#page-design-decisions) when choosing the surface for focused record tasks and dense workflows such as multi-line journal entry and reconciliation.
+- Give journals, invoices, and receipts a shared layout for key details, line items, live totals, and submission actions. In multi-step workflows, show errors on the affected row and offer draft saving as a separate action from final approval.
+- On a version conflict, show the current version and differences. Preserve entered values for review. Apply approval to the reviewed version.
+- Use the appropriate text direction when forms and tables mix Persian with account numbers and identifiers. Verify touch, keyboard, focus, and reduced motion in the actual example.
+
+## Shared Table Specification — December 12, 2026
+
+- Use a shared table component throughout the project, with consistent headers, filtering, sorting, pagination, selection, and row actions. Each module defines the columns and controls relevant to the table's task and data.
+- Use headings and column order appropriate to the task. Display amounts with explicit units and aligned numerals. Distinguish zero from unavailable values. Sort amounts, numbers, and dates by their underlying values.
+- Use the shared selection and batch-action controls in tables that support a common operation across multiple rows. Put actions for an individual record in its row menu.
+- Start Excel import from the relevant table's toolbar. Offer Excel and PDF export for every table within the user's permissions. Export all results matching the active filters across all pages.
+- Prioritize the essential columns at mobile widths. In a financial table, prioritize the identifier, amount, and status. Keep other columns available through horizontal scrolling within the table and open full details from the row in the chosen detail surface.
+
+### Batch Actions
+
+- Let users select individual rows with the shared checkbox. The header checkbox selects or clears selectable rows on the current page and shows the indeterminate state when only some are selected.
+- When rows are selected, show their count, a clear-selection control, and the applicable batch actions in the shared table toolbar. Keep the selection controls accessible by touch and keyboard. Each table defines its supported batch actions according to its workflow.
+- Apply the chosen action to the explicitly selected records. Clear the selection when the page, filters, or company changes. When a table offers export of selected rows, label it distinctly from export of all filtered results.
+- Validate the current permission, eligibility, and required record version for each selected row on the server. For sensitive actions, present the action and affected count for confirmation and apply the existing approval rules to every record that requires them.
+- Show progress while the action runs and prevent duplicate submissions. Report how many records succeeded, were skipped, or failed, as applicable. Identify affected rows and give a concise reason for skipped or failed records. Preserve the selection of unsuccessful rows when they remain visible so the user can review them.
+
+### Column Filters
+
+- Give each data column an independent filter in its header. Keep filtering, searching within a column, and clearing a filter at the column level. Reserve filter controls for data columns and omit them from actions, selection, and display row numbers.
+- Place the shared filter control next to the column name. Give it an accessible name, a visible active state, and a local clear action. Apply multiple active column filters using AND. When Escape closes the filter, return focus to the column header button.
+- Choose the filter control and operators according to the column's data type.
+- Apply filters to all authorized table data before pagination. For server-paginated tables, execute column filters on the server so results and exports share the same scope. Preview filtering changes only what the preview displays.
+- Select financial basis, valuation date, and report parameters within the report workflow. Place save and export actions in their designated positions in that workflow.
+
+| Column type        | Filter control                                                | Example                                                  |
+| ------------------ | ------------------------------------------------------------- | -------------------------------------------------------- |
+| Amount or number   | Exact value, minimum, maximum, or numeric range               | 10 to 50 million rial                                    |
+| Date               | Exact date or range using the shared Jalali picker            | Due dates within one month                               |
+| Options            | One or more options from the values allowed for that column   | «پیش‌نویس» or «در انتظار تأیید»                          |
+| Text or identifier | Text search or exact match, according to the column's purpose | Part of a journal description or an exact invoice number |
+
+## Excel Imports and Data Synchronization — November 28, 2026
+
+- Start every Excel and CSV import, including chart of accounts and Moadian workspace imports, through the shared «ورود اطلاعات از اکسل» control in the relevant table toolbar. Keep file selection, specialized settings, preview, and confirmation in that workflow. Use this toolbar as the import entry point.
+- Let users download the standard template or select their own workbook. Make the AI-proposed mapping for a custom workbook editable and subject to confirmation. Identify ready, invalid, and duplicate rows in the preview for review. When receiving documents through a specialized workflow, show extracted values next to the relevant portion of the image or PDF.
+- Synchronize data automatically and show errors in context. Omit manual refresh, reload, and fetch retry controls. When a version conflict occurs, require review of the current version before confirmation. Label Moadian inquiries and processing reruns with their specific business actions.
+
+## Table Row Actions — November 26, 2026
+
+- Use the [row actions reference image](docs/design-reference/table-row-actions.png) for layout. Put a row's actions in one horizontal ellipsis menu in the actions column, including when a single action is available. Show the trigger only on rows with an available action.
+- Give the shared button a 44 px touch target and an accessible name. Anchor the menu to the button in RTL and reposition it at viewport edges. Use concise Persian labels and right-aligned icons. Keep the trigger and menu independent of data column widths and composition.
+- Use the approved white surface, `border`, panel radius, `shadow-overlay`, and IRANYekanX text. Use indigo icons on `primary-soft` and the semantic danger token for destructive actions. Follow shared motion and reduced-motion preferences.
+- Open the menu by click, touch, or keyboard. Arrow keys move between items. Escape closes the menu and returns focus. Apply permissions, disabled states, destructive confirmation, and the chosen action surface within the row action workflow.
+- Place Add in the page header. Keep filters in column headers and whole-table import and export in the toolbar. Preserve the separate roles of data links, row selection controls, and branch expansion controls.
+
+## Metrics and Financial Charts — December 12, 2026
+
+- Use shared metric card and chart components and approved theme tokens across dashboards and reports.
+- Show the metric name, value, unit, and period. Show percentage change when the comparison period is identified and comparable.
+- Use line charts for trends and bar charts for comparisons across categories. Make exact values available by mouse, touch, and keyboard.
+- Show unavailable values as gaps in time series and show actual zeros as zero. Use a dashed line and the label «پیش‌بینی» for forecast series.
+- When a metric or chart supports drill-down, open the relevant report or table with its period and active filters preserved.
+
+In the liquidity view, show cards for usable cash, the lowest projected balance, and the first projected shortfall. In the chart, identify the actual balance, projected series, and operating cash floor. Selecting a shortfall day opens the receipts and payments that affect that day.
+
+## Report Builder and Dashboard Design
+
+Approved on December 12, 2026. Provide the 32 selectable widget types below, including 30 visualization types, one reusable metric card type, and one reusable table type. Users can add multiple instances of a type. Each widget has its own data source, meaningful filters, entity scope, and display settings. Turning a report into a dashboard retains its widget configuration and layout.
+
+### Widget Catalog
+
+| No. | Widget type | Example use and widget-specific filters |
+|---|---|---|
+| 1 | Line chart | Sales or cash balance over time. Select the measure and daily, weekly, or monthly intervals. |
+| 2 | Stacked area chart | Revenue composition over time. Select sales channels and product groups. |
+| 3 | Range band chart | Base forecast and the range across scenarios. Select cash accounts, forecast horizon, and scenarios. |
+| 4 | Line and column combination chart | Sales and profit margin in the same period. Select the measures for the line and columns and the period. |
+| 5 | Column chart | Compare monthly amounts. Select the accounting basis, display unit, and periods. |
+| 6 | Ranked horizontal bar chart | Rank top-selling items or customers by outstanding balance. Select the ranking measure and number of results. |
+| 7 | Grouped column chart | Compare actuals and budget by branch or cost center. Select the budget version and comparison dimension. |
+| 8 | Stacked bar chart | Show receivables composition by customer or branch. Select the aging buckets. |
+| 9 | 100% stacked chart | Compare the percentage mix of payment methods or channels. Select comparable groups. |
+| 10 | Waterfall chart | Explain changes in profit or cash balance. Select the starting point, endpoint, and change drivers. |
+| 11 | Pareto chart | Show cumulative contribution by item or customer to sales, cost, or receivables. Select the measure and cumulative share threshold. |
+| 12 | Bump chart | Compare ranks across periods. Select the entity dimension, ranking measure, and number of ranks. |
+| 13 | Small multiples | Compare sales patterns across branches. Select the entities and a common scale. |
+| 14 | Matrix heatmap | Compare profit margins by product group and channel. Select row and column dimensions and the color measure. |
+| 15 | Calendar heatmap | Show concentrations of checks or incoming payments due by date. Select obligation type and status. |
+| 16 | Scatter plot | Compare profit margin and collection delays by customer. Select two measures and a minimum transaction count. |
+| 17 | Bubble chart | Compare sales and margin by item. Select the axes and a bubble-size measure such as inventory value or sales. |
+| 18 | Histogram | Show the distribution of invoice amounts or days overdue. Select the bins and document type. |
+| 19 | Box plot | Compare collection or delivery time distributions across branches. Select the grouping and minimum sample size. |
+| 20 | Dumbbell chart | Compare a measure at two dates or in two scenarios. Select the two comparison points. |
+| 21 | Bullet chart | Compare actuals against a target, budget, or operating floor. Select the benchmark and performance ranges. |
+| 22 | Treemap | Show how item groups and subgroups contribute to inventory value or sales. Select the hierarchy depth and size measure. |
+| 23 | Sunburst chart | Explore costs from cost center to account. Select the hierarchy root, depth, and amount basis. |
+| 24 | Sankey diagram | Trace sales from channel to settlement method, or material to production order. Select the flow stages and minimum visible amount. |
+| 25 | Funnel chart | Follow quotes through orders, delivery, and collection. Select the stages and whether to measure count or value. |
+| 26 | Donut chart | Show a short list of categories such as payment methods. Select the categories and threshold for grouping them under Other. |
+| 27 | Timeline or Gantt chart | Show production orders or commitments on a schedule. Select status, time horizon, and event type. |
+| 28 | Geographic map | Show sales or receivables by province. Select the customer or branch geography and the financial measure. |
+| 29 | Diverging bar chart | Show positive and negative budget variances. Select the comparison basis, reporting dimension, and threshold. |
+| 30 | Radar chart | Compare normalized metrics across branches or production lines. Select comparable measures and the normalization basis. |
+| 31 | Metric card | Show a value, unit, period, change, and optional target. Use the same card type for each instance. |
+| 32 | Data table | Configure columns, grouping, totals, column filters, sorting, and export. Offer pivoting as a mode of this same table type. |
+
+### Filters, Entity Scope, and Drill-Down
+
+- Apply report-level filters such as period, branch, and display unit to compatible widgets. Indicate which report-level filters each widget uses. Derive widget-specific filters from the visualization type and data source.
+- For each applicable entity dimension, let the user include all authorized records, include selected records, or break out selected records separately. For example, one sales widget can show three selected branches separately while another shows the total across all authorized branches. Offer only entity dimensions and choices that are relevant to the data source and authorized for the user.
+- Let widget-specific filters narrow the report scope. Use the same effective scope and calculation basis for preview, display, drill-down, and export.
+- Let users open the details behind a point or bar. Offer an explicit option to apply that selection as a filter to compatible widgets.
+
+### Section Layout and Direct Manipulation
+
+- Build reports from sections that can sit side by side or span the full width. A section can contain one or more widgets. Users can reorder and resize both sections and widgets and move widgets between sections.
+- Provide meaningful width fractions, including `1/5`, `1/4`, `1/3`, `1/2`, `2/3`, `3/4`, and full width. Offer automatic height and fractional heights relative to a defined height for the layout row. Give each chart enough space for its data and labels.
+- Preview the drop location and resulting layout during drag and resize. Provide undo and keyboard equivalents for moving and resizing. Use shared motion feedback during these interactions.
+- Provide desktop and mobile previews. Stack narrow sections in reading order on mobile and preserve the space each visualization needs to remain readable.
+
+## Navigation — November 1, 2026
+
+- Follow the approved gear menu structure in `pin/frontend/src/components/HeaderSettingsMenu.vue` for the header, instant search, category cards, results, and footer. Use the gear menu as the settings entry point.
+- Use Didban Mali's `primary`, `primary-hover`, and `primary-soft` tokens and approved typography for the gear menu.
+- Place «اسناد و پردازش» and source management in this menu. Offer company settings, members, periods, cost, and model settings through the same permission-scoped catalog. Preserve dedicated routes and authorization checks.
+- Place the assistant at the lower left, 16 px from the edge on mobile and 24 px on desktop. Use a floating non-modal chat. Keep the conversation across pages in the same company and clear it on company change or session end. Enter sends, Shift+Enter inserts a new line, and Escape closes the chat and restores focus.
+- Use actual, versioned messages and metrics through the API. Show the active company and material action details for confirmation when required. Report the outcome and provide the record reference or authorized link for operations performed through the assistant.
+
+### Navigation Update — December 12, 2026
+
+- Keep the active company and period visible in a fixed header. Global search returns only authorized routes and records. Column filters stay in the relevant table headers.
+- Restore columns, filters, and sort order in saved views. Restore the user's list position after returning from record details. Use shared keyboard shortcut patterns.
+
+## Icons and Interaction — November 1, 2026
+
+- Give metric cards icons relevant to their measures and shared motion for card entrances, genuine value or unit changes, and loading. Keep amounts exact.
+- Use indigo `primary` as the default icon color. Use semantic status colors and white on colored surfaces where required for readability. Continue using the secondary text token for supporting text.
+- Give buttons, navigation items, and options brief, consistent hover and pressed feedback. Reserve the pointer cursor for interactive surfaces. Exclude inactive conditional fields from the DOM and validation. Preserve the selector's focus when a conditional field appears.
+
+### Page Title Update — November 1, 2026
+
+Show a 24 px topic icon and 24 px title text on every page. Use IRANYekanX Medium at weight 500. The approved 24 px size replaces the earlier 26 px size.
+
+## Adding and Editing Records
+
+Choose the add and edit surface for each entity using the [page design decisions](#page-design-decisions). When using a drawer, use the shared side drawer anchored to the edge of the viewport. Keep errors and required previews with the form. Keep column filters in their headers. Use dedicated workflows for standalone operations and sensitive confirmations.
+
+The December 9, 2026 decision places the primary add action opposite the title in the shared page header, including in an empty list. Start Excel or CSV import from the table toolbar and row-specific actions from the row.
+
+Keep table imports in the shared import drawer. Use `Dialog` or `ConfirmDialog` for required questions and sensitive confirmations.
+
+## Button Surfaces — December 9, 2026
+
+- Give every button and button-styled link (`Button` and `ButtonLink`) a visible surface across page headers, panels, notices, drawers, tables, and supporting controls. Use `primary`, `surface` with a `border`, `primary-soft`, or `danger-soft`.
+- Keep `TruncatedText` as clickable inline text with its text styling.
+
+## Print and PDF — December 12, 2026
+
+Use shared RTL print layouts for Persian invoices, journals, and reports. Identify the company, period, page number, and report version. Repeat table headers on subsequent pages and use landscape orientation for wide documents.
+
+## Shared Financial Workflows — December 12, 2026
+
+| Workflow                          | Approved design                                                                                                                                                                                                                                                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Posting, approval, and correction | Show the exact version, amount, lines, and evidence together for review. Require another review when the version changes. Open posted journals read-only and make authorized reversal and replacement actions available from the record. Show the versions and links between the original and corrections in the history. |
+| Permissions and audit             | Give each user a grid of modules and actions. Show whether each effective permission comes from their role or an individual setting. Use independent controls for posting, report approval, and viewing payroll. Show who made each change and when.                                                                      |
+| Reconciliation                    | Present both sources side by side in one workspace. Update each side's total and the remaining difference as rows are selected. Support one-to-many and many-to-many matching in the same view. Show the likely cause, evidence, and proposed action for review.                                                          |
+| Work queue and period close       | Show the amount, priority, owner, and due date of each case with a link to the relevant workflow. Show blockers, open discrepancies, and evidence alongside the closing checklist. Let users reopen the exact version of the final package.                                                                               |
+| Report builder and dashboard      | Put the preview in the center. Configure sources, columns, filters, grouping, and formulas in a settings panel. Let users save the view and arrange report components on a dashboard. Identify whether the dashboard is fixed or live and which components share its filters.                                             |
+| Report delivery and notifications | Show the report version, channel, recipient, and scheduled time before confirmation. Show each delivery's status in the report's history. Link notifications to the item that needs action and manage messaging connections in settings.                                                                                  |
+| Assistant and AI analysis         | Show the result, evidence, assumptions, and proposed action. Link figures and claims to the underlying report or record. Let users turn a result into a report or carry out a permitted operation through its authorized workflow. Show the required review or confirmation and the resulting record reference. Switch conversation context when the company changes.                                                   |
+| Setup and support                 | Guide users through company setup, the period, chart of accounts, data import, and opening balance checks. Provide a sample company for practice. Open support requests from the relevant task and show the information that will be attached before submission.                                                          |
+
+Follow [Financial Rules and Approved Decisions](docs/financial-rules.md) for each workflow's access, approval, versioning, and financial effects.
+
+## Specialized Pages and Workflows — December 12, 2026
+
+| Area                             | Approved design                                                                                                                                                                                                                                                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Accounting core                  | Give the chart of accounts a tree view and account details. Use a line-item editor for journal entries. Link ledger balances to account activity and journals. Provide dedicated views for fixed assets and budgets with traceable changes by version or period.                                                                                             |
+| Purchasing, sales, and inventory | Show links between orders, receipts or deliveries, invoices, returns, and settlements in record details. Show ordered, delivered, and remaining quantities for each line. Let users trace inventory quantity and cost from the stock ledger to movements and source evidence.                                                                                |
+| Treasury and liquidity           | Keep actual cash reporting and the 30-day forecast at separate destinations. Show the first shortfall and cash floor at the top of the forecast. Let users open each day's receipts, payments, and assumptions. Compare scenarios with the baseline using the date and amount of their impact.                                                               |
+| Payroll                          | Give each payroll period a workspace for time and attendance, calculations, preview, error correction, approval, and payment. Give payslips, insurance lists, and payroll tax lists their own preview, status, and version. Show personal details according to permissions.                                                                                  |
+| Tax and Moadian                  | Show internal invoice status separately from Moadian transmission or response status. Associate each validation error with the affected field or row. Show the transmission, inquiry, correction, and cancellation history in the invoice details.                                                                                                           |
+| Manufacturing                    | Center the workspace on the production order. Track the bill of materials version, planned and consumed materials, partial output, quality control, scrap, and subcontractor costs in the same case. Trace the difference between actual and estimated cost to materials, time, and overhead. Make the lot traceable from raw materials to the sold product. |
+
+## Reference Workflows for Design Review — December 12, 2026
+
+Review the shared patterns in these three representative workflows.
+
+1. Enter and approve a multi-line journal, including line entry, validation, and draft saving.
+2. Reconcile bank records by comparing two sources, selecting rows, reviewing evidence, and evaluating the proposed action.
+3. Investigate a cash shortfall from the metric and chart through the shortfall date, evidence, and related action.
+
+When running these examples, record accessibility, keyboard, touch, narrow-width, and reduced-motion results. Apply the shared patterns to commercial and manufacturing workflows.

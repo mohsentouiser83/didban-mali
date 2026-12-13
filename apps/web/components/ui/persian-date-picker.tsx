@@ -18,6 +18,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./button";
 import { controlClass } from "./input";
+import { ActionTooltip } from "./tooltip";
 
 export interface PersianDatePickerProps {
   id?: string;
@@ -162,18 +163,19 @@ export function PersianDatePicker({
               onBlur={handleBlur}
               onKeyDown={handleKeyDown}
             />
-            <Popover.Trigger asChild>
-              <button
-                type="button"
-                tabIndex={-1}
-                disabled={disabled}
-                className="absolute left-1.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary-soft cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-                aria-label={`انتخاب تاریخ ${label || ""}`.trim()}
-                title="انتخاب از تقویم"
-              >
-                <CalendarBlankIcon size={18} aria-hidden />
-              </button>
-            </Popover.Trigger>
+            <ActionTooltip content="انتخاب از تقویم">
+              <Popover.Trigger asChild>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  disabled={disabled}
+                  className="absolute left-1.5 top-1/2 -translate-y-1/2 inline-flex size-8 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary-soft cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                  aria-label={`انتخاب تاریخ ${label || ""}`.trim()}
+                >
+                  <CalendarBlankIcon size={18} aria-hidden />
+                </button>
+              </Popover.Trigger>
+            </ActionTooltip>
           </div>
         </Popover.Anchor>
         <Popover.Portal container={wrapEl?.closest("dialog") ?? undefined}>

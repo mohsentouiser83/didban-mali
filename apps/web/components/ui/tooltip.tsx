@@ -76,6 +76,7 @@ export function TruncatedText({
     if (!node) return;
     const measure = () => setClipped(node.scrollWidth > node.clientWidth);
     measure();
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();

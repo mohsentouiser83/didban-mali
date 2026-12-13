@@ -72,7 +72,7 @@ function SummaryCard({ label, value, hint, tone }: { label: string; value: strin
   return (
     <div className="rounded-xl border border-border/80 bg-surface-subtle p-4">
       <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 text-lg font-semibold ${tone === "ok" ? "text-emerald-600" : tone === "warn" ? "text-amber-600" : ""}`}>
+      <p className={`mt-1 text-lg font-semibold ${tone === "ok" ? "text-success" : tone === "warn" ? "text-warning" : ""}`}>
         {value}
       </p>
       {hint && <p className="text-xs text-muted">{hint}</p>}
@@ -288,7 +288,7 @@ export function CounterpartyReconciliationPanel({ initialPartyId }: { initialPar
                   <TableCell>{displayDate(item.as_of_date)}</TableCell>
                   <TableCell>{amount(item.book_balance, unit)}</TableCell>
                   <TableCell>{amount(item.statement_balance, unit)}</TableCell>
-                  <TableCell className={Number(item.discrepancy) === 0 ? "font-semibold text-emerald-600" : "font-semibold text-amber-600"}>
+                  <TableCell className={Number(item.discrepancy) === 0 ? "font-semibold text-success" : "font-semibold text-warning"}>
                     {amount(item.discrepancy, unit)}
                   </TableCell>
                   <TableCell>{persian(item.open_book_count + item.open_statement_count)}</TableCell>

@@ -513,11 +513,11 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
                   </div>
                   <div className="flex h-3 w-full overflow-hidden rounded-full bg-canvas border border-border">
                     <div
-                      className="bg-emerald-500 transition-all duration-300 motion-reduce:transition-none"
+                      className="bg-chart-3 transition-all duration-300 motion-reduce:transition-none"
                       style={{ width: `${cashShare}%` }}
                     />
                     <div
-                      className="bg-amber-500 transition-all duration-300 motion-reduce:transition-none"
+                      className="bg-warning-soft0 transition-all duration-300 motion-reduce:transition-none"
                       style={{ width: `${nonCashShare}%` }}
                     />
                   </div>
@@ -556,7 +556,7 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
 
             <Panel title="روند فروش نقدی در برابر غیرنقدی" className="lg:col-span-7">
               {chartData.length === 0 ? (
-                <p className="py-12 text-center text-sm text-muted">داده‌ای برای نمایش روند زمانی وجود ندارد.</p>
+                <EmptyState compact title="داده‌ای برای نمایش روند زمانی وجود ندارد." />
               ) : (
                 <div className="h-64 w-full" dir="ltr">
                   <ResponsiveContainer width="100%" height="100%">
@@ -588,8 +588,8 @@ function SalesOverviewContent({ companyId }: { companyId: string }) {
                           fontSize: "12px",
                         }}
                       />
-                      <Bar dataKey="cash" name="cash" stackId="sales" fill="#10b981" radius={[0, 0, 0, 0]} />
-                      <Bar dataKey="nonCash" name="nonCash" stackId="sales" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="cash" name="cash" stackId="sales" fill="var(--chart-3)" radius={[0, 0, 0, 0]} />
+                      <Bar dataKey="nonCash" name="nonCash" stackId="sales" fill="var(--chart-4)" radius={[6, 6, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

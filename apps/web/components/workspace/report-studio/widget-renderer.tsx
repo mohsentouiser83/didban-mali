@@ -2,6 +2,8 @@
 
 import { amount, displayDate, persian } from "@/lib/utils";
 import { Button, ButtonLink } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/content-states";
+import { ActionTooltip } from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { RenderedWidget } from "@/lib/report-studio";
@@ -91,24 +93,28 @@ export function WidgetRenderer({
         {!readOnly && (
           <div className="flex items-center gap-1">
             {onEdit && (
-              <Button
-                variant="ghost"
-                onClick={onEdit}
-                className="rounded-control p-1 text-muted transition-all active:scale-90 hover:bg-neutral-soft hover:text-foreground"
-                title="ویرایش ویجت"
-              >
-                <PencilSimpleIcon size={16} />
-              </Button>
+              <ActionTooltip content="ویرایش ویجت">
+                <Button
+                  variant="ghost"
+                  onClick={onEdit}
+                  className="rounded-control p-1 text-muted transition-all active:scale-90 hover:bg-neutral-soft hover:text-foreground"
+                  aria-label="ویرایش ویجت"
+                >
+                  <PencilSimpleIcon size={16} />
+                </Button>
+              </ActionTooltip>
             )}
             {onDelete && (
-              <Button
-                variant="ghost"
-                onClick={onDelete}
-                className="rounded-control p-1 text-muted transition-all active:scale-90 hover:bg-rose-soft hover:text-rose"
-                title="حذف ویجت"
-              >
-                <TrashIcon size={16} />
-              </Button>
+              <ActionTooltip content="حذف ویجت">
+                <Button
+                  variant="ghost"
+                  onClick={onDelete}
+                  className="rounded-control p-1 text-muted transition-all active:scale-90 hover:bg-rose-soft hover:text-rose"
+                  aria-label="حذف ویجت"
+                >
+                  <TrashIcon size={16} />
+                </Button>
+              </ActionTooltip>
             )}
           </div>
         )}
@@ -174,23 +180,21 @@ function KpiCardContent({ data }: { data: KpiData | null }) {
 function LineChartContent({ data }: { data: Record<string, unknown>[] | null }) {
   if (!Array.isArray(data) || data.length === 0) {
     return (
-      <div className="flex h-52 items-center justify-center text-sm text-muted">
-        داده‌ای برای ترسیم نمودار یافت نشد
-      </div>
+      <EmptyState compact title="داده‌ای برای ترسیم نمودار یافت نشد" />
     );
   }
 
   const keys = Object.keys(data[0] || {}).filter((k) => k !== "name");
-  const colors = ["#5556DE", "#10B981", "#F59E0B", "#EF4444"];
+  const colors = ["var(--chart-1)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
   return (
     <div className="h-64 w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E9ECF5" vertical={false} />
-          <XAxis dataKey="name" stroke="#68718A" fontSize={11} tickLine={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+          <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} tickLine={false} />
           <YAxis
-            stroke="#68718A"
+            stroke="var(--chart-axis)"
             fontSize={11}
             tickLine={false}
             tickFormatter={(v: number) =>
@@ -199,8 +203,8 @@ function LineChartContent({ data }: { data: Record<string, unknown>[] | null }) 
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: "#FFFFFF",
-              borderColor: "#E9ECF5",
+              backgroundColor: "var(--chart-tooltip-bg)",
+              borderColor: "var(--chart-grid)",
               borderRadius: "12px",
               direction: "rtl",
             }}
@@ -225,23 +229,21 @@ function LineChartContent({ data }: { data: Record<string, unknown>[] | null }) 
 function BarChartContent({ data }: { data: Record<string, unknown>[] | null }) {
   if (!Array.isArray(data) || data.length === 0) {
     return (
-      <div className="flex h-52 items-center justify-center text-sm text-muted">
-        داده‌ای برای ترسیم نمودار یافت نشد
-      </div>
+      <EmptyState compact title="داده‌ای برای ترسیم نمودار یافت نشد" />
     );
   }
 
   const keys = Object.keys(data[0] || {}).filter((k) => k !== "name");
-  const colors = ["#5556DE", "#EF4444", "#10B981", "#F59E0B"];
+  const colors = ["var(--chart-1)", "var(--chart-5)", "var(--chart-3)", "var(--chart-4)"];
 
   return (
     <div className="h-64 w-full" dir="ltr">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="#E9ECF5" vertical={false} />
-          <XAxis dataKey="name" stroke="#68718A" fontSize={11} tickLine={false} />
+          <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid)" vertical={false} />
+          <XAxis dataKey="name" stroke="var(--chart-axis)" fontSize={11} tickLine={false} />
           <YAxis
-            stroke="#68718A"
+            stroke="var(--chart-axis)"
             fontSize={11}
             tickLine={false}
             tickFormatter={(v: number) =>
@@ -250,8 +252,8 @@ function BarChartContent({ data }: { data: Record<string, unknown>[] | null }) {
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: "#FFFFFF",
-              borderColor: "#E9ECF5",
+              backgroundColor: "var(--chart-tooltip-bg)",
+              borderColor: "var(--chart-grid)",
               borderRadius: "12px",
               direction: "rtl",
             }}
@@ -273,9 +275,7 @@ function BarChartContent({ data }: { data: Record<string, unknown>[] | null }) {
 function DonutChartContent({ data }: { data: DonutPoint[] | null }) {
   if (!Array.isArray(data) || data.length === 0) {
     return (
-      <div className="flex h-52 items-center justify-center text-sm text-muted">
-        داده‌ای برای ترسیم نمودار یافت نشد
-      </div>
+      <EmptyState compact title="داده‌ای برای ترسیم نمودار یافت نشد" />
     );
   }
 
@@ -294,13 +294,13 @@ function DonutChartContent({ data }: { data: DonutPoint[] | null }) {
             paddingAngle={3}
           >
             {data.map((entry, index) => (
-              <Cell key={`cell-${index}`} fill={entry.color || "#5556DE"} />
+              <Cell key={`cell-${index}`} fill={entry.color || "var(--chart-1)"} />
             ))}
           </Pie>
           <Tooltip
             contentStyle={{
-              backgroundColor: "#FFFFFF",
-              borderColor: "#E9ECF5",
+              backgroundColor: "var(--chart-tooltip-bg)",
+              borderColor: "var(--chart-grid)",
               borderRadius: "12px",
               direction: "rtl",
             }}
