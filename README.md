@@ -10,4 +10,4 @@ Didban Mali is complete accounting software for all company types, including man
 4. [Current Status](docs/current-status.md) records execution status and verification evidence from the day-zero baseline.
 5. [Backlog](docs/backlog.md) records open decisions, priorities, and acceptance criteria.
 
-Repository instructions are in [AGENTS.md](AGENTS.md). The approved visual reference is an asset specified in [design.md](design.md). The previous implementation is recoverable from Git tag `pre-rebuild-2026-12-13`. Earlier documentation and evidence are recoverable from the Git snapshot `84ceef15bc38ad9c676457a8d6a9a3bef808e6a0`.
+Repository instructions are in [AGENTS.md](AGENTS.md). [design.md](design.md) is the sole design reference. The previous implementation is recoverable from Git tag `pre-rebuild-2026-12-13`. Earlier documentation and evidence are recoverable from the Git snapshot `84ceef15bc38ad9c676457a8d6a9a3bef808e6a0`.

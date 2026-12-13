@@ -15,7 +15,7 @@ Use the [project documentation index](README.md#project-documentation). The five
 - Didban Mali is complete accounting software with AI-assisted analysis, custom reports and dashboards, an intelligent assistant, and messaging bots. Commercial and manufacturing are the active profiles. The first public release is the complete commercial product. Development stages are internal milestones.
 - Use the day-zero register for current decisions and executable source for current runtime behavior. The README points to the Git archive for historical research.
 - Ask before changing document content. An explicit request to change a specific document or section authorizes that change. Record approved decisions with their date and scope, and keep affected contracts and backlog entries in sync with approval. Keep policy, implementation, and verification evidence distinct. Confirm unresolved product choices one at a time.
-- Work in this repository. Use the environments in the development guide and keep their databases and private storage isolated. Preserve existing installation data, financial evidence, and visual assets.
+- Work in this repository. Use the environments in the development guide and keep their databases and private storage isolated. Preserve existing installation data and financial evidence. [Design](design.md) is the sole design reference.
 
 ## Financial and product controls
 
