@@ -1,0 +1,1190 @@
+{
+  "code": "commercial",
+  "version": 1,
+  "title": "الگوی سرفصل بازرگانی",
+  "approved": "2026-12-13",
+  "decision": "D25",
+  "accounts": [
+    {
+      "level": "group",
+      "code": "1",
+      "title": "داراییهای جاری"
+    },
+    {
+      "level": "general",
+      "code": "101",
+      "title": "موجودی نقد"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10101",
+      "title": "صندوق",
+      "normal_balance": "debit",
+      "role": "cash",
+      "detail1": {
+        "type": "cash_box",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10102",
+      "title": "تنخواهگردان",
+      "normal_balance": "debit",
+      "role": "petty_cash",
+      "detail1": {
+        "type": "employee",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10103",
+      "title": "بانک",
+      "normal_balance": "debit",
+      "role": "bank",
+      "detail1": {
+        "type": "bank_account",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10104",
+      "title": "وجوه در راه",
+      "normal_balance": "debit",
+      "role": "cash_in_transit",
+      "detail1": {
+        "type": "bank_account",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "102",
+      "title": "سرمایهگذاریهای کوتاهمدت"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10201",
+      "title": "سپردههای کوتاهمدت بانکی",
+      "normal_balance": "debit",
+      "role": "short_term_deposit",
+      "detail1": {
+        "type": "bank_account",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "103",
+      "title": "دریافتنیهای تجاری"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10301",
+      "title": "حسابهای دریافتنی تجاری",
+      "normal_balance": "debit",
+      "role": "receivable_trade",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10302",
+      "title": "اسناد دریافتنی تجاری",
+      "normal_balance": "debit",
+      "role": "notes_receivable",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": {
+        "type": "bank_account",
+        "required": false
+      }
+    },
+    {
+      "level": "subsidiary",
+      "code": "10303",
+      "title": "اسناد در جریان وصول",
+      "normal_balance": "debit",
+      "role": "notes_in_collection",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": {
+        "type": "bank_account",
+        "required": true
+      }
+    },
+    {
+      "level": "subsidiary",
+      "code": "10304",
+      "title": "کاهش ارزش دریافتنیها",
+      "normal_balance": "credit",
+      "role": "receivable_allowance",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "104",
+      "title": "سایر دریافتنیها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10401",
+      "title": "مالیات بر ارزش افزودهٔ خرید",
+      "normal_balance": "debit",
+      "role": "input_vat",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10402",
+      "title": "پیشپرداخت مالیات",
+      "normal_balance": "debit",
+      "role": "prepaid_tax",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10403",
+      "title": "وام و مساعدهٔ کارکنان",
+      "normal_balance": "debit",
+      "role": "employee_advance",
+      "detail1": {
+        "type": "employee",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10404",
+      "title": "سایر حسابهای دریافتنی",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "105",
+      "title": "موجودی کالا"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10501",
+      "title": "موجودی کالای تجاری",
+      "normal_balance": "debit",
+      "role": "inventory",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10502",
+      "title": "کالای در راه",
+      "normal_balance": "debit",
+      "role": "goods_in_transit",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10503",
+      "title": "کالای امانی ما نزد دیگران",
+      "normal_balance": "debit",
+      "role": "consigned_out",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10504",
+      "title": "کاهش ارزش موجودی کالا",
+      "normal_balance": "credit",
+      "role": "inventory_writedown",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "106",
+      "title": "پیشپرداختها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "10601",
+      "title": "پیشپرداخت خرید کالا و خدمات",
+      "normal_balance": "debit",
+      "role": "supplier_advance",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10602",
+      "title": "پیشپرداخت هزینهها",
+      "normal_balance": "debit",
+      "role": "prepaid_expense",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "10603",
+      "title": "سفارشهای خارجی در جریان",
+      "normal_balance": "debit",
+      "role": "foreign_orders",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "2",
+      "title": "داراییهای غیرجاری"
+    },
+    {
+      "level": "general",
+      "code": "201",
+      "title": "داراییهای ثابت مشهود"
+    },
+    {
+      "level": "subsidiary",
+      "code": "20101",
+      "title": "زمین",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20102",
+      "title": "ساختمان",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20103",
+      "title": "وسایل نقلیه",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20104",
+      "title": "اثاثه و تجهیزات اداری",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20105",
+      "title": "داراییهای در جریان تکمیل",
+      "normal_balance": "debit",
+      "role": "asset_under_construction",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "202",
+      "title": "استهلاک انباشته"
+    },
+    {
+      "level": "subsidiary",
+      "code": "20201",
+      "title": "استهلاک انباشتهٔ ساختمان",
+      "normal_balance": "credit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20202",
+      "title": "استهلاک انباشتهٔ وسایل نقلیه",
+      "normal_balance": "credit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20203",
+      "title": "استهلاک انباشتهٔ اثاثه و تجهیزات",
+      "normal_balance": "credit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "203",
+      "title": "داراییهای نامشهود"
+    },
+    {
+      "level": "subsidiary",
+      "code": "20301",
+      "title": "سرقفلی محل کسب",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "20302",
+      "title": "نرمافزار",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "204",
+      "title": "سرمایهگذاریهای بلندمدت"
+    },
+    {
+      "level": "subsidiary",
+      "code": "20401",
+      "title": "سرمایهگذاریهای بلندمدت",
+      "normal_balance": "debit",
+      "role": "long_term_investment",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "205",
+      "title": "سایر داراییها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "20501",
+      "title": "سپردهها و ودیعههای پرداختی",
+      "normal_balance": "debit",
+      "role": "deposit_paid",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "3",
+      "title": "بدهیهای جاری"
+    },
+    {
+      "level": "general",
+      "code": "301",
+      "title": "پرداختنیهای تجاری"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30101",
+      "title": "حسابهای پرداختنی تجاری",
+      "normal_balance": "credit",
+      "role": "payable_trade",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30102",
+      "title": "اسناد پرداختنی تجاری",
+      "normal_balance": "credit",
+      "role": "notes_payable",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": {
+        "type": "bank_account",
+        "required": true
+      }
+    },
+    {
+      "level": "general",
+      "code": "302",
+      "title": "سایر پرداختنیها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30201",
+      "title": "مالیات بر ارزش افزودهٔ فروش",
+      "normal_balance": "credit",
+      "role": "output_vat",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30202",
+      "title": "مالیات حقوق پرداختنی",
+      "normal_balance": "credit",
+      "role": "payroll_tax_payable",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30203",
+      "title": "حق بیمهٔ پرداختنی",
+      "normal_balance": "credit",
+      "role": "insurance_payable",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30204",
+      "title": "حقوق و دستمزد پرداختنی",
+      "normal_balance": "credit",
+      "role": "payroll_payable",
+      "detail1": {
+        "type": "employee",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30205",
+      "title": "مالیات تکلیفی پرداختنی",
+      "normal_balance": "credit",
+      "role": "withholding_tax_payable",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30206",
+      "title": "سپردهها و ضمانتهای دریافتی",
+      "normal_balance": "credit",
+      "role": "deposit_received",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30207",
+      "title": "سایر حسابهای پرداختنی",
+      "normal_balance": "credit",
+      "role": null,
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "303",
+      "title": "پیشدریافتها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30301",
+      "title": "پیشدریافت فروش کالا و خدمات",
+      "normal_balance": "credit",
+      "role": "customer_advance",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "304",
+      "title": "ذخایر"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30401",
+      "title": "ذخیرهٔ مالیات بر درآمد",
+      "normal_balance": "credit",
+      "role": "income_tax_provision",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "30402",
+      "title": "هزینههای تحققیافتهٔ پرداختنشده",
+      "normal_balance": "credit",
+      "role": "accrued_expense",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "305",
+      "title": "تسهیلات مالی کوتاهمدت"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30501",
+      "title": "تسهیلات مالی کوتاهمدت",
+      "normal_balance": "credit",
+      "role": "short_term_loan",
+      "detail1": {
+        "type": "bank_account",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "306",
+      "title": "سود سهام پرداختنی"
+    },
+    {
+      "level": "subsidiary",
+      "code": "30601",
+      "title": "سود سهام پرداختنی",
+      "normal_balance": "credit",
+      "role": "dividend_payable",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "4",
+      "title": "بدهیهای غیرجاری"
+    },
+    {
+      "level": "general",
+      "code": "401",
+      "title": "تسهیلات مالی بلندمدت"
+    },
+    {
+      "level": "subsidiary",
+      "code": "40101",
+      "title": "تسهیلات مالی بلندمدت",
+      "normal_balance": "credit",
+      "role": "long_term_loan",
+      "detail1": {
+        "type": "bank_account",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "402",
+      "title": "ذخیرهٔ مزایای پایان خدمت"
+    },
+    {
+      "level": "subsidiary",
+      "code": "40201",
+      "title": "ذخیرهٔ مزایای پایان خدمت کارکنان",
+      "normal_balance": "credit",
+      "role": "severance_provision",
+      "detail1": {
+        "type": "employee",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "5",
+      "title": "حقوق مالکانه"
+    },
+    {
+      "level": "general",
+      "code": "501",
+      "title": "سرمایه"
+    },
+    {
+      "level": "subsidiary",
+      "code": "50101",
+      "title": "سرمایهٔ ثبتشده",
+      "normal_balance": "credit",
+      "role": "capital",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "50102",
+      "title": "حساب جاری شرکا یا مالک",
+      "normal_balance": "either",
+      "role": "owner_current",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "502",
+      "title": "اندوختهها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "50201",
+      "title": "اندوختهٔ قانونی",
+      "normal_balance": "credit",
+      "role": "legal_reserve",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "503",
+      "title": "سود (زیان) انباشته"
+    },
+    {
+      "level": "subsidiary",
+      "code": "50301",
+      "title": "سود (زیان) انباشته",
+      "normal_balance": "either",
+      "role": "retained_earnings",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "504",
+      "title": "حسابهای بستن و افتتاح"
+    },
+    {
+      "level": "subsidiary",
+      "code": "50401",
+      "title": "خلاصهٔ سود و زیان",
+      "normal_balance": "either",
+      "role": "income_summary",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "50402",
+      "title": "تراز افتتاحیه",
+      "normal_balance": "either",
+      "role": "opening_balance",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "6",
+      "title": "درآمدها"
+    },
+    {
+      "level": "general",
+      "code": "601",
+      "title": "فروش کالا"
+    },
+    {
+      "level": "subsidiary",
+      "code": "60101",
+      "title": "فروش کالا",
+      "normal_balance": "credit",
+      "role": "sales_revenue",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "60102",
+      "title": "برگشت از فروش",
+      "normal_balance": "debit",
+      "role": "sales_returns",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "60103",
+      "title": "تخفیفات فروش",
+      "normal_balance": "debit",
+      "role": "sales_discounts",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "602",
+      "title": "درآمد خدمات"
+    },
+    {
+      "level": "subsidiary",
+      "code": "60201",
+      "title": "درآمد ارائهٔ خدمات",
+      "normal_balance": "credit",
+      "role": "service_revenue",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "603",
+      "title": "سایر درآمدها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "60301",
+      "title": "سود سپردههای بانکی",
+      "normal_balance": "credit",
+      "role": "interest_income",
+      "detail1": {
+        "type": "bank_account",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "60302",
+      "title": "سود تسعیر و تسویهٔ ارز",
+      "normal_balance": "credit",
+      "role": "fx_gain",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "60303",
+      "title": "سود فروش داراییهای ثابت",
+      "normal_balance": "credit",
+      "role": "asset_disposal_gain",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "60304",
+      "title": "سایر درآمدها",
+      "normal_balance": "credit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "7",
+      "title": "بهای تمامشده"
+    },
+    {
+      "level": "general",
+      "code": "701",
+      "title": "بهای تمامشدهٔ کالای فروشرفته"
+    },
+    {
+      "level": "subsidiary",
+      "code": "70101",
+      "title": "بهای تمامشدهٔ کالای فروشرفته",
+      "normal_balance": "debit",
+      "role": "cogs",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "70102",
+      "title": "کسری و ضایعات عادی انبار",
+      "normal_balance": "debit",
+      "role": "inventory_shrinkage",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "70103",
+      "title": "بهای تمامشدهٔ خدمات ارائهشده",
+      "normal_balance": "debit",
+      "role": "service_cost",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "8",
+      "title": "هزینهها"
+    },
+    {
+      "level": "general",
+      "code": "801",
+      "title": "هزینههای فروش و توزیع"
+    },
+    {
+      "level": "subsidiary",
+      "code": "80101",
+      "title": "حملونقل و ارسال فروش",
+      "normal_balance": "debit",
+      "role": "selling_freight",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80102",
+      "title": "تبلیغات و بازاریابی",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80103",
+      "title": "کارمزد کانالهای فروش و کارتخوان",
+      "normal_balance": "debit",
+      "role": "channel_fees",
+      "detail1": {
+        "type": "bank_account",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80104",
+      "title": "پورسانت فروش",
+      "normal_balance": "debit",
+      "role": "sales_commission",
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "802",
+      "title": "هزینههای اداری و عمومی"
+    },
+    {
+      "level": "subsidiary",
+      "code": "80201",
+      "title": "حقوق و دستمزد",
+      "normal_balance": "debit",
+      "role": "payroll_expense",
+      "detail1": {
+        "type": "employee",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80202",
+      "title": "بیمهٔ سهم کارفرما",
+      "normal_balance": "debit",
+      "role": "employer_insurance",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80203",
+      "title": "مزایای پایان خدمت",
+      "normal_balance": "debit",
+      "role": "severance_expense",
+      "detail1": {
+        "type": "employee",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80204",
+      "title": "اجاره",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": {
+        "type": "counterparty",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80205",
+      "title": "آب، برق، گاز و ارتباطات",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80206",
+      "title": "استهلاک",
+      "normal_balance": "debit",
+      "role": "depreciation_expense",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80207",
+      "title": "ملزومات و نوشتافزار",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80208",
+      "title": "هزینهٔ مطالبات مشکوکالوصول",
+      "normal_balance": "debit",
+      "role": "bad_debt_expense",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "803",
+      "title": "هزینههای مالی"
+    },
+    {
+      "level": "subsidiary",
+      "code": "80301",
+      "title": "سود و کارمزد تسهیلات",
+      "normal_balance": "debit",
+      "role": "interest_expense",
+      "detail1": {
+        "type": "bank_account",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80302",
+      "title": "کارمزد خدمات بانکی",
+      "normal_balance": "debit",
+      "role": "bank_fees",
+      "detail1": {
+        "type": "bank_account",
+        "required": false
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "804",
+      "title": "سایر هزینهها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "80401",
+      "title": "زیان تسعیر و تسویهٔ ارز",
+      "normal_balance": "debit",
+      "role": "fx_loss",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80402",
+      "title": "زیان کاهش ارزش موجودی کالا",
+      "normal_balance": "debit",
+      "role": "inventory_writedown_expense",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80403",
+      "title": "زیان فروش داراییهای ثابت",
+      "normal_balance": "debit",
+      "role": "asset_disposal_loss",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "80404",
+      "title": "سایر هزینهها",
+      "normal_balance": "debit",
+      "role": null,
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "805",
+      "title": "مالیات بر درآمد"
+    },
+    {
+      "level": "subsidiary",
+      "code": "80501",
+      "title": "هزینهٔ مالیات بر درآمد",
+      "normal_balance": "debit",
+      "role": "income_tax_expense",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "group",
+      "code": "9",
+      "title": "حسابهای انتظامی"
+    },
+    {
+      "level": "general",
+      "code": "901",
+      "title": "تضمینها"
+    },
+    {
+      "level": "subsidiary",
+      "code": "90101",
+      "title": "اسناد تضمینی ما نزد دیگران",
+      "normal_balance": "debit",
+      "role": "guarantee_given",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "90102",
+      "title": "طرف حساب اسناد تضمینی ما",
+      "normal_balance": "credit",
+      "role": "guarantee_given_contra",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "90103",
+      "title": "اسناد تضمینی دیگران نزد ما",
+      "normal_balance": "debit",
+      "role": "guarantee_received",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "90104",
+      "title": "طرف حساب اسناد تضمینی دیگران",
+      "normal_balance": "credit",
+      "role": "guarantee_received_contra",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "general",
+      "code": "902",
+      "title": "امانات"
+    },
+    {
+      "level": "subsidiary",
+      "code": "90201",
+      "title": "کالای امانی دیگران نزد ما",
+      "normal_balance": "debit",
+      "role": "consigned_in",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "90202",
+      "title": "طرف حساب کالای امانی دیگران",
+      "normal_balance": "credit",
+      "role": "consigned_in_contra",
+      "detail1": {
+        "type": "counterparty",
+        "required": true
+      },
+      "detail2": null
+    }
+  ]
+}

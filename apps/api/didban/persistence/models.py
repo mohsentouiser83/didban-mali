@@ -230,6 +230,55 @@ class DocumentTemplate(Base):
     updated_at: Mapped[datetime] = _created()
 
 
+class CompanyChart(Base):
+    """The template and template version a company's chart started from (D25)."""
+
+    __tablename__ = "company_charts"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    template_code: Mapped[str] = mapped_column(String(40))
+    template_version: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class ChartAccount(Base):
+    """A group, general ledger, or subsidiary account (D25)."""
+
+    __tablename__ = "chart_accounts"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    level: Mapped[str] = mapped_column(String(10))
+    code: Mapped[str] = mapped_column(String(5))
+    parent_id: Mapped[uuid.UUID | None] = _uuid()
+    title: Mapped[str] = mapped_column(String(200))
+    normal_balance: Mapped[str | None] = mapped_column(String(6))
+    detail1_type: Mapped[str | None] = mapped_column(String(20))
+    detail1_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    detail2_type: Mapped[str | None] = mapped_column(String(20))
+    detail2_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    has_postings: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
+
+
+class ChartAccountRole(Base):
+    """An operating role mapped to exactly one subsidiary account (D25)."""
+
+    __tablename__ = "chart_account_roles"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    role: Mapped[str] = mapped_column(String(40), primary_key=True)
+    account_id: Mapped[uuid.UUID] = _uuid()
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
+
+
 REGISTRY: tuple[type[Base], ...] = (
     OutboxMessage,
     Organization,
@@ -246,4 +295,7 @@ REGISTRY: tuple[type[Base], ...] = (
     BranchTaxUnit,
     DocumentNumberSeries,
     DocumentTemplate,
+    CompanyChart,
+    ChartAccount,
+    ChartAccountRole,
 )

@@ -18,6 +18,84 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: didban_check_chart_account(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_chart_account() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    parent_level varchar(10);
+    parent_code varchar(5);
+    expected_level varchar(10);
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.company_id <> OLD.company_id OR NEW.level <> OLD.level THEN
+            RAISE EXCEPTION 'account identity cannot change'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF OLD.has_postings AND NOT NEW.has_postings THEN
+            RAISE EXCEPTION 'posting history cannot be removed'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF OLD.has_postings AND (
+            NEW.code <> OLD.code OR NEW.parent_id IS DISTINCT FROM OLD.parent_id
+        ) THEN
+            RAISE EXCEPTION 'account code is fixed after posting'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF NEW.code <> OLD.code AND EXISTS (
+            SELECT 1 FROM chart_accounts
+            WHERE company_id = OLD.company_id AND parent_id = OLD.id
+        ) THEN
+            RAISE EXCEPTION 'account with children keeps its code'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    IF NEW.level <> 'group' THEN
+        expected_level := CASE NEW.level WHEN 'general' THEN 'group' ELSE 'general' END;
+        SELECT level, code INTO parent_level, parent_code
+        FROM chart_accounts
+        WHERE company_id = NEW.company_id AND id = NEW.parent_id;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'parent account not found'
+                USING ERRCODE = 'foreign_key_violation';
+        END IF;
+        IF parent_level <> expected_level THEN
+            RAISE EXCEPTION 'parent account has the wrong level'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        IF left(NEW.code, length(parent_code)) <> parent_code THEN
+            RAISE EXCEPTION 'account code must extend its parent code'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_check_chart_account_role(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_chart_account_role() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM chart_accounts
+        WHERE company_id = NEW.company_id AND id = NEW.account_id AND level = 'subsidiary'
+    ) THEN
+        RAISE EXCEPTION 'operating role needs a subsidiary account'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_check_fiscal_calendar(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -241,6 +319,61 @@ ALTER TABLE ONLY public.branches FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: chart_account_roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chart_account_roles (
+    company_id uuid NOT NULL,
+    role character varying(40) NOT NULL,
+    account_id uuid NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chart_account_roles_role_check CHECK (((role)::text ~ '^[a-z][a-z0-9_]{1,39}$'::text)),
+    CONSTRAINT chart_account_roles_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.chart_account_roles FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: chart_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.chart_accounts (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    level character varying(10) NOT NULL,
+    code character varying(5) NOT NULL,
+    parent_id uuid,
+    title character varying(200) NOT NULL,
+    normal_balance character varying(6),
+    detail1_type character varying(20),
+    detail1_required boolean DEFAULT false NOT NULL,
+    detail2_type character varying(20),
+    detail2_required boolean DEFAULT false NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    has_postings boolean DEFAULT false NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chart_accounts_code_shape CHECK (((((level)::text = 'group'::text) AND ((code)::text ~ '^[1-9]$'::text)) OR (((level)::text = 'general'::text) AND ((code)::text ~ '^[1-9][0-9]{2}$'::text) AND ("right"((code)::text, 2) <> '00'::text)) OR (((level)::text = 'subsidiary'::text) AND ((code)::text ~ '^[1-9][0-9]{4}$'::text) AND ("right"((code)::text, 2) <> '00'::text)))),
+    CONSTRAINT chart_accounts_detail1_type_check CHECK (((detail1_type)::text = ANY ((ARRAY['counterparty'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying])::text[]))),
+    CONSTRAINT chart_accounts_detail2_type_check CHECK (((detail2_type)::text = ANY ((ARRAY['counterparty'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying])::text[]))),
+    CONSTRAINT chart_accounts_detail_positions CHECK ((((detail1_type IS NOT NULL) OR (NOT detail1_required)) AND ((detail2_type IS NOT NULL) OR (NOT detail2_required)) AND ((detail2_type IS NULL) OR (detail1_type IS NOT NULL)) AND ((detail2_type IS NULL) OR ((detail2_type)::text <> (detail1_type)::text)))),
+    CONSTRAINT chart_accounts_level_check CHECK (((level)::text = ANY ((ARRAY['group'::character varying, 'general'::character varying, 'subsidiary'::character varying])::text[]))),
+    CONSTRAINT chart_accounts_normal_balance_check CHECK (((normal_balance)::text = ANY ((ARRAY['debit'::character varying, 'credit'::character varying, 'either'::character varying])::text[]))),
+    CONSTRAINT chart_accounts_root CHECK ((((level)::text = 'group'::text) = (parent_id IS NULL))),
+    CONSTRAINT chart_accounts_subsidiary_fields CHECK (((((level)::text = 'subsidiary'::text) AND (normal_balance IS NOT NULL)) OR (((level)::text <> 'subsidiary'::text) AND (normal_balance IS NULL) AND (detail1_type IS NULL) AND (detail2_type IS NULL) AND (NOT has_postings)))),
+    CONSTRAINT chart_accounts_title_check CHECK ((length(btrim((title)::text)) > 0)),
+    CONSTRAINT chart_accounts_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.chart_accounts FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: companies; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -256,6 +389,23 @@ CREATE TABLE public.companies (
     CONSTRAINT companies_profile_check CHECK (((profile)::text = ANY ((ARRAY['commercial'::character varying, 'manufacturing'::character varying])::text[]))),
     CONSTRAINT companies_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'archived'::character varying])::text[])))
 );
+
+
+--
+-- Name: company_charts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.company_charts (
+    company_id uuid NOT NULL,
+    template_code character varying(40) NOT NULL,
+    template_version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT company_charts_template_code_check CHECK ((length(btrim((template_code)::text)) > 0)),
+    CONSTRAINT company_charts_template_version_check CHECK ((template_version >= 1))
+);
+
+ALTER TABLE ONLY public.company_charts FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -553,11 +703,51 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: chart_account_roles chart_account_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_account_roles
+    ADD CONSTRAINT chart_account_roles_pkey PRIMARY KEY (company_id, role);
+
+
+--
+-- Name: chart_accounts chart_accounts_company_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_company_id_code_key UNIQUE (company_id, code);
+
+
+--
+-- Name: chart_accounts chart_accounts_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: chart_accounts chart_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: companies companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: company_charts company_charts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_charts
+    ADD CONSTRAINT company_charts_pkey PRIMARY KEY (company_id);
 
 
 --
@@ -687,6 +877,13 @@ CREATE INDEX auth_sessions_user ON public.auth_sessions USING btree (user_id);
 
 
 --
+-- Name: chart_accounts_parent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX chart_accounts_parent ON public.chart_accounts USING btree (company_id, parent_id);
+
+
+--
 -- Name: organizations_single; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -712,6 +909,20 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 --
 
 CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
+
+
+--
+-- Name: chart_account_roles chart_account_roles_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER chart_account_roles_guard BEFORE INSERT OR UPDATE ON public.chart_account_roles FOR EACH ROW EXECUTE FUNCTION public.didban_check_chart_account_role();
+
+
+--
+-- Name: chart_accounts chart_accounts_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER chart_accounts_guard BEFORE INSERT OR UPDATE ON public.chart_accounts FOR EACH ROW EXECUTE FUNCTION public.didban_check_chart_account();
 
 
 --
@@ -799,6 +1010,54 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: chart_account_roles chart_account_roles_company_id_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_account_roles
+    ADD CONSTRAINT chart_account_roles_company_id_account_id_fkey FOREIGN KEY (company_id, account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: chart_account_roles chart_account_roles_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_account_roles
+    ADD CONSTRAINT chart_account_roles_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.company_charts(company_id);
+
+
+--
+-- Name: chart_account_roles chart_account_roles_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_account_roles
+    ADD CONSTRAINT chart_account_roles_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: chart_accounts chart_accounts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.company_charts(company_id);
+
+
+--
+-- Name: chart_accounts chart_accounts_company_id_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_company_id_parent_id_fkey FOREIGN KEY (company_id, parent_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: chart_accounts chart_accounts_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.chart_accounts
+    ADD CONSTRAINT chart_accounts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: companies companies_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -812,6 +1071,22 @@ ALTER TABLE ONLY public.companies
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+
+--
+-- Name: company_charts company_charts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_charts
+    ADD CONSTRAINT company_charts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: company_charts company_charts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_charts
+    ADD CONSTRAINT company_charts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -963,6 +1238,45 @@ ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY branches_company_isolation ON public.branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: chart_account_roles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.chart_account_roles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: chart_account_roles chart_account_roles_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY chart_account_roles_company_isolation ON public.chart_account_roles USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: chart_accounts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.chart_accounts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: chart_accounts chart_accounts_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY chart_accounts_company_isolation ON public.chart_accounts USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: company_charts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.company_charts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: company_charts company_charts_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_charts_company_isolation ON public.company_charts USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

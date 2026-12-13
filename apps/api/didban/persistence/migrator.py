@@ -135,6 +135,11 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT, UPDATE ON branch_tax_units TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON document_number_series TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON document_templates TO {quoted}",
+        # The chart's template origin is fixed evidence once recorded.
+        f"GRANT SELECT, INSERT ON company_charts TO {quoted}",
+        # Accounts are deactivated, never deleted, by the application role.
+        f"GRANT SELECT, INSERT, UPDATE ON chart_accounts TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON chart_account_roles TO {quoted}",
     ]
     for statement in statements:
         conn.exec_driver_sql(statement)
