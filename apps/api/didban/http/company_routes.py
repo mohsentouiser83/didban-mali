@@ -1,0 +1,266 @@
+"""Company settings, branch tax units, number series, and document templates (D24).
+
+Routes validate input, open one transaction, call the company services, and
+shape responses. Every route rechecks current membership and permissions.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from didban.company import service
+from didban.company.fiscal import fiscal_year_of
+from didban.http.access_routes import company_scope
+from didban.http.security import CurrentActor
+
+COMPANY_TIMEZONE = ZoneInfo("Asia/Tehran")
+
+
+def today() -> date:
+    """Today's financial date in the default company timezone."""
+    return datetime.now(COMPANY_TIMEZONE).date()
+
+
+class _Out(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+# --- Schemas ------------------------------------------------------------------
+
+
+class FiscalYearOut(BaseModel):
+    name: int
+    start: date
+    end: date
+
+
+class SettingsOut(_Out):
+    entity_type: Literal["legal", "natural"]
+    legal_name: str
+    national_id: str | None
+    registration_number: str | None
+    owner_national_code: str | None
+    economic_code: str | None
+    postal_code: str | None
+    address: str | None
+    phone: str | None
+    display_unit: Literal["IRR", "IRT"]
+    fiscal_year_start_month: int
+    fiscal_calendar_locked: bool
+    letterhead_footer: str | None
+    has_logo: bool
+    version: int
+    updated_at: datetime
+    current_fiscal_year: FiscalYearOut
+
+
+class SettingsRequest(BaseModel):
+    version: int = Field(ge=1)
+    entity_type: Literal["legal", "natural"]
+    legal_name: str = Field(max_length=200)
+    national_id: str | None = Field(default=None, max_length=40)
+    registration_number: str | None = Field(default=None, max_length=40)
+    owner_national_code: str | None = Field(default=None, max_length=40)
+    economic_code: str | None = Field(default=None, max_length=40)
+    postal_code: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=500)
+    phone: str | None = Field(default=None, max_length=30)
+    display_unit: Literal["IRR", "IRT"]
+    fiscal_year_start_month: int = Field(ge=1, le=12)
+    letterhead_footer: str | None = Field(default=None, max_length=500)
+
+
+class SettingsVersionOut(BaseModel):
+    version: int
+    snapshot: dict[str, Any]
+
+
+class TaxUnitOut(_Out):
+    branch_id: uuid.UUID
+    tax_branch_code: str
+    postal_code: str | None
+    address: str | None
+    version: int
+
+
+class TaxUnitRequest(BaseModel):
+    version: int = Field(ge=0)
+    tax_branch_code: str = Field(max_length=20)
+    postal_code: str | None = Field(default=None, max_length=40)
+    address: str | None = Field(default=None, max_length=500)
+
+
+class SeriesOut(BaseModel):
+    document_type: str
+    label: str
+    fiscal_year: int
+    prefix: str
+    digits: int
+    last_number: int
+    version: int
+    locked: bool
+    example: str
+
+
+class SeriesRequest(BaseModel):
+    version: int = Field(ge=0)
+    prefix: str = Field(max_length=10)
+    digits: int = Field(ge=3, le=10)
+
+
+class TemplateOut(_Out):
+    document_type: str
+    label: str
+    title: str
+    show_logo: bool
+    show_tax_identity: bool
+    footer: str | None
+    version: int
+
+
+class TemplateRequest(BaseModel):
+    version: int = Field(ge=0)
+    title: str = Field(max_length=120)
+    show_logo: bool
+    show_tax_identity: bool
+    footer: str | None = Field(default=None, max_length=500)
+
+
+_DERIVED_SETTINGS_FIELDS = frozenset({"has_logo", "current_fiscal_year"})
+
+
+def _settings_out(settings: Any) -> SettingsOut:
+    year = fiscal_year_of(today(), settings.fiscal_year_start_month)
+    stored = {
+        name: getattr(settings, name)
+        for name in SettingsOut.model_fields
+        if name not in _DERIVED_SETTINGS_FIELDS
+    }
+    return SettingsOut.model_validate(
+        {
+            **stored,
+            "has_logo": settings.logo_storage_key is not None,
+            "current_fiscal_year": FiscalYearOut(name=year.name, start=year.start, end=year.end),
+        }
+    )
+
+
+def _series_out(view: service.SeriesView) -> SeriesOut:
+    next_number = view.last_number + 1
+    return SeriesOut(
+        document_type=view.document_type,
+        label=view.label,
+        fiscal_year=view.fiscal_year,
+        prefix=view.prefix,
+        digits=view.digits,
+        last_number=view.last_number,
+        version=view.version,
+        locked=view.locked,
+        example=f"{view.prefix}-{view.fiscal_year}-{next_number:0{view.digits}d}",
+    )
+
+
+# --- Routes -------------------------------------------------------------------
+
+router = APIRouter(prefix="/api/companies/{company_id}", tags=["company settings"])
+
+
+@router.get("/company-settings", response_model=SettingsOut)
+def get_settings(company_id: uuid.UUID, actor: CurrentActor) -> SettingsOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _settings_out(service.current_settings(session, access))
+
+
+@router.put("/company-settings", response_model=SettingsOut)
+def put_settings(company_id: uuid.UUID, body: SettingsRequest, actor: CurrentActor) -> SettingsOut:
+    data = service.SettingsInput(**body.model_dump(exclude={"version"}))
+    with company_scope(actor, company_id) as (session, access):
+        settings = service.update_settings(session, access, version=body.version, data=data)
+        return _settings_out(settings)
+
+
+@router.get("/company-settings/versions/{version}", response_model=SettingsVersionOut)
+def get_settings_version(
+    company_id: uuid.UUID, version: int, actor: CurrentActor
+) -> SettingsVersionOut:
+    with company_scope(actor, company_id) as (session, access):
+        return SettingsVersionOut(
+            version=version, snapshot=service.settings_version(session, access, version)
+        )
+
+
+@router.get("/tax-units", response_model=list[TaxUnitOut])
+def list_tax_units(company_id: uuid.UUID, actor: CurrentActor) -> list[TaxUnitOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [TaxUnitOut.model_validate(u) for u in service.list_tax_units(session, access)]
+
+
+@router.put("/tax-units/{branch_id}", response_model=TaxUnitOut)
+def put_tax_unit(
+    company_id: uuid.UUID, branch_id: uuid.UUID, body: TaxUnitRequest, actor: CurrentActor
+) -> TaxUnitOut:
+    data = service.TaxUnitInput(body.tax_branch_code, body.postal_code, body.address)
+    with company_scope(actor, company_id) as (session, access):
+        unit = service.set_tax_unit(session, access, branch_id, version=body.version, data=data)
+        return TaxUnitOut.model_validate(unit)
+
+
+@router.get("/number-series", response_model=list[SeriesOut])
+def list_series(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    fiscal_year: int | None = Query(default=None, ge=1300, le=1700),
+) -> list[SeriesOut]:
+    with company_scope(actor, company_id) as (session, access):
+        if fiscal_year is None:
+            settings = service.current_settings(session, access)
+            fiscal_year = fiscal_year_of(today(), settings.fiscal_year_start_month).name
+        return [_series_out(v) for v in service.list_series(session, access, fiscal_year)]
+
+
+@router.put("/number-series/{document_type}/{fiscal_year}", response_model=SeriesOut)
+def put_series(
+    company_id: uuid.UUID,
+    document_type: str,
+    fiscal_year: int,
+    body: SeriesRequest,
+    actor: CurrentActor,
+) -> SeriesOut:
+    with company_scope(actor, company_id) as (session, access):
+        view = service.update_series(
+            session,
+            access,
+            document_type,
+            fiscal_year,
+            version=body.version,
+            prefix=body.prefix,
+            digits=body.digits,
+        )
+        return _series_out(view)
+
+
+@router.get("/document-templates", response_model=list[TemplateOut])
+def list_templates(company_id: uuid.UUID, actor: CurrentActor) -> list[TemplateOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [TemplateOut.model_validate(t) for t in service.list_templates(session, access)]
+
+
+@router.put("/document-templates/{document_type}", response_model=TemplateOut)
+def put_template(
+    company_id: uuid.UUID, document_type: str, body: TemplateRequest, actor: CurrentActor
+) -> TemplateOut:
+    data = service.TemplateInput(body.title, body.show_logo, body.show_tax_identity, body.footer)
+    with company_scope(actor, company_id) as (session, access):
+        view = service.update_template(
+            session, access, document_type, version=body.version, data=data
+        )
+        return TemplateOut.model_validate(view)
+
+
+ROUTERS = (router,)

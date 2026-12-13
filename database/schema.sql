@@ -18,6 +18,55 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: didban_check_fiscal_calendar(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_fiscal_calendar() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF OLD.fiscal_calendar_locked AND NOT NEW.fiscal_calendar_locked THEN
+        RAISE EXCEPTION 'fiscal calendar cannot be unlocked'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.fiscal_calendar_locked
+        AND NEW.fiscal_year_start_month <> OLD.fiscal_year_start_month THEN
+        RAISE EXCEPTION 'fiscal year start is locked'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_check_number_series(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_number_series() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.company_id <> OLD.company_id
+        OR NEW.document_type <> OLD.document_type
+        OR NEW.fiscal_year <> OLD.fiscal_year THEN
+        RAISE EXCEPTION 'series identity cannot change'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.last_number < OLD.last_number THEN
+        RAISE EXCEPTION 'document numbers cannot be reused'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.last_number > 0 AND (NEW.prefix <> OLD.prefix OR NEW.digits <> OLD.digits) THEN
+        RAISE EXCEPTION 'numbering already issued for this fiscal year'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_check_payroll_override(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -150,6 +199,27 @@ CREATE TABLE public.auth_sessions (
 
 
 --
+-- Name: branch_tax_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.branch_tax_units (
+    company_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    tax_branch_code character varying(10) NOT NULL,
+    postal_code character varying(10),
+    address character varying(500),
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT branch_tax_units_postal_code_check CHECK (((postal_code)::text ~ '^[0-9]{10}$'::text)),
+    CONSTRAINT branch_tax_units_tax_branch_code_check CHECK (((tax_branch_code)::text ~ '^[0-9]{1,10}$'::text)),
+    CONSTRAINT branch_tax_units_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.branch_tax_units FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: branches; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -186,6 +256,114 @@ CREATE TABLE public.companies (
     CONSTRAINT companies_profile_check CHECK (((profile)::text = ANY ((ARRAY['commercial'::character varying, 'manufacturing'::character varying])::text[]))),
     CONSTRAINT companies_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'archived'::character varying])::text[])))
 );
+
+
+--
+-- Name: company_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.company_settings (
+    company_id uuid NOT NULL,
+    entity_type character varying(10) DEFAULT 'legal'::character varying NOT NULL,
+    legal_name character varying(200) NOT NULL,
+    national_id character varying(11),
+    registration_number character varying(20),
+    owner_national_code character varying(10),
+    economic_code character varying(14),
+    postal_code character varying(10),
+    address character varying(500),
+    phone character varying(30),
+    display_unit character varying(3) DEFAULT 'IRR'::character varying NOT NULL,
+    fiscal_year_start_month smallint DEFAULT 1 NOT NULL,
+    fiscal_calendar_locked boolean DEFAULT false NOT NULL,
+    letterhead_footer character varying(500),
+    logo_storage_key character varying(200),
+    logo_sha256 character(64),
+    logo_content_type character varying(40),
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT company_settings_check CHECK (((((entity_type)::text = 'legal'::text) AND (owner_national_code IS NULL)) OR (((entity_type)::text = 'natural'::text) AND (national_id IS NULL) AND (registration_number IS NULL)))),
+    CONSTRAINT company_settings_check1 CHECK (((logo_storage_key IS NULL) = (logo_sha256 IS NULL))),
+    CONSTRAINT company_settings_check2 CHECK (((logo_storage_key IS NULL) = (logo_content_type IS NULL))),
+    CONSTRAINT company_settings_display_unit_check CHECK (((display_unit)::text = ANY ((ARRAY['IRR'::character varying, 'IRT'::character varying])::text[]))),
+    CONSTRAINT company_settings_economic_code_check CHECK (((economic_code)::text ~ '^[0-9]{11,14}$'::text)),
+    CONSTRAINT company_settings_entity_type_check CHECK (((entity_type)::text = ANY ((ARRAY['legal'::character varying, 'natural'::character varying])::text[]))),
+    CONSTRAINT company_settings_fiscal_year_start_month_check CHECK (((fiscal_year_start_month >= 1) AND (fiscal_year_start_month <= 12))),
+    CONSTRAINT company_settings_legal_name_check CHECK ((length(btrim((legal_name)::text)) > 0)),
+    CONSTRAINT company_settings_logo_content_type_check CHECK (((logo_content_type)::text = ANY ((ARRAY['image/png'::character varying, 'image/jpeg'::character varying])::text[]))),
+    CONSTRAINT company_settings_national_id_check CHECK (((national_id)::text ~ '^[0-9]{11}$'::text)),
+    CONSTRAINT company_settings_owner_national_code_check CHECK (((owner_national_code)::text ~ '^[0-9]{10}$'::text)),
+    CONSTRAINT company_settings_postal_code_check CHECK (((postal_code)::text ~ '^[0-9]{10}$'::text)),
+    CONSTRAINT company_settings_registration_number_check CHECK (((registration_number)::text ~ '^[0-9]{1,20}$'::text)),
+    CONSTRAINT company_settings_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.company_settings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: company_settings_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.company_settings_versions (
+    company_id uuid NOT NULL,
+    version integer NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT company_settings_versions_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.company_settings_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: document_number_series; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.document_number_series (
+    company_id uuid NOT NULL,
+    document_type character varying(40) NOT NULL,
+    fiscal_year smallint NOT NULL,
+    prefix character varying(10) NOT NULL,
+    digits smallint DEFAULT 6 NOT NULL,
+    last_number bigint DEFAULT 0 NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT document_number_series_check CHECK (((last_number)::numeric < power((10)::numeric, (digits)::numeric))),
+    CONSTRAINT document_number_series_digits_check CHECK (((digits >= 3) AND (digits <= 10))),
+    CONSTRAINT document_number_series_document_type_check CHECK (((document_type)::text ~ '^[a-z][a-z0-9_]{1,39}$'::text)),
+    CONSTRAINT document_number_series_fiscal_year_check CHECK (((fiscal_year >= 1300) AND (fiscal_year <= 1700))),
+    CONSTRAINT document_number_series_last_number_check CHECK ((last_number >= 0)),
+    CONSTRAINT document_number_series_prefix_check CHECK (((prefix)::text ~ '^[A-Z][A-Z0-9]{0,9}$'::text)),
+    CONSTRAINT document_number_series_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.document_number_series FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: document_templates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.document_templates (
+    company_id uuid NOT NULL,
+    document_type character varying(40) NOT NULL,
+    title character varying(120) NOT NULL,
+    show_logo boolean DEFAULT true NOT NULL,
+    show_tax_identity boolean DEFAULT true NOT NULL,
+    footer character varying(500),
+    version integer DEFAULT 1 NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT document_templates_document_type_check CHECK (((document_type)::text ~ '^[a-z][a-z0-9_]{1,39}$'::text)),
+    CONSTRAINT document_templates_title_check CHECK ((length(btrim((title)::text)) > 0)),
+    CONSTRAINT document_templates_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.document_templates FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -335,6 +513,22 @@ ALTER TABLE ONLY public.auth_sessions
 
 
 --
+-- Name: branch_tax_units branch_tax_units_company_id_tax_branch_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_tax_units
+    ADD CONSTRAINT branch_tax_units_company_id_tax_branch_code_key UNIQUE (company_id, tax_branch_code);
+
+
+--
+-- Name: branch_tax_units branch_tax_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_tax_units
+    ADD CONSTRAINT branch_tax_units_pkey PRIMARY KEY (company_id, branch_id);
+
+
+--
 -- Name: branches branches_company_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -364,6 +558,46 @@ ALTER TABLE ONLY public.branches
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: company_settings company_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings
+    ADD CONSTRAINT company_settings_pkey PRIMARY KEY (company_id);
+
+
+--
+-- Name: company_settings_versions company_settings_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings_versions
+    ADD CONSTRAINT company_settings_versions_pkey PRIMARY KEY (company_id, version);
+
+
+--
+-- Name: document_number_series document_number_series_company_id_fiscal_year_prefix_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_number_series
+    ADD CONSTRAINT document_number_series_company_id_fiscal_year_prefix_key UNIQUE (company_id, fiscal_year, prefix);
+
+
+--
+-- Name: document_number_series document_number_series_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_number_series
+    ADD CONSTRAINT document_number_series_pkey PRIMARY KEY (company_id, document_type, fiscal_year);
+
+
+--
+-- Name: document_templates document_templates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_templates
+    ADD CONSTRAINT document_templates_pkey PRIMARY KEY (company_id, document_type);
 
 
 --
@@ -481,6 +715,20 @@ CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
 
 
 --
+-- Name: company_settings company_settings_fiscal_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER company_settings_fiscal_guard BEFORE UPDATE ON public.company_settings FOR EACH ROW EXECUTE FUNCTION public.didban_check_fiscal_calendar();
+
+
+--
+-- Name: document_number_series document_number_series_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER document_number_series_guard BEFORE UPDATE ON public.document_number_series FOR EACH ROW EXECUTE FUNCTION public.didban_check_number_series();
+
+
+--
 -- Name: memberships memberships_viewer_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -527,6 +775,22 @@ ALTER TABLE ONLY public.auth_sessions
 
 
 --
+-- Name: branch_tax_units branch_tax_units_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_tax_units
+    ADD CONSTRAINT branch_tax_units_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: branch_tax_units branch_tax_units_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_tax_units
+    ADD CONSTRAINT branch_tax_units_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: branches branches_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -548,6 +812,70 @@ ALTER TABLE ONLY public.companies
 
 ALTER TABLE ONLY public.companies
     ADD CONSTRAINT companies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+
+--
+-- Name: company_settings company_settings_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings
+    ADD CONSTRAINT company_settings_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: company_settings company_settings_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings
+    ADD CONSTRAINT company_settings_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: company_settings_versions company_settings_versions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings_versions
+    ADD CONSTRAINT company_settings_versions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: company_settings_versions company_settings_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_settings_versions
+    ADD CONSTRAINT company_settings_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: document_number_series document_number_series_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_number_series
+    ADD CONSTRAINT document_number_series_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: document_number_series document_number_series_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_number_series
+    ADD CONSTRAINT document_number_series_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: document_templates document_templates_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_templates
+    ADD CONSTRAINT document_templates_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: document_templates document_templates_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.document_templates
+    ADD CONSTRAINT document_templates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
 
 
 --
@@ -612,6 +940,19 @@ CREATE POLICY access_audit_events_company_isolation ON public.access_audit_event
 
 
 --
+-- Name: branch_tax_units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.branch_tax_units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: branch_tax_units branch_tax_units_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branch_tax_units_company_isolation ON public.branch_tax_units USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: branches; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -622,6 +963,58 @@ ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY branches_company_isolation ON public.branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: company_settings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.company_settings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: company_settings company_settings_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_settings_company_isolation ON public.company_settings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: company_settings_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.company_settings_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: company_settings_versions company_settings_versions_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_settings_versions_company_isolation ON public.company_settings_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: document_number_series; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.document_number_series ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: document_number_series document_number_series_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY document_number_series_company_isolation ON public.document_number_series USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: document_templates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.document_templates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: document_templates document_templates_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY document_templates_company_isolation ON public.document_templates USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
