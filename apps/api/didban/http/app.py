@@ -1,0 +1,29 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from didban.http import health
+from didban.settings import get_settings
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="Didban Mali API",
+        version="0.1.0",
+        docs_url=None if settings.production else "/api/docs",
+        redoc_url=None,
+        openapi_url=None if settings.production else "/api/openapi.json",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[settings.web_origin],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Content-Type", "Idempotency-Key", "X-Didban-Company"],
+    )
+    app.include_router(health.router)
+    return app

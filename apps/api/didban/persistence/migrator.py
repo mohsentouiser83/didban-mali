@@ -1,0 +1,123 @@
+"""Versioned SQL migrations.
+
+Migrations run with the owner role under an advisory lock. Applied files are
+recorded with a checksum; a changed applied file stops the upgrade. The
+restricted application role receives data privileges but owns nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy import Connection, text
+
+from didban.persistence.database import build_engine
+
+MIGRATIONS_DIR = Path(__file__).parent / "migrations"
+_FILE_PATTERN = re.compile(r"^(\d{4})_[a-z0-9_]+\.sql$")
+_LOCK_KEY = 724_001
+_ROLE_PATTERN = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+
+
+class MigrationError(RuntimeError):
+    pass
+
+
+@dataclass(frozen=True)
+class Migration:
+    version: str
+    name: str
+    sql: str
+
+    @property
+    def checksum(self) -> str:
+        return hashlib.sha256(self.sql.encode()).hexdigest()
+
+
+def discover() -> list[Migration]:
+    migrations: list[Migration] = []
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+        match = _FILE_PATTERN.match(path.name)
+        if match is None:
+            raise MigrationError(f"invalid migration file name: {path.name}")
+        migrations.append(Migration(match.group(1), path.name, path.read_text("utf-8")))
+    versions = [m.version for m in migrations]
+    if len(set(versions)) != len(versions):
+        raise MigrationError("duplicate migration version")
+    return migrations
+
+
+def latest_version() -> str | None:
+    migrations = discover()
+    return migrations[-1].version if migrations else None
+
+
+def current_version(connection: Connection) -> str | None:
+    exists = connection.execute(text("SELECT to_regclass('public.schema_migrations')")).scalar()
+    if exists is None:
+        return None
+    return connection.execute(text("SELECT max(version) FROM schema_migrations")).scalar()
+
+
+def apply_migrations(owner_url: str, app_role: str) -> list[str]:
+    """Apply pending migrations in one transaction. Returns applied versions."""
+    if not _ROLE_PATTERN.match(app_role):
+        raise MigrationError("invalid application role name")
+    engine = build_engine(owner_url)
+    applied_now: list[str] = []
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
+            conn.execute(
+                text(
+                    "CREATE TABLE IF NOT EXISTS schema_migrations ("
+                    " version varchar(4) PRIMARY KEY,"
+                    " name text NOT NULL,"
+                    " checksum char(64) NOT NULL,"
+                    " applied_at timestamptz NOT NULL DEFAULT now())"
+                )
+            )
+            recorded = dict(
+                conn.execute(text("SELECT version, checksum FROM schema_migrations")).all()
+            )
+            known = {m.version for m in discover()}
+            unknown = sorted(set(recorded) - known)
+            if unknown:
+                raise MigrationError(f"database has unknown migrations: {unknown}")
+            for migration in discover():
+                if migration.version in recorded:
+                    if recorded[migration.version] != migration.checksum:
+                        raise MigrationError(f"applied migration changed: {migration.name}")
+                    continue
+                conn.exec_driver_sql(migration.sql)
+                conn.execute(
+                    text(
+                        "INSERT INTO schema_migrations (version, name, checksum)"
+                        " VALUES (:version, :name, :checksum)"
+                    ),
+                    {
+                        "version": migration.version,
+                        "name": migration.name,
+                        "checksum": migration.checksum,
+                    },
+                )
+                applied_now.append(migration.version)
+            _grant_application_role(conn, app_role)
+    finally:
+        engine.dispose()
+    return applied_now
+
+
+def _grant_application_role(conn: Connection, role: str) -> None:
+    quoted = conn.dialect.identifier_preparer.quote(role)
+    statements = [
+        f"GRANT USAGE ON SCHEMA public TO {quoted}",
+        f"GRANT SELECT ON schema_migrations TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON outbox_messages TO {quoted}",
+        f"GRANT EXECUTE ON FUNCTION didban_claim_outbox(integer, integer) TO {quoted}",
+    ]
+    for statement in statements:
+        conn.exec_driver_sql(statement)

@@ -1,0 +1,21 @@
+[project]
+name = "didban-api"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "PL", "RUF"]
+ignore = ["PLR0913"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests defer imports until the PostgreSQL test settings are in place.
+"tests/**" = ["S101", "S105", "PLR2004", "PLC0415"]
+"../../scripts/**" = ["T201"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"

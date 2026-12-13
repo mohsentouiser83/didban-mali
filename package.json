@@ -1,0 +1,17 @@
+{
+  "name": "didban-mali",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "scripts": {
+    "dev:web": "pnpm --dir apps/web dev",
+    "dev:api": "PYTHONPATH=apps/api .venv/bin/python -m uvicorn didban.api:app --host 127.0.0.1 --port 8000 --reload",
+    "build": "pnpm --dir apps/web build",
+    "typecheck": "pnpm --dir apps/web typecheck",
+    "lint": "pnpm --dir apps/web lint",
+    "test": "PYTHONPATH=apps/api .venv/bin/python -m pytest apps/api/tests -q"
+  }
+}

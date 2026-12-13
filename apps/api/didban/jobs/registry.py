@@ -1,0 +1,27 @@
+"""Background job handlers by outbox topic.
+
+Handlers receive the scoped session and the payload. They must be idempotent
+for the message's request identity and must revalidate authority at execution.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+Handler = Callable[[Session, dict[str, Any]], None]
+
+
+class PermanentJobError(Exception):
+    """The message cannot succeed on retry."""
+
+
+def _system_ping(_session: Session, _payload: dict[str, Any]) -> None:
+    """Installation health check for the worker path."""
+
+
+HANDLERS: dict[str, Handler] = {
+    "system.ping": _system_ping,
+}
