@@ -118,6 +118,17 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT ON schema_migrations TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON outbox_messages TO {quoted}",
         f"GRANT EXECUTE ON FUNCTION didban_claim_outbox(integer, integer) TO {quoted}",
+        f"GRANT SELECT, INSERT ON organizations TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON users TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON auth_sessions TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON companies TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON branches TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON memberships TO {quoted}",
+        f"GRANT SELECT, INSERT, DELETE ON membership_branches TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE, DELETE ON permission_overrides TO {quoted}",
+        # The access audit trail is append-only for the application role.
+        f"GRANT SELECT, INSERT ON access_audit_events TO {quoted}",
+        f"GRANT EXECUTE ON FUNCTION didban_user_companies(uuid) TO {quoted}",
     ]
     for statement in statements:
         conn.exec_driver_sql(statement)

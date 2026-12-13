@@ -99,7 +99,13 @@ def migrated_database(owner_engine: Engine, owner_url: str, app_url: str) -> Ite
 def clean_tables(owner_engine: Engine) -> Iterator[None]:
     yield
     with owner_engine.begin() as conn:
-        conn.execute(text("TRUNCATE outbox_messages"))
+        conn.execute(
+            text(
+                "TRUNCATE outbox_messages, access_audit_events, permission_overrides,"
+                " membership_branches, memberships, branches, companies, auth_sessions,"
+                " users, organizations"
+            )
+        )
 
 
 def _clear_caches() -> None:

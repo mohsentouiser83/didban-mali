@@ -18,6 +18,45 @@ SET client_min_messages = warning;
 SET row_security = off;
 
 --
+-- Name: didban_check_payroll_override(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_payroll_override() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.module = 'payroll' AND NEW.effect = 'allow' AND EXISTS (
+        SELECT 1 FROM memberships m WHERE m.id = NEW.membership_id AND m.role = 'viewer'
+    ) THEN
+        RAISE EXCEPTION 'viewer role cannot receive payroll access'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_check_viewer_role(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_check_viewer_role() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.role = 'viewer' AND EXISTS (
+        SELECT 1 FROM permission_overrides o
+        WHERE o.membership_id = NEW.id AND o.module = 'payroll' AND o.effect = 'allow'
+    ) THEN
+        RAISE EXCEPTION 'viewer role cannot keep payroll access'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_claim_outbox(integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -58,9 +97,143 @@ CREATE FUNCTION public.didban_current_company() RETURNS uuid
 $$;
 
 
+--
+-- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_user_companies(p_user_id uuid) RETURNS TABLE(company_id uuid, name character varying, profile character varying, role character varying)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO 'public'
+    AS $$
+    SELECT c.id, c.name, c.profile, m.role
+    FROM memberships m
+    JOIN companies c ON c.id = m.company_id
+    WHERE m.user_id = p_user_id AND m.is_active AND c.status = 'active'
+    ORDER BY c.name, c.id
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: access_audit_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.access_audit_events (
+    id uuid NOT NULL,
+    company_id uuid,
+    actor_user_id uuid,
+    subject_user_id uuid,
+    event character varying(60) NOT NULL,
+    detail jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.access_audit_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: auth_sessions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auth_sessions (
+    id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    token_hash character(64) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_seen_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone
+);
+
+
+--
+-- Name: branches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.branches (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    code character varying(20) NOT NULL,
+    name character varying(200) NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT branches_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT branches_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT branches_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.branches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: companies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.companies (
+    id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    name character varying(200) NOT NULL,
+    profile character varying(20) NOT NULL,
+    status character varying(20) DEFAULT 'active'::character varying NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT companies_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT companies_profile_check CHECK (((profile)::text = ANY ((ARRAY['commercial'::character varying, 'manufacturing'::character varying])::text[]))),
+    CONSTRAINT companies_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'archived'::character varying])::text[])))
+);
+
+
+--
+-- Name: membership_branches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.membership_branches (
+    company_id uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    branch_id uuid NOT NULL
+);
+
+ALTER TABLE ONLY public.membership_branches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: memberships; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.memberships (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    role character varying(20) NOT NULL,
+    branch_scope character varying(10) DEFAULT 'all'::character varying NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT memberships_branch_scope_check CHECK (((branch_scope)::text = ANY ((ARRAY['all'::character varying, 'selected'::character varying])::text[]))),
+    CONSTRAINT memberships_role_check CHECK (((role)::text = ANY ((ARRAY['finance_manager'::character varying, 'advisor'::character varying, 'owner'::character varying, 'viewer'::character varying])::text[]))),
+    CONSTRAINT memberships_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.memberships FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: organizations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.organizations (
+    id uuid NOT NULL,
+    name character varying(200) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT organizations_name_check CHECK ((length(btrim((name)::text)) > 0))
+);
+
 
 --
 -- Name: outbox_messages; Type: TABLE; Schema: public; Owner: -
@@ -87,6 +260,24 @@ ALTER TABLE ONLY public.outbox_messages FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: permission_overrides; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.permission_overrides (
+    company_id uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    module character varying(40) NOT NULL,
+    action character varying(20) NOT NULL,
+    effect character varying(5) NOT NULL,
+    granted_by uuid NOT NULL,
+    granted_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT permission_overrides_effect_check CHECK (((effect)::text = ANY ((ARRAY['allow'::character varying, 'deny'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.permission_overrides FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -99,6 +290,123 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: users; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.users (
+    id uuid NOT NULL,
+    email character varying(254) NOT NULL,
+    display_name character varying(120) NOT NULL,
+    passphrase_hash text NOT NULL,
+    is_installation_admin boolean DEFAULT false NOT NULL,
+    is_active boolean DEFAULT true NOT NULL,
+    failed_attempts integer DEFAULT 0 NOT NULL,
+    locked_until timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT users_display_name_check CHECK ((length(btrim((display_name)::text)) > 0)),
+    CONSTRAINT users_email_check CHECK ((((email)::text = lower(btrim((email)::text))) AND (POSITION(('@'::text) IN (email)) > 1))),
+    CONSTRAINT users_failed_attempts_check CHECK ((failed_attempts >= 0))
+);
+
+
+--
+-- Name: access_audit_events access_audit_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_audit_events
+    ADD CONSTRAINT access_audit_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_sessions auth_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_sessions
+    ADD CONSTRAINT auth_sessions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auth_sessions auth_sessions_token_hash_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_sessions
+    ADD CONSTRAINT auth_sessions_token_hash_key UNIQUE (token_hash);
+
+
+--
+-- Name: branches branches_company_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_company_id_code_key UNIQUE (company_id, code);
+
+
+--
+-- Name: branches branches_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: branches branches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: companies companies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: membership_branches membership_branches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_branches
+    ADD CONSTRAINT membership_branches_pkey PRIMARY KEY (membership_id, branch_id);
+
+
+--
+-- Name: memberships memberships_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memberships
+    ADD CONSTRAINT memberships_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: memberships memberships_company_id_user_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memberships
+    ADD CONSTRAINT memberships_company_id_user_id_key UNIQUE (company_id, user_id);
+
+
+--
+-- Name: memberships memberships_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memberships
+    ADD CONSTRAINT memberships_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: organizations organizations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.organizations
+    ADD CONSTRAINT organizations_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: outbox_messages outbox_messages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -107,11 +415,48 @@ ALTER TABLE ONLY public.outbox_messages
 
 
 --
+-- Name: permission_overrides permission_overrides_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.permission_overrides
+    ADD CONSTRAINT permission_overrides_pkey PRIMARY KEY (membership_id, module, action);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.users
+    ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: access_audit_events_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX access_audit_events_company ON public.access_audit_events USING btree (company_id, created_at);
+
+
+--
+-- Name: auth_sessions_user; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX auth_sessions_user ON public.auth_sessions USING btree (user_id);
+
+
+--
+-- Name: organizations_single; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX organizations_single ON public.organizations USING btree ((true));
 
 
 --
@@ -129,6 +474,183 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 
 
 --
+-- Name: users_email; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
+
+
+--
+-- Name: memberships memberships_viewer_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER memberships_viewer_payroll_guard BEFORE UPDATE OF role ON public.memberships FOR EACH ROW EXECUTE FUNCTION public.didban_check_viewer_role();
+
+
+--
+-- Name: permission_overrides permission_overrides_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER permission_overrides_payroll_guard BEFORE INSERT OR UPDATE ON public.permission_overrides FOR EACH ROW EXECUTE FUNCTION public.didban_check_payroll_override();
+
+
+--
+-- Name: access_audit_events access_audit_events_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_audit_events
+    ADD CONSTRAINT access_audit_events_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: access_audit_events access_audit_events_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_audit_events
+    ADD CONSTRAINT access_audit_events_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: access_audit_events access_audit_events_subject_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_audit_events
+    ADD CONSTRAINT access_audit_events_subject_user_id_fkey FOREIGN KEY (subject_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: auth_sessions auth_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auth_sessions
+    ADD CONSTRAINT auth_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: branches branches_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branches
+    ADD CONSTRAINT branches_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: companies companies_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: companies companies_organization_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.companies
+    ADD CONSTRAINT companies_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES public.organizations(id);
+
+
+--
+-- Name: membership_branches membership_branches_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_branches
+    ADD CONSTRAINT membership_branches_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: membership_branches membership_branches_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_branches
+    ADD CONSTRAINT membership_branches_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: memberships memberships_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memberships
+    ADD CONSTRAINT memberships_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: memberships memberships_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.memberships
+    ADD CONSTRAINT memberships_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: permission_overrides permission_overrides_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.permission_overrides
+    ADD CONSTRAINT permission_overrides_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: permission_overrides permission_overrides_granted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.permission_overrides
+    ADD CONSTRAINT permission_overrides_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: access_audit_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.access_audit_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: access_audit_events access_audit_events_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY access_audit_events_company_isolation ON public.access_audit_events USING ((((company_id IS NULL) AND (public.didban_current_company() IS NULL)) OR (company_id = public.didban_current_company()))) WITH CHECK ((((company_id IS NULL) AND (public.didban_current_company() IS NULL)) OR (company_id = public.didban_current_company())));
+
+
+--
+-- Name: branches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: branches branches_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branches_company_isolation ON public.branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: membership_branches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.membership_branches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: membership_branches membership_branches_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY membership_branches_company_isolation ON public.membership_branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: memberships; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.memberships ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: memberships memberships_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY memberships_company_isolation ON public.memberships USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: outbox_messages outbox_company_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -140,6 +662,19 @@ CREATE POLICY outbox_company_isolation ON public.outbox_messages USING ((((compa
 --
 
 ALTER TABLE public.outbox_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: permission_overrides; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.permission_overrides ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: permission_overrides permission_overrides_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY permission_overrides_company_isolation ON public.permission_overrides USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
 
 --
 -- PostgreSQL database dump complete

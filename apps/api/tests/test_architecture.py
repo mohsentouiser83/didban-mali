@@ -40,6 +40,7 @@ def test_domain_and_persistence_do_not_depend_on_delivery_layers() -> None:
     forbidden = ("didban.http", "didban.api", "didban.worker", "fastapi")
     assert _violations("persistence", forbidden) == []
     assert _violations("jobs", forbidden) == []
+    assert _violations("access", forbidden) == []
 
 
 def test_orm_registry_matches_migrated_tables(owner_engine) -> None:
