@@ -1,0 +1,76 @@
+@import 'tailwindcss';
+
+/* Approved design tokens (design.md, Visual Foundation). Consumed through Tailwind only. */
+@theme {
+  --font-sans: var(--font-iranyekanx), system-ui, sans-serif;
+  --font-mono: var(--font-iranyekanx), ui-monospace, monospace;
+
+  --color-canvas: #f6f7fc;
+  --color-surface: #ffffff;
+  --color-foreground: #20243f;
+  --color-muted: #68718a;
+  --color-border: #e9ecf5;
+  --color-primary: #5556de;
+  --color-primary-hover: #4345bf;
+  --color-primary-soft: #eeedff;
+  --color-analytical: #368c98;
+  --color-analytical-soft: #edf6f7;
+  --color-lilac: #c9bce8;
+  --color-lilac-soft: #f5f1fb;
+  --color-success: #237b64;
+  --color-success-soft: color-mix(in srgb, #237b64 10%, white);
+  --color-warning: #93631b;
+  --color-warning-soft: color-mix(in srgb, #93631b 10%, white);
+  --color-danger: #b34b59;
+  --color-danger-soft: color-mix(in srgb, #b34b59 10%, white);
+
+  --radius-summary: 24px;
+  --radius-panel: 20px;
+  --radius-control: 12px;
+
+  --shadow-overlay: 0 12px 32px -12px rgb(32 36 63 / 0.18);
+
+  --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-control: 200ms;
+  --duration-page: 280ms;
+  --duration-dialog: 240ms;
+
+  --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) both;
+
+  @keyframes page-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html {
+    font-synthesis: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-canvas text-foreground font-sans text-sm leading-7;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-primary;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

@@ -11,3 +11,6 @@ __pycache__/
 var/
 *.tsbuildinfo
 .DS_Store
+
+# Licensed font source package; only the used web weights live in apps/web.
+/fonts/
