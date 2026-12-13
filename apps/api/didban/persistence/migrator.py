@@ -169,6 +169,9 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON sales_invoice_receivables, sales_invoice_allocations TO {quoted}",
         f"GRANT SELECT, INSERT ON sales_invoice_delivery_obligations, "
         f"sales_invoice_delivery_allocations TO {quoted}",
+        # Settlement requests and their posted effects are append-only.
+        f"GRANT SELECT, INSERT ON settlements, settlement_postings, "
+        f"settlement_allocations TO {quoted}",
         f"GRANT SELECT, INSERT ON workbook_imports, workbook_import_versions TO {quoted}",
         f"GRANT UPDATE (current_version, confirmed_at) ON workbook_imports TO {quoted}",
         f"GRANT SELECT, INSERT ON provider_requests, provider_request_events TO {quoted}",

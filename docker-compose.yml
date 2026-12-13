@@ -17,7 +17,7 @@ x-app-env: &app-env
 
 services:
   db:
-    image: public.ecr.aws/docker/library/postgres:17-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: didban_owner
       POSTGRES_PASSWORD: ${DIDBAN_POSTGRES_ADMIN_PASSWORD:?set DIDBAN_POSTGRES_ADMIN_PASSWORD}

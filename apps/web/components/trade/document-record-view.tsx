@@ -3,7 +3,6 @@
 import { ArchiveBoxIcon, ReceiptIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 
-import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -16,6 +15,12 @@ import type { TradeDocumentScope } from '@/lib/api/trade-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
+
+import { DocumentStatusBadge } from './document-status-badge';
+import { PurchaseInvoicePostingPanel } from './purchase-invoice-posting-panel';
+import { ReceiptPostingPanel } from './receipt-posting-panel';
+import { SaleDispatchPostingPanel } from './sale-dispatch-posting-panel';
+import { SaleInvoicePostingPanel } from './sale-invoice-posting-panel';
 
 export function DocumentRecordView({ scope, documentId, listPage }: { scope: TradeDocumentScope; documentId: string; listPage: number }) {
   const { companyId, kind, orderId, documentType } = scope;
@@ -38,7 +43,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
     <>
       <PageHeader icon={<Icon size={24} weight="duotone" />} title={label}
         actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
-      {resource.loading || orderResource.loading ? <Panel><SkeletonRows rows={5} /></Panel> : error || !document || !order ? (
+      {(!document && resource.loading) || (!order && orderResource.loading) ? <Panel><SkeletonRows rows={5} /></Panel> : error || !document || !order ? (
         <Panel><ErrorState message={errorMessage(error)} action={
           <Button variant="secondary" onClick={resource.error ? resource.reload : orderResource.reload}>تلاش دوباره</Button>
         } /></Panel>
@@ -46,14 +51,14 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
         <>
           <Panel className="space-y-4" aria-label={`مشخصات ${label}`}>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone="neutral">پیش‌نویس</Badge>
+              <DocumentStatusBadge status={document.status} />
               <span className="text-sm text-muted">نسخهٔ {toPersianDigits(String(document.version))}</span>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-muted">تاریخ</dt><dd>{formatDate(document.document_date)}</dd></div>
               <div><dt className="text-muted">انبار</dt><dd className="wrap-anywhere">{document.warehouse_name}</dd></div>
               <div className="sm:col-span-2">
-                <dt className="text-muted">شناسهٔ پیش‌نویس</dt>
+                <dt className="text-muted">شناسهٔ {document.status === 'posted' ? label : 'پیش‌نویس'}</dt>
                 <dd className="wrap-anywhere font-mono"><bdi dir="ltr">{document.id}</bdi></dd>
               </div>
             </dl>
@@ -62,7 +67,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
             <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
             <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
               <THead><tr>
-                <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>مقدار پیش‌نویس</TH>
+                <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>{document.status === 'posted' ? 'مقدار ثبت‌شده' : 'مقدار پیش‌نویس'}</TH>
                 {invoice ? <><TH className="text-end">قیمت واحد سفارش</TH><TH className="text-end">قیمت واحد فاکتور</TH></> : null}
                 {canViewOpposite ? <TH>تطبیق پیشنهادی</TH> : null}
               </tr></THead>
@@ -102,6 +107,18 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </tbody>
             </Table>
           </Panel>
+          {kind === 'purchase' && documentType === 'movement' ? (
+            <ReceiptPostingPanel scope={scope} receipt={document} onPosted={resource.reload} />
+          ) : null}
+          {kind === 'purchase' && documentType === 'invoice' ? (
+            <PurchaseInvoicePostingPanel scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
+          ) : null}
+          {kind === 'sale' && documentType === 'movement' ? (
+            <SaleDispatchPostingPanel scope={scope} dispatch={document} listPage={listPage} onPosted={resource.reload} />
+          ) : null}
+          {kind === 'sale' && documentType === 'invoice' ? (
+            <SaleInvoicePostingPanel scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
+          ) : null}
         </>
       )}
     </>

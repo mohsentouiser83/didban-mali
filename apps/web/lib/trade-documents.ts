@@ -1,11 +1,20 @@
 import type { OrderKind } from '@/lib/api/trade-orders';
-import type { TradeDocument, TradeDocumentLine, TradeDocumentScope, TradeDocumentType } from '@/lib/api/trade-documents';
+import type { SaleInvoiceBillingTiming, TradeDocument, TradeDocumentLine, TradeDocumentScope, TradeDocumentType } from '@/lib/api/trade-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { scaledTradeDecimal, tradeOrderPath } from '@/lib/trade-orders';
 
 export const tradeDocumentTypes = ['movement', 'invoice'] as const;
 export const tradeDocumentPageSize = 10;
 export const tradeDocumentLimits = { lines: 100, matchesPerLine: 100, matchesPerDocument: 1000 } as const;
+
+export const saleInvoiceBillingTimingLabels: Record<SaleInvoiceBillingTiming, string> = {
+  after_delivery: 'پس از تحویل',
+  before_delivery: 'پیش از تحویل',
+};
+
+export function isSaleInvoiceBillingTiming(value: string): value is SaleInvoiceBillingTiming {
+  return value === 'after_delivery' || value === 'before_delivery';
+}
 
 export function isTradeDocumentType(value: string): value is TradeDocumentType {
   return value === 'movement' || value === 'invoice';

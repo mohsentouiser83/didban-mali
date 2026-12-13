@@ -39,6 +39,11 @@ from didban.persistence.sales_invoice_models import (
     SalesInvoiceDeliveryObligation,
     SalesInvoiceReceivable,
 )
+from didban.persistence.settlement_models import (
+    Settlement,
+    SettlementAllocation,
+    SettlementPosting,
+)
 from didban.persistence.trade_document_models import (
     TradeDocument,
     TradeDocumentLine,
@@ -407,6 +412,9 @@ REGISTRY: tuple[type[Base], ...] = (
     SalesInvoiceAllocation,
     SalesInvoiceDeliveryObligation,
     SalesInvoiceDeliveryAllocation,
+    Settlement,
+    SettlementPosting,
+    SettlementAllocation,
     WorkbookImport,
     WorkbookImportVersion,
     ProviderRequest,

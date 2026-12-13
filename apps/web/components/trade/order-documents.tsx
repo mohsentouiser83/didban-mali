@@ -4,7 +4,6 @@ import { PlusIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -17,6 +16,8 @@ import type { OrderKind } from '@/lib/api/trade-orders';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { tradeDocumentLabel, tradeDocumentPageSize, tradeDocumentPath, tradeDocumentTypes } from '@/lib/trade-documents';
 import { withOrderListPage } from '@/lib/trade-orders';
+
+import { DocumentStatusBadge } from './document-status-badge';
 
 export function OrderDocuments({ kind, orderId, listPage }: { kind: OrderKind; orderId: string; listPage: number }) {
   return tradeDocumentTypes.map((documentType) => (
@@ -74,7 +75,7 @@ function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScop
                 </TD>
                 <TD>{document.warehouse_name}</TD>
                 <TD>{toPersianDigits(String(document.lines.length))}</TD>
-                <TD><Badge tone="neutral">پیش‌نویس</Badge></TD>
+                <TD><DocumentStatusBadge status={document.status} /></TD>
               </TR>
             ))}
           </tbody>

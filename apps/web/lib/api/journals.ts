@@ -53,6 +53,10 @@ export type Journal = {
   settings_version: number;
   policy_version: string;
   source_id: string | null;
+  purchase_receipt: boolean;
+  purchase_invoice: boolean;
+  sales_dispatch: boolean;
+  sales_invoice: boolean;
   template_origin_id: string | null;
   correction_reason: string | null;
   prior_year_treatment: PriorYearTreatment | null;

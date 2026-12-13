@@ -62,6 +62,8 @@ Define the shared transaction model for orders, receipts and issues, invoices, a
 
 **Internal checkpoint:** Purchase and sale examples with partial fulfillment, late freight, accrual timing, and returns reconcile across inventory, invoices, settlement obligations, and the general ledger. Complete the D03 purchase acceptance case and the D04 sales and inventory cases on representative commercial data.
 
+Recorded execution and evidence for this stage are in [Stage 2 progress](current-status.md#stage-2-progress).
+
 ## Stage 3. Complete financial operations
 
 | Work package | Dependencies | Acceptance criteria |

@@ -28,6 +28,7 @@ class Journal(Base):
     purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     sales_dispatch_id: Mapped[uuid.UUID | None] = _uuid()
     sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    settlement_id: Mapped[uuid.UUID | None] = _uuid()
     template_origin_id: Mapped[uuid.UUID | None] = _uuid()
     reverses_id: Mapped[uuid.UUID | None] = _uuid()
     replaces_id: Mapped[uuid.UUID | None] = _uuid()

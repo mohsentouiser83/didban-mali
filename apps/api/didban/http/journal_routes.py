@@ -161,6 +161,7 @@ class JournalOut(ReplacementOut):
     purchase_invoice: bool
     sales_dispatch: bool
     sales_invoice: bool
+    settlement: bool
     template_origin_id: uuid.UUID | None
     correction_reason: str | None
     prior_year_treatment: journals.PriorYearTreatment | None
@@ -288,6 +289,7 @@ def _journal_out(record: journals.JournalRecord) -> JournalOut:
         purchase_invoice=journal.purchase_invoice_id is not None,
         sales_dispatch=journal.sales_dispatch_id is not None,
         sales_invoice=journal.sales_invoice_id is not None,
+        settlement=journal.settlement_id is not None,
         template_origin_id=journal.template_origin_id,
         correction_reason=revision.correction_reason,
         prior_year_treatment=revision.prior_year_treatment,

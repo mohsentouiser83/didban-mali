@@ -58,6 +58,7 @@ PURCHASE_RECEIPT_PREFIX = "system:purchase-receipt:"
 PURCHASE_INVOICE_PREFIX = "system:purchase-invoice:"
 SALES_DISPATCH_PREFIX = "system:sales-dispatch:"
 SALES_INVOICE_PREFIX = "system:sales-invoice:"
+SETTLEMENT_PREFIX = "system:settlement:"
 TradeDocumentSource = Literal[
     "purchase_receipt", "purchase_invoice", "sales_dispatch", "sales_invoice"
 ]
@@ -471,7 +472,8 @@ def _revision_digest(journal: Journal, version: int, material: dict[str, object]
             or journal.purchase_receipt_id
             or journal.purchase_invoice_id
             or journal.sales_dispatch_id
-            or journal.sales_invoice_id,
+            or journal.sales_invoice_id
+            or journal.settlement_id,
             journal.template_origin_id,
             journal.reverses_id,
             journal.replaces_id,
@@ -572,6 +574,7 @@ def _insert_draft(
     purchase_invoice_id: uuid.UUID | None = None,
     sales_dispatch_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
+    settlement_id: uuid.UUID | None = None,
     template_origin_id: uuid.UUID | None = None,
     reverses_id: uuid.UUID | None = None,
     replaces_id: uuid.UUID | None = None,
@@ -588,6 +591,7 @@ def _insert_draft(
         purchase_invoice_id=purchase_invoice_id,
         sales_dispatch_id=sales_dispatch_id,
         sales_invoice_id=sales_invoice_id,
+        settlement_id=settlement_id,
         template_origin_id=template_origin_id,
         reverses_id=reverses_id,
         replaces_id=replaces_id,
@@ -804,6 +808,64 @@ def prepare_sales_invoice(
     )
 
 
+def _settlement_journal(
+    session: Session, access: CompanyAccess, settlement_id: uuid.UUID, *, lock: bool = False
+) -> Journal | None:
+    query = select(Journal).where(
+        Journal.company_id == access.company_id, Journal.settlement_id == settlement_id
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return session.scalar(query)
+
+
+def settlement_detail(
+    session: Session, access: CompanyAccess, settlement_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _settlement_journal(session, access, settlement_id)
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_settlement(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    settlement_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    """Append a settlement journal revision while the caller holds the settlement lock."""
+    access = _write_access(session, access, "view", "create")
+    journal = _settlement_journal(session, access, settlement_id, lock=True)
+    prepared = replace(_prepare(session, access, "manual", draft), operation=operation)
+    if journal is None:
+        if expected_version is not None:
+            raise ConflictError("journal version changed", field_name="version")
+        journal, revision = _insert_draft(
+            session,
+            access,
+            request_key=f"{SETTLEMENT_PREFIX}{settlement_id}",
+            request_hash=digest(operation),
+            kind="manual",
+            prepared=prepared,
+            settlement_id=settlement_id,
+        )
+        return _record(session, access, journal, revision)
+
+    current = _get_revision(session, access, journal)
+    if journal.posted_at is not None:
+        raise ConflictError("settlement is already posted")
+    if current.digest == _revision_digest(journal, current.version, _revision_material(prepared)):
+        return _record(session, access, journal, current)
+    if expected_version is None:
+        raise ConflictError("journal version changed", field_name="version")
+    _check_version(current, expected_version)
+    access.require("journals", "edit")
+    return _save_edit(session, access, journal, prepared)
+
+
 def copy_as_template(
     session: Session,
     access: CompanyAccess,
@@ -912,6 +974,8 @@ def update_draft(
         raise ConflictError("edit this journal from its sales dispatch")
     if journal.sales_invoice_id is not None:
         raise ConflictError("edit this journal from its sales invoice")
+    if journal.settlement_id is not None:
+        raise ConflictError("edit this journal from its settlement")
     if journal.source_id is not None:
         raise ConflictError("workbook draft preserves the confirmed imported rows")
     prepared = _prepare(session, access, journal.kind, draft)
@@ -1054,6 +1118,8 @@ def _correction_original(
         raise ConflictError("sales dispatch correction requires an inventory and revenue reversal")
     if original_journal.sales_invoice_id is not None:
         raise ConflictError("sales invoice correction requires a receivable reversal")
+    if original_journal.settlement_id is not None:
+        raise ConflictError("settlement correction requires a settlement reversal")
     if original.journal.posted_at is None or original.journal.kind == "reversal":
         raise ConflictError("only a posted original or replacement can be corrected")
     if (
@@ -1222,6 +1288,7 @@ def post(
     purchase_invoice_id: uuid.UUID | None = None,
     sales_dispatch_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
+    settlement_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -1232,6 +1299,7 @@ def post(
         ("purchase invoice", journal.purchase_invoice_id, purchase_invoice_id),
         ("sales dispatch", journal.sales_dispatch_id, sales_dispatch_id),
         ("sales invoice", journal.sales_invoice_id, sales_invoice_id),
+        ("settlement", journal.settlement_id, settlement_id),
     ):
         if recorded != requested:
             if recorded is not None:

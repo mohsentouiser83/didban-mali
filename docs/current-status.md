@@ -20,7 +20,7 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 | Installation administrator and company membership | D23 keeps company creation separate from membership. An installation administrator manages access for every active company but needs an explicit membership and role for financial data. See [Approved decisions](financial-rules.md#approved-decisions). |
 | Architecture | Approved. The plan uses a modular application, PostgreSQL, and a separate background worker. See [Architecture and Development Guide](architecture.md#approved-architecture-for-the-commercial-release). |
 | Acceptance execution plan | D17 sets the regulatory verification process, the Telegram, Bale, and Moadian acceptance path, and manufacturing delivery after the complete commercial release. Regulatory review, authorized provider access and verification, and manufacturing acceptance remain execution work. See [Execution decisions for acceptance](backlog.md#execution-decisions-for-acceptance). |
-| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). |
+| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). Stage 2 receivables and payables settlement is in progress. See [Stage 2 progress](#stage-2-progress). |
 | Release acceptance | Pending. Acceptance requires a complete commercial accounting period from opening balances through closing, with the approved workflows and controls demonstrated end to end. |
 
 ## Stage 1 progress
@@ -148,6 +148,32 @@ The references below start the D10 crosswalk. Qualified local review must confir
 - Arrange authorized AI, Telegram, Bale, and Moadian test access under D17. Record actual service outcomes separately. The non-sending cases establish the adapter and lifecycle controls.
 - Exercise reduced motion through a browser environment with an emulation or preference control. Extend the case matrix to the remaining per-view visual and interaction states.
 - Complete opening inventory, receivables and payables, checks and fixed assets with their owning modules. Exercise their accounting effects and the relevant reporting and fixed-version approval packages in the later phases.
+
+## Stage 2 progress
+
+### Receivables and payables settlement
+
+December 13, 2026. The backend for customer receipts and supplier payments is implemented and exercised through the API. Formal acceptance of the Receivables and payables package remains open as described below.
+
+| Area | Implemented and exercised scope |
+| --- | --- |
+| Records and schema | Migration `0021` adds `settlements`, `settlement_allocations`, and `settlement_postings`. Each settlement has a direction, receipt or payment, and the routes for one direction return 404 for a settlement of the other. OpenAPI and fresh-install DDL were regenerated. |
+| Allocation and advances | A settlement allocates whole-rial amounts to posted invoices of the same counterparty dated on or before the settlement, at most once per invoice. An allocation above the invoice's open balance is rejected on its field. The unallocated remainder is recorded as a customer advance (`30301`) or a supplier advance (`10601`). |
+| Exact-version posting | Preparation creates a journal draft with review evidence. Posting requires the settlement, journal approval, and journal posting permissions and the exact version and digest. The generic journal posting route rejects a settlement draft with 409. Under the invoice locks, posting rechecks the counterparty references, each open balance, the allocated and advance amounts, and the account mappings. A change rolls back the journal and its number. |
+| Concurrency and retry | Posting takes the settlement lock and a lock on each allocated invoice in a fixed order. Two receipts that each claim `600` rial of an `800` rial invoice were posted concurrently. One posted and the other was rejected with 422 on its allocation and stayed a draft. Two concurrent posts of the same settlement returned the same result with one effect. |
+
+#### Reference amounts
+
+- Supplier payment: a `250` rial purchase invoice and a `300` rial cash payment. Allocating `251` rial was rejected. Posting `250` rial credited cash `300`, cleared the payable `30101`, and debited the supplier advance `50`. The open-items list showed no open balance, and a further allocation of `1` rial to the invoice was rejected.
+- Concurrent customer receipts: after the winning `600` rial receipt, the trial balance showed `600` rial cash and `200` rial receivable. A `200` rial receipt then cleared the receivable to `800` rial cash, and the open-items list showed no open balance. Five repeated runs of the concurrency test passed.
+
+The backend suite passed 202 tests. Ruff, TypeScript, and ESLint passed.
+
+#### Open items for this package
+
+- The tests exercise the cash-box instrument only. Exercise the other approved instruments with their treasury packages.
+- Run the multi-invoice settlement case with safe reversal, and verify aging, refunds, approved offsets, allowances, and write-offs against the [Receivables and payables](backlog.md#stage-2-trading-warehouses-and-transaction-flow) criteria.
+- No browser verification of settlement views is recorded.
 
 ## Release gate
 

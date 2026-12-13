@@ -27,6 +27,13 @@ import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format'
 import { JournalEditorView, JournalTotals } from './journal-editor-view';
 import { JournalStatusBadge } from './journal-list-view';
 
+function tradeJournalTitle(journal: Journal) {
+  if (journal.sales_invoice) return 'فاکتور فروش';
+  if (journal.sales_dispatch) return 'حوالهٔ فروش';
+  if (journal.purchase_invoice) return 'فاکتور خرید';
+  return journal.purchase_receipt ? 'رسید خرید' : null;
+}
+
 export function JournalRecordView({ journalId, mode = 'read' }: { journalId: string; mode?: 'read' | 'edit' | 'correct' }) {
   const { company, can } = useCompany();
   const companyId = company.company_id;
@@ -34,11 +41,12 @@ export function JournalRecordView({ journalId, mode = 'read' }: { journalId: str
   const journal = resource.data;
   if (!journal && resource.loading) return <Panel><SkeletonRows /></Panel>;
   if (!journal) return <Panel><ErrorState message={errorMessage(resource.error)} /></Panel>;
+  const tradeDocument = Boolean(tradeJournalTitle(journal));
 
-  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && can('journals', 'edit')) {
+  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && !tradeDocument && can('journals', 'edit')) {
     return <JournalEditorView journal={journal} correction={journal.kind === 'reversal'} />;
   }
-  if (mode === 'correct' && journal.status === 'posted' && can('journals', 'create') && !journal.reversal_id) {
+  if (mode === 'correct' && journal.status === 'posted' && !tradeDocument && can('journals', 'create') && !journal.reversal_id) {
     return <JournalEditorView journal={journal} correction />;
   }
   return <JournalDetail current={journal} resource={resource} />;
@@ -65,7 +73,9 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
   const versions = useResource(current.version > 1 ? `journal:${companyId}:${current.id}:versions:${current.version}` : null,
     (signal) => journalsApi.versions(companyId, current.id, signal));
   const visible = version ? history.data : current;
-  const canPost = !version && current.status === 'draft' && can('journals', 'approve') && can('journals', 'post');
+  const tradeTitle = tradeJournalTitle(current);
+  const tradeDocument = Boolean(tradeTitle);
+  const canPost = !version && current.status === 'draft' && !tradeDocument && can('journals', 'approve') && can('journals', 'post');
   const links = [
     { id: current.reverses_id ?? current.replaces_id, label: 'سند اصلی' },
     { id: current.reversal_id, label: 'سند برگشتی' },
@@ -113,10 +123,10 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="سند حسابداری"
         actions={<>
           <ButtonLink href={path}>فهرست اسناد</ButtonLink>
-          {!version && current.status === 'draft' && !current.source_id && can('journals', 'edit') ? (
+          {!version && current.status === 'draft' && !current.source_id && !tradeDocument && can('journals', 'edit') ? (
             <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
           ) : null}
-          {!version && current.status === 'posted' && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
+          {!version && current.status === 'posted' && !tradeDocument && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
             <ButtonLink href={`${path}/${current.id}/correct`}>اصلاح سند</ButtonLink>
           ) : null}
           {!version && current.status === 'posted' && can('journals', 'create') && current.kind !== 'reversal' ? (
@@ -133,7 +143,7 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
             <div className="flex flex-wrap items-center gap-2">
               <bdi dir="ltr" className="font-mono font-medium">{visible.number ?? visible.provisional_number}</bdi>
               <JournalStatusBadge status={visible.status} />
-              <span className="text-sm text-muted">{kindLabel[visible.kind]}</span>
+              <span className="text-sm text-muted">{tradeDocument ? tradeTitle : kindLabel[visible.kind]}</span>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
               <div><dt className="text-muted">تاریخ سند</dt><dd>{formatDate(visible.document_date)}</dd></div>
@@ -149,6 +159,9 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
               ) : null}
             </dl>
             {visible.description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{visible.description}</p> : null}
+            {tradeDocument && visible.status === 'draft' ? (
+              <p className="text-sm text-muted">بازبینی و ثبت قطعی این سند از {tradeTitle} انجام می‌شود.</p>
+            ) : null}
             {visible.kind === 'opening' && visible.source_id ? (
               <div>
                 <ButtonLink href={workbooksApi.source(companyId, 'opening-balances', visible.source_id)} download prefetch={false}>

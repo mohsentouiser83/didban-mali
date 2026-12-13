@@ -1,0 +1,124 @@
+'use client';
+
+import { useState, type ReactNode } from 'react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { FormMessage } from '@/components/ui/field';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import type { Resource } from '@/hooks/use-resource';
+import { useTradePostingApproval } from '@/hooks/use-trade-posting-approval';
+import { errorMessage } from '@/lib/api/messages';
+import type { TradeDocument, TradePostingJournal } from '@/lib/api/trade-documents';
+import { formatDate, formatDateTime, toPersianDigits } from '@/lib/format';
+import { formatOrderAmount } from '@/lib/trade-orders';
+
+export type PostingPreparationProps<T> = {
+  initial: T | null;
+  onPrepared: (next: T) => void;
+  onCancel?: () => void;
+};
+
+export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId, document, resource, label, amount,
+  canPrepare, canPost, submitApproval, renderPreparation, renderReview, onPosted }: {
+  companyId: string;
+  document: TradeDocument;
+  resource: Resource<T | null>;
+  label: string;
+  amount: (posting: T) => string;
+  canPrepare: boolean;
+  canPost: boolean;
+  submitApproval: (approval: Pick<TradePostingJournal, 'version' | 'digest'>) => Promise<T>;
+  renderPreparation: (form: PostingPreparationProps<T>) => ReactNode;
+  renderReview: (posting: T) => ReactNode;
+  onPosted: () => void;
+}) {
+  const posting = resource.data;
+  const [editing, setEditing] = useState(false);
+
+  const approval = useTradePostingApproval(submitApproval, onPrepared, `${label} و سند حسابداری ثبت قطعی شدند.`);
+
+  function onPrepared(next: T) {
+    resource.setData(next);
+    setEditing(false);
+    if (next.status === 'posted') onPosted();
+    const target = next.status === 'posted' ? 'trade-posted-journal' : 'trade-open-review';
+    window.setTimeout(() => window.document.getElementById(target)?.focus(), 0);
+  }
+
+  function closeReview() {
+    approval.close();
+    if (approval.stale) resource.reload();
+  }
+
+  function cancelEdit() {
+    setEditing(false);
+    window.setTimeout(() => window.document.getElementById('trade-revise')?.focus(), 0);
+  }
+
+  const review = approval.review;
+  const reviewText = review ? (
+    <>
+      <p className="text-muted">{formatDate(document.document_date)} · {document.warehouse_name}</p>
+      {renderReview(review)}
+    </>
+  ) : null;
+
+  return (
+    <Panel aria-labelledby="trade-posting-title" className="flex min-w-0 flex-col gap-4">
+      <PanelTitle id="trade-posting-title">سند حسابداری {label}</PanelTitle>
+      {posting === undefined ? resource.loading ? <SkeletonRows rows={3} /> : (
+        <ErrorState message={errorMessage(resource.error)} action={
+          <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>
+        } />
+      ) : posting?.status === 'posted' ? (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="success">ثبت قطعی</Badge>
+              {posting.posted_at ? <time className="text-sm text-muted" dateTime={posting.posted_at}>{formatDateTime(posting.posted_at)}</time> : null}
+            </div>
+            <ButtonLink id="trade-posted-journal" href={`/companies/${companyId}/journals/${posting.journal_id}`}>
+              مشاهدهٔ سند حسابداری {posting.journal_number ? <bdi dir="ltr">{posting.journal_number}</bdi> : null}
+            </ButtonLink>
+          </div>
+          {renderReview(posting)}
+        </>
+      ) : canPrepare && document.status === 'draft' && (editing || !posting) ? (
+        renderPreparation({ initial: posting, onPrepared, onCancel: posting ? cancelEdit : undefined })
+      ) : posting ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <Badge tone="neutral">پیش‌نویس</Badge>
+            <span>نسخهٔ {toPersianDigits(String(posting.version))}</span>
+            <bdi className="font-medium tabular-nums">{formatOrderAmount(amount(posting))}</bdi>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button id="trade-open-review" disabled={resource.loading} onClick={() => approval.open(posting)}>
+              {canPost ? 'بازبینی نسخه و ثبت قطعی' : 'مشاهدهٔ نسخهٔ سند'}
+            </Button>
+            {canPrepare ? (
+              <Button id="trade-revise" disabled={resource.loading} variant="secondary" onClick={() => setEditing(true)}>تهیهٔ نسخهٔ تازه</Button>
+            ) : null}
+          </div>
+        </>
+      ) : <p className="text-sm text-muted">پیش‌نویس سند حسابداری هنوز آماده نشده است.</p>}
+      {review && canPost ? (
+        <ConfirmDialog open title={`تأیید نسخه و ثبت قطعی ${label}`}
+          description={<>
+            {reviewText}
+            {approval.stale ? <FormMessage tone="warning">پنجره را ببندید و نسخهٔ جاری سند را بازبینی کنید.</FormMessage> : null}
+          </>}
+          confirmLabel={`تأیید و ثبت قطعی ${label}`} busy={approval.busy} busyLabel="در حال ثبت قطعی"
+          confirmDisabled={approval.stale} onCancel={closeReview} onConfirm={() => void approval.post()} error={approval.formError} />
+      ) : review ? (
+        <Dialog open title={`نسخهٔ سند حسابداری ${label}`} size="lg" onClose={closeReview}
+          footer={<Button variant="secondary" data-initial-focus onClick={closeReview}>بستن</Button>}>
+          {reviewText}
+        </Dialog>
+      ) : null}
+    </Panel>
+  );
+}

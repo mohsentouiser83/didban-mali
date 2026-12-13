@@ -17,6 +17,7 @@ from didban.http import (
     receipt_posting_routes,
     sales_dispatch_posting_routes,
     sales_invoice_posting_routes,
+    settlement_routes,
     trade_document_routes,
     trade_order_routes,
     workbook_export_routes,
@@ -62,6 +63,7 @@ def create_app() -> FastAPI:
         *receipt_posting_routes.ROUTERS,
         *sales_dispatch_posting_routes.ROUTERS,
         *sales_invoice_posting_routes.ROUTERS,
+        *settlement_routes.ROUTERS,
         *trade_document_routes.ROUTERS,
         *trade_order_routes.ROUTERS,
     ):

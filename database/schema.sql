@@ -747,6 +747,101 @@ $$;
 
 
 --
+-- Name: didban_guard_settlement_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_settlement_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    settled_direction varchar(8);
+    settled_counterparty uuid;
+    settled_date date;
+    invoice_amount numeric;
+    invoice_party uuid;
+    invoice_date date;
+    target uuid;
+    previously_allocated numeric;
+BEGIN
+    SELECT settlement.direction, settlement.counterparty_id, settlement.settlement_date
+    INTO settled_direction, settled_counterparty, settled_date
+    FROM settlements AS settlement
+    WHERE settlement.company_id = NEW.company_id AND settlement.id = NEW.settlement_id;
+
+    IF settled_direction = 'receipt' AND NEW.sales_invoice_id IS NOT NULL THEN
+        target := NEW.sales_invoice_id;
+        SELECT receivable.amount_irr, receivable.customer_id, invoice.document_date
+        INTO invoice_amount, invoice_party, invoice_date
+        FROM sales_invoice_receivables AS receivable
+        JOIN trade_documents AS invoice
+          ON invoice.company_id = receivable.company_id AND invoice.id = receivable.invoice_id
+        WHERE receivable.company_id = NEW.company_id AND receivable.invoice_id = target;
+    ELSIF settled_direction = 'payment' AND NEW.purchase_invoice_id IS NOT NULL THEN
+        target := NEW.purchase_invoice_id;
+        SELECT payable.amount_irr, payable.supplier_id, invoice.document_date
+        INTO invoice_amount, invoice_party, invoice_date
+        FROM purchase_invoice_payables AS payable
+        JOIN trade_documents AS invoice
+          ON invoice.company_id = payable.company_id AND invoice.id = payable.invoice_id
+        WHERE payable.company_id = NEW.company_id AND payable.invoice_id = target;
+    ELSE
+        RAISE EXCEPTION 'a settlement allocation must target an invoice of its direction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF invoice_amount IS NULL OR invoice_party IS DISTINCT FROM settled_counterparty
+        OR invoice_date > settled_date THEN
+        RAISE EXCEPTION 'a settlement allocation requires a posted invoice of the same counterparty'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- Use the same invoice lock as settlement preparation and posting.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement.invoice:' || NEW.company_id::text || ':' || target::text, 0
+    ));
+    SELECT coalesce(sum(amount_irr), 0) INTO previously_allocated
+    FROM settlement_allocations
+    WHERE company_id = NEW.company_id
+      AND (sales_invoice_id = target OR purchase_invoice_id = target);
+    IF previously_allocated + NEW.amount_irr > invoice_amount THEN
+        RAISE EXCEPTION 'settlement allocations exceed the invoice balance'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_settlement_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_settlement_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM settlements AS settlement
+        JOIN journals AS journal
+          ON journal.company_id = settlement.company_id AND journal.settlement_id = settlement.id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+          AND revision.version = journal.current_version
+        WHERE settlement.company_id = NEW.company_id AND settlement.id = NEW.settlement_id
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+          AND revision.document_date = settlement.settlement_date
+          AND revision.branch_id IS NOT DISTINCT FROM settlement.branch_id
+          AND NEW.allocated_irr + NEW.advance_irr = settlement.amount_irr
+    ) THEN
+        RAISE EXCEPTION 'a settlement posting requires its posted journal and an exact split'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_require_purchase_invoice_effects(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -993,6 +1088,48 @@ BEGIN
         HAVING sum(allocation.quantity) IS DISTINCT FROM invoiced.quantity
     ) THEN
         RAISE EXCEPTION 'an invoice after delivery requires its complete delivery allocations'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_settlement_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_settlement_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    settled_amount numeric;
+    allocated numeric;
+    advance numeric;
+    debit_amount numeric;
+    credit_amount numeric;
+BEGIN
+    SELECT settlement.amount_irr, posting.allocated_irr, posting.advance_irr
+    INTO settled_amount, allocated, advance
+    FROM settlements AS settlement
+    JOIN settlement_postings AS posting
+      ON posting.company_id = settlement.company_id AND posting.settlement_id = settlement.id
+    WHERE settlement.company_id = NEW.company_id AND settlement.id = NEW.settlement_id
+      AND posting.journal_id = NEW.id;
+    SELECT sum(amount_irr) FILTER (WHERE side = 'debit'), sum(amount_irr) FILTER (WHERE side = 'credit')
+    INTO debit_amount, credit_amount
+    FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
+        AND version = NEW.current_version AND NOT is_replacement;
+
+    IF settled_amount IS NULL
+        OR settled_amount IS DISTINCT FROM debit_amount
+        OR settled_amount IS DISTINCT FROM credit_amount
+        OR allocated IS DISTINCT FROM (
+            SELECT coalesce(sum(amount_irr), 0) FROM settlement_allocations
+            WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id
+        )
+    THEN
+        RAISE EXCEPTION 'a posted settlement journal requires its exact settlement effects'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
@@ -1562,6 +1699,7 @@ CREATE TABLE public.journals (
     purchase_invoice_id uuid,
     sales_dispatch_id uuid,
     sales_invoice_id uuid,
+    settlement_id uuid,
     CONSTRAINT journals_check CHECK ((((kind)::text = 'reversal'::text) = (reverses_id IS NOT NULL))),
     CONSTRAINT journals_check1 CHECK ((((kind)::text = 'replacement'::text) = (replaces_id IS NOT NULL))),
     CONSTRAINT journals_check2 CHECK (((reverses_id IS DISTINCT FROM id) AND (replaces_id IS DISTINCT FROM id) AND (template_origin_id IS DISTINCT FROM id))),
@@ -1578,7 +1716,8 @@ CREATE TABLE public.journals (
     CONSTRAINT journals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
     CONSTRAINT journals_sales_dispatch_request_identity CHECK (((sales_dispatch_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND ((request_key)::text = ('system:sales-dispatch:'::text || (sales_dispatch_id)::text))))),
     CONSTRAINT journals_sales_invoice_request_identity CHECK (((sales_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND ((request_key)::text = ('system:sales-invoice:'::text || (sales_invoice_id)::text))))),
-    CONSTRAINT journals_sequence_check CHECK ((sequence > 0))
+    CONSTRAINT journals_sequence_check CHECK ((sequence > 0)),
+    CONSTRAINT journals_settlement_request_identity CHECK (((settlement_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND ((request_key)::text = ('system:settlement:'::text || (settlement_id)::text)))))
 );
 
 ALTER TABLE ONLY public.journals FORCE ROW LEVEL SECURITY;
@@ -1972,6 +2111,74 @@ CREATE TABLE public.schema_migrations (
     checksum character(64) NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: settlement_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settlement_allocations (
+    company_id uuid NOT NULL,
+    settlement_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    sales_invoice_id uuid,
+    purchase_invoice_id uuid,
+    amount_irr numeric NOT NULL,
+    CONSTRAINT settlement_allocations_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT settlement_allocations_check CHECK (((sales_invoice_id IS NULL) <> (purchase_invoice_id IS NULL))),
+    CONSTRAINT settlement_allocations_position_check CHECK ((("position" >= 1) AND ("position" <= 100)))
+);
+
+ALTER TABLE ONLY public.settlement_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: settlement_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settlement_postings (
+    company_id uuid NOT NULL,
+    settlement_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    allocated_irr numeric NOT NULL,
+    advance_irr numeric NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT settlement_postings_advance_irr_check CHECK (((advance_irr >= (0)::numeric) AND (advance_irr < '1000000000000000000000000'::numeric) AND (scale(advance_irr) = 0))),
+    CONSTRAINT settlement_postings_allocated_irr_check CHECK (((allocated_irr >= (0)::numeric) AND (allocated_irr < '1000000000000000000000000'::numeric) AND (scale(allocated_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.settlement_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: settlements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settlements (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    direction character varying(8) NOT NULL,
+    settlement_date date NOT NULL,
+    branch_id uuid,
+    counterparty_id uuid NOT NULL,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    instrument_kind character varying(20) NOT NULL,
+    instrument_id uuid NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT settlements_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT settlements_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
+    CONSTRAINT settlements_instrument_kind_check CHECK (((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))),
+    CONSTRAINT settlements_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT settlements_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT settlements_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.settlements FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2454,6 +2661,14 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_one_per_settlement; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_settlement UNIQUE (company_id, settlement_id);
+
+
+--
 -- Name: journals journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2491,6 +2706,14 @@ ALTER TABLE ONLY public.journals
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_sales_invoice_identity UNIQUE (company_id, sales_invoice_id, id);
+
+
+--
+-- Name: journals journals_settlement_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_settlement_identity UNIQUE (company_id, settlement_id, id);
 
 
 --
@@ -2723,6 +2946,78 @@ ALTER TABLE ONLY public.sales_invoice_receivables
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_company_id_settlement_id_purchase_in_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_company_id_settlement_id_purchase_in_key UNIQUE (company_id, settlement_id, purchase_invoice_id);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_company_id_settlement_id_sales_invoi_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_company_id_settlement_id_sales_invoi_key UNIQUE (company_id, settlement_id, sales_invoice_id);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_pkey PRIMARY KEY (company_id, settlement_id, "position");
+
+
+--
+-- Name: settlement_postings settlement_postings_company_id_journal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_postings
+    ADD CONSTRAINT settlement_postings_company_id_journal_id_key UNIQUE (company_id, journal_id);
+
+
+--
+-- Name: settlement_postings settlement_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_postings
+    ADD CONSTRAINT settlement_postings_pkey PRIMARY KEY (company_id, settlement_id);
+
+
+--
+-- Name: settlements settlements_company_id_direction_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_direction_request_key_key UNIQUE (company_id, direction, request_key);
+
+
+--
+-- Name: settlements settlements_company_id_id_direction_counterparty_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_id_direction_counterparty_id_key UNIQUE (company_id, id, direction, counterparty_id);
+
+
+--
+-- Name: settlements settlements_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: settlements settlements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_pkey PRIMARY KEY (id);
 
 
 --
@@ -3116,6 +3411,34 @@ CREATE INDEX sales_invoice_delivery_obligations_order ON public.sales_invoice_de
 
 
 --
+-- Name: settlement_allocations_purchase_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX settlement_allocations_purchase_invoice ON public.settlement_allocations USING btree (company_id, purchase_invoice_id) WHERE (purchase_invoice_id IS NOT NULL);
+
+
+--
+-- Name: settlement_allocations_sales_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX settlement_allocations_sales_invoice ON public.settlement_allocations USING btree (company_id, sales_invoice_id) WHERE (sales_invoice_id IS NOT NULL);
+
+
+--
+-- Name: settlements_counterparty; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX settlements_counterparty ON public.settlements USING btree (company_id, counterparty_id, settlement_date);
+
+
+--
+-- Name: settlements_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX settlements_listing ON public.settlements USING btree (company_id, direction, settlement_date DESC, created_at DESC, id DESC);
+
+
+--
 -- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3242,6 +3565,13 @@ CREATE CONSTRAINT TRIGGER journals_require_sales_invoice_effects AFTER UPDATE ON
 
 
 --
+-- Name: journals journals_require_settlement_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_settlement_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.settlement_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_settlement_effects();
+
+
+--
 -- Name: journals journals_transitions; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3323,6 +3653,20 @@ CREATE TRIGGER sales_invoice_delivery_obligations_source_guard BEFORE INSERT ON 
 --
 
 CREATE TRIGGER sales_invoice_receivables_source_guard BEFORE INSERT ON public.sales_invoice_receivables FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_invoice_receivable();
+
+
+--
+-- Name: settlement_allocations settlement_allocations_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_allocations_source_guard BEFORE INSERT ON public.settlement_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_settlement_allocation();
+
+
+--
+-- Name: settlement_postings settlement_postings_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_postings_source_guard BEFORE INSERT ON public.settlement_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_settlement_posting();
 
 
 --
@@ -3774,6 +4118,14 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_settlement_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_settlement_source FOREIGN KEY (company_id, settlement_id) REFERENCES public.settlements(company_id, id);
+
+
+--
 -- Name: journals journals_workbook_source; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4171,6 +4523,78 @@ ALTER TABLE ONLY public.sales_invoice_receivables
 
 ALTER TABLE ONLY public.sales_invoice_receivables
     ADD CONSTRAINT sales_invoice_receivables_company_id_order_id_customer_id_fkey FOREIGN KEY (company_id, order_id, customer_id) REFERENCES public.trade_orders(company_id, id, counterparty_id);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_company_id_purchase_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_company_id_purchase_invoice_id_fkey FOREIGN KEY (company_id, purchase_invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_company_id_sales_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_company_id_sales_invoice_id_fkey FOREIGN KEY (company_id, sales_invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: settlement_allocations settlement_allocations_company_id_settlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_allocations
+    ADD CONSTRAINT settlement_allocations_company_id_settlement_id_fkey FOREIGN KEY (company_id, settlement_id) REFERENCES public.settlement_postings(company_id, settlement_id);
+
+
+--
+-- Name: settlement_postings settlement_postings_company_id_settlement_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_postings
+    ADD CONSTRAINT settlement_postings_company_id_settlement_id_journal_id_fkey FOREIGN KEY (company_id, settlement_id, journal_id) REFERENCES public.journals(company_id, settlement_id, id);
+
+
+--
+-- Name: settlements settlements_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: settlements settlements_company_id_counterparty_id_counterparty_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_counterparty_id_counterparty_kind_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: settlements settlements_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: settlements settlements_company_id_instrument_id_instrument_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_instrument_id_instrument_kind_fkey FOREIGN KEY (company_id, instrument_id, instrument_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: settlements settlements_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -4786,6 +5210,45 @@ ALTER TABLE public.sales_invoice_receivables ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY sales_invoice_receivables_company_isolation ON public.sales_invoice_receivables USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: settlement_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.settlement_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: settlement_allocations settlement_allocations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY settlement_allocations_company_isolation ON public.settlement_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: settlement_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.settlement_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: settlement_postings settlement_postings_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY settlement_postings_company_isolation ON public.settlement_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: settlements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.settlements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: settlements settlements_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY settlements_company_isolation ON public.settlements USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

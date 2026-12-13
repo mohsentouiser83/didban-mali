@@ -621,6 +621,80 @@
         "title": "AddMemberRequest",
         "type": "object"
       },
+      "AllocationOut": {
+        "properties": {
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_irr": {
+            "title": "Invoice Irr",
+            "type": "string"
+          },
+          "invoice_reference": {
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "open_before_irr": {
+            "title": "Open Before Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "invoice_reference",
+          "invoice_date",
+          "due_date",
+          "invoice_irr",
+          "open_before_irr",
+          "amount_irr"
+        ],
+        "title": "AllocationOut",
+        "type": "object"
+      },
+      "AllocationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "amount_irr"
+        ],
+        "title": "AllocationRequest",
+        "type": "object"
+      },
       "AuditOut": {
         "properties": {
           "actor_email": {
@@ -1208,6 +1282,67 @@
         "title": "CreateOrderRequest",
         "type": "object"
       },
+      "CreateSettlementRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "instrument_kind": {
+            "enum": [
+              "cash_box",
+              "bank_account"
+            ],
+            "title": "Instrument Kind",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "settlement_date": {
+            "format": "date",
+            "title": "Settlement Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "settlement_date",
+          "counterparty_id",
+          "instrument_kind",
+          "instrument_id",
+          "amount_irr",
+          "reference"
+        ],
+        "title": "CreateSettlementRequest",
+        "type": "object"
+      },
       "CreateTradeDocumentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1614,6 +1749,38 @@
           "version"
         ],
         "title": "Effect",
+        "type": "object"
+      },
+      "EntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "EntryOut",
         "type": "object"
       },
       "Field": {
@@ -2151,6 +2318,10 @@
             "title": "Settings Version",
             "type": "integer"
           },
+          "settlement": {
+            "title": "Settlement",
+            "type": "boolean"
+          },
           "source_id": {
             "anyOf": [
               {
@@ -2235,6 +2406,7 @@
           "purchase_invoice",
           "sales_dispatch",
           "sales_invoice",
+          "settlement",
           "template_origin_id",
           "correction_reason",
           "prior_year_treatment",
@@ -3092,6 +3264,93 @@
         "title": "MonthOut",
         "type": "object"
       },
+      "OpenItemOut": {
+        "properties": {
+          "aging_bucket": {
+            "title": "Aging Bucket",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "counterparty_name": {
+            "title": "Counterparty Name",
+            "type": "string"
+          },
+          "days_overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days Overdue"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "invoice_date": {
+            "format": "date",
+            "title": "Invoice Date",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_reference": {
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "open_irr": {
+            "title": "Open Irr",
+            "type": "string"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "settled_irr": {
+            "title": "Settled Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "order_id",
+          "counterparty_id",
+          "counterparty_name",
+          "invoice_reference",
+          "invoice_date",
+          "due_date",
+          "amount_irr",
+          "settled_irr",
+          "open_irr",
+          "days_overdue",
+          "aging_bucket"
+        ],
+        "title": "OpenItemOut",
+        "type": "object"
+      },
       "OrderLineOut": {
         "properties": {
           "id": {
@@ -3622,6 +3881,27 @@
         "title": "PostSalesDispatchRequest",
         "type": "object"
       },
+      "PostSettlementRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "PostSettlementRequest",
+        "type": "object"
+      },
       "PrepareInvoicePostingRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3876,6 +4156,44 @@
           "vat_basis"
         ],
         "title": "PrepareSalesInvoicePostingRequest",
+        "type": "object"
+      },
+      "PrepareSettlementRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationRequest"
+            },
+            "maxItems": 100,
+            "title": "Allocations",
+            "type": "array"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "evidence",
+          "allocations"
+        ],
+        "title": "PrepareSettlementRequest",
         "type": "object"
       },
       "Readiness": {
@@ -5421,6 +5739,219 @@
           "snapshot"
         ],
         "title": "SettingsVersionOut",
+        "type": "object"
+      },
+      "SettlementOut": {
+        "properties": {
+          "advance_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Irr"
+          },
+          "allocated_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allocated Irr"
+          },
+          "allocations": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationOut"
+            },
+            "title": "Allocations",
+            "type": "array"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "counterparty_name": {
+            "title": "Counterparty Name",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Digest"
+          },
+          "direction": {
+            "enum": [
+              "receipt",
+              "payment"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "instrument_kind": {
+            "enum": [
+              "cash_box",
+              "bank_account"
+            ],
+            "title": "Instrument Kind",
+            "type": "string"
+          },
+          "instrument_name": {
+            "title": "Instrument Name",
+            "type": "string"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "journal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Number"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "settlement_date": {
+            "format": "date",
+            "title": "Settlement Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "unprepared",
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "direction",
+          "settlement_date",
+          "branch_id",
+          "counterparty_id",
+          "counterparty_name",
+          "instrument_kind",
+          "instrument_id",
+          "instrument_name",
+          "amount_irr",
+          "reference",
+          "status",
+          "journal_id",
+          "journal_number",
+          "version",
+          "digest",
+          "evidence",
+          "allocated_irr",
+          "advance_irr",
+          "allocations",
+          "entries",
+          "posted_at",
+          "created_at"
+        ],
+        "title": "SettlementOut",
         "type": "object"
       },
       "SetupRequest": {
@@ -10624,6 +11155,446 @@
         "summary": "Change Month Lock",
         "tags": [
           "fiscal periods"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/settlements/{direction}": {
+      "get": {
+        "operationId": "list_settlements_api_companies__company_id__settlements__direction__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SettlementOut"
+                  },
+                  "title": "Response List Settlements Api Companies  Company Id  Settlements  Direction  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Settlements",
+        "tags": [
+          "settlements"
+        ]
+      },
+      "post": {
+        "operationId": "create_settlement_api_companies__company_id__settlements__direction__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Settlement",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/settlements/{direction}/open-items": {
+      "get": {
+        "operationId": "list_open_items_api_companies__company_id__settlements__direction__open_items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counterparty_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Counterparty Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OpenItemOut"
+                  },
+                  "title": "Response List Open Items Api Companies  Company Id  Settlements  Direction  Open Items Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Open Items",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/settlements/{direction}/{settlement_id}": {
+      "get": {
+        "operationId": "get_settlement_api_companies__company_id__settlements__direction___settlement_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "settlement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Settlement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Settlement",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/settlements/{direction}/{settlement_id}/posting": {
+      "put": {
+        "operationId": "prepare_settlement_api_companies__company_id__settlements__direction___settlement_id__posting_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "settlement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Settlement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Settlement",
+        "tags": [
+          "settlements"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/settlements/{direction}/{settlement_id}/posting/post": {
+      "post": {
+        "operationId": "post_settlement_api_companies__company_id__settlements__direction___settlement_id__posting_post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "direction",
+            "required": true,
+            "schema": {
+              "enum": [
+                "receipt",
+                "payment"
+              ],
+              "title": "Direction",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "settlement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Settlement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostSettlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettlementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Settlement",
+        "tags": [
+          "settlements"
         ]
       }
     },
