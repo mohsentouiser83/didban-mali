@@ -60,6 +60,107 @@
         "title": "AccessOut",
         "type": "object"
       },
+      "AccountOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail1": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetailPositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail2": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DetailPositionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_postings": {
+            "title": "Has Postings",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "group",
+              "general",
+              "subsidiary"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "normal_balance": {
+            "anyOf": [
+              {
+                "enum": [
+                  "debit",
+                  "credit",
+                  "either"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Normal Balance"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "code",
+          "parent_id",
+          "title",
+          "normal_balance",
+          "detail1",
+          "detail2",
+          "is_active",
+          "has_postings",
+          "version"
+        ],
+        "title": "AccountOut",
+        "type": "object"
+      },
       "AddMemberRequest": {
         "properties": {
           "branch_ids": {
@@ -238,6 +339,63 @@
         "title": "CatalogOut",
         "type": "object"
       },
+      "ChartCreateRequest": {
+        "properties": {
+          "template_code": {
+            "const": "commercial",
+            "title": "Template Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_code"
+        ],
+        "title": "ChartCreateRequest",
+        "type": "object"
+      },
+      "ChartOriginOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "template_code": {
+            "title": "Template Code",
+            "type": "string"
+          },
+          "template_version": {
+            "title": "Template Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "template_code",
+          "template_version",
+          "created_at"
+        ],
+        "title": "ChartOriginOut",
+        "type": "object"
+      },
+      "ChartStatusOut": {
+        "properties": {
+          "chart": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartOriginOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "chart"
+        ],
+        "title": "ChartStatusOut",
+        "type": "object"
+      },
       "CompanyOut": {
         "properties": {
           "company_id": {
@@ -358,6 +516,30 @@
           "passphrase"
         ],
         "title": "CreateUserRequest",
+        "type": "object"
+      },
+      "DetailPositionOut": {
+        "properties": {
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "type": {
+            "enum": [
+              "counterparty",
+              "bank_account",
+              "cash_box",
+              "employee"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "required"
+        ],
+        "title": "DetailPositionOut",
         "type": "object"
       },
       "FiscalYearOut": {
@@ -655,6 +837,56 @@
           "expected_schema_version"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "RoleOut": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "account_id",
+          "version",
+          "updated_at"
+        ],
+        "title": "RoleOut",
+        "type": "object"
+      },
+      "RoleRequest": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account_id",
+          "version"
+        ],
+        "title": "RoleRequest",
         "type": "object"
       },
       "SeriesOut": {
@@ -1885,6 +2117,257 @@
         "summary": "Update Branch",
         "tags": [
           "company access"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/chart-of-accounts": {
+      "get": {
+        "operationId": "get_chart_api_companies__company_id__chart_of_accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chart",
+        "tags": [
+          "chart of accounts"
+        ]
+      },
+      "post": {
+        "operationId": "post_chart_api_companies__company_id__chart_of_accounts_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChartCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartOriginOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Chart",
+        "tags": [
+          "chart of accounts"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/chart-of-accounts/accounts": {
+      "get": {
+        "operationId": "get_accounts_api_companies__company_id__chart_of_accounts_accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccountOut"
+                  },
+                  "title": "Response Get Accounts Api Companies  Company Id  Chart Of Accounts Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Accounts",
+        "tags": [
+          "chart of accounts"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/chart-of-accounts/roles": {
+      "get": {
+        "operationId": "get_roles_api_companies__company_id__chart_of_accounts_roles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleOut"
+                  },
+                  "title": "Response Get Roles Api Companies  Company Id  Chart Of Accounts Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Roles",
+        "tags": [
+          "chart of accounts"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/chart-of-accounts/roles/{role}": {
+      "put": {
+        "operationId": "put_role_api_companies__company_id__chart_of_accounts_roles__role__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z][a-z0-9_]{1,39}$",
+              "title": "Role",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Role",
+        "tags": [
+          "chart of accounts"
         ]
       }
     },

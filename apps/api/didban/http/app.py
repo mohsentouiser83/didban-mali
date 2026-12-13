@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from didban.http import access_routes, company_routes, health
+from didban.http import access_routes, chart_routes, company_routes, health
 from didban.http.errors import install_error_handlers
 from didban.http.security import REQUEST_HEADER, CrossSiteGuard
 from didban.settings import get_settings
@@ -30,6 +30,6 @@ def create_app() -> FastAPI:
     )
     install_error_handlers(app)
     app.include_router(health.router)
-    for router in (*access_routes.ROUTERS, *company_routes.ROUTERS):
+    for router in (*access_routes.ROUTERS, *company_routes.ROUTERS, *chart_routes.ROUTERS):
         app.include_router(router)
     return app
