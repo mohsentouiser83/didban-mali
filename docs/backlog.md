@@ -49,7 +49,7 @@ Approved December 12, 2026. The implementing agent owns delivery, verification, 
 
 ## Stage 2. Trading, warehouses, and transaction flow
 
-Define the shared transaction model for orders, receipts and issues, invoices, and settlements before detailed implementation. Build the three workflows around that model so each operation can reconcile to stock, open invoice balances, and the ledger.
+Define the shared transaction model for orders, receipts and issues, invoices, and settlements before detailed implementation. Build the three workflows around that model so each operation can reconcile to stock, open invoice balances, and the ledger. The inventory part of the model is approved in D32 through D36. See the [inventory transaction model](architecture.md#inventory-transaction-model).
 
 | Work package | Dependencies | Acceptance criteria |
 | --- | --- | --- |

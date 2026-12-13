@@ -74,6 +74,140 @@ Approved on December 12, 2026.
 - Cover financial arithmetic and inventory costs with numeric reference cases. Run local development and all automated backend tests on PostgreSQL started through Docker Compose (D21). Verify posting, concurrency, company isolation, and database migrations on PostgreSQL with the restricted application role. Test workflows in the built-in Codex Browser and test integrations in authorized service environments. Include duplicate requests, permission revocation, provider failure, and restoration in acceptance.
 - Run a full commercial accounting period from migration through closing and reconcile the reports with the general and subsidiary ledgers. Satisfy the [complete commercial release scope and acceptance criteria](product.md#first-release-commitment). Determine capacity, response times, recovery time, and acceptable data loss from representative commercial workloads and measure them during acceptance.
 
+## Inventory transaction model
+
+Approved December 13, 2026, in D32 through D36. This section describes the shared inventory model that Stage 2 builds before the remaining inventory work packages. It applies the [inventory and valuation rules](financial-rules.md#inventory-and-valuation).
+
+### Current implementation
+
+- `purchase_receipt_layers` holds one immutable layer per approved purchase receipt line, posted with its journal.
+- A sales dispatch computes available FIFO stock as receipt layers minus earlier posted `sales_dispatch_allocations`, and records its allocations with the dispatch journal. Stock writes are serialized with a transaction advisory lock per company, warehouse, and item.
+- A dispatch dated before a later posted dispatch for the same stock is rejected. An allocation whose FIFO cost is not a whole rial is rejected.
+- Items are generic master data records with a free-text `unit`. There is no unit precision, unit conversion, barcode, or lot, serial, or expiry tracking.
+- Transfers, stocktakes, returns, waste, quarantine, landed costs, late cost adjustments, reservations, and write-downs have no persistence.
+
+Adding each movement type as its own special case would split the cardex, valuation, and ledger reconciliation across unrelated tables. The approved model replaces this with one movement ledger.
+
+### Design principles
+
+- **One source of truth.** Every change in physical quantity, stock state, or carrying value is an immutable row in `stock_movements`. Balances, the cardex, and valuation reports derive from movements and cost layers.
+- **Atomic with the journal.** Movements, layer changes, and consumptions commit in the same transaction as the approved journal through the shared posting workflow. A draft has no stock effect. Reservations are the only stock record written without a journal, and they carry no value.
+- **Exact amounts.** Quantities and values use `NUMERIC` without floating point. Cost shares are computed exactly (`Fraction`) and converted to whole rials only under the cumulative layer rounding rule (D33).
+- **Idempotent.** Each movement has a unique source key (source document line and movement role). A repeated request finds the existing effect and creates nothing.
+- **Corrections append.** A posted movement is never edited. A correction posts a linked reversal and replacement, following the journal correction rule.
+- **Company isolation.** Every table has `company_id` in its primary key or a company-scoped unique key, company-scoped foreign keys, and row-level security.
+
+### Item inventory profile
+
+| Table | Purpose |
+| --- | --- |
+| `item_inventory_profiles` | One row per stocked item: base unit, quantity precision (0 to 6 decimal places), tracking mode (`none`, `lot`, `serial`), expiry required, valuation method (FIFO, with effective date), stocked or non-stocked, and an optional weight per base unit for weight-based landed cost allocation (D36). Versioned, and each movement records the profile version it used. |
+| `item_unit_conversions` | Alternative units with an exact factor to the base unit and their own precision. Documents may enter quantities in an alternative unit. Movements always store the base-unit quantity and the entered unit and quantity. |
+| `item_barcodes` | Barcodes, unique per company, each mapped to an item and unit. |
+| `stock_lots` | Lot or serial identity per item with optional manufacture and expiry dates. A serial item has quantity one per serial. |
+
+The existing free-text `unit` becomes the base unit of the profile during migration. A quantity finer than the item's precision is rejected with a field error.
+
+### Stock movement ledger
+
+`stock_movements` (one row per affected stock position):
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `company_id` | Identity. |
+| `movement_type` | One of the types in the table below. |
+| `direction` | `in` or `out` for the stock position. |
+| `warehouse_id`, `branch_id`, `item_id`, `lot_id` | Stock position. `lot_id` is set for lot and serial items. |
+| `stock_state` | `available`, `in_transit`, or `quarantined`. A change of state is an `out` and an `in` movement pair. |
+| `ownership` | `owned` or `consigned_in`, with the owning party for consigned stock. Consigned stock carries quantity and no value (D35). |
+| `quantity` | Base-unit quantity, positive. |
+| `entered_unit`, `entered_quantity` | As entered on the source document. |
+| `value_irr` | Carrying value moved, from cost layers. |
+| `document_date`, `posting_sequence` | Ordering. `posting_sequence` is a per-company sequence assigned at commit. |
+| `source_type`, `source_id`, `source_line_id`, `source_role` | Source document line. Unique together. |
+| `journal_id` | Posted journal that carries the effect. Null only for consigned stock and quantity-only state changes approved under the same workflow. |
+| `counterpart_movement_id` | Links pairs such as transfer out and in, or quarantine and release. |
+| `reverses_movement_id` | Links a reversal to the original movement. |
+| `profile_version`, `created_by`, `created_at` | Audit. |
+
+| Movement type | Effect |
+| --- | --- |
+| `purchase_receipt` | `in` available. Creates a cost layer at the receipt cost, provisional where the invoice is not yet matched. |
+| `purchase_in_transit` | `in` in transit when an invoice precedes receipt and control has passed. `transfer_to_available` moves it to the warehouse on approved delivery. |
+| `sales_issue` | `out` available. Consumes FIFO layers. Cost of goods sold equals consumed value. |
+| `sales_return` | `in` available or quarantined. Restores the original cost of the consumed layers it reverses. |
+| `purchase_return` | `out`. Consumes the specific layer of the original purchase line. |
+| `transfer_out`, `transfer_in` | Source `out` to in transit, then destination `in`. Carrying cost and original layer dates are preserved. No revenue or cost of goods sold. |
+| `transfer_discrepancy` | Loss or difference on arrival, with a reason and authorized adjustment. |
+| `count_adjustment` | Stocktake shortage or surplus at the count cutoff, with a reason. |
+| `waste` | Write-off of damaged, expired, or lost stock, with a reason. |
+| `quarantine`, `release` | State change between available and quarantined. Value moves with the layers. |
+| `opening_balance` | Migration and opening stock, with source evidence. |
+
+### Cost layers and consumption
+
+- `cost_layers` holds one row per incoming valued movement: original movement, item, warehouse, lot, stock state, receipt date, FIFO order key, original quantity, and original cost. Rows are immutable. Remaining quantity and cost are derived from consumptions and adjustments.
+- `layer_consumptions` links each outgoing movement to the layers it consumed, with exact quantity and value. This is the generalized form of `sales_dispatch_allocations`.
+- FIFO order is `(receipt date, posting sequence, source line position)`. A transferred layer keeps the receipt date of its origin layer and links to it, so a transfer does not change FIFO order.
+- An issue that would make any stock position negative, or that needs a layer with unsupported cost, is rejected.
+- Each consumption's cost is the layer's rounded cumulative consumed cost minus the cost already recorded for that layer. The consumption that exhausts a layer takes its exact remaining cost (D33).
+- `layer_cost_adjustments` records landed costs and late adjustments per layer with the allocation basis (value, quantity, or weight) and amount. The default basis is line value (D36). The adjustment is split by the consumed share at the adjustment date: the remaining share changes the layer, and the consumed share goes to cost of goods sold, or to the other destination the consumption went to. If a consumption falls in a locked period, its share posts in the current open period with a link to the original consumption.
+- `inventory_allowances` records write-downs and reversals by item and warehouse with recoverable-value evidence and the approved journal. Layers keep their historical cost. A reversal is capped at the cumulative write-down for that stock.
+
+### Reservations and availability
+
+- `stock_reservations` records reserved quantity by order line, warehouse, item, and lot, with status (`active`, `consumed`, `released`) and version. A reservation has no journal and no value.
+- Sellable quantity = available physical quantity minus active reservations. Issuing against an order consumes its reservation in the same transaction.
+- A reservation is rejected when it would exceed sellable quantity at the time it is made.
+
+### Balances, locking, and backdating
+
+- `stock_balances` holds the current quantity and value per company, warehouse, item, lot, stock state, and ownership. It is updated in the posting transaction and is fully rebuildable from movements and layers. A verification check compares the two.
+- Writers lock the affected stock positions in a stable order before reading layers, as the current advisory lock does, so concurrent issues from different documents serialize.
+- A receipt or issue dated before a later posted issue for the same stock position is rejected. The error identifies the blocking document by number and date. Corrections use a linked reversal and replacement dated in an open period, and posted consumptions are not recalculated (D34).
+
+### Posting workflow
+
+1. Validate the draft against the item profile, unit precision, and lot, serial, and expiry requirements.
+2. In the posting transaction, lock the order or source document, then the stock positions.
+3. Revalidate permission, fiscal period, exact draft version, order capacity, and sellable quantity.
+4. Plan FIFO consumption in the deterministic inventory service and build the journal lines from the planned values.
+5. Insert the journal, movements, layers, consumptions, and balance updates, and consume reservations. Commit once.
+
+The web application, API, assistant, and bots all reach inventory through this workflow.
+
+### Migration of existing data
+
+- Convert each `purchase_receipt_layers` row into a `purchase_receipt` movement and its cost layer with the same quantity, value, date, warehouse, branch, and journal.
+- Convert each posted sales dispatch line into a `sales_issue` movement, and each `sales_dispatch_allocations` row into a `layer_consumptions` row with the same quantity and cost.
+- Build `stock_balances` from the migrated rows and verify that quantities and values per stock position equal the values computed by the current code before the migration. A mismatch aborts the migration.
+- Point the purchase receipt, sales dispatch, and invoice workflows at the new model in the same change. After verification, remove the old tables in a separate migration without compatibility views (D32).
+- Regenerate `database/schema.sql` and `contracts/openapi.json`, update the ORM registry, and keep all existing backend tests passing. Add a regression test for migrated balances and numeric reference cases for FIFO, transfers, returns, and late cost splits.
+
+### Code placement
+
+| Path | Responsibility |
+| --- | --- |
+| `apps/api/didban/inventory/fifo.py` | Pure exact FIFO allocation (existing). |
+| `apps/api/didban/inventory/profiles.py` | Item profiles, units, conversions, barcodes, and lots. |
+| `apps/api/didban/inventory/movements.py` | Movement planning and the posting effect for every movement type. |
+| `apps/api/didban/inventory/costing.py` | Layer consumption, landed costs, late adjustments, and allowances. |
+| `apps/api/didban/inventory/reservations.py` | Reservations and sellable quantity. |
+| `apps/api/didban/inventory/queries.py` | Balances, cardex, and valuation read contracts for reporting. |
+| `apps/api/didban/persistence/inventory_models.py` | ORM models for the tables above. |
+
+Trade documents call the inventory services and never write inventory tables directly. Reporting reads inventory through `queries.py`.
+
+### Approved decisions
+
+| Decision | Subject |
+| --- | --- |
+| [D32](financial-rules.md#approved-decisions) | The model in this section, migration of existing data, and removal of the old tables without compatibility views. |
+| [D33](financial-rules.md#approved-decisions) | Whole-rial rounding on the cumulative consumed cost of each layer. |
+| [D34](financial-rules.md#approved-decisions) | Rejection of backdated receipts and issues before a later posted issue. |
+| [D35](financial-rules.md#approved-decisions) | Ownership on every movement, and consigned stock at quantity without value. |
+| [D36](financial-rules.md#approved-decisions) | Line value as the default landed cost basis. |
+
 ## Repository structure
 
 D18 resets the repository to the day-zero documentation baseline. Stage 1 "Application and environments" created this structure on December 13, 2026. Update this section as further parts land.
