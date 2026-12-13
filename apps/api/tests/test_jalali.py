@@ -54,6 +54,27 @@ def test_round_trip_is_continuous() -> None:
 
 
 @pytest.mark.parametrize(
+    ("jalali", "gregorian"),
+    [
+        (JalaliDate(1178, 1, 1), date(1799, 3, 21)),
+        (JalaliDate(1633, 10, 10), date(2254, 12, 31)),
+        (JalaliDate(1633, 10, 11), date(2255, 1, 1)),
+        (JalaliDate(1633, 12, 29), date(2255, 3, 20)),
+    ],
+)
+def test_supported_range_edges(jalali: JalaliDate, gregorian: date) -> None:
+    # Dey to Esfand of the last supported year fall in the next Gregorian year.
+    assert to_gregorian(jalali) == gregorian
+    assert from_gregorian(gregorian) == jalali
+
+
+@pytest.mark.parametrize("gregorian", [date(1799, 3, 20), date(2255, 3, 21), date(2300, 1, 1)])
+def test_dates_outside_supported_range_are_rejected(gregorian: date) -> None:
+    with pytest.raises(ValueError):
+        from_gregorian(gregorian)
+
+
+@pytest.mark.parametrize(
     ("year", "month", "day"),
     [(1404, 12, 30), (1404, 13, 1), (1404, 0, 1), (1404, 7, 31), (1177, 1, 1), (1634, 1, 1)],
 )

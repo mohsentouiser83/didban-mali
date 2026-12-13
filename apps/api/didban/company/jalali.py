@@ -117,10 +117,13 @@ def to_gregorian(value: JalaliDate) -> date:
 
 def from_gregorian(value: date) -> JalaliDate:
     year = value.year - 621
-    start = new_year(year)
-    if value < start:
+    # Dey to Esfand of MAX_YEAR fall in the Gregorian year of MAX_YEAR + 1, so
+    # that year's 1 Farvardin is looked up without the supported-range check.
+    if year != MAX_YEAR + 1:
+        _check_year(year)
+    if value < _year_info(year)[1]:
         year -= 1
-        start = new_year(year)
+    start = new_year(year)
     offset = (value - start).days
     if offset < DAYS_IN_FIRST_HALF:
         return JalaliDate(year, offset // 31 + 1, offset % 31 + 1)

@@ -1,6 +1,7 @@
 import type { DisplayUnit } from '@/lib/api/company';
 import type { JournalKind, JournalLineInput } from '@/lib/api/journals';
 import { toPersianDigits } from '@/lib/format';
+import { isoToJalali, jalaliToIso } from '@/lib/jalali';
 
 export const kindLabel: Record<JournalKind, string> = {
   manual: 'عادی',
@@ -71,39 +72,28 @@ export function formatJournalAmount(rial: string, unit: DisplayUnit) {
   return toPersianDigits(grouped + (fraction ? `٫${fraction}` : ''));
 }
 
-const tehranDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', {
+// Today's Gregorian date in Tehran. Intl supplies only the time zone; the
+// calendar conversion is the arithmetic in lib/jalali, matching the backend.
+const tehranToday = new Intl.DateTimeFormat('en-CA', {
   year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tehran',
 });
-const plainDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian-nu-latn', {
-  year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'UTC',
-});
 
-function jalaliParts(date: Date, formatter: Intl.DateTimeFormat) {
-  const parts = formatter.formatToParts(date);
-  return ['year', 'month', 'day'].map((key) => parts.find(({ type }) => type === key)?.value ?? '');
+function tehranIsoToday() {
+  const parts = tehranToday.formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((entry) => entry.type === type)?.value ?? '';
+  return `${part('year')}-${part('month')}-${part('day')}`;
 }
 
 export function journalDateInput(iso?: string) {
-  const date = iso ? new Date(`${iso}T00:00:00Z`) : new Date();
-  return toPersianDigits(jalaliParts(date, iso ? plainDate : tehranDate).join('/'));
+  const date = isoToJalali(iso ?? tehranIsoToday());
+  if (!date) return '';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return toPersianDigits(`${date.year}/${pad(date.month)}/${pad(date.day)}`);
 }
 
 export function journalDateToIso(value: string): string | null {
   const match = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(latinDigits(value.trim()));
   if (!match) return null;
-  const [, year, month, day] = match;
-  const target = year + month.padStart(2, '0') + day.padStart(2, '0');
-  const gregorianYear = Number(year) + 621;
-  const millisecondsPerDay = 86_400_000;
-  let low = Date.UTC(gregorianYear, 0, 1) / millisecondsPerDay;
-  let high = Date.UTC(gregorianYear + 2, 0, 1) / millisecondsPerDay;
-  while (low <= high) {
-    const middle = Math.floor((low + high) / 2);
-    const date = new Date(middle * millisecondsPerDay);
-    const value = jalaliParts(date, plainDate).join('');
-    if (value === target) return date.toISOString().slice(0, 10);
-    if (value < target) low = middle + 1;
-    else high = middle - 1;
-  }
-  return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  return jalaliToIso({ year, month, day });
 }
