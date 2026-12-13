@@ -72,23 +72,24 @@ Approved on December 12, 2026.
 - Cover financial arithmetic and inventory costs with numeric reference cases. Verify posting, concurrency, company isolation, and database migrations on PostgreSQL. Test workflows in the built-in Codex Browser and test integrations in authorized service environments. Include duplicate requests, permission revocation, provider failure, and restoration in acceptance.
 - Run a full commercial accounting period from migration through closing and reconcile the reports with the general and subsidiary ledgers. Satisfy the [complete commercial release scope and acceptance criteria](product.md#first-release-commitment). Determine capacity, response times, recovery time, and acceptable data loss from representative commercial workloads and measure them during acceptance.
 
-## Current runtime and code map
+## Planned repository structure
 
-Didban Mali runs as a modular application in a private installation. The active implementation is in [`apps/api/didban`](../apps/api/didban) and [`apps/web`](../apps/web). The API uses FastAPI and synchronous SQLAlchemy. PostgreSQL is the operational database. SQLite supports local development and many automated tests. The web application uses Next.js, React, TypeScript, Tailwind, and shared Persian RTL components.
+D18 resets the repository to the day-zero documentation baseline. Stage 1 "Application and environments" creates this structure. Update this section with the actual paths as each part lands.
 
-| Area | Source and responsibility |
+| Path | Responsibility |
 | --- | --- |
-| HTTP API | [`api.py`](../apps/api/didban/api.py), [`http.py`](../apps/api/didban/http.py), and [`routes/`](../apps/api/didban/routes) register requests, validate inputs, enforce access, and call application services. |
-| Domain services | Finance, ledger, sales and purchasing, inventory, treasury, payroll, reporting, and integration services own their business rules and transaction boundaries. [`domain_contracts.py`](../apps/api/didban/domain_contracts.py) records cross-domain contracts. |
-| Persistence | [`models.py`](../apps/api/didban/models.py), domain models, [`db.py`](../apps/api/didban/db.py), and [`migrations.py`](../apps/api/didban/migrations.py) own schema, company-scoped constraints, migrations, and readiness. Production services use a restricted PostgreSQL role and row-level security. |
-| Processing | [`worker.py`](../apps/api/didban/worker.py) coordinates the durable outbox. Leases, generation, and fencing protect retries. Source evidence stays in private storage. Operational file intake uses scanner checks. |
-| Web | Workspace routes and views compose shared controls in [`components/ui`](../apps/web/components/ui). Hooks and domain libraries own data access and orchestration. Follow [Design](../design.md) and [repository instructions](../AGENTS.md). |
+| `apps/api` | FastAPI application: HTTP routes, domain and application services, persistence, migrations, and backend tests. |
+| `apps/api` worker entry point | Separate background worker process that uses the same domain services and durable outbox. Deployed as its own container. |
+| `apps/web` | Next.js and TypeScript Persian RTL interface with shared primitives in `components/ui`. |
+| `contracts/`, `database/` | Generated OpenAPI and fresh-install DDL snapshots. |
+| `scripts/` | Bootstrap, backup, restore, and contract generation. |
+| `docker-compose.yml` | Complete deployable stack. |
 
 See [Financial Rules and Approved Decisions](financial-rules.md) for the controls the posting workflow enforces. Run external provider calls outside open financial database transactions and revalidate provider results at the point of use.
 
 ## Local development
 
-Use Python 3.12, Node.js 22, and the pnpm version pinned in [`package.json`](../package.json). Run these commands from the repository root in a fresh local environment. Keep existing `.env` files and installation data intact.
+Planned commands. They take effect when Stage 1 delivers the application and environments. Use Python 3.12, Node.js 22, and the pnpm version pinned in `package.json`. Run these commands from the repository root in a fresh local environment. Keep existing `.env` files and installation data intact.
 
 ```bash
 python3.12 -m venv .venv
@@ -109,12 +110,14 @@ The development API listens on port `8000` and the web application on port `3000
 
 ## Compose, upgrades, and recovery
 
-- Start from [`.env.example`](../.env.example). Set `DIDBAN_WEB_ORIGIN` to the exact web origin and provide independent URL-safe values for `DIDBAN_POSTGRES_ADMIN_PASSWORD` and `DIDBAN_APP_DB_PASSWORD`. Validate with `docker compose config --quiet`, then start with `docker compose up -d`. Compose runs the migration service before starting the API and worker. Keep the `didban-fresh` volumes separate from any legacy database or storage.
+- Start from `.env.example`. Set `DIDBAN_WEB_ORIGIN` to the exact web origin and provide independent URL-safe values for `DIDBAN_POSTGRES_ADMIN_PASSWORD` and `DIDBAN_APP_DB_PASSWORD`. Validate with `docker compose config --quiet`, then start with `docker compose up -d`. Compose runs the migration service before starting the API and worker. Keep the `didban-fresh` volumes separate from any legacy database or storage.
 - Provision the first account with `docker compose exec api python scripts/bootstrap.py --email admin@example.local --name 'Installation Admin' --admin --company 'Example Company'`. For production, set `DIDBAN_PRODUCTION=true`, configure the HTTPS web origin, and terminate TLS at the reverse proxy. Keep the database on the restricted application role.
 - Upgrade an existing installation after taking verified backups of the database and private files. Use the Compose migration service or run `PYTHONPATH=apps/api .venv/bin/python -m didban.migrate` with the installation's settings and the API and worker stopped. Readiness checks require a compatible schema at startup.
 - Create a coordinated backup outside the repository with `.venv/bin/python scripts/backup.py --mode compose --output /path/outside/repo/didban-backup`. Use `--mode sqlite` for the development installation. Keep restricted access to the backup and any configuration captured in it. Rehearse restoration in a separate environment and verify the database, private files, permissions, and fixed report evidence together before accepting recovery.
 
 ## Verification
+
+Planned commands. They take effect when Stage 1 delivers the application and environments.
 
 ```bash
 PYTHONPATH=apps/api .venv/bin/python -m pytest apps/api/tests
@@ -129,5 +132,5 @@ pnpm build
 - Reproduce and verify each bug fix through the affected workflow. Add a backend regression test when the bug exposes a meaningful coverage gap, such as an accounting invariant, permission boundary, or data integrity rule.
 - Use restricted-role PostgreSQL to verify RLS, database constraints, concurrency, and migrations. Use non-production data for posting and integration tests.
 - Check the affected UI in the built-in Codex Browser. Verify relevant desktop and mobile layouts, keyboard interactions, loading and error states, and reduced motion. Record the cases actually exercised.
-- Generate the OpenAPI and fresh-install DDL snapshots from executable source with `.venv/bin/python scripts/generate_contracts.py` when their inputs change. Inspect the [OpenAPI snapshot](../contracts/openapi.json), [DDL snapshot](../database/schema.sql), and [ORM registry](../apps/api/didban/models.py). Installed databases follow versioned migrations.
-- The [architecture tests](../apps/api/tests/test_architecture_boundaries.py) enforce dependency and retirement boundaries. See [Domain ownership](#domain-ownership) for responsibility boundaries and the [domain contracts](../apps/api/didban/domain_contracts.py) for source-level details.
+- Generate the OpenAPI and fresh-install DDL snapshots from executable source with `.venv/bin/python scripts/generate_contracts.py` when their inputs change. Inspect the OpenAPI snapshot in `contracts/openapi.json`, the DDL snapshot in `database/schema.sql`, and the ORM registry in `apps/api`. Installed databases follow versioned migrations.
+- Architecture tests in `apps/api/tests` will enforce dependency and retirement boundaries. See [Domain ownership](#domain-ownership) for responsibility boundaries. A source-level domain contracts module will record cross-domain contracts.

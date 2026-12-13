@@ -342,7 +342,7 @@ Approved on December 12, 2026. Provide the 32 selectable widget types below, inc
 
 ## Navigation — November 1, 2026
 
-- Follow the approved gear menu structure in `pin/frontend/src/components/HeaderSettingsMenu.vue` for the header, instant search, category cards, results, and footer. Use the gear menu as the settings entry point.
+- Use the gear menu as the settings entry point. It contains a header, instant search over authorized settings, category cards, results, and a footer.
 - Use Didban Mali's `primary`, `primary-hover`, and `primary-soft` tokens and approved typography for the gear menu.
 - Place «اسناد و پردازش» and source management in this menu. Offer company settings, members, periods, cost, and model settings through the same permission-scoped catalog. Preserve dedicated routes and authorization checks.
 - Place the assistant at the lower left, 16 px from the edge on mobile and 24 px on desktop. Use a floating non-modal chat. Keep the conversation across pages in the same company and clear it on company change or session end. Enter sends, Shift+Enter inserts a new line, and Escape closes the chat and restores focus.

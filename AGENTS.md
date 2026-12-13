@@ -16,7 +16,6 @@ Use the [project documentation index](README.md#project-documentation). The five
 - Use the day-zero register for current decisions and executable source for current runtime behavior. The README points to the Git archive for historical research.
 - Ask before changing document content. An explicit request to change a specific document or section authorizes that change. Record approved decisions with their date and scope, and keep affected contracts and backlog entries in sync with approval. Keep policy, implementation, and verification evidence distinct. Confirm unresolved product choices one at a time.
 - Work in this repository. Use the environments in the development guide and keep their databases and private storage isolated. Preserve existing installation data, financial evidence, and visual assets.
-- For changes under `apps/web`, also follow the [local Next.js instructions](apps/web/AGENTS.md).
 
 ## Financial and product controls
 
@@ -34,13 +33,13 @@ Use the [project documentation index](README.md#project-documentation). The five
 - Verify bug fixes through the affected workflow. Add a backend regression test when it materially improves coverage of an important behavior or invariant.
 - Keep web views focused on rendering and interaction callbacks. Put data access, transformations, and orchestration in hooks or services. Keep API routes focused on validation, authorization, service calls, and responses. Put financial rules and transaction boundaries in domain or application services and persistence in the data layer.
 - Reuse focused shared modules. Use TypeScript types and Python annotations, validate external input, and keep secrets and sensitive records out of logs and unauthorized responses.
-- Keep financial periods independently manageable and keep distinct business workflows addressable. Verify behavior through its normal entry points. Update the entity inventory and regenerate OpenAPI and fresh-install DDL when their runtime sources change. Follow the [verification commands](docs/architecture.md#verification).
+- Keep financial periods independently manageable and keep distinct business workflows addressable. Verify behavior through its normal entry points. Update the ORM registry and regenerate OpenAPI and fresh-install DDL when their runtime sources change. Follow the [verification commands](docs/architecture.md#verification).
 
 ## Frontend engineering
 
 - Add no frontend tests. Verify frontend changes with the existing checks and the built-in Codex Browser.
 - Before UI design or layout work, apply the [project UI/UX skill](.agents/skills/ui-ux-design/SKILL.md). [Design](design.md) defines the visual theme and shared component interaction patterns.
-- Style the UI with Tailwind CSS and the existing design tokens. Use handwritten CSS only for a requirement that Tailwind and the shared primitives cannot meet. Keep any exception as small as possible and document why it is necessary. Reuse or extend [the shared primitives](apps/web/components/ui) for controls, overlays, tables, charts, and feedback. Keep native controls and overlay infrastructure inside those primitives.
+- Style the UI with Tailwind CSS and the existing design tokens. Use handwritten CSS only for a requirement that Tailwind and the shared primitives cannot meet. Keep any exception as small as possible and document why it is necessary. Reuse or extend the shared primitives in `apps/web/components/ui` for controls, overlays, tables, charts, and feedback. Keep native controls and overlay infrastructure inside those primitives.
 - Preserve security and accessibility in every panel, including settings, dialogs, and drawers. Enforce data access and action permissions on the server. Verify accessible labels, keyboard use, focus, contrast, RTL, and reduced-motion behavior where applicable.
 - Preserve field validation and values after submission errors, associate errors with their fields, and focus the first invalid field. Keep copy to concise labels, actions, data, validation and API errors, and material status. Show material limitations at the affected result. Keep chart gaps for missing values and render single-point series visibly.
 
