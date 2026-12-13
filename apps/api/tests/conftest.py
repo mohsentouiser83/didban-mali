@@ -98,14 +98,12 @@ def migrated_database(owner_engine: Engine, owner_url: str, app_url: str) -> Ite
 @pytest.fixture(autouse=True)
 def clean_tables(owner_engine: Engine) -> Iterator[None]:
     yield
+    from didban.persistence.models import REGISTRY
+
+    # Every mapped table; test_orm_registry_matches_migrated_tables keeps this complete.
+    tables = ", ".join(model.__tablename__ for model in REGISTRY)
     with owner_engine.begin() as conn:
-        conn.execute(
-            text(
-                "TRUNCATE outbox_messages, access_audit_events, permission_overrides,"
-                " membership_branches, memberships, branches, companies, auth_sessions,"
-                " users, organizations"
-            )
-        )
+        conn.execute(text(f"TRUNCATE {tables}"))
 
 
 def _clear_caches() -> None:

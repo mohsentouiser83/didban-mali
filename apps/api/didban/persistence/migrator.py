@@ -129,6 +129,12 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         # The access audit trail is append-only for the application role.
         f"GRANT SELECT, INSERT ON access_audit_events TO {quoted}",
         f"GRANT EXECUTE ON FUNCTION didban_user_companies(uuid) TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON company_settings TO {quoted}",
+        # Settings snapshots are append-only for the application role.
+        f"GRANT SELECT, INSERT ON company_settings_versions TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON branch_tax_units TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON document_number_series TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON document_templates TO {quoted}",
     ]
     for statement in statements:
         conn.exec_driver_sql(statement)

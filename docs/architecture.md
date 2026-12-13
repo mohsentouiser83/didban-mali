@@ -9,6 +9,7 @@ Approved December 12, 2026. Didban Mali is a modular application in a private in
 | Domain | Owned data and decisions |
 | --- | --- |
 | Identity and access | Users, company memberships, roles, branch permissions, independent financial permissions, and messaging account pairing. |
+| Company settings | Company legal and tax identity, branch tax units, fiscal-year start, display unit, document numbering and number issuance, and the letterhead and document templates under D24. Settings are versioned, and documents and reports keep the version they used. Fiscal periods themselves belong to the ledger. |
 | Ledger and fiscal periods | Chart of accounts, versioned drafts, posted journals, reversals, opening and closing entries, fiscal periods, and period locks. All general ledger effects pass through its posting workflow. |
 | Trade and counterparties | Customers and suppliers, terms and contracts, sales and purchase orders, invoices, discounts, returns, and open invoice balances. |
 | Inventory and costing | Items and units, warehouses, reservations, receipts and issues, transfers, counts, FIFO layers, and valued stock movements. |
@@ -81,6 +82,7 @@ D18 resets the repository to the day-zero documentation baseline. Stage 1 "Appli
 | --- | --- |
 | `apps/api/didban/http` | FastAPI application factory and routes: validation, authorization, service calls, and responses. `didban.api:app` is the ASGI entry point. |
 | `apps/api/didban/worker` | Separate background worker (`python -m didban.worker`) in the same package and container image as the API, run as its own Compose service (D22). It claims due outbox messages and processes each one inside its company scope. |
+| `apps/api/didban/company` | Company settings domain (D24): versioned identity and settings, Jalali calendar conversion, document numbering and gapless issuance inside the caller's transaction, and letterhead and document templates. |
 | `apps/api/didban/jobs` | Durable transactional outbox with a stable request identity per company and topic, and the background handler registry shared by the API and worker. |
 | `apps/api/didban/persistence` | PostgreSQL engine and company-scoped transactions, the ORM registry in `models.py`, versioned SQL migrations in `migrations/`, and the migration runner. `python -m didban.migrate` applies migrations with the owner role. |
 | `apps/api/tests` | Backend tests on the Compose PostgreSQL `didban_test` database with the restricted application role, including the architecture tests for the worker and HTTP boundary. |

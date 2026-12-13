@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
+from sqlalchemy import BigInteger, Boolean, DateTime, Integer, SmallInteger, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -150,6 +150,86 @@ class AccessAuditEvent(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class CompanySettings(Base):
+    """Current company settings (D24). Each version is snapshotted."""
+
+    __tablename__ = "company_settings"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    entity_type: Mapped[str] = mapped_column(String(10))
+    legal_name: Mapped[str] = mapped_column(String(200))
+    national_id: Mapped[str | None] = mapped_column(String(11))
+    registration_number: Mapped[str | None] = mapped_column(String(20))
+    owner_national_code: Mapped[str | None] = mapped_column(String(10))
+    economic_code: Mapped[str | None] = mapped_column(String(14))
+    postal_code: Mapped[str | None] = mapped_column(String(10))
+    address: Mapped[str | None] = mapped_column(String(500))
+    phone: Mapped[str | None] = mapped_column(String(30))
+    display_unit: Mapped[str] = mapped_column(String(3))
+    fiscal_year_start_month: Mapped[int] = mapped_column(SmallInteger)
+    fiscal_calendar_locked: Mapped[bool] = mapped_column(Boolean)
+    letterhead_footer: Mapped[str | None] = mapped_column(String(500))
+    logo_storage_key: Mapped[str | None] = mapped_column(String(200))
+    logo_sha256: Mapped[str | None] = mapped_column(String(64))
+    logo_content_type: Mapped[str | None] = mapped_column(String(40))
+    version: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
+
+
+class CompanySettingsVersion(Base):
+    __tablename__ = "company_settings_versions"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class BranchTaxUnit(Base):
+    __tablename__ = "branch_tax_units"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    branch_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    tax_branch_code: Mapped[str] = mapped_column(String(10))
+    postal_code: Mapped[str | None] = mapped_column(String(10))
+    address: Mapped[str | None] = mapped_column(String(500))
+    version: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
+
+
+class DocumentNumberSeries(Base):
+    """Numbering for one document type in one fiscal year (D24)."""
+
+    __tablename__ = "document_number_series"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    document_type: Mapped[str] = mapped_column(String(40), primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    prefix: Mapped[str] = mapped_column(String(10))
+    digits: Mapped[int] = mapped_column(SmallInteger)
+    last_number: Mapped[int] = mapped_column(BigInteger)
+    version: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
+
+
+class DocumentTemplate(Base):
+    __tablename__ = "document_templates"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    document_type: Mapped[str] = mapped_column(String(40), primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    show_logo: Mapped[bool] = mapped_column(Boolean)
+    show_tax_identity: Mapped[bool] = mapped_column(Boolean)
+    footer: Mapped[str | None] = mapped_column(String(500))
+    version: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
+
+
 REGISTRY: tuple[type[Base], ...] = (
     OutboxMessage,
     Organization,
@@ -161,4 +241,9 @@ REGISTRY: tuple[type[Base], ...] = (
     MembershipBranch,
     PermissionOverride,
     AccessAuditEvent,
+    CompanySettings,
+    CompanySettingsVersion,
+    BranchTaxUnit,
+    DocumentNumberSeries,
+    DocumentTemplate,
 )
