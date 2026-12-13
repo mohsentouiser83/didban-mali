@@ -16,7 +16,7 @@ export default async function HomePage() {
         <PageHeader
           icon={<HeartbeatIcon size={24} weight="duotone" />}
           title="وضعیت سامانه"
-          description="آمادگی سرویسهای نصب این سازمان"
+          description="آمادگی سرویس‌های نصب این سازمان"
         />
         <SystemStatusPanel status={status} />
       </main>

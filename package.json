@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev:web": "pnpm --dir apps/web dev",
-    "dev:api": "PYTHONPATH=apps/api .venv/bin/python -m uvicorn didban.api:app --host 127.0.0.1 --port 8000 --reload",
+    "dev:api": ".venv/bin/python scripts/dev_api.py",
     "build": "pnpm --dir apps/web build",
     "typecheck": "pnpm --dir apps/web typecheck",
     "lint": "pnpm --dir apps/web lint",

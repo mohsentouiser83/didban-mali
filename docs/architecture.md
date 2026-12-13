@@ -67,57 +67,66 @@ Approved on December 12, 2026.
 - Treat security and accessibility as acceptance requirements for every panel. Verify company and action permissions on the server for panel reads and writes, including direct requests. Apply the [UI verification criteria](../design.md#ui-verification-coverage) to panels and overlays.
 - Keep architecture and code cohesive across modules. Follow existing boundaries, keep interfaces and dependencies explicit, reuse shared components and services, and keep changes focused. Handle validation, permissions, partial failures, retries, and concurrent updates where relevant to the workflow.
 - Maintain a complete, deployable Docker Compose stack for the web application, API, worker, migrations, database, and persistent data. Verify deployment and recovery using the [Compose workflow](#compose-upgrades-and-recovery).
+- Use pnpm for every JavaScript dependency and script command, including Docker builds. Do not use npm or npx. Approved December 13, 2026.
 - Use FastAPI and SQLAlchemy for the API and financial services, PostgreSQL for operational data, and Next.js and TypeScript for the Persian interface. Run a separate worker for files, AI, and connections. Keep financial rules in domain services shared by web, API, and bot workflows. Derive OpenAPI and database snapshots from executable source.
 - Separate development, test, and production environments. Give database changes a versioned migration and validate upgrades on a representative copy before applying them to existing data. Verify recovery of the database, private files, and report evidence together.
 - Cover financial arithmetic and inventory costs with numeric reference cases. Run local development and all automated backend tests on PostgreSQL started through Docker Compose (D21). Verify posting, concurrency, company isolation, and database migrations on PostgreSQL with the restricted application role. Test workflows in the built-in Codex Browser and test integrations in authorized service environments. Include duplicate requests, permission revocation, provider failure, and restoration in acceptance.
 - Run a full commercial accounting period from migration through closing and reconcile the reports with the general and subsidiary ledgers. Satisfy the [complete commercial release scope and acceptance criteria](product.md#first-release-commitment). Determine capacity, response times, recovery time, and acceptable data loss from representative commercial workloads and measure them during acceptance.
 
-## Planned repository structure
+## Repository structure
 
-D18 resets the repository to the day-zero documentation baseline. Stage 1 "Application and environments" creates this structure. Update this section with the actual paths as each part lands.
+D18 resets the repository to the day-zero documentation baseline. Stage 1 "Application and environments" created this structure on December 13, 2026. Update this section as further parts land.
 
 | Path | Responsibility |
 | --- | --- |
-| `apps/api` | FastAPI application: HTTP routes, domain and application services, persistence, migrations, and backend tests. |
-| `apps/api` worker entry point | Separate background worker process in the same package and container image as the API, started with its own entry point and run as its own Compose service (D22). It uses the same domain services, models, migrations, and durable outbox. Architecture tests prevent the worker from importing the HTTP layer and the API from running background work inline. |
-| `apps/web` | Next.js and TypeScript Persian RTL interface with shared primitives in `components/ui`. |
-| `contracts/`, `database/` | Generated OpenAPI and fresh-install DDL snapshots. |
-| `scripts/` | Bootstrap, backup, restore, and contract generation. |
-| `docker-compose.yml` | Complete deployable stack. |
+| `apps/api/didban/http` | FastAPI application factory and routes: validation, authorization, service calls, and responses. `didban.api:app` is the ASGI entry point. |
+| `apps/api/didban/worker` | Separate background worker (`python -m didban.worker`) in the same package and container image as the API, run as its own Compose service (D22). It claims due outbox messages and processes each one inside its company scope. |
+| `apps/api/didban/jobs` | Durable transactional outbox with a stable request identity per company and topic, and the background handler registry shared by the API and worker. |
+| `apps/api/didban/persistence` | PostgreSQL engine and company-scoped transactions, the ORM registry in `models.py`, versioned SQL migrations in `migrations/`, and the migration runner. `python -m didban.migrate` applies migrations with the owner role. |
+| `apps/api/tests` | Backend tests on the Compose PostgreSQL `didban_test` database with the restricted application role, including the architecture tests for the worker and HTTP boundary. |
+| `apps/web` | Next.js and TypeScript Persian RTL interface. Shared primitives live in `components/ui`, data access in `lib`, and the licensed IRANYekanX web weights with their `FontLicense.txt` in `app/fonts/iranyekanx`. |
+| `contracts/openapi.json`, `database/schema.sql` | Generated OpenAPI and fresh-install DDL snapshots. |
+| `infra/postgres/init` | First-initialization script that creates the restricted `didban_app` role and the `didban_test` database. |
+| `scripts/` | Contract generation, coordinated backup, restore rehearsal, the development API launcher, and local database URL helpers. Bootstrap of the first account arrives with the companies and financial access package. |
+| `docker-compose.yml` | Complete deployable stack: `db`, `migrate`, `api`, `worker`, and `web` in the `didban-day0` Compose project. |
+
+The API and worker connect as `didban_app`, which is not a superuser, cannot bypass row-level security, and owns no tables. Migrations run as `didban_owner`. Company-scoped transactions set `didban.company_id`, which the row-level security policies enforce.
 
 See [Financial Rules and Approved Decisions](financial-rules.md) for the controls the posting workflow enforces. Run external provider calls outside open financial database transactions and revalidate provider results at the point of use.
 
 ## Local development
 
-Planned commands. They take effect when Stage 1 delivers the application and environments. Use Python 3.12, Node.js 22, and the pnpm version pinned in `package.json`. Run these commands from the repository root in a fresh local environment. Keep existing `.env` files and installation data intact.
+Use Python 3.12, Node.js 22, and the pnpm version pinned in `package.json`. Run these commands from the repository root in a fresh local environment. Keep existing `.env` files and installation data intact. Fill the placeholders in `.env` with independent URL-safe random values.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r apps/api/requirements.txt
 pnpm install --frozen-lockfile
 cp -n .env.example .env
-.venv/bin/python scripts/bootstrap.py --email admin@example.local --name 'Local Admin' --admin --company 'Local Test Company'
+docker compose up -d db
+docker compose run --rm migrate
 ```
 
-The bootstrap command prompts for a password. Run the API and web in separate terminals.
+Run the API and web in separate terminals. `pnpm dev:api` builds the application role's database URL from `.env`.
 
 ```bash
 pnpm dev:api
 pnpm dev:web
 ```
 
-The development API listens on port `8000` and the web application on port `3000`.
+The development API listens on port `8000`, the web application on port `3000`, and the Compose PostgreSQL service on `127.0.0.1:55440`. The first-account bootstrap command arrives with the companies and financial access package.
 
 ## Compose, upgrades, and recovery
 
-- Start from `.env.example`. Set `DIDBAN_WEB_ORIGIN` to the exact web origin and provide independent URL-safe values for `DIDBAN_POSTGRES_ADMIN_PASSWORD` and `DIDBAN_APP_DB_PASSWORD`. Validate with `docker compose config --quiet`, then start with `docker compose up -d`. Compose runs the migration service before starting the API and worker. Keep the `didban-fresh` volumes separate from any legacy database or storage.
-- Provision the first account with `docker compose exec api python scripts/bootstrap.py --email admin@example.local --name 'Installation Admin' --admin --company 'Example Company'`. For production, set `DIDBAN_PRODUCTION=true`, configure the HTTPS web origin, and terminate TLS at the reverse proxy. Keep the database on the restricted application role.
+- Start from `.env.example`. Set `DIDBAN_WEB_ORIGIN` to the exact web origin and provide independent URL-safe values for `DIDBAN_POSTGRES_ADMIN_PASSWORD` and `DIDBAN_APP_DB_PASSWORD`. Validate with `docker compose config --quiet`, then start with `docker compose up -d`. Compose runs the migration service before starting the API and worker. The Compose project is `didban-day0`. Keep its volumes separate from the `didban-fresh`, `didban-mali`, and `didban-demo` volumes of earlier implementations.
+- Provisioning of the first account arrives with the companies and financial access package. For production, set `DIDBAN_ENVIRONMENT=production` and `DIDBAN_PRODUCTION=true`, configure the HTTPS web origin, and terminate TLS at the reverse proxy. Keep the database on the restricted application role.
 - Upgrade an existing installation after taking verified backups of the database and private files. Use the Compose migration service or run `PYTHONPATH=apps/api .venv/bin/python -m didban.migrate` with the installation's settings and the API and worker stopped. Readiness checks require a compatible schema at startup.
-- Create a coordinated backup outside the repository with `.venv/bin/python scripts/backup.py --mode compose --output /path/outside/repo/didban-backup`. Keep restricted access to the backup and any configuration captured in it. Rehearse restoration in a separate environment and verify the database, private files, permissions, and fixed report evidence together before accepting recovery.
+- Create a coordinated backup outside the repository with `.venv/bin/python scripts/backup.py --mode compose --output /path/outside/repo/didban-backup`. It pauses the API and worker, writes `database.dump`, `private.tar`, and a `manifest.json` with checksums, the schema version, row counts, and the private file listing, and restricts the files to the current user. Keep restricted access to the backup.
+- Rehearse restoration in a separate Compose project with `.venv/bin/python scripts/restore.py --mode compose --input /path/outside/repo/didban-backup --project didban-day0-restore --db-port 55441`. It refuses the source project and existing target volumes, then verifies checksums, schema version, row counts, private files, and application role access. Verify permissions and fixed report evidence together with these checks once those modules exist before accepting recovery.
 
 ## Verification
 
-Planned commands. They take effect when Stage 1 delivers the application and environments.
+Start the Compose PostgreSQL service first with `docker compose up -d db`. The backend tests reset and migrate the isolated `didban_test` database.
 
 ```bash
 PYTHONPATH=apps/api .venv/bin/python -m pytest apps/api/tests
@@ -127,6 +136,8 @@ pnpm lint
 pnpm test
 pnpm build
 ```
+
+`pnpm test` runs the backend suite. There is no frontend test suite.
 
 - Add no frontend tests. Verify frontend changes using the existing automated checks and the built-in Codex Browser. Use the existing frontend suite when it covers affected behavior.
 - Reproduce and verify each bug fix through the affected workflow. Add a backend regression test when the bug exposes a meaningful coverage gap, such as an accounting invariant, permission boundary, or data integrity rule.

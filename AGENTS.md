@@ -29,6 +29,7 @@ Use the [project documentation index](README.md#project-documentation). The five
 ## Engineering
 
 - Keep the codebase cohesive. Follow the established module boundaries, reuse shared implementations, and keep dependencies explicit. Use the normal application workflow and handle failures, permissions, and consistency across affected modules.
+- Use pnpm for all JavaScript dependency and script commands. Do not use npm or npx.
 - Keep the application deployable as a complete Docker Compose stack. Follow the [container deployment and recovery workflow](docs/architecture.md#compose-upgrades-and-recovery).
 - Verify bug fixes through the affected workflow. Add a backend regression test when it materially improves coverage of an important behavior or invariant.
 - Keep web views focused on rendering and interaction callbacks. Put data access, transformations, and orchestration in hooks or services. Keep API routes focused on validation, authorization, service calls, and responses. Put financial rules and transaction boundaries in domain or application services and persistence in the data layer.
