@@ -23,6 +23,42 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
 
 export const settingsEntries: SettingsEntry[] = [
   {
+    id: 'company-profile',
+    category: 'company_users',
+    label: 'مشخصات شرکت',
+    description: 'هویت حقوقی و مالیاتی، نشانی، واحد نمایش مبلغ و آغاز سال مالی',
+    keywords: ['شرکت', 'شناسه ملی', 'کد اقتصادی', 'سال مالی', 'ریال', 'تومان', 'نشانی', 'هویت'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/company',
+  },
+  {
+    id: 'numbering',
+    category: 'company_users',
+    label: 'شماره‌گذاری اسناد',
+    description: 'پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی',
+    keywords: ['شماره', 'سریال', 'پیشوند', 'فاکتور', 'سند', 'سال مالی'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/numbering',
+  },
+  {
+    id: 'document-templates',
+    category: 'company_users',
+    label: 'سربرگ و قالب اسناد',
+    description: 'عنوان، لوگو، هویت مالیاتی و پانویس اسناد چاپی',
+    keywords: ['قالب', 'سربرگ', 'چاپ', 'لوگو', 'پانویس', 'فاکتور', 'PDF'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/templates',
+  },
+  {
+    id: 'tax-units',
+    category: 'company_users',
+    label: 'واحدهای مالیاتی شعبه',
+    description: 'کد شعبهٔ مالیاتی و نشانی شعبههایی که جداگانه ثبت شدهاند',
+    keywords: ['مالیات', 'کد شعبه', 'شعبه مالیاتی', 'سامانه مودیان', 'نشانی'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/tax-units',
+  },
+  {
     id: 'members',
     category: 'company_users',
     label: 'اعضا و دسترسیها',

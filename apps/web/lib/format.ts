@@ -14,6 +14,20 @@ const dateTime = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
   timeZone: 'Asia/Tehran',
 });
 
+const plainDate = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
+
+// A financial date (YYYY-MM-DD, no time) in Jalali with Persian digits.
+// Formatting in UTC keeps the calendar day unchanged.
+export function formatDate(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '—' : plainDate.format(date);
+}
+
 // Jalali date and time in Tehran time with Persian digits.
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);

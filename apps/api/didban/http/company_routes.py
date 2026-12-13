@@ -11,9 +11,11 @@ from datetime import date, datetime
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
+from didban.access.service import InvalidInputError
 from didban.company import service
 from didban.company.fiscal import fiscal_year_of
 from didban.http.access_routes import company_scope
@@ -83,6 +85,8 @@ class SettingsVersionOut(BaseModel):
 
 class TaxUnitOut(_Out):
     branch_id: uuid.UUID
+    branch_code: str
+    branch_name: str
     tax_branch_code: str
     postal_code: str | None
     address: str | None
@@ -195,10 +199,92 @@ def get_settings_version(
         )
 
 
+async def _read_logo_body(request: Request) -> bytes:
+    """Read the raw upload, refusing it as soon as it exceeds the logo limit."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > service.LOGO_MAX_BYTES:
+        raise InvalidInputError("logo exceeds 1 MB", field_name="logo")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > service.LOGO_MAX_BYTES:
+            raise InvalidInputError("logo exceeds 1 MB", field_name="logo")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+@router.put(
+    "/company-settings/logo",
+    response_model=SettingsOut,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+            },
+        }
+    },
+)
+async def put_logo(
+    company_id: uuid.UUID, request: Request, actor: CurrentActor, version: int = Query(ge=0)
+) -> SettingsOut:
+    content = await _read_logo_body(request)
+
+    def apply() -> SettingsOut:
+        with company_scope(actor, company_id) as (session, access):
+            settings = service.set_logo(session, access, version=version, content=content)
+            return _settings_out(settings)
+
+    return await run_in_threadpool(apply)
+
+
+@router.delete("/company-settings/logo", response_model=SettingsOut)
+def delete_logo(
+    company_id: uuid.UUID, actor: CurrentActor, version: int = Query(ge=0)
+) -> SettingsOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _settings_out(service.remove_logo(session, access, version=version))
+
+
+@router.get(
+    "/company-settings/logo",
+    response_class=Response,
+    responses={200: {"content": {"image/png": {}, "image/jpeg": {}}}},
+)
+def get_logo(company_id: uuid.UUID, request: Request, actor: CurrentActor) -> Response:
+    with company_scope(actor, company_id) as (session, access):
+        content, content_type, sha256 = service.logo(session, access)
+    etag = f'"{sha256}"'
+    headers = {
+        "ETag": etag,
+        "Cache-Control": "private, no-cache",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": "inline",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=content, media_type=content_type, headers=headers)
+
+
+def _tax_unit_out(unit: Any, branch: Any) -> TaxUnitOut:
+    return TaxUnitOut(
+        branch_id=unit.branch_id,
+        branch_code=branch.code,
+        branch_name=branch.name,
+        tax_branch_code=unit.tax_branch_code,
+        postal_code=unit.postal_code,
+        address=unit.address,
+        version=unit.version,
+    )
+
+
 @router.get("/tax-units", response_model=list[TaxUnitOut])
 def list_tax_units(company_id: uuid.UUID, actor: CurrentActor) -> list[TaxUnitOut]:
     with company_scope(actor, company_id) as (session, access):
-        return [TaxUnitOut.model_validate(u) for u in service.list_tax_units(session, access)]
+        rows = service.list_tax_units_with_branches(session, access)
+        return [_tax_unit_out(unit, branch) for unit, branch in rows]
 
 
 @router.put("/tax-units/{branch_id}", response_model=TaxUnitOut)
@@ -208,7 +294,7 @@ def put_tax_unit(
     data = service.TaxUnitInput(body.tax_branch_code, body.postal_code, body.address)
     with company_scope(actor, company_id) as (session, access):
         unit = service.set_tax_unit(session, access, branch_id, version=body.version, data=data)
-        return TaxUnitOut.model_validate(unit)
+        return _tax_unit_out(unit, service.tax_unit_branch(session, access, branch_id))
 
 
 @router.get("/number-series", response_model=list[SeriesOut])

@@ -26,14 +26,17 @@ export async function apiRequest<T>(
 ): Promise<T> {
   const { method = 'GET', body, signal } = options;
   const headers: Record<string, string> = { [REQUEST_HEADER]: '1', Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  // A Blob (for example a selected File) is sent as raw bytes with its own type.
+  const raw = typeof Blob !== 'undefined' && body instanceof Blob;
+  if (raw) headers['Content-Type'] = (body as Blob).type || 'application/octet-stream';
+  else if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let response: Response;
   try {
     response = await fetch(path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: raw ? (body as Blob) : body === undefined ? undefined : JSON.stringify(body),
       credentials: 'same-origin',
       cache: 'no-store',
       signal,

@@ -11,6 +11,10 @@ const byMessage: Record<string, string> = {
   'a user with this email already exists': 'کاربری با این ایمیل وجود دارد.',
   'unsupported company profile': 'نوع فعالیت شرکت پشتیبانی نمیشود.',
   'company not found': 'شرکت پیدا نشد یا به آن دسترسی ندارید.',
+  'logo must be a PNG or JPEG image': 'لوگو باید تصویر PNG یا JPEG باشد.',
+  'logo exceeds 1 MB': 'حجم لوگو باید حداکثر ۱ مگابایت باشد.',
+  'logo file is empty': 'فایل لوگو خالی است.',
+  'company has no logo': 'لوگویی بارگذاری نشده است.',
   'user is not active': 'حساب کاربری غیرفعال است.',
   'branch code already exists': 'شعبهای با این کد وجود دارد.',
   'branch not found': 'شعبه پیدا نشد.',
@@ -33,6 +37,33 @@ const byMessage: Record<string, string> = {
   'try again later': 'حساب بهدلیل تلاشهای ناموفق موقتاً قفل شده است. کمی بعد دوباره تلاش کنید.',
   'sign in required': 'نشست شما پایان یافته است. دوباره وارد شوید.',
   'request origin rejected': 'درخواست از مبدأ مجاز ارسال نشده است.',
+  // Company settings (D24)
+  'settings were changed by someone else': 'تنظیمات شرکت در این فاصله تغییر کرده است.',
+  'fiscal year start cannot change after the first fiscal period':
+    'پس از ساخت نخستین دورهٔ مالی، آغاز سال مالی تغییر نمیکند.',
+  'legal name is required': 'نام را وارد کنید.',
+  'national ID must be 11 digits': 'شناسهٔ ملی باید ۱۱ رقم باشد.',
+  'registration number must be up to 20 digits': 'شمارهٔ ثبت باید حداکثر ۲۰ رقم باشد.',
+  'national code must be 10 digits': 'کد ملی باید ۱۰ رقم باشد.',
+  'economic code must be 11 to 14 digits': 'کد اقتصادی باید ۱۱ تا ۱۴ رقم باشد.',
+  'postal code must be 10 digits': 'کد پستی باید ۱۰ رقم باشد.',
+  'unsupported entity type': 'نوع شخص معتبر نیست.',
+  'unsupported display unit': 'واحد نمایش معتبر نیست.',
+  'fiscal year start month must be between 1 and 12': 'ماه آغاز سال مالی معتبر نیست.',
+  'settings version not found': 'این نسخه از تنظیمات پیدا نشد.',
+  'tax branch code must be up to 10 digits': 'کد شعبهٔ مالیاتی باید حداکثر ۱۰ رقم باشد.',
+  'tax branch code is already used': 'این کد شعبهٔ مالیاتی برای شعبهٔ دیگری ثبت شده است.',
+  'tax unit was changed by someone else': 'اطلاعات مالیاتی این شعبه در این فاصله تغییر کرده است.',
+  'unknown document type': 'نوع سند شناخته نیست.',
+  'prefix must start with a letter and use up to 10 Latin letters or digits':
+    'پیشوند باید با حرف لاتین شروع شود و حداکثر ۱۰ حرف یا رقم لاتین داشته باشد.',
+  'digits must be between 3 and 10': 'تعداد رقم باید بین ۳ تا ۱۰ باشد.',
+  'prefix is already used this fiscal year': 'این پیشوند در این سال مالی برای نوع سند دیگری به کار رفته است.',
+  'numbering was changed by someone else': 'شمارهگذاری در این فاصله تغییر کرده است.',
+  'numbering already issued for this fiscal year':
+    'در این سال مالی شماره صادر شده است؛ تنظیمات شمارهگذاری این سال دیگر تغییر نمیکند.',
+  'title must be 1 to 120 characters': 'عنوان باید ۱ تا ۱۲۰ نویسه باشد.',
+  'template was changed by someone else': 'این قالب در این فاصله تغییر کرده است.',
 };
 
 const byCode: Record<string, string> = {
@@ -51,6 +82,10 @@ const byCode: Record<string, string> = {
 const byPrefix: [string, string][] = [
   ['missing permission', 'مجوز این کار را ندارید.'],
   ['passphrase must be', 'عبارت عبور باید بین ۱۲ تا ۲۵۶ نویسه باشد.'],
+  ['address must be at most', 'نشانی باید حداکثر ۵۰۰ نویسه باشد.'],
+  ['phone must be at most', 'تلفن باید حداکثر ۳۰ نویسه باشد.'],
+  ['letterhead_footer must be at most', 'پاورقی باید حداکثر ۵۰۰ نویسه باشد.'],
+  ['legal_name must be at most', 'نام باید حداکثر ۲۰۰ نویسه باشد.'],
 ];
 
 export function errorMessage(error: unknown): string {

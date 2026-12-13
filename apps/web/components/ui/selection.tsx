@@ -15,9 +15,11 @@ type SelectFieldProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> & {
   icon?: ReactNode;
   error?: string | null;
   options: { value: string; label: string }[];
+  /** Optional prompt shown while no value is chosen; it cannot be selected back. */
+  placeholder?: string;
 };
 
-export function SelectField({ id, label, icon, error, required, options, className, ...props }: SelectFieldProps) {
+export function SelectField({ id, label, icon, error, required, options, placeholder, className, ...props }: SelectFieldProps) {
   const ids = fieldIds(id);
   return (
     <div className="flex flex-col gap-1.5">
@@ -34,6 +36,11 @@ export function SelectField({ id, label, icon, error, required, options, classNa
           className={cn(controlClasses, 'appearance-none pe-10', className)}
           {...props}
         >
+          {placeholder !== undefined ? (
+            <option value="" disabled>
+              {placeholder}
+            </option>
+          ) : null}
           {options.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}

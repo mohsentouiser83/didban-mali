@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -84,6 +84,89 @@ export function TextField({ id, label, icon, error, hint, required, ltr, classNa
         aria-describedby={describedBy}
         dir={ltr ? 'ltr' : undefined}
         className={cn(controlClasses, ltr && 'text-start font-mono', className)}
+        {...props}
+      />
+      {hint ? (
+        <p id={ids.hint} className="text-xs text-muted">
+          {hint}
+        </p>
+      ) : null}
+      <FieldError id={ids.error}>{error}</FieldError>
+    </div>
+  );
+}
+
+type TextAreaFieldProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id'> & {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  error?: string | null;
+  hint?: string;
+  ref?: Ref<HTMLTextAreaElement>;
+};
+
+export function TextAreaField({ id, label, icon, error, hint, required, className, ref, rows = 3, ...props }: TextAreaFieldProps) {
+  const ids = fieldIds(id);
+  const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <ControlLabel htmlFor={id} icon={icon} required={required}>
+        {label}
+      </ControlLabel>
+      <textarea
+        ref={ref}
+        id={id}
+        rows={rows}
+        required={required}
+        aria-required={required || undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={cn(controlClasses, 'resize-y py-2.5 leading-6', className)}
+        {...props}
+      />
+      {hint ? (
+        <p id={ids.hint} className="text-xs text-muted">
+          {hint}
+        </p>
+      ) : null}
+      <FieldError id={ids.error}>{error}</FieldError>
+    </div>
+  );
+}
+
+type FileFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type' | 'value'> & {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  error?: string | null;
+  hint?: string;
+  ref?: Ref<HTMLInputElement>;
+};
+
+// The native file input stays inside this primitive so keyboard and assistive
+// technology keep the platform behavior; only its button is styled.
+export function FileField({ id, label, icon, error, hint, required, className, ref, ...props }: FileFieldProps) {
+  const ids = fieldIds(id);
+  const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <ControlLabel htmlFor={id} icon={icon} required={required}>
+        {label}
+      </ControlLabel>
+      <input
+        ref={ref}
+        id={id}
+        type="file"
+        required={required}
+        aria-required={required || undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={cn(
+          controlClasses,
+          'cursor-pointer py-1.5 text-muted file:me-3 file:min-h-8 file:cursor-pointer file:rounded-control file:border file:border-border',
+          'file:bg-canvas file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:border-lilac',
+          className,
+        )}
         {...props}
       />
       {hint ? (

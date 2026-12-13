@@ -20,6 +20,7 @@ from typing import Any, Final, Literal
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from didban import storage
 from didban.access.service import (
     CompanyAccess,
     ConflictError,
@@ -388,6 +389,97 @@ def settings_version(session: Session, access: CompanyAccess, version: int) -> d
     return row.snapshot
 
 
+# --- Letterhead logo ----------------------------------------------------------
+
+LOGO_MAX_BYTES: Final = 1024 * 1024
+_LOGO_SIGNATURES: Final = {
+    "image/png": b"\x89PNG\r\n\x1a\n",
+    "image/jpeg": b"\xff\xd8\xff",
+}
+
+
+def _logo_type(content: bytes) -> str:
+    """The logo's content type, taken from its bytes rather than the client's claim."""
+    if not content:
+        raise InvalidInputError("logo file is empty", field_name="logo")
+    if len(content) > LOGO_MAX_BYTES:
+        raise InvalidInputError("logo exceeds 1 MB", field_name="logo")
+    for content_type, signature in _LOGO_SIGNATURES.items():
+        if content.startswith(signature):
+            return content_type
+    raise InvalidInputError("logo must be a PNG or JPEG image", field_name="logo")
+
+
+def _apply_logo(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    version: int,
+    stored: storage.StoredFile | None,
+    content_type: str | None,
+) -> CompanySettings:
+    access.require("company_settings", "edit")
+    ensure_settings(session, access)
+    settings = session.get(
+        CompanySettings, access.company_id, with_for_update=True, populate_existing=True
+    )
+    if settings is None:
+        raise RuntimeError("company settings were not created")
+    if settings.version != version:
+        raise ConflictError("settings were changed by someone else")
+    new_sha = stored.sha256 if stored else None
+    if settings.logo_sha256 == new_sha:
+        return settings
+    settings.logo_storage_key = stored.key if stored else None
+    settings.logo_sha256 = new_sha
+    settings.logo_content_type = content_type
+    settings.version += 1
+    settings.updated_by = access.actor.user_id
+    settings.updated_at = func.now()  # type: ignore[assignment]
+    session.flush()
+    session.refresh(settings)
+    session.add(
+        CompanySettingsVersion(
+            company_id=access.company_id,
+            version=settings.version,
+            snapshot=_snapshot(settings),
+            created_by=access.actor.user_id,
+        )
+    )
+    record_audit(
+        session,
+        access,
+        event="company_settings.logo_set" if stored else "company_settings.logo_removed",
+        detail={"version": settings.version, "sha256": new_sha},
+    )
+    session.flush()
+    return settings
+
+
+def set_logo(
+    session: Session, access: CompanyAccess, *, version: int, content: bytes
+) -> CompanySettings:
+    """Store a new letterhead logo and record it as a settings version."""
+    access.require("company_settings", "edit")
+    content_type = _logo_type(content)
+    stored = storage.put(access.company_id, "logo", content)
+    return _apply_logo(session, access, version=version, stored=stored, content_type=content_type)
+
+
+def remove_logo(session: Session, access: CompanyAccess, *, version: int) -> CompanySettings:
+    """Remove the logo from current settings. Earlier versions keep their reference."""
+    return _apply_logo(session, access, version=version, stored=None, content_type=None)
+
+
+def logo(session: Session, access: CompanyAccess) -> tuple[bytes, str, str]:
+    """The current logo's content, content type, and checksum."""
+    settings = current_settings(session, access)
+    if not (settings.logo_storage_key and settings.logo_sha256 and settings.logo_content_type):
+        raise NotFoundError("company has no logo")
+    content = storage.read(settings.logo_storage_key, settings.logo_sha256)
+    return content, settings.logo_content_type, settings.logo_sha256
+
+
 # --- Branch tax units ---------------------------------------------------------
 
 _TAX_BRANCH_CODE = re.compile(r"^[0-9]{1,10}$")
@@ -417,6 +509,31 @@ def list_tax_units(session: Session, access: CompanyAccess) -> list[BranchTaxUni
         .order_by(BranchTaxUnit.tax_branch_code)
     ).all()
     return [row for row in rows if access.can_see_branch(row.branch_id)]
+
+
+def list_tax_units_with_branches(
+    session: Session, access: CompanyAccess
+) -> list[tuple[BranchTaxUnit, Branch]]:
+    """Tax units with their branch code and name, within the caller's branch scope.
+
+    Reading a tax unit needs only company settings access; the branch identity
+    shown with it comes from the unit's own branch, not the branch list.
+    """
+    units = list_tax_units(session, access)
+    branches = {
+        b.id: b
+        for b in session.scalars(
+            select(Branch).where(
+                Branch.company_id == access.company_id,
+                Branch.id.in_([u.branch_id for u in units]),
+            )
+        )
+    }
+    return [(u, branches[u.branch_id]) for u in units]
+
+
+def tax_unit_branch(session: Session, access: CompanyAccess, branch_id: uuid.UUID) -> Branch:
+    return _branch(session, access, branch_id)
 
 
 def set_tax_unit(

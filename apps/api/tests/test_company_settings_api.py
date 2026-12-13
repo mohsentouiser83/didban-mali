@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import stat
+from collections.abc import Iterator
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -130,7 +134,66 @@ def test_tax_unit_for_a_branch(company: tuple[TestClient, str]) -> None:
         f"{base}/tax-units/{branch.json()['id']}", json={"version": 0, "tax_branch_code": "001"}
     )
     assert unit.status_code == 200, unit.text
-    assert [u["tax_branch_code"] for u in owner.get(f"{base}/tax-units").json()] == ["001"]
+    assert (unit.json()["branch_code"], unit.json()["branch_name"]) == ("TEH01", "Tehran")
+    listed = owner.get(f"{base}/tax-units").json()
+    assert [(u["tax_branch_code"], u["branch_name"]) for u in listed] == [("001", "Tehran")]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+@pytest.fixture
+def private_storage(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    from didban.settings import get_settings
+
+    monkeypatch.setenv("DIDBAN_PRIVATE_STORAGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    yield tmp_path
+    get_settings.cache_clear()
+
+
+def test_logo_upload_read_and_removal(
+    company: tuple[TestClient, str], private_storage: Path
+) -> None:
+    owner, company_id = company
+    base = f"/api/companies/{company_id}/company-settings"
+    logo = f"{base}/logo"
+    png = {"Content-Type": "image/png"}
+    assert owner.get(logo).status_code == 404
+
+    # The type comes from the bytes, the size is capped, and the version must be current.
+    fake = owner.put(f"{logo}?version=1", content=b"<svg></svg>", headers=png)
+    assert (fake.status_code, fake.json()["error"]["field"]) == (422, "logo")
+    large = owner.put(f"{logo}?version=1", content=PNG + b"\x00" * (1024 * 1024), headers=png)
+    assert (large.status_code, large.json()["error"]["field"]) == (422, "logo")
+    assert owner.put(f"{logo}?version=0", content=PNG, headers=png).status_code == 409
+
+    uploaded = owner.put(f"{logo}?version=1", content=PNG, headers=png)
+    assert uploaded.status_code == 200, uploaded.text
+    assert (uploaded.json()["has_logo"], uploaded.json()["version"]) == (True, 2)
+    digest = hashlib.sha256(PNG).hexdigest()
+    stored = private_storage / company_id / "logo" / digest
+    assert stored.read_bytes() == PNG
+    assert stat.S_IMODE(stored.stat().st_mode) == 0o600
+
+    read = owner.get(logo)
+    assert (read.status_code, read.content, read.headers["content-type"]) == (200, PNG, "image/png")
+    assert read.headers["cache-control"] == "private, no-cache"
+    assert owner.get(logo, headers={"If-None-Match": read.headers["etag"]}).status_code == 304
+
+    viewer = _login("viewer@example.com")
+    assert viewer.get(logo).status_code == 200
+    assert viewer.put(f"{logo}?version=2", content=PNG, headers=png).status_code == 403
+    assert viewer.delete(f"{logo}?version=2").status_code == 403
+    assert _login("outsider@example.com").get(logo).status_code == 404
+
+    removed = owner.delete(f"{logo}?version=2")
+    assert removed.status_code == 200, removed.text
+    assert (removed.json()["has_logo"], removed.json()["version"]) == (False, 3)
+    assert owner.get(logo).status_code == 404
+    snapshot = owner.get(f"{base}/versions/2").json()["snapshot"]
+    assert (snapshot["logo_sha256"], snapshot["logo_content_type"]) == (digest, "image/png")
+    assert stored.exists()
 
 
 def test_viewer_reads_and_outsider_sees_nothing(company: tuple[TestClient, str]) -> None:
