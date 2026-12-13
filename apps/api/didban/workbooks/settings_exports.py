@@ -10,9 +10,10 @@ from sqlalchemy.orm import Session
 
 from didban.access import service as access_service
 from didban.access.permissions import TRADE_ORDER_DRAFT_CREATED
-from didban.access.service import Actor, AuditEntry, CompanyAccess, InvalidInputError
+from didban.access.service import Actor, AuditEntry, CompanyAccess
 from didban.company import currencies
 from didban.company import service as company_settings
+from didban.errors import InvalidInputError
 from didban.ledger import periods
 from didban.workbooks.exports import ExportTable
 

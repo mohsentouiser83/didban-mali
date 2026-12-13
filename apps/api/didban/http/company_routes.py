@@ -15,9 +15,9 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from didban.access.service import InvalidInputError
 from didban.company import service
 from didban.company.fiscal import fiscal_year_of
+from didban.errors import InvalidInputError
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 

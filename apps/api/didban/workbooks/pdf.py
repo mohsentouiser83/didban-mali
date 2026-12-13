@@ -15,7 +15,7 @@ from unicodedata import category
 
 from fontTools.ttLib import TTFont
 
-from didban.access.service import InvalidInputError
+from didban.errors import InvalidInputError
 from didban.workbooks.exports import ExportTable
 
 MEDIA_TYPE = "application/pdf"

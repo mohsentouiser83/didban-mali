@@ -12,7 +12,7 @@ from datetime import date
 from decimal import Decimal, localcontext
 from typing import Final, Literal
 
-from didban.access.service import InvalidInputError
+from didban.errors import InvalidInputError
 
 DraftKind = Literal["manual", "opening", "closing", "template"]
 JournalKind = Literal["manual", "opening", "closing", "template", "reversal", "replacement"]

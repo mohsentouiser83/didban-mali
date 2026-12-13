@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from didban.access.service import (
+from didban.errors import (
     AccessError,
     ConflictError,
     InvalidInputError,

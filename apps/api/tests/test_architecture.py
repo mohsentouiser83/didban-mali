@@ -43,6 +43,27 @@ def test_domain_and_persistence_do_not_depend_on_delivery_layers() -> None:
     assert _violations("access", forbidden) == []
 
 
+def test_domains_import_shared_errors_from_the_errors_module() -> None:
+    errors = {
+        "AccessError",
+        "ConflictError",
+        "InvalidInputError",
+        "NotFoundError",
+        "PermissionDeniedError",
+    }
+    found: list[str] = []
+    for path in sorted(PACKAGE.rglob("*.py")):
+        if path.is_relative_to(PACKAGE / "access"):
+            continue
+        tree = ast.parse(path.read_text("utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module == "didban.access.service":
+                names = {alias.name for alias in node.names} & errors
+                if names:
+                    found.append(f"{path.relative_to(PACKAGE.parent)} imports {sorted(names)}")
+    assert found == []
+
+
 def test_orm_registry_matches_migrated_tables(owner_engine) -> None:
     from sqlalchemy import inspect
 

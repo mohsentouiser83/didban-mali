@@ -11,13 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from didban.access.service import (
-    CompanyAccess,
-    ConflictError,
-    InvalidInputError,
-    NotFoundError,
-    authorize_user,
-)
+from didban.access.service import CompanyAccess, authorize_user
+from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.integrations.contracts import (
     CAPABILITIES,
     Family,

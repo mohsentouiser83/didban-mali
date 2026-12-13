@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from didban import storage
 from didban.access import service as access_service
-from didban.access.service import CompanyAccess, ConflictError, InvalidInputError, NotFoundError
+from didban.access.service import CompanyAccess
+from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.jobs.authority import REQUESTED_BY, require_job_authority
 from didban.jobs.outbox import enqueue
 from didban.jobs.registry import PermanentJobError

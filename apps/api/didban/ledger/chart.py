@@ -15,13 +15,8 @@ from sqlalchemy import Select, func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from didban.access.service import (
-    CompanyAccess,
-    ConflictError,
-    InvalidInputError,
-    NotFoundError,
-    record_audit,
-)
+from didban.access.service import CompanyAccess, record_audit
+from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.persistence.models import ChartAccount, ChartAccountRole, Company, CompanyChart
 
 TEMPLATES_DIR: Final = Path(__file__).parent / "templates"

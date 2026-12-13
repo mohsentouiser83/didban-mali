@@ -33,6 +33,12 @@ from didban.access.permissions import (
     is_role,
     is_supported,
 )
+from didban.errors import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from didban.persistence.database import set_company_scope
 from didban.persistence.models import (
     AccessAuditEvent,
@@ -67,33 +73,7 @@ ADMIN_PERMISSIONS: Final[frozenset[Permission]] = frozenset(
 
 
 # --- Errors -------------------------------------------------------------------
-
-
-class AccessError(Exception):
-    """Base class for access service failures.
-
-    ``field_name`` names the request field the failure belongs to, if any.
-    """
-
-    def __init__(self, message: str, *, field_name: str | None = None) -> None:
-        super().__init__(message)
-        self.field_name = field_name
-
-
-class NotFoundError(AccessError):
-    pass
-
-
-class PermissionDeniedError(AccessError):
-    pass
-
-
-class ConflictError(AccessError):
-    pass
-
-
-class InvalidInputError(AccessError):
-    pass
+# Defined in didban.errors and re-exported here for the access routes.
 
 
 # --- Value types --------------------------------------------------------------

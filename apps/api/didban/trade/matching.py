@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from uuid import UUID
 
-from didban.access.service import InvalidInputError
+from didban.errors import InvalidInputError
 
 _WHOLE_DIGITS = 18
 _DECIMAL_PLACES = 6

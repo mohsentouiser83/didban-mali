@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 
-from didban.access.service import InvalidInputError
+from didban.errors import InvalidInputError
 from didban.trade.matching import MatchTarget, validate_match_capacity
 
 FIRST = UUID(int=1)

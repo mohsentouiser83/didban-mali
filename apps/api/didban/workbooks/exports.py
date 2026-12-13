@@ -14,9 +14,10 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess, InvalidInputError
+from didban.access.service import CompanyAccess
 from didban.company import master_data
 from didban.company import service as company_settings
+from didban.errors import InvalidInputError
 from didban.ledger import chart, journals, ledger_reports
 from didban.ledger.journal_inputs import money
 from didban.workbooks.targets import TARGETS

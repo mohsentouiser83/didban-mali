@@ -11,9 +11,10 @@ from typing import Literal
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess, InvalidInputError, NotFoundError
+from didban.access.service import CompanyAccess
 from didban.company import service as company_settings
 from didban.company.fiscal import fiscal_year_of
+from didban.errors import InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import POLICY_VERSION, money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join

@@ -12,7 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess, ConflictError, InvalidInputError, record_audit
+from didban.access.service import CompanyAccess, record_audit
+from didban.errors import ConflictError, InvalidInputError
 from didban.persistence.master_data_models import CompanyCurrency
 
 _CURRENCY_CODE: Final = re.compile(r"[A-Za-z]{3}")

@@ -13,13 +13,8 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from didban.access import service as access_service
-from didban.access.service import (
-    Actor,
-    CompanyAccess,
-    ConflictError,
-    InvalidInputError,
-    PermissionDeniedError,
-)
+from didban.access.service import Actor, CompanyAccess
+from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from didban.ledger import chart
 from didban.persistence.database import transaction
 from didban.persistence.models import AccessAuditEvent, ChartAccount, ChartAccountRole
