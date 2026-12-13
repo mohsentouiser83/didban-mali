@@ -213,6 +213,23 @@ def _audit(
     )
 
 
+def record_audit(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    event: str,
+    detail: dict[str, Any] | None = None,
+) -> None:
+    """Record a company-scoped change by the current actor in the audit trail."""
+    _audit(
+        session,
+        event=event,
+        company_id=access.company_id,
+        actor_id=access.actor.user_id,
+        detail=detail,
+    )
+
+
 def _normalize_email(value: str) -> str:
     email = value.strip().lower()
     local, _, domain = email.partition("@")
