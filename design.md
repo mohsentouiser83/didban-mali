@@ -80,7 +80,7 @@ Use IRANYekanX for Persian text, Latin text, and numerals throughout the interfa
 - Show actual processing stages, files, missing data, questions, and results in the processing case. Restore the case state after refresh or navigation.
 - Use a shared dialog for required questions, with supporting file evidence and clear choices. Ask one question at a time and combine questions that share a cause. Keep the entire batch paused until it receives an answer. Let users reopen a dismissed question from its persistent notification or case. Preserve typing and focus during repeated data updates.
 - Distinguish limited, stale, paused, failed, and complete results. Show file transfer and analysis completion as separate statuses.
-- Give automated reports the label «تولیدشده سامانه» and a separate financial approval status. Link in-app notifications to the item that needs attention. Deliver reports through the report delivery workflow using an authorized version and recipient.
+- Give automated reports the label «تولیدشدهٔ سامانه» and a separate financial approval status. Link in-app notifications to the item that needs attention. Deliver reports through the report delivery workflow using an authorized version and recipient.
 - Keep essential information and the primary action available at narrow widths. Support touch and keyboard use for entry, correction, and approval. Keep horizontal scrolling inside wide tables and make row details readable in the selected detail surface.
 - Default to rial, show the unit, and allow a switch to toman. Distinguish missing data from zero. Display Persian dates and numerals and use the appropriate reading direction for identifiers.
 
@@ -123,7 +123,7 @@ Shared components derive their appearance and behavior from the approved theme t
 
 | Variant     | Surface             | Use                               | UI example             |
 | ----------- | ------------------- | --------------------------------- | ---------------------- |
-| Primary     | Indigo              | Main action for a form or section | «ذخیره سند»            |
+| Primary     | Indigo              | Main action for a form or section | «ذخیرهٔ سند»            |
 | Secondary   | White with a border | Peer or reversible action         | «انصراف», «خروجی اکسل» |
 | Soft        | Soft indigo         | Supporting action                 | «پیش‌نمایش گزارش»      |
 | Destructive | Soft red            | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
