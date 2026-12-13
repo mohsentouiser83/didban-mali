@@ -79,7 +79,7 @@ D18 resets the repository to the day-zero documentation baseline. Stage 1 "Appli
 | Path | Responsibility |
 | --- | --- |
 | `apps/api` | FastAPI application: HTTP routes, domain and application services, persistence, migrations, and backend tests. |
-| `apps/api` worker entry point | Separate background worker process that uses the same domain services and durable outbox. Deployed as its own container. |
+| `apps/api` worker entry point | Separate background worker process in the same package and container image as the API, started with its own entry point and run as its own Compose service (D22). It uses the same domain services, models, migrations, and durable outbox. Architecture tests prevent the worker from importing the HTTP layer and the API from running background work inline. |
 | `apps/web` | Next.js and TypeScript Persian RTL interface with shared primitives in `components/ui`. |
 | `contracts/`, `database/` | Generated OpenAPI and fresh-install DDL snapshots. |
 | `scripts/` | Bootstrap, backup, restore, and contract generation. |
