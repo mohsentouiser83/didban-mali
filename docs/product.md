@@ -31,7 +31,7 @@ A company can keep its primary books in Didban Mali. It can also use data from o
 - Each organization has a private installation with multiple isolated companies. Accounts are created or invited by an administrator. The product uses Persian RTL, with the approved experience in [Design](../design.md).
 - Company membership controls access. Posting, report approval, reconciliation, and confidential payroll access follow the applicable rules in [Financial Rules and Approved Decisions](financial-rules.md).
 - The active scope is commercial and manufacturing under D09. Commercial companies remain the first release profile. Preserve the services definition for later use. See [Company profiles beyond the first release](#company-profiles-beyond-the-first-release).
-- Iranian accounting standards and applicable domestic laws and regulations govern every profile. This includes accounting treatment, financial statements, payroll, insurance, and statutory filing. See the [Iranian accounting and statutory basis](financial-rules.md#iranian-accounting-and-statutory-basis). The full list of messaging platforms remains open. See [Backlog](backlog.md#product-decisions).
+- Iranian accounting standards and applicable domestic laws and regulations govern every profile. This includes accounting treatment, financial statements, payroll, insurance, and statutory filing. See the [Iranian accounting and statutory basis](financial-rules.md#iranian-accounting-and-statutory-basis). The full list of messaging platforms remains open. See [Backlog](backlog.md#other-product-decisions).
 - Check the actual support and verification limits of a capability in [Current Status](current-status.md).
 
 ## First release commitment
