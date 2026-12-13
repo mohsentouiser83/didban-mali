@@ -5,7 +5,9 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from didban.http import health
+from didban.http import access_routes, health
+from didban.http.errors import install_error_handlers
+from didban.http.security import REQUEST_HEADER, CrossSiteGuard
 from didban.settings import get_settings
 
 
@@ -18,12 +20,16 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url=None if settings.production else "/api/openapi.json",
     )
+    app.add_middleware(CrossSiteGuard)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.web_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key", "X-Didban-Company"],
+        allow_headers=["Content-Type", "Idempotency-Key", "X-Didban-Company", REQUEST_HEADER],
     )
+    install_error_handlers(app)
     app.include_router(health.router)
+    for router in access_routes.ROUTERS:
+        app.include_router(router)
     return app

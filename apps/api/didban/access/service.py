@@ -67,7 +67,14 @@ ADMIN_PERMISSIONS: Final[frozenset[Permission]] = frozenset(
 
 
 class AccessError(Exception):
-    """Base class for access service failures."""
+    """Base class for access service failures.
+
+    ``field_name`` names the request field the failure belongs to, if any.
+    """
+
+    def __init__(self, message: str, *, field_name: str | None = None) -> None:
+        super().__init__(message)
+        self.field_name = field_name
 
 
 class NotFoundError(AccessError):
@@ -83,9 +90,7 @@ class ConflictError(AccessError):
 
 
 class InvalidInputError(AccessError):
-    def __init__(self, message: str, *, field_name: str | None = None) -> None:
-        super().__init__(message)
-        self.field_name = field_name
+    pass
 
 
 # --- Value types --------------------------------------------------------------
@@ -266,6 +271,10 @@ def _summary(membership: Membership, user: User) -> MemberSummary:
 # --- Installation and users ---------------------------------------------------
 
 
+def is_initialized(session: Session) -> bool:
+    return bool(session.scalar(select(func.count()).select_from(User)))
+
+
 def bootstrap(
     session: Session, *, organization_name: str, email: str, display_name: str, passphrase: str
 ) -> Actor:
@@ -321,7 +330,7 @@ def create_user(
     _require_admin(actor)
     user = _new_user(email, display_name, passphrase, is_admin=is_installation_admin)
     if session.scalar(select(User.id).where(User.email == user.email)):
-        raise ConflictError("a user with this email already exists")
+        raise ConflictError("a user with this email already exists", field_name="email")
     session.add(user)
     session.flush()
     _audit(
@@ -767,7 +776,7 @@ def add_member(
             Membership.company_id == access.company_id, Membership.user_id == user.id
         )
     ):
-        raise ConflictError("this user is already a member")
+        raise ConflictError("this user is already a member", field_name="email")
     branches = _validated_branches(session, access, branch_scope, branch_ids or [])
     membership = Membership(
         id=uuid.uuid4(),

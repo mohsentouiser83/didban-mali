@@ -1,0 +1,113 @@
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
+
+import { cn } from '@/lib/cn';
+
+// design.md Fields and Icons: persistent label, red asterisk for required
+// fields, a meaningful icon, and a specific error below the control that is
+// associated with it for assistive technology.
+
+export const controlClasses =
+  'block min-h-11 w-full rounded-control border border-border bg-surface px-3 text-sm text-foreground ' +
+  'transition-[border-color,box-shadow] duration-(--duration-control) ease-(--ease-reveal) ' +
+  'placeholder:text-muted hover:border-lilac focus-visible:border-primary ' +
+  'disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted ' +
+  'aria-invalid:border-danger aria-invalid:focus-visible:outline-danger';
+
+export function ControlLabel({
+  htmlFor,
+  icon,
+  required,
+  children,
+}: {
+  htmlFor: string;
+  icon?: ReactNode;
+  required?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+      {icon ? (
+        <span aria-hidden className="text-primary">
+          {icon}
+        </span>
+      ) : null}
+      {children}
+      {required ? (
+        <>
+          <span aria-hidden className="text-danger">
+            *
+          </span>
+          <span className="sr-only">(الزامی)</span>
+        </>
+      ) : null}
+    </label>
+  );
+}
+
+export function FieldError({ id, children }: { id: string; children?: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p id={id} className="text-xs leading-6 text-danger">
+      {children}
+    </p>
+  );
+}
+
+export function fieldIds(id: string) {
+  return { error: `${id}-error`, hint: `${id}-hint` };
+}
+
+type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> & {
+  id: string;
+  label: string;
+  icon?: ReactNode;
+  error?: string | null;
+  hint?: string;
+  ltr?: boolean;
+  ref?: Ref<HTMLInputElement>;
+};
+
+export function TextField({ id, label, icon, error, hint, required, ltr, className, ref, ...props }: TextFieldProps) {
+  const ids = fieldIds(id);
+  const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <ControlLabel htmlFor={id} icon={icon} required={required}>
+        {label}
+      </ControlLabel>
+      <input
+        ref={ref}
+        id={id}
+        required={required}
+        aria-required={required || undefined}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        dir={ltr ? 'ltr' : undefined}
+        className={cn(controlClasses, ltr && 'text-start font-mono', className)}
+        {...props}
+      />
+      {hint ? (
+        <p id={ids.hint} className="text-xs text-muted">
+          {hint}
+        </p>
+      ) : null}
+      <FieldError id={ids.error}>{error}</FieldError>
+    </div>
+  );
+}
+
+// A form-wide message near the submit action, e.g. a version conflict.
+export function FormMessage({ children, tone = 'danger' }: { children?: ReactNode; tone?: 'danger' | 'warning' }) {
+  if (!children) return null;
+  return (
+    <p
+      role="alert"
+      className={cn(
+        'rounded-control px-3 py-2 text-sm leading-6',
+        tone === 'danger' ? 'bg-danger-soft text-danger' : 'bg-warning-soft text-warning',
+      )}
+    >
+      {children}
+    </p>
+  );
+}

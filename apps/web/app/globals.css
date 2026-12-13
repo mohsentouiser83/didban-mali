@@ -36,6 +36,18 @@
   --duration-dialog: 240ms;
 
   --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) both;
+  --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) both;
+
+  @keyframes dialog-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(7px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
 
   @keyframes page-reveal {
     from {

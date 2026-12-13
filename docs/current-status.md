@@ -16,9 +16,10 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 | Operational controls and release verification | D14 approves the [finance work queue, data readiness, and period-close package](product.md#finance-work-queue-data-readiness-and-close-package) and the [acceptance and traceability matrix](backlog.md#acceptance-and-traceability-matrix). Track verification evidence from the day-zero baseline. |
 | Personal operational assistant | D15 approves per-user access in the application, Telegram, and Bale, with text, voice, and file input for questions and authorized operations. Implementation and channel acceptance are pending. See [Personal operational assistant](product.md#personal-operational-assistant). |
 | Multi-step assistant workflows | D16 approves batch review, resuming work between the bots and application, pending work queries, and traceable receipts. Implementation and acceptance are pending. See [Multi-step assistant workflows](product.md#multi-step-assistant-workflows). |
+| Installation administrator and company membership | D23 keeps company creation separate from membership. An installation administrator manages access for every active company but needs an explicit membership and role for financial data. See [Approved decisions](financial-rules.md#approved-decisions). |
 | Architecture | Approved. The plan uses a modular application, PostgreSQL, and a separate background worker. See [Architecture and Development Guide](architecture.md#approved-architecture-for-the-commercial-release). |
 | Acceptance execution plan | D17 sets the regulatory verification process, the Telegram, Bale, and Moadian acceptance path, and manufacturing delivery after the complete commercial release. Regulatory review, authorized provider access and verification, and manufacturing acceptance remain execution work. See [Execution decisions for acceptance](backlog.md#execution-decisions-for-acceptance). |
-| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" package is in progress. See [Stage 1 progress](#stage-1-progress). |
+| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). |
 | Release acceptance | Pending. Acceptance requires a complete commercial accounting period from opening balances through closing, with the approved workflows and controls demonstrated end to end. |
 
 ## Stage 1 progress
@@ -53,7 +54,40 @@ Environment: macOS arm64, Docker Desktop 29.10.1, Compose v5.8.1, Python 3.12.16
 - Emulate reduced motion in the browser instead of checking only the CSS rule. Keyboard order has no cases yet because the page has no interactive controls.
 - Enter the six-digit IRANYekanX license code in `apps/web/app/fonts/iranyekanx/FontLicense.txt` as the font license requires.
 - Use a native arm64 PostgreSQL image on Apple silicon to avoid emulation.
-- First-account bootstrap depends on the companies and financial access package.
+- First-account bootstrap is implemented by the one-time installation setup in [Companies and financial access](#companies-and-financial-access).
+
+### Companies and financial access
+
+Status: in progress. Implemented December 13, 2026, on branch `chatbox/stage1-companies-access`. The identity, company, membership, and access core is committed. The HTTP routes, web views, and the work below are not yet committed. The package is not accepted until the open items below are closed.
+
+| Area | Implemented scope |
+| --- | --- |
+| Identity and sessions | One-time installation setup creates the organization and first installation administrator. Passphrase sign-in with lockout, HTTP-only session cookie, sign-out, and an origin and request-header check on state-changing requests. Installation administrators create users. |
+| Companies, branches, and memberships | Commercial and manufacturing company profiles. Branch create and edit with version checks. Memberships with role, branch scope (all or selected branches), activation, and version checks. Migration 0003 adds the identity and access tables, with forced company-scoped row-level security on branches, memberships, membership branches, permission overrides, and the access audit. |
+| Permissions | Catalog by module and action: view, create, edit, delete, import, export, approve, and post where supported. Role defaults for finance manager, advisor, owner, and viewer. Explicit member allow or deny overrides take precedence and each effective permission reports its source. Posting, report approval, reconciliation, and payroll are separate permissions. Ownership grants none of them, and the viewer role has no payroll access. Every request rechecks current membership, permissions, and branch scope on the server. Non-members receive not found. Installation administrator access follows D23. |
+| Jobs | A job rechecks the requesting user's current authority in the message's company scope when it runs. Revoked or missing authority fails the job permanently. |
+| Audit | User, company, branch, membership, and permission changes are recorded with actor and time and listed per company. |
+| Web | Setup, sign-in, company list, company workspace, installation users, members and member detail with permission overrides, branches, and access audit. Settings open from the gear menu with search over authorized entries. Shared `Dialog`, `TextField`, `SelectField`, table, state, and toast primitives. |
+| Contracts | `contracts/openapi.json` regenerated with the access routes. `database/schema.sql` regenerated with no change. |
+
+#### Verification evidence
+
+| Case | Result |
+| --- | --- |
+| Backend suite | 55 passed on Compose PostgreSQL, including 19 access service tests and 8 access API tests. A regression test verifies that duplicate user and duplicate member conflicts name the `email` field. |
+| Static checks | `ruff check apps/api scripts`, `pnpm typecheck`, `pnpm lint`, and `next build` passed. |
+| Browser review, forms and dialogs | Built-in browser against an isolated API and web stack on the `didban_test` database. Setup, company, installation user, member, branch create, branch edit, and settings dialogs were exercised. Verified field errors tied to their controls, focus on the first invalid field, preserved values after server errors, busy submit state, modal dialogs, initial focus, Escape and close returning focus to the opener, settings search filtering and its empty result, and redirect to the workspace after setup and company creation. |
+| Defects found and fixed | Focus on the first invalid field depended on an animation frame. Dialog initial focus ran before `showModal` and lost the opener. Escape did not close dialogs reliably. A conditionally rendered dialog did not return focus on unmount. A duplicate email conflict was not attached to the email field. Each fix was rechecked in the browser, except the email field attachment, which is covered by the backend test only. |
+| Browser review, narrow width | At 559 × 804 px, below the `md` breakpoint: setup, companies, company dialog, workspace header, and branches with a long branch name have no horizontal overflow. Inputs, buttons, and header controls are at least 44 px high. The branch table scrolls inside its own container. RTL, `lang="fa"`, and IRANYekanX were confirmed. |
+| Reduced motion | The global `prefers-reduced-motion: reduce` rule is present in the built CSS and covers the only active animation (`page-reveal`, 0.28 s). The built-in browser cannot emulate the preference. |
+
+#### Open items for this package
+
+- Recheck in the browser that a duplicate email error appears on the email field after restarting the verification API with the current code.
+- Exercise the member detail permission overrides, effective-permission sources, membership deactivation, and the access audit page in the browser.
+- Run the backlog acceptance case with different rights for two users in one company and a third in another company, including revoked import, export, posting, and payroll access.
+- Review desktop widths of at least 768 px and emulate reduced motion in a browser that supports it.
+- Commit the HTTP routes, web views, regenerated OpenAPI contract, D23, and this record.
 
 ## Release gate
 
