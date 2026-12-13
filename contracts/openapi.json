@@ -1690,6 +1690,235 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InvoicePostingEntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "InvoicePostingEntryOut",
+        "type": "object"
+      },
+      "InvoicePostingLineOut": {
+        "properties": {
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/InvoicePostingMatchOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "net_irr": {
+            "title": "Net Irr",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_line_id",
+          "item_name",
+          "unit",
+          "quantity",
+          "net_irr",
+          "matches"
+        ],
+        "title": "InvoicePostingLineOut",
+        "type": "object"
+      },
+      "InvoicePostingMatchOut": {
+        "properties": {
+          "cleared_irr": {
+            "title": "Cleared Irr",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "receipt_line_id",
+          "quantity",
+          "cleared_irr"
+        ],
+        "title": "InvoicePostingMatchOut",
+        "type": "object"
+      },
+      "InvoicePostingOut": {
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/InvoicePostingEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_reference": {
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "journal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/InvoicePostingLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "outstanding_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outstanding Irr"
+          },
+          "payable_irr": {
+            "title": "Payable Irr",
+            "type": "string"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supplier_name": {
+            "title": "Supplier Name",
+            "type": "string"
+          },
+          "vat_basis": {
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "journal_id",
+          "journal_number",
+          "version",
+          "digest",
+          "status",
+          "supplier_name",
+          "invoice_reference",
+          "vat_basis",
+          "due_date",
+          "payable_irr",
+          "outstanding_irr",
+          "posted_at",
+          "lines",
+          "entries"
+        ],
+        "title": "InvoicePostingOut",
+        "type": "object"
+      },
       "JournalOut": {
         "properties": {
           "branch_id": {
@@ -1844,6 +2073,14 @@
             "title": "Provisional Number",
             "type": "string"
           },
+          "purchase_invoice": {
+            "title": "Purchase Invoice",
+            "type": "boolean"
+          },
+          "purchase_receipt": {
+            "title": "Purchase Receipt",
+            "type": "boolean"
+          },
           "replacement": {
             "anyOf": [
               {
@@ -1901,6 +2138,14 @@
               }
             ],
             "title": "Reverses Id"
+          },
+          "sales_dispatch": {
+            "title": "Sales Dispatch",
+            "type": "boolean"
+          },
+          "sales_invoice": {
+            "title": "Sales Invoice",
+            "type": "boolean"
           },
           "settings_version": {
             "title": "Settings Version",
@@ -1986,6 +2231,10 @@
           "policy_version",
           "template_version",
           "source_id",
+          "purchase_receipt",
+          "purchase_invoice",
+          "sales_dispatch",
+          "sales_invoice",
           "template_origin_id",
           "correction_reason",
           "prior_year_treatment",
@@ -3331,6 +3580,304 @@
         "title": "PostJournalRequest",
         "type": "object"
       },
+      "PostReceiptPostingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "PostReceiptPostingRequest",
+        "type": "object"
+      },
+      "PostSalesDispatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "PostSalesDispatchRequest",
+        "type": "object"
+      },
+      "PrepareInvoicePostingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "invoice_reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "no_vat_confirmed": {
+            "const": true,
+            "title": "No Vat Confirmed",
+            "type": "boolean"
+          },
+          "vat_basis": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "invoice_reference",
+          "no_vat_confirmed",
+          "vat_basis"
+        ],
+        "title": "PrepareInvoicePostingRequest",
+        "type": "object"
+      },
+      "PrepareReceiptPostingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "control_confirmed": {
+            "const": true,
+            "title": "Control Confirmed",
+            "type": "boolean"
+          },
+          "control_evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Control Evidence",
+            "type": "string"
+          },
+          "cost_evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Cost Evidence",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptValueRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "control_confirmed",
+          "control_evidence",
+          "cost_evidence",
+          "lines"
+        ],
+        "title": "PrepareReceiptPostingRequest",
+        "type": "object"
+      },
+      "PrepareSalesDispatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_confirmed": {
+            "const": true,
+            "title": "Contract Confirmed",
+            "type": "boolean"
+          },
+          "contract_evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Contract Evidence",
+            "type": "string"
+          },
+          "control_confirmed": {
+            "const": true,
+            "title": "Control Confirmed",
+            "type": "boolean"
+          },
+          "control_evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Control Evidence",
+            "type": "string"
+          },
+          "no_vat_confirmed": {
+            "const": true,
+            "title": "No Vat Confirmed",
+            "type": "boolean"
+          },
+          "vat_basis": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "control_confirmed",
+          "control_evidence",
+          "contract_confirmed",
+          "contract_evidence",
+          "no_vat_confirmed",
+          "vat_basis"
+        ],
+        "title": "PrepareSalesDispatchRequest",
+        "type": "object"
+      },
+      "PrepareSalesInvoicePostingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "billing_timing": {
+            "default": "after_delivery",
+            "enum": [
+              "after_delivery",
+              "before_delivery"
+            ],
+            "title": "Billing Timing",
+            "type": "string"
+          },
+          "delivery_obligation_evidence": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Obligation Evidence"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "entitlement_confirmed": {
+            "const": true,
+            "title": "Entitlement Confirmed",
+            "type": "boolean"
+          },
+          "entitlement_evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Entitlement Evidence",
+            "type": "string"
+          },
+          "invoice_reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "no_vat_confirmed": {
+            "const": true,
+            "title": "No Vat Confirmed",
+            "type": "boolean"
+          },
+          "vat_basis": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "version",
+          "invoice_reference",
+          "entitlement_confirmed",
+          "entitlement_evidence",
+          "no_vat_confirmed",
+          "vat_basis"
+        ],
+        "title": "PrepareSalesInvoicePostingRequest",
+        "type": "object"
+      },
       "Readiness": {
         "properties": {
           "expected_schema_version": {
@@ -3366,6 +3913,188 @@
           "expected_schema_version"
         ],
         "title": "Readiness",
+        "type": "object"
+      },
+      "ReceiptEntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "ReceiptEntryOut",
+        "type": "object"
+      },
+      "ReceiptPostingOut": {
+        "properties": {
+          "control_evidence": {
+            "title": "Control Evidence",
+            "type": "string"
+          },
+          "cost_evidence": {
+            "title": "Cost Evidence",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "journal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReceiptValuationOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_irr": {
+            "title": "Total Irr",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "journal_id",
+          "journal_number",
+          "version",
+          "digest",
+          "status",
+          "control_evidence",
+          "cost_evidence",
+          "total_irr",
+          "lines",
+          "entries",
+          "posted_at"
+        ],
+        "title": "ReceiptPostingOut",
+        "type": "object"
+      },
+      "ReceiptValuationOut": {
+        "properties": {
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "value_irr": {
+            "title": "Value Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt_line_id",
+          "item_name",
+          "unit",
+          "quantity",
+          "value_irr"
+        ],
+        "title": "ReceiptValuationOut",
+        "type": "object"
+      },
+      "ReceiptValueRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          },
+          "value_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Value Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "receipt_line_id",
+          "value_irr"
+        ],
+        "title": "ReceiptValueRequest",
         "type": "object"
       },
       "RecordEditRequest": {
@@ -3751,6 +4480,540 @@
           "code"
         ],
         "title": "RowError",
+        "type": "object"
+      },
+      "SalesDispatchEntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "SalesDispatchEntryOut",
+        "type": "object"
+      },
+      "SalesDispatchInvoiceMatchOut": {
+        "properties": {
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "relieved_irr": {
+            "title": "Relieved Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "invoice_line_id",
+          "quantity",
+          "relieved_irr"
+        ],
+        "title": "SalesDispatchInvoiceMatchOut",
+        "type": "object"
+      },
+      "SalesDispatchLayerOut": {
+        "properties": {
+          "cost_irr": {
+            "title": "Cost Irr",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "received_on": {
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "received_on",
+          "quantity",
+          "cost_irr"
+        ],
+        "title": "SalesDispatchLayerOut",
+        "type": "object"
+      },
+      "SalesDispatchLineOut": {
+        "properties": {
+          "cost_irr": {
+            "title": "Cost Irr",
+            "type": "string"
+          },
+          "dispatch_line_id": {
+            "format": "uuid",
+            "title": "Dispatch Line Id",
+            "type": "string"
+          },
+          "invoice_matches": {
+            "items": {
+              "$ref": "#/components/schemas/SalesDispatchInvoiceMatchOut"
+            },
+            "title": "Invoice Matches",
+            "type": "array"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "layers": {
+            "items": {
+              "$ref": "#/components/schemas/SalesDispatchLayerOut"
+            },
+            "title": "Layers",
+            "type": "array"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "revenue_irr": {
+            "title": "Revenue Irr",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dispatch_line_id",
+          "item_name",
+          "unit",
+          "quantity",
+          "revenue_irr",
+          "cost_irr",
+          "layers"
+        ],
+        "title": "SalesDispatchLineOut",
+        "type": "object"
+      },
+      "SalesDispatchPostingOut": {
+        "properties": {
+          "billed_irr": {
+            "title": "Billed Irr",
+            "type": "string"
+          },
+          "contract_evidence": {
+            "title": "Contract Evidence",
+            "type": "string"
+          },
+          "control_evidence": {
+            "title": "Control Evidence",
+            "type": "string"
+          },
+          "cost_irr": {
+            "title": "Cost Irr",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "dispatch_id": {
+            "format": "uuid",
+            "title": "Dispatch Id",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SalesDispatchEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "journal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesDispatchLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "revenue_irr": {
+            "title": "Revenue Irr",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unbilled_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unbilled Irr"
+          },
+          "vat_basis": {
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dispatch_id",
+          "journal_id",
+          "journal_number",
+          "version",
+          "digest",
+          "status",
+          "customer_name",
+          "control_evidence",
+          "contract_evidence",
+          "vat_basis",
+          "revenue_irr",
+          "cost_irr",
+          "billed_irr",
+          "unbilled_irr",
+          "posted_at",
+          "lines",
+          "entries"
+        ],
+        "title": "SalesDispatchPostingOut",
+        "type": "object"
+      },
+      "SalesInvoicePostingEntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "SalesInvoicePostingEntryOut",
+        "type": "object"
+      },
+      "SalesInvoicePostingLineOut": {
+        "properties": {
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SalesInvoicePostingMatchOut"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "net_irr": {
+            "title": "Net Irr",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_line_id",
+          "item_name",
+          "unit",
+          "quantity",
+          "net_irr",
+          "matches"
+        ],
+        "title": "SalesInvoicePostingLineOut",
+        "type": "object"
+      },
+      "SalesInvoicePostingMatchOut": {
+        "properties": {
+          "cleared_irr": {
+            "title": "Cleared Irr",
+            "type": "string"
+          },
+          "dispatch_id": {
+            "format": "uuid",
+            "title": "Dispatch Id",
+            "type": "string"
+          },
+          "dispatch_line_id": {
+            "format": "uuid",
+            "title": "Dispatch Line Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dispatch_id",
+          "dispatch_line_id",
+          "quantity",
+          "cleared_irr"
+        ],
+        "title": "SalesInvoicePostingMatchOut",
+        "type": "object"
+      },
+      "SalesInvoicePostingOut": {
+        "properties": {
+          "billing_timing": {
+            "enum": [
+              "after_delivery",
+              "before_delivery"
+            ],
+            "title": "Billing Timing",
+            "type": "string"
+          },
+          "customer_name": {
+            "title": "Customer Name",
+            "type": "string"
+          },
+          "delivery_obligation_evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Obligation Evidence"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date"
+          },
+          "entitlement_evidence": {
+            "title": "Entitlement Evidence",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SalesInvoicePostingEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "invoice_reference": {
+            "title": "Invoice Reference",
+            "type": "string"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "journal_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Number"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/SalesInvoicePostingLineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "outstanding_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outstanding Irr"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "receivable_irr": {
+            "title": "Receivable Irr",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "undelivered_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undelivered Irr"
+          },
+          "vat_basis": {
+            "title": "Vat Basis",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "journal_id",
+          "journal_number",
+          "version",
+          "digest",
+          "status",
+          "customer_name",
+          "invoice_reference",
+          "entitlement_evidence",
+          "vat_basis",
+          "due_date",
+          "billing_timing",
+          "delivery_obligation_evidence",
+          "undelivered_irr",
+          "receivable_irr",
+          "outstanding_irr",
+          "posted_at",
+          "lines",
+          "entries"
+        ],
+        "title": "SalesInvoicePostingOut",
         "type": "object"
       },
       "SeriesOut": {
@@ -4480,7 +5743,10 @@
             "type": "array"
           },
           "status": {
-            "const": "draft",
+            "enum": [
+              "draft",
+              "posted"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -9468,6 +10734,866 @@
         "summary": "Put Tax Unit",
         "tags": [
           "company settings"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/invoice/{document_id}/posting": {
+      "get": {
+        "operationId": "get_invoice_posting_api_companies__company_id__trade_purchase_orders__order_id__documents_invoice__document_id__posting_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/InvoicePostingOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Invoice Posting Api Companies  Company Id  Trade Purchase Orders  Order Id  Documents Invoice  Document Id  Posting Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Invoice Posting",
+        "tags": [
+          "purchase invoice posting"
+        ]
+      },
+      "put": {
+        "operationId": "prepare_invoice_posting_api_companies__company_id__trade_purchase_orders__order_id__documents_invoice__document_id__posting_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareInvoicePostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Invoice Posting",
+        "tags": [
+          "purchase invoice posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/invoice/{document_id}/posting/post": {
+      "post": {
+        "operationId": "post_invoice_journal_api_companies__company_id__trade_purchase_orders__order_id__documents_invoice__document_id__posting_post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostReceiptPostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Invoice Journal",
+        "tags": [
+          "purchase invoice posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/movement/{document_id}/posting": {
+      "get": {
+        "operationId": "get_receipt_posting_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReceiptPostingOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Receipt Posting Api Companies  Company Id  Trade Purchase Orders  Order Id  Documents Movement  Document Id  Posting Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Receipt Posting",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      },
+      "put": {
+        "operationId": "prepare_receipt_posting_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareReceiptPostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptPostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Receipt Posting",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/movement/{document_id}/posting/post": {
+      "post": {
+        "operationId": "post_receipt_journal_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostReceiptPostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptPostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Receipt Journal",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/invoice/{document_id}/posting": {
+      "get": {
+        "operationId": "get_invoice_posting_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__document_id__posting_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SalesInvoicePostingOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Invoice Posting Api Companies  Company Id  Trade Sale Orders  Order Id  Documents Invoice  Document Id  Posting Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Invoice Posting",
+        "tags": [
+          "sales invoice posting"
+        ]
+      },
+      "put": {
+        "operationId": "prepare_invoice_posting_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__document_id__posting_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareSalesInvoicePostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesInvoicePostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Invoice Posting",
+        "tags": [
+          "sales invoice posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/invoice/{document_id}/posting/post": {
+      "post": {
+        "operationId": "post_invoice_journal_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__document_id__posting_post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostReceiptPostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesInvoicePostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Invoice Journal",
+        "tags": [
+          "sales invoice posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/movement/{document_id}/posting": {
+      "get": {
+        "operationId": "get_sales_dispatch_posting_api_companies__company_id__trade_sale_orders__order_id__documents_movement__document_id__posting_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SalesDispatchPostingOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Sales Dispatch Posting Api Companies  Company Id  Trade Sale Orders  Order Id  Documents Movement  Document Id  Posting Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Sales Dispatch Posting",
+        "tags": [
+          "sales dispatch posting"
+        ]
+      },
+      "put": {
+        "operationId": "prepare_sales_dispatch_posting_api_companies__company_id__trade_sale_orders__order_id__documents_movement__document_id__posting_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareSalesDispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesDispatchPostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Sales Dispatch Posting",
+        "tags": [
+          "sales dispatch posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/movement/{document_id}/posting/post": {
+      "post": {
+        "operationId": "post_sales_dispatch_journal_api_companies__company_id__trade_sale_orders__order_id__documents_movement__document_id__posting_post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostSalesDispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesDispatchPostingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Sales Dispatch Journal",
+        "tags": [
+          "sales dispatch posting"
         ]
       }
     },

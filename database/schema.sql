@@ -373,6 +373,681 @@ $$;
 
 
 --
+-- Name: didban_guard_purchase_invoice_payable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_invoice_payable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_documents AS invoice
+        JOIN trade_orders AS ordered
+          ON ordered.company_id = invoice.company_id AND ordered.id = invoice.order_id
+        JOIN journals AS journal
+          ON journal.company_id = invoice.company_id AND journal.purchase_invoice_id = invoice.id
+        WHERE invoice.company_id = NEW.company_id AND invoice.id = NEW.invoice_id
+          AND invoice.document_type = 'invoice' AND ordered.kind = 'purchase'
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a supplier payable requires its posted purchase invoice journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_receipt_layer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_receipt_layer() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_documents AS receipt
+        JOIN trade_order_lines AS ordered
+          ON ordered.company_id = receipt.company_id AND ordered.order_id = receipt.order_id
+        JOIN journals AS journal
+          ON journal.company_id = receipt.company_id AND journal.purchase_receipt_id = receipt.id
+        WHERE receipt.company_id = NEW.company_id AND receipt.id = NEW.receipt_id
+          AND receipt.document_date = NEW.document_date
+          AND receipt.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND ordered.id = NEW.order_line_id AND ordered.item_id = NEW.item_id
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+          AND journal.request_key = 'system:purchase-receipt:' || receipt.id::text
+    ) THEN
+        RAISE EXCEPTION 'a receipt layer requires its approved source journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_delivery_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_delivery_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    matched_order uuid;
+    dispatch_identity uuid;
+    posted_journal uuid;
+    posted_version integer;
+    liability_account uuid;
+    obligation_quantity numeric;
+    delivered_quantity numeric;
+    previous_quantity numeric;
+    previous_relief numeric;
+    ledger_relief numeric;
+BEGIN
+    SELECT obligation.order_id, dispatch.dispatch_id, journal.id, journal.current_version,
+           obligation.account_id, obligation.quantity, delivered.quantity
+    INTO matched_order, dispatch_identity, posted_journal, posted_version,
+         liability_account, obligation_quantity, delivered_quantity
+    FROM sales_invoice_delivery_obligations AS obligation
+    JOIN sales_invoice_receivables AS receivable
+      ON receivable.company_id = obligation.company_id AND receivable.invoice_id = obligation.invoice_id
+    JOIN trade_documents AS invoice
+      ON invoice.company_id = obligation.company_id AND invoice.id = obligation.invoice_id
+    JOIN trade_document_matches AS matched
+      ON matched.company_id = obligation.company_id AND matched.invoice_line_id = obligation.invoice_line_id
+    JOIN sales_dispatch_lines AS delivered
+      ON delivered.company_id = matched.company_id AND delivered.dispatch_line_id = matched.movement_line_id
+    JOIN sales_dispatch_postings AS dispatch
+      ON dispatch.company_id = delivered.company_id AND dispatch.dispatch_id = delivered.dispatch_id
+    JOIN journals AS journal
+      ON journal.company_id = dispatch.company_id AND journal.id = dispatch.journal_id
+      AND journal.sales_dispatch_id = dispatch.dispatch_id
+    WHERE obligation.company_id = NEW.company_id AND obligation.invoice_line_id = NEW.invoice_line_id
+      AND delivered.dispatch_line_id = NEW.dispatch_line_id AND journal.posted_at IS NOT NULL
+      AND receivable.billing_timing = 'before_delivery' AND dispatch.order_id = obligation.order_id
+      AND delivered.order_line_id = obligation.order_line_id
+      AND dispatch.warehouse_id = invoice.warehouse_id
+      AND dispatch.branch_id IS NOT DISTINCT FROM invoice.branch_id
+      AND invoice.document_date <= dispatch.document_date AND matched.quantity = NEW.quantity
+      AND NEW.relieved_irr * obligation.quantity = obligation.amount_irr * NEW.quantity
+      AND NEW.relieved_irr * delivered.quantity = delivered.revenue_irr * NEW.quantity;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'delivery relief requires a matching posted obligation and exact consideration'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || matched_order::text, 0
+    ));
+    SELECT coalesce(sum(quantity), 0) INTO previous_quantity
+    FROM sales_invoice_delivery_allocations
+    WHERE company_id = NEW.company_id AND invoice_line_id = NEW.invoice_line_id;
+    IF previous_quantity + NEW.quantity > obligation_quantity
+        OR NEW.quantity + didban_sales_dispatch_allocated(NEW.company_id, NEW.dispatch_line_id) > delivered_quantity
+    THEN
+        RAISE EXCEPTION 'delivery allocations exceed the remaining obligation or dispatched quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    SELECT coalesce(sum(line.amount_irr), 0) INTO ledger_relief FROM journal_lines AS line
+    WHERE line.company_id = NEW.company_id AND line.journal_id = posted_journal
+      AND line.version = posted_version AND line.account_id = liability_account
+      AND line.side = 'debit' AND NOT line.is_replacement;
+    SELECT coalesce(sum(allocation.relieved_irr), 0) INTO previous_relief
+    FROM sales_invoice_delivery_allocations AS allocation
+    JOIN sales_dispatch_lines AS delivered
+      ON delivered.company_id = allocation.company_id AND delivered.dispatch_line_id = allocation.dispatch_line_id
+    JOIN sales_invoice_delivery_obligations AS obligation
+      ON obligation.company_id = allocation.company_id AND obligation.invoice_line_id = allocation.invoice_line_id
+    WHERE delivered.company_id = NEW.company_id AND delivered.dispatch_id = dispatch_identity
+      AND obligation.account_id = liability_account;
+    IF previous_relief + NEW.relieved_irr > ledger_relief THEN
+        RAISE EXCEPTION 'delivery relief exceeds the dispatch journal debit to the obligation account'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_delivery_obligation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_delivery_obligation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || NEW.order_id::text, 0
+    ));
+    IF NOT EXISTS (
+        SELECT 1 FROM sales_invoice_receivables AS receivable
+        JOIN trade_document_lines AS invoiced
+          ON invoiced.company_id = receivable.company_id AND invoiced.document_id = receivable.invoice_id
+        JOIN trade_order_lines AS ordered
+          ON ordered.company_id = invoiced.company_id AND ordered.order_id = invoiced.order_id
+          AND ordered.id = invoiced.order_line_id
+        WHERE receivable.company_id = NEW.company_id AND receivable.invoice_id = NEW.invoice_id
+          AND receivable.billing_timing = 'before_delivery' AND receivable.order_id = NEW.order_id
+          AND invoiced.id = NEW.invoice_line_id AND ordered.id = NEW.order_line_id
+          AND invoiced.quantity = NEW.quantity AND invoiced.unit_price_irr = ordered.unit_price_irr
+          AND NEW.amount_irr = invoiced.unit_price_irr * NEW.quantity
+          AND NOT EXISTS (
+              SELECT 1 FROM trade_document_matches AS matched
+              JOIN sales_dispatch_lines AS delivered
+                ON delivered.company_id = matched.company_id AND delivered.dispatch_line_id = matched.movement_line_id
+              WHERE matched.company_id = invoiced.company_id AND matched.invoice_line_id = invoiced.id
+          )
+    ) THEN
+        RAISE EXCEPTION 'a delivery obligation requires an exactly priced invoice line before delivery'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.quantity > didban_sales_delivery_available(NEW.company_id, NEW.order_id, NEW.order_line_id)
+    THEN
+        RAISE EXCEPTION 'delivery obligations exceed the remaining ordered quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_dispatch_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_dispatch_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM sales_dispatch_lines AS line
+        JOIN sales_dispatch_postings AS dispatch
+          ON dispatch.company_id = line.company_id AND dispatch.dispatch_id = line.dispatch_id
+        JOIN purchase_receipt_layers AS layer
+          ON layer.company_id = line.company_id AND layer.receipt_line_id = NEW.receipt_line_id
+        WHERE line.company_id = NEW.company_id AND line.dispatch_line_id = NEW.dispatch_line_id
+          AND layer.item_id = line.item_id AND layer.warehouse_id = dispatch.warehouse_id
+          AND layer.branch_id IS NOT DISTINCT FROM dispatch.branch_id
+          AND layer.document_date <= dispatch.document_date
+    ) THEN
+        RAISE EXCEPTION 'a sales issue requires an eligible receipt layer'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_dispatch_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_dispatch_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_documents AS dispatch
+        JOIN trade_orders AS ordered
+          ON ordered.company_id = dispatch.company_id AND ordered.id = dispatch.order_id
+        JOIN journals AS journal
+          ON journal.company_id = dispatch.company_id AND journal.sales_dispatch_id = dispatch.id
+        WHERE dispatch.company_id = NEW.company_id AND dispatch.id = NEW.dispatch_id
+          AND dispatch.document_date = NEW.document_date
+          AND dispatch.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND ordered.kind = 'sale' AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a sales delivery requires its posted journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_invoice_after_delivery_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_invoice_after_delivery_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    matched_order uuid;
+    delivered_quantity numeric;
+BEGIN
+    SELECT receivable.order_id, delivered.quantity INTO matched_order, delivered_quantity
+    FROM sales_invoice_receivables AS receivable
+    JOIN sales_dispatch_lines AS delivered ON delivered.company_id = receivable.company_id
+    WHERE receivable.company_id = NEW.company_id AND receivable.invoice_id = NEW.invoice_id
+      AND receivable.billing_timing = 'after_delivery'
+      AND delivered.dispatch_line_id = NEW.dispatch_line_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'this invoice allocation requires billing after delivery'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || matched_order::text, 0
+    ));
+    IF NEW.quantity + didban_sales_dispatch_allocated(NEW.company_id, NEW.dispatch_line_id) > delivered_quantity
+    THEN
+        RAISE EXCEPTION 'sales invoice and obligation allocations exceed the delivered quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_invoice_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_invoice_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    matched_order uuid;
+    delivered_quantity numeric;
+    invoiced_quantity numeric;
+    previously_allocated numeric;
+BEGIN
+    SELECT receivable.order_id, delivered.quantity, invoiced.quantity
+    INTO matched_order, delivered_quantity, invoiced_quantity
+    FROM sales_invoice_receivables AS receivable
+    JOIN trade_documents AS invoice
+      ON invoice.company_id = receivable.company_id AND invoice.id = receivable.invoice_id
+    JOIN trade_document_lines AS invoiced
+      ON invoiced.company_id = invoice.company_id AND invoiced.document_id = invoice.id
+    JOIN trade_order_lines AS ordered
+      ON ordered.company_id = invoiced.company_id AND ordered.id = invoiced.order_line_id
+    JOIN trade_document_matches AS matched
+      ON matched.company_id = invoiced.company_id AND matched.invoice_line_id = invoiced.id
+    JOIN sales_dispatch_lines AS delivered
+      ON delivered.company_id = matched.company_id AND delivered.dispatch_line_id = matched.movement_line_id
+    JOIN sales_dispatch_postings AS dispatch
+      ON dispatch.company_id = delivered.company_id AND dispatch.dispatch_id = delivered.dispatch_id
+    JOIN journals AS dispatch_journal
+      ON dispatch_journal.company_id = dispatch.company_id AND dispatch_journal.id = dispatch.journal_id
+      AND dispatch_journal.sales_dispatch_id = dispatch.dispatch_id
+    WHERE receivable.company_id = NEW.company_id AND receivable.invoice_id = NEW.invoice_id
+      AND invoiced.id = NEW.invoice_line_id AND delivered.dispatch_line_id = NEW.dispatch_line_id
+      AND dispatch_journal.posted_at IS NOT NULL AND dispatch.order_id = receivable.order_id
+      AND dispatch.warehouse_id = invoice.warehouse_id
+      AND dispatch.branch_id IS NOT DISTINCT FROM invoice.branch_id
+      AND dispatch.document_date <= invoice.document_date
+      AND matched.quantity = NEW.quantity
+      AND invoiced.unit_price_irr = ordered.unit_price_irr
+      AND NEW.cleared_irr = invoiced.unit_price_irr * NEW.quantity
+      AND NEW.cleared_irr * delivered.quantity = delivered.revenue_irr * NEW.quantity;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'a sales invoice allocation requires a matching posted delivery and exact consideration'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- Use the same order lock as document preparation and posting.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || matched_order::text, 0
+    ));
+    SELECT coalesce(sum(quantity), 0) INTO previously_allocated
+    FROM sales_invoice_allocations
+    WHERE company_id = NEW.company_id AND dispatch_line_id = NEW.dispatch_line_id;
+    IF previously_allocated + NEW.quantity > delivered_quantity THEN
+        RAISE EXCEPTION 'sales invoice allocations exceed the delivered quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(quantity), 0) INTO previously_allocated
+    FROM sales_invoice_allocations
+    WHERE company_id = NEW.company_id AND invoice_line_id = NEW.invoice_line_id;
+    IF previously_allocated + NEW.quantity > invoiced_quantity THEN
+        RAISE EXCEPTION 'sales invoice allocations exceed the invoiced quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_invoice_receivable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_invoice_receivable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_documents AS invoice
+        JOIN trade_orders AS ordered
+          ON ordered.company_id = invoice.company_id AND ordered.id = invoice.order_id
+        JOIN journals AS journal
+          ON journal.company_id = invoice.company_id AND journal.sales_invoice_id = invoice.id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+          AND revision.version = journal.current_version
+        WHERE invoice.company_id = NEW.company_id AND invoice.id = NEW.invoice_id
+          AND invoice.document_type = 'invoice' AND ordered.kind = 'sale'
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+          AND revision.document_date = invoice.document_date
+          AND revision.branch_id IS NOT DISTINCT FROM invoice.branch_id
+    ) THEN
+        RAISE EXCEPTION 'a customer receivable requires its posted sales invoice journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_invoice_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_invoice_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    payable_amount numeric;
+BEGIN
+    IF NEW.purchase_invoice_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    SELECT amount_irr INTO payable_amount FROM purchase_invoice_payables
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id AND journal_id = NEW.id;
+
+    IF payable_amount IS NULL OR payable_amount IS DISTINCT FROM (
+        SELECT sum(cleared_irr) FROM purchase_invoice_allocations
+        WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id
+    ) OR payable_amount IS DISTINCT FROM (
+        SELECT sum(amount_irr) FROM journal_lines
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id
+          AND version = NEW.current_version AND side = 'credit' AND NOT is_replacement
+    ) OR EXISTS (
+        SELECT 1 FROM trade_document_lines AS line
+        LEFT JOIN purchase_invoice_allocations AS allocation
+          ON allocation.company_id = line.company_id AND allocation.invoice_line_id = line.id
+        WHERE line.company_id = NEW.company_id AND line.document_id = NEW.purchase_invoice_id
+        GROUP BY line.id, line.quantity
+        HAVING sum(allocation.quantity) IS DISTINCT FROM line.quantity
+    ) OR EXISTS (
+        SELECT 1 FROM purchase_invoice_allocations AS allocation
+        JOIN trade_document_matches AS match
+          ON match.company_id = allocation.company_id
+         AND match.invoice_line_id = allocation.invoice_line_id
+         AND match.movement_line_id = allocation.receipt_line_id
+        WHERE allocation.company_id = NEW.company_id AND allocation.invoice_id = NEW.purchase_invoice_id
+          AND allocation.quantity IS DISTINCT FROM match.quantity
+    ) THEN
+        RAISE EXCEPTION 'a posted purchase invoice requires its payable and receipt allocations'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_receipt_layers(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_receipt_layers() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.purchase_receipt_id IS NOT NULL AND (
+        NOT EXISTS (
+            SELECT 1 FROM purchase_receipt_layers
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+        )
+        OR EXISTS (
+            SELECT 1 FROM trade_document_lines AS line
+            LEFT JOIN purchase_receipt_layers AS layer
+                ON layer.company_id = line.company_id AND layer.receipt_line_id = line.id
+            WHERE line.company_id = NEW.company_id AND line.document_id = NEW.purchase_receipt_id
+              AND (layer.journal_id IS DISTINCT FROM NEW.id OR layer.quantity IS DISTINCT FROM line.quantity)
+        )
+        OR (
+            SELECT sum(value_irr) FROM purchase_receipt_layers
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+        ) IS DISTINCT FROM (
+            SELECT sum(amount_irr) FROM journal_lines
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+              AND version = NEW.current_version AND side = 'debit' AND NOT is_replacement
+        )
+    ) THEN
+        RAISE EXCEPTION 'a posted receipt journal requires its valued receipt layers'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_sales_dispatch_delivery_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_sales_dispatch_delivery_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    matched_order uuid;
+BEGIN
+    SELECT order_id INTO matched_order FROM sales_dispatch_postings
+    WHERE company_id = NEW.company_id AND dispatch_id = NEW.sales_dispatch_id AND journal_id = NEW.id;
+    IF matched_order IS NULL THEN
+        -- The original dispatch constraint handles missing stock and FIFO evidence.
+        RETURN NULL;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || matched_order::text, 0
+    ));
+    IF EXISTS (
+        SELECT 1 FROM sales_dispatch_lines AS delivered
+        WHERE delivered.company_id = NEW.company_id AND delivered.dispatch_id = NEW.sales_dispatch_id
+          AND didban_sales_delivery_available(delivered.company_id, delivered.order_id, delivered.order_line_id) < 0
+    ) OR EXISTS (
+        SELECT 1 FROM sales_dispatch_lines AS delivered
+        JOIN trade_document_matches AS matched
+          ON matched.company_id = delivered.company_id AND matched.movement_line_id = delivered.dispatch_line_id
+        JOIN sales_invoice_delivery_obligations AS obligation
+          ON obligation.company_id = matched.company_id AND obligation.invoice_line_id = matched.invoice_line_id
+        LEFT JOIN sales_invoice_delivery_allocations AS allocation
+          ON allocation.company_id = obligation.company_id AND allocation.invoice_line_id = obligation.invoice_line_id
+          AND allocation.dispatch_line_id = delivered.dispatch_line_id
+        WHERE delivered.company_id = NEW.company_id AND delivered.dispatch_id = NEW.sales_dispatch_id
+          AND allocation.quantity IS DISTINCT FROM matched.quantity
+    ) OR EXISTS (
+        SELECT 1 FROM sales_dispatch_lines AS delivered
+        JOIN sales_invoice_delivery_allocations AS allocation
+          ON allocation.company_id = delivered.company_id AND allocation.dispatch_line_id = delivered.dispatch_line_id
+        JOIN sales_invoice_delivery_obligations AS obligation
+          ON obligation.company_id = allocation.company_id AND obligation.invoice_line_id = allocation.invoice_line_id
+        WHERE delivered.company_id = NEW.company_id AND delivered.dispatch_id = NEW.sales_dispatch_id
+        GROUP BY obligation.account_id
+        HAVING sum(allocation.relieved_irr) IS DISTINCT FROM (
+            SELECT sum(line.amount_irr) FROM journal_lines AS line
+            WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.id
+              AND line.version = NEW.current_version AND line.account_id = obligation.account_id
+              AND line.side = 'debit' AND NOT line.is_replacement
+        )
+    ) THEN
+        RAISE EXCEPTION 'a posted sales dispatch requires its ordered capacity and matched delivery relief'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_sales_dispatch_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_sales_dispatch_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    revenue numeric;
+    cost numeric;
+    line_revenue numeric;
+    line_cost numeric;
+BEGIN
+    SELECT revenue_irr, cost_irr INTO revenue, cost FROM sales_dispatch_postings
+    WHERE company_id = NEW.company_id AND dispatch_id = NEW.sales_dispatch_id AND journal_id = NEW.id;
+    SELECT sum(revenue_irr), sum(cost_irr) INTO line_revenue, line_cost FROM sales_dispatch_lines
+    WHERE company_id = NEW.company_id AND dispatch_id = NEW.sales_dispatch_id;
+
+    IF revenue IS NULL OR (revenue, cost) IS DISTINCT FROM (line_revenue, line_cost)
+    OR revenue + cost IS DISTINCT FROM (
+        SELECT sum(amount_irr) FROM journal_lines
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id
+          AND version = NEW.current_version AND side = 'debit' AND NOT is_replacement
+    ) OR EXISTS (
+        SELECT 1 FROM trade_document_lines AS source
+        LEFT JOIN sales_dispatch_lines AS line
+          ON line.company_id = source.company_id AND line.dispatch_line_id = source.id
+        LEFT JOIN sales_dispatch_allocations AS allocation
+          ON allocation.company_id = line.company_id AND allocation.dispatch_line_id = line.dispatch_line_id
+        WHERE source.company_id = NEW.company_id AND source.document_id = NEW.sales_dispatch_id
+        GROUP BY source.id, source.quantity, source.order_line_id, line.quantity, line.order_line_id, line.cost_irr
+        HAVING (line.order_line_id, line.quantity) IS DISTINCT FROM (source.order_line_id, source.quantity)
+            OR (sum(allocation.quantity), sum(allocation.cost_irr)) IS DISTINCT FROM (line.quantity, line.cost_irr)
+    ) THEN
+        RAISE EXCEPTION 'a posted sales delivery requires its revenue and FIFO allocations'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_sales_invoice_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_sales_invoice_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    invoice_timing varchar(16);
+    receivable_amount numeric;
+    debit_amount numeric;
+    credit_amount numeric;
+BEGIN
+    SELECT billing_timing, amount_irr INTO invoice_timing, receivable_amount
+    FROM sales_invoice_receivables
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id AND journal_id = NEW.id;
+    SELECT sum(amount_irr) FILTER (WHERE side = 'debit'), sum(amount_irr) FILTER (WHERE side = 'credit')
+    INTO debit_amount, credit_amount
+    FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
+        AND version = NEW.current_version AND NOT is_replacement;
+    IF receivable_amount IS NULL
+        OR receivable_amount IS DISTINCT FROM debit_amount
+        OR receivable_amount IS DISTINCT FROM credit_amount
+    THEN
+        RAISE EXCEPTION 'a posted sales invoice requires its balanced customer receivable'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF invoice_timing = 'before_delivery' THEN
+        IF receivable_amount IS DISTINCT FROM (
+            SELECT sum(amount_irr) FROM sales_invoice_delivery_obligations
+            WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id
+        ) OR EXISTS (
+            SELECT 1 FROM trade_document_lines AS invoiced
+            LEFT JOIN sales_invoice_delivery_obligations AS obligation
+              ON obligation.company_id = invoiced.company_id AND obligation.invoice_line_id = invoiced.id
+            WHERE invoiced.company_id = NEW.company_id AND invoiced.document_id = NEW.sales_invoice_id
+              AND obligation.quantity IS DISTINCT FROM invoiced.quantity
+        ) OR EXISTS (
+            SELECT 1 FROM sales_invoice_delivery_obligations AS obligation
+            WHERE obligation.company_id = NEW.company_id AND obligation.invoice_id = NEW.sales_invoice_id
+            GROUP BY obligation.account_id
+            HAVING sum(obligation.amount_irr) IS DISTINCT FROM (
+                SELECT sum(line.amount_irr) FROM journal_lines AS line
+                WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.id
+                  AND line.version = NEW.current_version AND line.account_id = obligation.account_id
+                  AND line.side = 'credit' AND NOT line.is_replacement
+            )
+        ) THEN
+            RAISE EXCEPTION 'an invoice before delivery requires its complete billed delivery obligations'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSIF receivable_amount IS DISTINCT FROM (
+        SELECT sum(cleared_irr) FROM sales_invoice_allocations
+        WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id
+    ) OR EXISTS (
+        SELECT 1 FROM trade_document_lines AS invoiced
+        LEFT JOIN sales_invoice_allocations AS allocation
+          ON allocation.company_id = invoiced.company_id AND allocation.invoice_line_id = invoiced.id
+        WHERE invoiced.company_id = NEW.company_id AND invoiced.document_id = NEW.sales_invoice_id
+        GROUP BY invoiced.id, invoiced.quantity
+        HAVING sum(allocation.quantity) IS DISTINCT FROM invoiced.quantity
+    ) THEN
+        RAISE EXCEPTION 'an invoice after delivery requires its complete delivery allocations'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_sales_delivery_available(uuid, uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_sales_delivery_available(target_company uuid, target_order uuid, target_order_line uuid) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT ordered.quantity
+        - coalesce((
+            SELECT sum(delivered.quantity) FROM sales_dispatch_lines AS delivered
+            WHERE delivered.company_id = ordered.company_id AND delivered.order_id = ordered.order_id
+              AND delivered.order_line_id = ordered.id
+        ), 0)
+        - coalesce((
+            SELECT sum(obligation.quantity) FROM sales_invoice_delivery_obligations AS obligation
+            WHERE obligation.company_id = ordered.company_id AND obligation.order_id = ordered.order_id
+              AND obligation.order_line_id = ordered.id
+        ), 0)
+        + coalesce((
+            SELECT sum(allocation.quantity) FROM sales_invoice_delivery_allocations AS allocation
+            JOIN sales_invoice_delivery_obligations AS obligation
+              ON obligation.company_id = allocation.company_id AND obligation.invoice_line_id = allocation.invoice_line_id
+            WHERE obligation.company_id = ordered.company_id AND obligation.order_id = ordered.order_id
+              AND obligation.order_line_id = ordered.id
+        ), 0)
+    FROM trade_order_lines AS ordered
+    WHERE ordered.company_id = target_company AND ordered.order_id = target_order AND ordered.id = target_order_line;
+$$;
+
+
+--
+-- Name: didban_sales_dispatch_allocated(uuid, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_sales_dispatch_allocated(target_company uuid, target_dispatch_line uuid) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT coalesce((
+        SELECT sum(quantity) FROM sales_invoice_allocations
+        WHERE company_id = target_company AND dispatch_line_id = target_dispatch_line
+    ), 0) + coalesce((
+        SELECT sum(quantity) FROM sales_invoice_delivery_allocations
+        WHERE company_id = target_company AND dispatch_line_id = target_dispatch_line
+    ), 0);
+$$;
+
+
+--
 -- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -843,10 +1518,12 @@ CREATE TABLE public.journal_versions (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     prior_year_treatment character varying(30),
     treatment_reason character varying(500),
+    operation jsonb,
     CONSTRAINT journal_versions_check CHECK (((replacement_description IS NULL) OR (correction_reason IS NOT NULL))),
     CONSTRAINT journal_versions_correction_reason_check CHECK ((length(btrim((correction_reason)::text)) > 0)),
     CONSTRAINT journal_versions_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT journal_versions_display_unit_check CHECK (((display_unit)::text = ANY ((ARRAY['IRR'::character varying, 'IRT'::character varying])::text[]))),
+    CONSTRAINT journal_versions_operation_check CHECK (((operation IS NULL) OR (jsonb_typeof(operation) = 'object'::text))),
     CONSTRAINT journal_versions_prior_year_treatment_check CHECK (((prior_year_treatment)::text = ANY ((ARRAY['prior_period_adjustments'::character varying, 'current_profit_loss'::character varying])::text[]))),
     CONSTRAINT journal_versions_treatment_reason CHECK ((((prior_year_treatment)::text = 'current_profit_loss'::text) = (treatment_reason IS NOT NULL))),
     CONSTRAINT journal_versions_treatment_reason_check CHECK ((length(btrim((treatment_reason)::text)) > 0)),
@@ -881,6 +1558,10 @@ CREATE TABLE public.journals (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     posted_month_version integer,
+    purchase_receipt_id uuid,
+    purchase_invoice_id uuid,
+    sales_dispatch_id uuid,
+    sales_invoice_id uuid,
     CONSTRAINT journals_check CHECK ((((kind)::text = 'reversal'::text) = (reverses_id IS NOT NULL))),
     CONSTRAINT journals_check1 CHECK ((((kind)::text = 'replacement'::text) = (replaces_id IS NOT NULL))),
     CONSTRAINT journals_check2 CHECK (((reverses_id IS DISTINCT FROM id) AND (replaces_id IS DISTINCT FROM id) AND (template_origin_id IS DISTINCT FROM id))),
@@ -891,8 +1572,12 @@ CREATE TABLE public.journals (
     CONSTRAINT journals_month_version_only_when_posted CHECK (((posted_at IS NOT NULL) OR (posted_month_version IS NULL))),
     CONSTRAINT journals_posted_month_version_check CHECK ((posted_month_version >= 1)),
     CONSTRAINT journals_posted_period_version_check CHECK ((posted_period_version >= 1)),
+    CONSTRAINT journals_purchase_invoice_request_identity CHECK (((purchase_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND ((request_key)::text = ('system:purchase-invoice:'::text || (purchase_invoice_id)::text))))),
+    CONSTRAINT journals_receipt_request_identity CHECK (((purchase_receipt_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND ((request_key)::text = ('system:purchase-receipt:'::text || (purchase_receipt_id)::text))))),
     CONSTRAINT journals_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT journals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT journals_sales_dispatch_request_identity CHECK (((sales_dispatch_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND ((request_key)::text = ('system:sales-dispatch:'::text || (sales_dispatch_id)::text))))),
+    CONSTRAINT journals_sales_invoice_request_identity CHECK (((sales_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND ((request_key)::text = ('system:sales-invoice:'::text || (sales_invoice_id)::text))))),
     CONSTRAINT journals_sequence_check CHECK ((sequence > 0))
 );
 
@@ -1064,6 +1749,217 @@ CREATE TABLE public.provider_requests (
 );
 
 ALTER TABLE ONLY public.provider_requests FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_invoice_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_invoice_allocations (
+    company_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    receipt_line_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    cleared_irr numeric NOT NULL,
+    CONSTRAINT purchase_invoice_allocations_cleared_irr_check CHECK (((cleared_irr > (0)::numeric) AND (cleared_irr < '1000000000000000000000000'::numeric) AND (scale(cleared_irr) = 0))),
+    CONSTRAINT purchase_invoice_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.purchase_invoice_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_invoice_payables; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_invoice_payables (
+    company_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    supplier_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    invoice_reference character varying(120) NOT NULL,
+    reference_key character varying(64) NOT NULL,
+    due_date date,
+    amount_irr numeric NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_invoice_payables_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT purchase_invoice_payables_invoice_reference_check CHECK ((length(btrim((invoice_reference)::text)) > 0)),
+    CONSTRAINT purchase_invoice_payables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text))
+);
+
+ALTER TABLE ONLY public.purchase_invoice_payables FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_receipt_layers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_receipt_layers (
+    company_id uuid NOT NULL,
+    receipt_line_id uuid NOT NULL,
+    receipt_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    branch_id uuid,
+    document_date date NOT NULL,
+    quantity numeric NOT NULL,
+    value_irr numeric NOT NULL,
+    journal_id uuid NOT NULL,
+    movement_type character varying(10) GENERATED ALWAYS AS ('movement'::character varying) STORED,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_receipt_layers_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT purchase_receipt_layers_value_irr_check CHECK (((value_irr > (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.purchase_receipt_layers FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_dispatch_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_dispatch_allocations (
+    company_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    receipt_line_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    cost_irr numeric NOT NULL,
+    CONSTRAINT sales_dispatch_allocations_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '1000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
+    CONSTRAINT sales_dispatch_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_dispatch_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_dispatch_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_dispatch_lines (
+    company_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    dispatch_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    revenue_irr numeric NOT NULL,
+    cost_irr numeric NOT NULL,
+    CONSTRAINT sales_dispatch_lines_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '100000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
+    CONSTRAINT sales_dispatch_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT sales_dispatch_lines_revenue_irr_check CHECK (((revenue_irr > (0)::numeric) AND (revenue_irr < '100000000000000000000000000'::numeric) AND (scale(revenue_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.sales_dispatch_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_dispatch_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_dispatch_postings (
+    company_id uuid NOT NULL,
+    dispatch_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    customer_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    branch_id uuid,
+    document_date date NOT NULL,
+    journal_id uuid NOT NULL,
+    revenue_irr numeric NOT NULL,
+    cost_irr numeric NOT NULL,
+    movement_type character varying(10) GENERATED ALWAYS AS ('movement'::character varying) STORED,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sales_dispatch_postings_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '100000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
+    CONSTRAINT sales_dispatch_postings_revenue_irr_check CHECK (((revenue_irr > (0)::numeric) AND (revenue_irr < '100000000000000000000000000'::numeric) AND (scale(revenue_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.sales_dispatch_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_allocations (
+    company_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    cleared_irr numeric NOT NULL,
+    CONSTRAINT sales_invoice_allocations_cleared_irr_check CHECK (((cleared_irr > (0)::numeric) AND (cleared_irr < '100000000000000000000000000'::numeric) AND (scale(cleared_irr) = 0))),
+    CONSTRAINT sales_invoice_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_delivery_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_delivery_allocations (
+    company_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    relieved_irr numeric NOT NULL,
+    CONSTRAINT sales_invoice_delivery_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT sales_invoice_delivery_allocations_relieved_irr_check CHECK (((relieved_irr > (0)::numeric) AND (relieved_irr < '100000000000000000000000000'::numeric) AND (scale(relieved_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_delivery_obligations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_delivery_obligations (
+    company_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    amount_irr numeric NOT NULL,
+    account_id uuid NOT NULL,
+    CONSTRAINT sales_invoice_delivery_obligations_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT sales_invoice_delivery_obligations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_receivables; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_receivables (
+    company_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    customer_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    invoice_reference character varying(120) NOT NULL,
+    reference_key character varying(64) NOT NULL,
+    due_date date,
+    amount_irr numeric NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    billing_timing character varying(16) DEFAULT 'after_delivery'::character varying NOT NULL,
+    CONSTRAINT sales_invoice_billing_timing CHECK (((billing_timing)::text = ANY ((ARRAY['after_delivery'::character varying, 'before_delivery'::character varying])::text[]))),
+    CONSTRAINT sales_invoice_receivables_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT sales_invoice_receivables_invoice_reference_check CHECK ((length(btrim((invoice_reference)::text)) > 0)),
+    CONSTRAINT sales_invoice_receivables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text))
+);
+
+ALTER TABLE ONLY public.sales_invoice_receivables FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1526,11 +2422,75 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_one_per_purchase_invoice; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_purchase_invoice UNIQUE (company_id, purchase_invoice_id);
+
+
+--
+-- Name: journals journals_one_per_receipt; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_receipt UNIQUE (company_id, purchase_receipt_id);
+
+
+--
+-- Name: journals journals_one_per_sales_dispatch; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_sales_dispatch UNIQUE (company_id, sales_dispatch_id);
+
+
+--
+-- Name: journals journals_one_per_sales_invoice; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_sales_invoice UNIQUE (company_id, sales_invoice_id);
+
+
+--
 -- Name: journals journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: journals journals_purchase_invoice_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_purchase_invoice_identity UNIQUE (company_id, purchase_invoice_id, id);
+
+
+--
+-- Name: journals journals_receipt_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_receipt_identity UNIQUE (company_id, purchase_receipt_id, id);
+
+
+--
+-- Name: journals journals_sales_dispatch_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_sales_dispatch_identity UNIQUE (company_id, sales_dispatch_id, id);
+
+
+--
+-- Name: journals journals_sales_invoice_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_sales_invoice_identity UNIQUE (company_id, sales_invoice_id, id);
 
 
 --
@@ -1654,6 +2614,110 @@ ALTER TABLE ONLY public.provider_requests
 
 
 --
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_allocations
+    ADD CONSTRAINT purchase_invoice_allocations_pkey PRIMARY KEY (company_id, invoice_line_id, receipt_line_id);
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_company_id_supplier_id_reference__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_payables
+    ADD CONSTRAINT purchase_invoice_payables_company_id_supplier_id_reference__key UNIQUE (company_id, supplier_id, reference_key);
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_payables
+    ADD CONSTRAINT purchase_invoice_payables_pkey PRIMARY KEY (company_id, invoice_id);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_pkey PRIMARY KEY (company_id, receipt_line_id);
+
+
+--
+-- Name: sales_dispatch_allocations sales_dispatch_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_allocations
+    ADD CONSTRAINT sales_dispatch_allocations_pkey PRIMARY KEY (company_id, dispatch_line_id, receipt_line_id);
+
+
+--
+-- Name: sales_dispatch_lines sales_dispatch_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_lines
+    ADD CONSTRAINT sales_dispatch_lines_pkey PRIMARY KEY (company_id, dispatch_line_id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_id_dispatch_id_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_company_id_dispatch_id_order_id_key UNIQUE (company_id, dispatch_id, order_id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_pkey PRIMARY KEY (company_id, dispatch_id);
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_allocations
+    ADD CONSTRAINT sales_invoice_allocations_pkey PRIMARY KEY (company_id, invoice_line_id, dispatch_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations
+    ADD CONSTRAINT sales_invoice_delivery_allocations_pkey PRIMARY KEY (company_id, dispatch_line_id, invoice_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obligations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations
+    ADD CONSTRAINT sales_invoice_delivery_obligations_pkey PRIMARY KEY (company_id, invoice_line_id);
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_company_id_reference_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_receivables
+    ADD CONSTRAINT sales_invoice_receivables_company_id_reference_key_key UNIQUE (company_id, reference_key);
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_receivables
+    ADD CONSTRAINT sales_invoice_receivables_pkey PRIMARY KEY (company_id, invoice_id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1678,11 +2742,27 @@ ALTER TABLE ONLY public.trade_document_lines
 
 
 --
+-- Name: trade_document_lines trade_document_lines_document_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_document_identity UNIQUE (company_id, document_id, id);
+
+
+--
 -- Name: trade_document_lines trade_document_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.trade_document_lines
     ADD CONSTRAINT trade_document_lines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_document_lines trade_document_lines_receipt_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_receipt_identity UNIQUE (company_id, document_id, id, order_id, document_type, warehouse_id, order_line_id);
 
 
 --
@@ -1718,6 +2798,22 @@ ALTER TABLE ONLY public.trade_documents
 
 
 --
+-- Name: trade_documents trade_documents_company_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_identity UNIQUE (company_id, id);
+
+
+--
+-- Name: trade_documents trade_documents_order_document_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_order_document_identity UNIQUE (company_id, id, order_id);
+
+
+--
 -- Name: trade_documents trade_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1739,6 +2835,14 @@ ALTER TABLE ONLY public.trade_order_lines
 
 ALTER TABLE ONLY public.trade_order_lines
     ADD CONSTRAINT trade_order_lines_company_id_order_id_position_key UNIQUE (company_id, order_id, "position");
+
+
+--
+-- Name: trade_order_lines trade_order_lines_item_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_item_identity UNIQUE (company_id, order_id, id, item_id);
 
 
 --
@@ -1779,6 +2883,14 @@ ALTER TABLE ONLY public.trade_orders
 
 ALTER TABLE ONLY public.trade_orders
     ADD CONSTRAINT trade_orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_orders trade_orders_supplier_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_supplier_identity UNIQUE (company_id, id, counterparty_id);
 
 
 --
@@ -1906,6 +3018,104 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 
 
 --
+-- Name: purchase_invoice_allocations_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_invoice_allocations_invoice ON public.purchase_invoice_allocations USING btree (company_id, invoice_id);
+
+
+--
+-- Name: purchase_invoice_allocations_receipts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_invoice_allocations_receipts ON public.purchase_invoice_allocations USING btree (company_id, receipt_line_id);
+
+
+--
+-- Name: purchase_receipt_layers_fifo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_receipt_layers_fifo ON public.purchase_receipt_layers USING btree (company_id, warehouse_id, item_id, document_date, receipt_line_id);
+
+
+--
+-- Name: purchase_receipt_layers_journal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_receipt_layers_journal ON public.purchase_receipt_layers USING btree (company_id, journal_id);
+
+
+--
+-- Name: purchase_receipt_layers_order_capacity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_receipt_layers_order_capacity ON public.purchase_receipt_layers USING btree (company_id, order_id, order_line_id);
+
+
+--
+-- Name: sales_dispatch_allocations_receipts; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_dispatch_allocations_receipts ON public.sales_dispatch_allocations USING btree (company_id, receipt_line_id);
+
+
+--
+-- Name: sales_dispatch_lines_order_capacity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_dispatch_lines_order_capacity ON public.sales_dispatch_lines USING btree (company_id, order_id, order_line_id);
+
+
+--
+-- Name: sales_dispatch_lines_posting; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_dispatch_lines_posting ON public.sales_dispatch_lines USING btree (company_id, dispatch_id, item_id);
+
+
+--
+-- Name: sales_dispatch_postings_stock_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_dispatch_postings_stock_date ON public.sales_dispatch_postings USING btree (company_id, warehouse_id, document_date);
+
+
+--
+-- Name: sales_invoice_allocations_dispatch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_invoice_allocations_dispatch ON public.sales_invoice_allocations USING btree (company_id, dispatch_line_id);
+
+
+--
+-- Name: sales_invoice_allocations_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_invoice_allocations_invoice ON public.sales_invoice_allocations USING btree (company_id, invoice_id);
+
+
+--
+-- Name: sales_invoice_delivery_allocations_invoice_line; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_invoice_delivery_allocations_invoice_line ON public.sales_invoice_delivery_allocations USING btree (company_id, invoice_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_invoice_delivery_obligations_invoice ON public.sales_invoice_delivery_obligations USING btree (company_id, invoice_id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations_order; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_invoice_delivery_obligations_order ON public.sales_invoice_delivery_obligations USING btree (company_id, order_id, order_line_id);
+
+
+--
 -- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1997,6 +3207,41 @@ CREATE TRIGGER journal_versions_immutable BEFORE INSERT ON public.journal_versio
 
 
 --
+-- Name: journals journals_require_purchase_invoice_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_invoice_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_invoice_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_invoice_effects();
+
+
+--
+-- Name: journals journals_require_purchase_receipt_layers; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_receipt_layers AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_receipt_layers();
+
+
+--
+-- Name: journals journals_require_sales_dispatch_delivery_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_sales_dispatch_delivery_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.sales_dispatch_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_sales_dispatch_delivery_effects();
+
+
+--
+-- Name: journals journals_require_sales_dispatch_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_sales_dispatch_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.sales_dispatch_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_sales_dispatch_effects();
+
+
+--
+-- Name: journals journals_require_sales_invoice_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_sales_invoice_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.sales_invoice_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_sales_invoice_effects();
+
+
+--
 -- Name: journals journals_transitions; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -2015,6 +3260,69 @@ CREATE TRIGGER memberships_viewer_payroll_guard BEFORE UPDATE OF role ON public.
 --
 
 CREATE TRIGGER permission_overrides_payroll_guard BEFORE INSERT OR UPDATE ON public.permission_overrides FOR EACH ROW EXECUTE FUNCTION public.didban_check_payroll_override();
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_invoice_payables_source_guard BEFORE INSERT ON public.purchase_invoice_payables FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_invoice_payable();
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_receipt_layers_source_guard BEFORE INSERT ON public.purchase_receipt_layers FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_receipt_layer();
+
+
+--
+-- Name: sales_dispatch_allocations sales_dispatch_allocations_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_dispatch_allocations_source_guard BEFORE INSERT ON public.sales_dispatch_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_dispatch_allocation();
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_dispatch_postings_source_guard BEFORE INSERT ON public.sales_dispatch_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_dispatch_posting();
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_billing_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_invoice_allocations_billing_guard BEFORE INSERT ON public.sales_invoice_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_invoice_after_delivery_allocation();
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_invoice_allocations_source_guard BEFORE INSERT ON public.sales_invoice_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_invoice_allocation();
+
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_allocations_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_invoice_delivery_allocations_source_guard BEFORE INSERT ON public.sales_invoice_delivery_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_delivery_allocation();
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obligations_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_invoice_delivery_obligations_source_guard BEFORE INSERT ON public.sales_invoice_delivery_obligations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_delivery_obligation();
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_invoice_receivables_source_guard BEFORE INSERT ON public.sales_invoice_receivables FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_invoice_receivable();
 
 
 --
@@ -2434,6 +3742,38 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_purchase_invoice_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_purchase_invoice_source FOREIGN KEY (company_id, purchase_invoice_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
+-- Name: journals journals_receipt_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_receipt_source FOREIGN KEY (company_id, purchase_receipt_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
+-- Name: journals journals_sales_dispatch_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_sales_dispatch_source FOREIGN KEY (company_id, sales_dispatch_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
+-- Name: journals journals_sales_invoice_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_sales_invoice_source FOREIGN KEY (company_id, sales_invoice_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
 -- Name: journals journals_workbook_source; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2551,6 +3891,286 @@ ALTER TABLE ONLY public.provider_requests
 
 ALTER TABLE ONLY public.provider_requests
     ADD CONSTRAINT provider_requests_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_allocations
+    ADD CONSTRAINT purchase_invoice_allocations_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_company_id_invoice_id_invoice_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_allocations
+    ADD CONSTRAINT purchase_invoice_allocations_company_id_invoice_id_invoice_fkey FOREIGN KEY (company_id, invoice_id, invoice_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
+
+
+--
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_company_id_invoice_line_id_re_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_allocations
+    ADD CONSTRAINT purchase_invoice_allocations_company_id_invoice_line_id_re_fkey FOREIGN KEY (company_id, invoice_line_id, receipt_line_id) REFERENCES public.trade_document_matches(company_id, invoice_line_id, movement_line_id);
+
+
+--
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_company_id_receipt_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_allocations
+    ADD CONSTRAINT purchase_invoice_allocations_company_id_receipt_line_id_fkey FOREIGN KEY (company_id, receipt_line_id) REFERENCES public.purchase_receipt_layers(company_id, receipt_line_id);
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_company_id_invoice_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_payables
+    ADD CONSTRAINT purchase_invoice_payables_company_id_invoice_id_journal_id_fkey FOREIGN KEY (company_id, invoice_id, journal_id) REFERENCES public.journals(company_id, purchase_invoice_id, id);
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_company_id_invoice_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_payables
+    ADD CONSTRAINT purchase_invoice_payables_company_id_invoice_id_order_id_fkey FOREIGN KEY (company_id, invoice_id, order_id) REFERENCES public.trade_documents(company_id, id, order_id);
+
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_company_id_order_id_supplier_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_payables
+    ADD CONSTRAINT purchase_invoice_payables_company_id_order_id_supplier_id_fkey FOREIGN KEY (company_id, order_id, supplier_id) REFERENCES public.trade_orders(company_id, id, counterparty_id);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_id_receipt_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_company_id_receipt_id_journal_id_fkey FOREIGN KEY (company_id, receipt_id, journal_id) REFERENCES public.journals(company_id, purchase_receipt_id, id);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_id_receipt_id_order_id_mov_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_company_id_receipt_id_order_id_mov_fkey FOREIGN KEY (company_id, receipt_id, order_id, movement_type, warehouse_id) REFERENCES public.trade_documents(company_id, id, order_id, document_type, warehouse_id);
+
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_id_receipt_id_receipt_line_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_receipt_layers
+    ADD CONSTRAINT purchase_receipt_layers_company_id_receipt_id_receipt_line_fkey FOREIGN KEY (company_id, receipt_id, receipt_line_id, order_id, movement_type, warehouse_id, order_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id, order_id, document_type, warehouse_id, order_line_id);
+
+
+--
+-- Name: sales_dispatch_allocations sales_dispatch_allocations_company_id_dispatch_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_allocations
+    ADD CONSTRAINT sales_dispatch_allocations_company_id_dispatch_line_id_fkey FOREIGN KEY (company_id, dispatch_line_id) REFERENCES public.sales_dispatch_lines(company_id, dispatch_line_id);
+
+
+--
+-- Name: sales_dispatch_allocations sales_dispatch_allocations_company_id_receipt_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_allocations
+    ADD CONSTRAINT sales_dispatch_allocations_company_id_receipt_line_id_fkey FOREIGN KEY (company_id, receipt_line_id) REFERENCES public.purchase_receipt_layers(company_id, receipt_line_id);
+
+
+--
+-- Name: sales_dispatch_lines sales_dispatch_lines_company_id_dispatch_id_dispatch_line__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_lines
+    ADD CONSTRAINT sales_dispatch_lines_company_id_dispatch_id_dispatch_line__fkey FOREIGN KEY (company_id, dispatch_id, dispatch_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
+
+
+--
+-- Name: sales_dispatch_lines sales_dispatch_lines_company_id_dispatch_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_lines
+    ADD CONSTRAINT sales_dispatch_lines_company_id_dispatch_id_order_id_fkey FOREIGN KEY (company_id, dispatch_id, order_id) REFERENCES public.sales_dispatch_postings(company_id, dispatch_id, order_id);
+
+
+--
+-- Name: sales_dispatch_lines sales_dispatch_lines_company_id_order_id_order_line_id_ite_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_lines
+    ADD CONSTRAINT sales_dispatch_lines_company_id_order_id_order_line_id_ite_fkey FOREIGN KEY (company_id, order_id, order_line_id, item_id) REFERENCES public.trade_order_lines(company_id, order_id, id, item_id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_id_dispatch_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_company_id_dispatch_id_journal_id_fkey FOREIGN KEY (company_id, dispatch_id, journal_id) REFERENCES public.journals(company_id, sales_dispatch_id, id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_id_dispatch_id_order_id_mo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_company_id_dispatch_id_order_id_mo_fkey FOREIGN KEY (company_id, dispatch_id, order_id, movement_type, warehouse_id) REFERENCES public.trade_documents(company_id, id, order_id, document_type, warehouse_id);
+
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_id_order_id_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_dispatch_postings
+    ADD CONSTRAINT sales_dispatch_postings_company_id_order_id_customer_id_fkey FOREIGN KEY (company_id, order_id, customer_id) REFERENCES public.trade_orders(company_id, id, counterparty_id);
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_company_id_dispatch_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_allocations
+    ADD CONSTRAINT sales_invoice_allocations_company_id_dispatch_line_id_fkey FOREIGN KEY (company_id, dispatch_line_id) REFERENCES public.sales_dispatch_lines(company_id, dispatch_line_id);
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_allocations
+    ADD CONSTRAINT sales_invoice_allocations_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_company_id_invoice_id_invoice_li_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_allocations
+    ADD CONSTRAINT sales_invoice_allocations_company_id_invoice_id_invoice_li_fkey FOREIGN KEY (company_id, invoice_id, invoice_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
+
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_company_id_invoice_line_id_dispa_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_allocations
+    ADD CONSTRAINT sales_invoice_allocations_company_id_invoice_line_id_dispa_fkey FOREIGN KEY (company_id, invoice_line_id, dispatch_line_id) REFERENCES public.trade_document_matches(company_id, invoice_line_id, movement_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_alloca_company_id_invoice_line_id_d_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations
+    ADD CONSTRAINT sales_invoice_delivery_alloca_company_id_invoice_line_id_d_fkey FOREIGN KEY (company_id, invoice_line_id, dispatch_line_id) REFERENCES public.trade_document_matches(company_id, invoice_line_id, movement_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_allocat_company_id_dispatch_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations
+    ADD CONSTRAINT sales_invoice_delivery_allocat_company_id_dispatch_line_id_fkey FOREIGN KEY (company_id, dispatch_line_id) REFERENCES public.sales_dispatch_lines(company_id, dispatch_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_allocati_company_id_invoice_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations
+    ADD CONSTRAINT sales_invoice_delivery_allocati_company_id_invoice_line_id_fkey FOREIGN KEY (company_id, invoice_line_id) REFERENCES public.sales_invoice_delivery_obligations(company_id, invoice_line_id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obliga_company_id_invoice_id_invoic_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations
+    ADD CONSTRAINT sales_invoice_delivery_obliga_company_id_invoice_id_invoic_fkey FOREIGN KEY (company_id, invoice_id, invoice_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obliga_company_id_order_id_order_li_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations
+    ADD CONSTRAINT sales_invoice_delivery_obliga_company_id_order_id_order_li_fkey FOREIGN KEY (company_id, order_id, order_line_id) REFERENCES public.trade_order_lines(company_id, order_id, id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obligations_company_id_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations
+    ADD CONSTRAINT sales_invoice_delivery_obligations_company_id_account_id_fkey FOREIGN KEY (company_id, account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obligations_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations
+    ADD CONSTRAINT sales_invoice_delivery_obligations_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_company_id_invoice_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_receivables
+    ADD CONSTRAINT sales_invoice_receivables_company_id_invoice_id_journal_id_fkey FOREIGN KEY (company_id, invoice_id, journal_id) REFERENCES public.journals(company_id, sales_invoice_id, id);
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_company_id_invoice_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_receivables
+    ADD CONSTRAINT sales_invoice_receivables_company_id_invoice_id_order_id_fkey FOREIGN KEY (company_id, invoice_id, order_id) REFERENCES public.trade_documents(company_id, id, order_id);
+
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_company_id_order_id_customer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_invoice_receivables
+    ADD CONSTRAINT sales_invoice_receivables_company_id_order_id_customer_id_fkey FOREIGN KEY (company_id, order_id, customer_id) REFERENCES public.trade_orders(company_id, id, counterparty_id);
 
 
 --
@@ -3037,6 +4657,136 @@ ALTER TABLE public.provider_request_events ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.provider_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_invoice_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_invoice_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_invoice_allocations purchase_invoice_allocations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_invoice_allocations_company_isolation ON public.purchase_invoice_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_invoice_payables; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_invoice_payables ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_invoice_payables purchase_invoice_payables_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_invoice_payables_company_isolation ON public.purchase_invoice_payables USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_receipt_layers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_receipt_layers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_receipt_layers purchase_receipt_layers_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_receipt_layers_company_isolation ON public.purchase_receipt_layers USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_dispatch_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_dispatch_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_dispatch_allocations sales_dispatch_allocations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_dispatch_allocations_company_isolation ON public.sales_dispatch_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_dispatch_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_dispatch_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_dispatch_lines sales_dispatch_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_dispatch_lines_company_isolation ON public.sales_dispatch_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_dispatch_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_dispatch_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_dispatch_postings sales_dispatch_postings_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_dispatch_postings_company_isolation ON public.sales_dispatch_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_invoice_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_invoice_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_invoice_allocations sales_invoice_allocations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_invoice_allocations_company_isolation ON public.sales_invoice_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_invoice_delivery_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_invoice_delivery_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_invoice_delivery_allocations sales_invoice_delivery_allocations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_invoice_delivery_allocations_company_isolation ON public.sales_invoice_delivery_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_invoice_delivery_obligations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_invoice_delivery_obligations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_invoice_delivery_obligations sales_invoice_delivery_obligations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_invoice_delivery_obligations_company_isolation ON public.sales_invoice_delivery_obligations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_invoice_receivables; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_invoice_receivables ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_invoice_receivables sales_invoice_receivables_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_invoice_receivables_company_isolation ON public.sales_invoice_receivables USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
 
 --
 -- Name: trade_document_lines; Type: ROW SECURITY; Schema: public; Owner: -

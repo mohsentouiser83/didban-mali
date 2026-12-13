@@ -1,0 +1,688 @@
+"""Post a supplier invoice matched to previously posted purchase receipts."""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Final, TypedDict, cast
+
+from sqlalchemy import and_, func, select, text, tuple_
+from sqlalchemy.orm import Session
+
+from didban.access.service import CompanyAccess
+from didban.company import master_data
+from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.ledger import chart, journals
+from didban.ledger.journal_inputs import (
+    MAX_LINES,
+    DraftInput,
+    LineInput,
+    money,
+    required_text,
+)
+from didban.ledger.journal_legs import LedgerLeg
+from didban.ledger.journal_references import get_accounts, require_branch
+from didban.ledger.receipt_evidence import posted_receipt_entry
+from didban.persistence.inventory_models import PurchaseReceiptLayer
+from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
+from didban.persistence.models import ChartAccount, ChartAccountRole, Company
+from didban.persistence.purchase_invoice_models import (
+    PurchaseInvoiceAllocation,
+    PurchaseInvoicePayable,
+)
+from didban.persistence.trade_document_models import (
+    TradeDocument,
+    TradeDocumentLine,
+    TradeDocumentMatch,
+)
+from didban.persistence.trade_models import TradeOrder, TradeOrderLine
+from didban.trade import documents, orders
+from didban.trade.invoice_matching import (
+    InvoiceLineInput,
+    InvoiceMovementMatch,
+    calculate_invoice_allocations,
+    invoice_reference_key,
+)
+
+MAX_REFERENCE: Final = 120
+MAX_VAT_BASIS: Final = 240
+_PAYABLE_ROLE: Final = "payable_trade"
+_MAX_PAYABLE_RIAL: Final = 10**26 - 1
+_POLICY: Final = {"decisions": ["D03", "D29"], "scope": "domestic_irr_no_vat"}
+
+
+@dataclass(frozen=True)
+class PreparationInput:
+    version: int | None
+    invoice_reference: str
+    no_vat_confirmed: bool
+    vat_basis: str
+    due_date: date | None
+
+
+class _MatchEvidence(TypedDict):
+    receipt_id: str
+    receipt_line_id: str
+    receipt_journal_id: str
+    receipt_journal_version: int
+    credit_position: int
+    quantity: str
+    cleared_irr: str
+
+
+class _LineEvidence(TypedDict):
+    invoice_line_id: str
+    item_name: str
+    unit: str
+    quantity: str
+    net_irr: str
+    matches: list[_MatchEvidence]
+
+
+class _Operation(TypedDict):
+    source: dict[str, str | None]
+    account_mappings: dict[str, object]
+    invoice_reference: str
+    reference_key: str
+    vat_basis: str
+    due_date: str | None
+    payable_irr: str
+    lines: list[_LineEvidence]
+
+
+@dataclass(frozen=True)
+class EntryRecord:
+    account_code: str
+    account_title: str
+    side: str
+    amount_irr: str
+
+
+@dataclass(frozen=True)
+class PostingRecord:
+    invoice_id: uuid.UUID
+    journal_id: uuid.UUID
+    journal_number: str | None
+    version: int
+    digest: str
+    status: documents.DocumentStatus
+    supplier_name: str
+    invoice_reference: str
+    vat_basis: str
+    due_date: date | None
+    payable_irr: str
+    outstanding_irr: str | None
+    posted_at: datetime | None
+    lines: list[_LineEvidence]
+    entries: tuple[EntryRecord, ...]
+
+
+@dataclass(frozen=True)
+class _MatchedLine:
+    quantity: Decimal
+    layer: PurchaseReceiptLayer
+    credit: JournalLine
+
+    def evidence(self, value: Decimal) -> _MatchEvidence:
+        return {
+            "receipt_id": str(self.layer.receipt_id),
+            "receipt_line_id": str(self.layer.receipt_line_id),
+            "receipt_journal_id": str(self.credit.journal_id),
+            "receipt_journal_version": self.credit.version,
+            "credit_position": self.credit.position,
+            "quantity": money(self.quantity),
+            "cleared_irr": money(value),
+        }
+
+
+@dataclass(frozen=True)
+class _InvoiceLine:
+    line: TradeDocumentLine
+    order_line: TradeOrderLine
+    matches: tuple[_MatchedLine, ...]
+    allocations: tuple[Decimal, ...]
+
+    def evidence(self) -> _LineEvidence:
+        return {
+            "invoice_line_id": str(self.line.id),
+            "item_name": self.order_line.item_name,
+            "unit": self.order_line.unit,
+            "quantity": money(self.line.quantity),
+            "net_irr": str(sum(int(amount) for amount in self.allocations)),
+            "matches": [
+                match.evidence(amount)
+                for match, amount in zip(self.matches, self.allocations, strict=True)
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class _Accounts:
+    payable: ChartAccount
+    payable_role_version: int
+    clearing: dict[uuid.UUID, ChartAccount]
+
+    def evidence(self) -> dict[str, object]:
+        return {
+            "payable": {
+                "account_id": str(self.payable.id),
+                "account_version": self.payable.version,
+                "role_version": self.payable_role_version,
+            },
+            "clearing": {
+                str(account_id): account.version for account_id, account in self.clearing.items()
+            },
+        }
+
+
+def _invoice_source(
+    session: Session,
+    access: CompanyAccess,
+    order_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    *,
+    write: bool = False,
+) -> tuple[TradeOrder, TradeDocument]:
+    access.require("inventory", "view")
+    access.require("journals", "view")
+    query = select(Company.profile).where(
+        Company.id == access.company_id, Company.status == "active"
+    )
+    if session.scalar(query.with_for_update(read=True) if write else query) != "commercial":
+        raise NotFoundError("commercial purchase invoice not found")
+    return documents.get_document(
+        session,
+        access,
+        kind="purchase",
+        order_id=order_id,
+        document_type="invoice",
+        document_id=invoice_id,
+    )
+
+
+def _validated_source(
+    session: Session, access: CompanyAccess, order: TradeOrder, invoice: TradeDocument
+) -> dict[str, str | None]:
+    warehouse = documents.get_active_warehouse(session, access, invoice.warehouse_id)
+    effective_branch = warehouse.branch_id if warehouse.branch_id is not None else order.branch_id
+    if effective_branch != invoice.branch_id:
+        raise ConflictError("invoice warehouse branch changed", field_name="version")
+    require_branch(session, access, order.branch_id, lock=True)
+    if invoice.branch_id != order.branch_id:
+        require_branch(session, access, invoice.branch_id, lock=True)
+    master_data.require_reference(
+        session,
+        access,
+        record_id=order.counterparty_id,
+        kind="counterparty",
+        field_name="supplier_id",
+        branch_id=invoice.branch_id,
+    )
+    return {
+        "invoice_id": str(invoice.id),
+        "order_id": str(order.id),
+        "supplier_id": str(order.counterparty_id),
+        "supplier_name": order.counterparty_name,
+        "document_date": invoice.document_date.isoformat(),
+        "warehouse_id": str(warehouse.id),
+        "warehouse_branch_id": str(warehouse.branch_id)
+        if warehouse.branch_id is not None
+        else None,
+        "branch_id": str(invoice.branch_id) if invoice.branch_id is not None else None,
+    }
+
+
+def _require_unique_reference(
+    session: Session, order: TradeOrder, invoice_id: uuid.UUID, reference_key: str
+) -> None:
+    # The supplier reference is shared by invoices on any of the supplier's orders.
+    lock_key = f"didban.trade.invoice:{order.company_id}:{order.counterparty_id}:{reference_key}"
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:reference, 0))"),
+        {"reference": lock_key},
+    )
+    existing = session.scalar(
+        select(PurchaseInvoicePayable.invoice_id).where(
+            PurchaseInvoicePayable.company_id == order.company_id,
+            PurchaseInvoicePayable.supplier_id == order.counterparty_id,
+            PurchaseInvoicePayable.reference_key == reference_key,
+            PurchaseInvoicePayable.invoice_id != invoice_id,
+        )
+    )
+    if existing is not None:
+        raise ConflictError(
+            "supplier invoice reference already used", field_name="invoice_reference"
+        )
+
+
+def _match_rows(
+    session: Session, invoice: TradeDocument, invoice_line_ids: set[uuid.UUID]
+) -> list[tuple[TradeDocumentMatch, PurchaseReceiptLayer | None, JournalVersion | None]]:
+    query = (
+        select(TradeDocumentMatch, PurchaseReceiptLayer, JournalVersion)
+        .join(
+            PurchaseReceiptLayer,
+            and_(
+                PurchaseReceiptLayer.company_id == TradeDocumentMatch.company_id,
+                PurchaseReceiptLayer.receipt_line_id == TradeDocumentMatch.movement_line_id,
+                PurchaseReceiptLayer.order_id == invoice.order_id,
+                PurchaseReceiptLayer.warehouse_id == invoice.warehouse_id,
+                PurchaseReceiptLayer.order_line_id == TradeDocumentMatch.order_line_id,
+                PurchaseReceiptLayer.branch_id == invoice.branch_id,
+            ),
+            isouter=True,
+        )
+        .join(
+            Journal,
+            and_(
+                Journal.company_id == PurchaseReceiptLayer.company_id,
+                Journal.id == PurchaseReceiptLayer.journal_id,
+                Journal.purchase_receipt_id == PurchaseReceiptLayer.receipt_id,
+                Journal.posted_at.is_not(None),
+            ),
+            isouter=True,
+        )
+        .join(
+            JournalVersion,
+            and_(
+                JournalVersion.company_id == Journal.company_id,
+                JournalVersion.journal_id == Journal.id,
+                JournalVersion.version == Journal.current_version,
+            ),
+            isouter=True,
+        )
+        .where(
+            TradeDocumentMatch.company_id == invoice.company_id,
+            TradeDocumentMatch.invoice_line_id.in_(invoice_line_ids),
+        )
+        .order_by(TradeDocumentMatch.invoice_line_id, TradeDocumentMatch.movement_line_id)
+    )
+    return list(session.execute(query).tuples())
+
+
+def _receipt_credits(
+    session: Session,
+    company_id: uuid.UUID,
+    matches: Sequence[
+        tuple[TradeDocumentMatch, PurchaseReceiptLayer | None, JournalVersion | None]
+    ],
+) -> dict[tuple[uuid.UUID, int, int], JournalLine]:
+    versions = {
+        (revision.journal_id, revision.version)
+        for _, _, revision in matches
+        if revision is not None
+    }
+    if not versions:
+        return {}
+    query = select(JournalLine).where(
+        JournalLine.company_id == company_id,
+        tuple_(JournalLine.journal_id, JournalLine.version).in_(versions),
+        JournalLine.side == "credit",
+        JournalLine.is_replacement.is_(False),
+    )
+    return {
+        (credit.journal_id, credit.version, credit.position): credit
+        for credit in session.scalars(query)
+    }
+
+
+def _allocated_prior(
+    session: Session, company_id: uuid.UUID, receipt_line_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, Decimal]:
+    query = (
+        select(
+            PurchaseInvoiceAllocation.receipt_line_id, func.sum(PurchaseInvoiceAllocation.quantity)
+        )
+        .where(
+            PurchaseInvoiceAllocation.company_id == company_id,
+            PurchaseInvoiceAllocation.receipt_line_id.in_(receipt_line_ids),
+        )
+        .group_by(PurchaseInvoiceAllocation.receipt_line_id)
+    )
+    return dict(session.execute(query).tuples().all())
+
+
+def _planned_lines(
+    session: Session, order: TradeOrder, invoice: TradeDocument
+) -> tuple[_InvoiceLine, ...]:
+    source_lines = documents.document_lines(session, invoice)
+    matches = _match_rows(session, invoice, {line.id for line, _ in source_lines})
+    credits = _receipt_credits(session, invoice.company_id, matches)
+    prior = _allocated_prior(
+        session, invoice.company_id, {match.movement_line_id for match, _, _ in matches}
+    )
+    by_line = defaultdict(list)
+    for row in matches:
+        by_line[row[0].invoice_line_id].append(row)
+    sources: list[tuple[_MatchedLine, ...]] = []
+    inputs: list[InvoiceLineInput] = []
+    for index, (line, order_line) in enumerate(source_lines):
+        supplier_matches = _resolve_matches(
+            by_line[line.id], invoice, order.counterparty_id, credits, index
+        )
+        sources.append(supplier_matches)
+        if line.unit_price_irr is None:
+            raise InvalidInputError(
+                "invoice line price required", field_name=f"lines.{index}.unit_price_irr"
+            )
+        inputs.append(
+            InvoiceLineInput(
+                line.quantity,
+                line.unit_price_irr,
+                order_line.unit_price_irr,
+                tuple(
+                    InvoiceMovementMatch(
+                        match.layer.receipt_line_id,
+                        match.quantity,
+                        match.layer.quantity,
+                        match.layer.value_irr,
+                        prior.get(match.layer.receipt_line_id, Decimal(0)),
+                    )
+                    for match in supplier_matches
+                ),
+            )
+        )
+    allocations = calculate_invoice_allocations(inputs, movement="receipt")
+    return tuple(
+        _InvoiceLine(line, order_line, line_matches, amounts)
+        for (line, order_line), line_matches, amounts in zip(
+            source_lines, sources, allocations, strict=True
+        )
+    )
+
+
+def _resolve_matches(
+    rows: Sequence[tuple[TradeDocumentMatch, PurchaseReceiptLayer | None, JournalVersion | None]],
+    invoice: TradeDocument,
+    supplier_id: uuid.UUID,
+    credits: dict[tuple[uuid.UUID, int, int], JournalLine],
+    index: int,
+) -> tuple[_MatchedLine, ...]:
+    result = []
+    for match_index, (match, layer, revision) in enumerate(rows):
+        field = f"lines.{index}.matches.{match_index}.document_line_id"
+        if layer is None or revision is None:
+            raise InvalidInputError(
+                "match a posted receipt in the same warehouse and branch", field_name=field
+            )
+        if layer.document_date > invoice.document_date:
+            raise InvalidInputError(
+                "invoice date precedes a matched receipt", field_name="document_date"
+            )
+        credit = posted_receipt_entry(layer, revision, credits, "credit")
+        if credit is None or any(
+            detail is not None and detail != supplier_id
+            for detail in (credit.detail1_id, credit.detail2_id)
+        ):
+            raise InvalidInputError(
+                "posted receipt clearing evidence is unavailable", field_name=field
+            )
+        result.append(_MatchedLine(match.quantity, layer, credit))
+    return tuple(result)
+
+
+def _account_mappings(
+    session: Session, access: CompanyAccess, lines: Sequence[_InvoiceLine]
+) -> _Accounts:
+    chart.lock_chart(session, access.company_id, for_posting=True)
+    mapping = session.get(
+        ChartAccountRole,
+        (access.company_id, _PAYABLE_ROLE),
+        with_for_update={"read": True},
+        populate_existing=True,
+    )
+    clearing_ids = {match.credit.account_id for line in lines for match in line.matches}
+    account_ids = clearing_ids | ({mapping.account_id} if mapping is not None else set())
+    accounts = get_accounts(session, access, account_ids)
+    payable = accounts.get(mapping.account_id) if mapping is not None else None
+    if (
+        mapping is None
+        or payable is None
+        or not payable.is_active
+        or payable.level != "subsidiary"
+        or payable.normal_balance != "credit"
+        or payable.code.startswith("9")
+        or payable.id in clearing_ids
+        or "counterparty" not in (payable.detail1_type, payable.detail2_type)
+        or (payable.detail1_required and payable.detail1_type != "counterparty")
+        or (payable.detail2_required and payable.detail2_type != "counterparty")
+    ):
+        raise InvalidInputError(
+            "configure an active trade payable account with a supplier detail",
+            field_name="account_mapping",
+        )
+    clearing = {
+        account_id: account
+        for account_id, account in accounts.items()
+        if account_id in clearing_ids
+    }
+    if clearing.keys() != clearing_ids or any(
+        not account.is_active for account in clearing.values()
+    ):
+        raise InvalidInputError(
+            "a receipt clearing account is unavailable", field_name="account_mapping"
+        )
+    return _Accounts(payable, mapping.version, clearing)
+
+
+def _journal_lines(
+    order: TradeOrder, lines: Sequence[_InvoiceLine], accounts: _Accounts
+) -> tuple[LineInput, ...]:
+    debit_values: dict[LedgerLeg, int] = defaultdict(int)
+    for line in lines:
+        for match, value in zip(line.matches, line.allocations, strict=True):
+            debit_values[LedgerLeg.from_line(match.credit)] += int(value)
+    payable = accounts.payable
+    supplier_key = LedgerLeg(
+        payable.id,
+        order.counterparty_id if payable.detail1_type == "counterparty" else None,
+        order.counterparty_id if payable.detail2_type == "counterparty" else None,
+    )
+    result = [
+        entry
+        for key, value in debit_values.items()
+        for entry in key.whole_rial_lines(value, "debit")
+    ]
+    result.extend(supplier_key.whole_rial_lines(sum(debit_values.values()), "credit"))
+    if len(result) > MAX_LINES:
+        raise InvalidInputError("invoice requires too many journal lines", field_name="lines")
+    return tuple(result)
+
+
+def _evidence(record: journals.JournalRecord) -> _Operation:
+    if not record.revision.operation:
+        raise ConflictError("invoice journal is missing its review evidence", field_name="version")
+    return cast(_Operation, record.revision.operation)
+
+
+def _posting_record(
+    session: Session, invoice_id: uuid.UUID, record: journals.JournalRecord
+) -> PostingRecord:
+    evidence = _evidence(record)
+    posted = record.journal.posted_at is not None
+    payable = (
+        session.get(PurchaseInvoicePayable, (record.journal.company_id, invoice_id))
+        if posted
+        else None
+    )
+    if posted and payable is None:
+        raise RuntimeError("posted invoice is missing its payable")
+    due_date = evidence["due_date"]
+    return PostingRecord(
+        invoice_id=invoice_id,
+        journal_id=record.id,
+        journal_number=record.journal.number,
+        version=record.version,
+        digest=record.digest,
+        status="posted" if posted else "draft",
+        supplier_name=evidence["source"]["supplier_name"] or "",
+        invoice_reference=evidence["invoice_reference"],
+        vat_basis=evidence["vat_basis"],
+        due_date=date.fromisoformat(due_date) if due_date is not None else None,
+        payable_irr=evidence["payable_irr"],
+        outstanding_irr=money(payable.amount_irr) if payable is not None else None,
+        posted_at=record.journal.posted_at,
+        lines=evidence["lines"],
+        entries=tuple(
+            EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))
+            for line in record.lines
+        ),
+    )
+
+
+def get_posting(
+    session: Session, access: CompanyAccess, *, order_id: uuid.UUID, invoice_id: uuid.UUID
+) -> PostingRecord | None:
+    _invoice_source(session, access, order_id, invoice_id)
+    record = journals.purchase_invoice_detail(session, access, invoice_id)
+    return _posting_record(session, invoice_id, record) if record is not None else None
+
+
+def prepare(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    order_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    review: PreparationInput,
+) -> PostingRecord:
+    access = orders.lock_current_membership(session, access)
+    access.require("purchasing", "create")
+    access.require("journals", "create")
+    order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
+    documents.lock_order_documents(session, access.company_id, order.id)
+    current = journals.purchase_invoice_detail(session, access, invoice.id)
+    if current is not None and current.journal.posted_at is not None:
+        raise ConflictError("purchase invoice is already posted", field_name="version")
+    if review.no_vat_confirmed is not True:
+        raise InvalidInputError(
+            "confirm the documented no-VAT basis", field_name="no_vat_confirmed"
+        )
+    reference = required_text(review.invoice_reference, "invoice_reference", maximum=MAX_REFERENCE)
+    basis = required_text(review.vat_basis, "vat_basis", maximum=MAX_VAT_BASIS)
+    reference_key = invoice_reference_key(reference)
+    _require_unique_reference(session, order, invoice.id, reference_key)
+    source = _validated_source(session, access, order, invoice)
+    lines = _planned_lines(session, order, invoice)
+    accounts = _account_mappings(session, access, lines)
+    line_evidence = [line.evidence() for line in lines]
+    payable = sum(int(line["net_irr"]) for line in line_evidence)
+    if payable > _MAX_PAYABLE_RIAL:
+        raise InvalidInputError("invoice exceeds the payable amount limit", field_name="lines")
+    record = journals.prepare_purchase_invoice(
+        session,
+        access,
+        invoice_id=invoice.id,
+        expected_version=review.version,
+        draft=DraftInput(
+            invoice.document_date,
+            invoice.branch_id,
+            f"فاکتور خرید {reference}",
+            _journal_lines(order, lines, accounts),
+        ),
+        operation={
+            "policy": _POLICY,
+            "source": source,
+            "no_vat_confirmed": True,
+            "invoice_reference": reference,
+            "reference_key": reference_key,
+            "vat_basis": basis,
+            "due_date": review.due_date.isoformat() if review.due_date is not None else None,
+            "account_mappings": accounts.evidence(),
+            "payable_irr": str(payable),
+            "lines": line_evidence,
+        },
+    )
+    return _posting_record(session, invoice.id, record)
+
+
+def _record_payable(
+    session: Session,
+    order: TradeOrder,
+    invoice: TradeDocument,
+    journal_id: uuid.UUID,
+    evidence: _Operation,
+) -> None:
+    due_date = evidence["due_date"]
+    session.add(
+        PurchaseInvoicePayable(
+            company_id=invoice.company_id,
+            invoice_id=invoice.id,
+            order_id=order.id,
+            supplier_id=order.counterparty_id,
+            journal_id=journal_id,
+            invoice_reference=evidence["invoice_reference"],
+            reference_key=evidence["reference_key"],
+            due_date=date.fromisoformat(due_date) if due_date is not None else None,
+            amount_irr=Decimal(evidence["payable_irr"]),
+        )
+    )
+    session.flush()
+    session.add_all(
+        PurchaseInvoiceAllocation(
+            company_id=invoice.company_id,
+            invoice_id=invoice.id,
+            invoice_line_id=uuid.UUID(line["invoice_line_id"]),
+            receipt_line_id=uuid.UUID(match["receipt_line_id"]),
+            quantity=Decimal(match["quantity"]),
+            cleared_irr=Decimal(match["cleared_irr"]),
+        )
+        for line in evidence["lines"]
+        for match in line["matches"]
+    )
+    session.flush()
+
+
+def post(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    order_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    version: int,
+    approved_digest: str,
+) -> PostingRecord:
+    access = orders.lock_current_membership(session, access)
+    access.require("purchasing", "approve")
+    access.require("journals", "approve")
+    access.require("journals", "post")
+    order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
+    documents.lock_order_documents(session, access.company_id, order.id)
+    record = journals.purchase_invoice_detail(session, access, invoice.id)
+    if record is None:
+        raise NotFoundError("invoice journal draft not found")
+    if record.version != version or record.digest != approved_digest:
+        raise ConflictError("journal version changed", field_name="version")
+    if record.journal.posted_at is not None:
+        return _posting_record(session, invoice.id, record)
+
+    evidence = _evidence(record)
+    _require_unique_reference(session, order, invoice.id, evidence["reference_key"])
+    source = _validated_source(session, access, order, invoice)
+    lines = _planned_lines(session, order, invoice)
+    if evidence["source"] != source or evidence["lines"] != [line.evidence() for line in lines]:
+        raise ConflictError("invoice review evidence changed", field_name="version")
+    posted = journals.post(
+        session,
+        access,
+        journal_id=record.id,
+        version=version,
+        approved_digest=approved_digest,
+        purchase_invoice_id=invoice.id,
+    )
+    # Fiscal and chart locks are acquired by the ledger in that order. If an
+    # account changed, roll back the journal and its number with the obligation.
+    try:
+        accounts = _account_mappings(session, access, lines)
+    except InvalidInputError:
+        raise ConflictError(
+            "invoice posting account mapping changed", field_name="version"
+        ) from None
+    if evidence["account_mappings"] != accounts.evidence():
+        raise ConflictError("invoice posting account mapping changed", field_name="version")
+    _record_payable(session, order, invoice, posted.id, evidence)
+    return _posting_record(session, invoice.id, posted)

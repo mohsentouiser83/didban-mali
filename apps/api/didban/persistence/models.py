@@ -21,8 +21,24 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.integrations.models import ProviderRequest, ProviderRequestEvent
 from didban.persistence.base import Base, _created, _uuid
+from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.master_data_models import CompanyCurrency, MasterDataRecord
+from didban.persistence.purchase_invoice_models import (
+    PurchaseInvoiceAllocation,
+    PurchaseInvoicePayable,
+)
+from didban.persistence.sales_dispatch_models import (
+    SalesDispatchAllocation,
+    SalesDispatchLine,
+    SalesDispatchPosted,
+)
+from didban.persistence.sales_invoice_models import (
+    SalesInvoiceAllocation,
+    SalesInvoiceDeliveryAllocation,
+    SalesInvoiceDeliveryObligation,
+    SalesInvoiceReceivable,
+)
 from didban.persistence.trade_document_models import (
     TradeDocument,
     TradeDocumentLine,
@@ -381,6 +397,16 @@ REGISTRY: tuple[type[Base], ...] = (
     Journal,
     JournalVersion,
     JournalLine,
+    PurchaseReceiptLayer,
+    PurchaseInvoicePayable,
+    PurchaseInvoiceAllocation,
+    SalesDispatchPosted,
+    SalesDispatchLine,
+    SalesDispatchAllocation,
+    SalesInvoiceReceivable,
+    SalesInvoiceAllocation,
+    SalesInvoiceDeliveryObligation,
+    SalesInvoiceDeliveryAllocation,
     WorkbookImport,
     WorkbookImportVersion,
     ProviderRequest,

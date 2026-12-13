@@ -54,6 +54,19 @@ from didban.persistence.models import (
 
 PriorYearTreatment = Literal["prior_period_adjustments", "current_profit_loss"]
 PRIOR_PERIOD_ROLE = "prior_period_adjustments"
+PURCHASE_RECEIPT_PREFIX = "system:purchase-receipt:"
+PURCHASE_INVOICE_PREFIX = "system:purchase-invoice:"
+SALES_DISPATCH_PREFIX = "system:sales-dispatch:"
+SALES_INVOICE_PREFIX = "system:sales-invoice:"
+TradeDocumentSource = Literal[
+    "purchase_receipt", "purchase_invoice", "sales_dispatch", "sales_invoice"
+]
+_TRADE_DOCUMENT_SOURCES = {
+    "purchase_receipt": (PURCHASE_RECEIPT_PREFIX, Journal.purchase_receipt_id),
+    "purchase_invoice": (PURCHASE_INVOICE_PREFIX, Journal.purchase_invoice_id),
+    "sales_dispatch": (SALES_DISPATCH_PREFIX, Journal.sales_dispatch_id),
+    "sales_invoice": (SALES_INVOICE_PREFIX, Journal.sales_invoice_id),
+}
 # Groups 6-8 of the commercial chart (D25) hold income, cost of sales, and expenses.
 _PROFIT_LOSS_GROUPS = ("6", "7", "8")
 _TEHRAN = ZoneInfo("Asia/Tehran")
@@ -136,6 +149,7 @@ class PreparedRevision:
     replacement_lines: tuple[ResolvedLine, ...] = ()
     prior_year_treatment: PriorYearTreatment | None = None
     treatment_reason: str | None = None
+    operation: dict[str, object] | None = None
 
 
 def _write_access(session: Session, access: CompanyAccess, *actions: str) -> CompanyAccess:
@@ -447,21 +461,17 @@ def _prepare(
     )
 
 
-def _save_revision(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    journal: Journal,
-    version: int,
-    prepared: PreparedRevision,
-) -> JournalVersion:
-    material = asdict(prepared)
-    approval_digest = digest(
+def _revision_digest(journal: Journal, version: int, material: dict[str, object]) -> str:
+    return digest(
         (
-            access.company_id,
+            journal.company_id,
             journal.id,
             journal.kind,
-            journal.source_id,
+            journal.source_id
+            or journal.purchase_receipt_id
+            or journal.purchase_invoice_id
+            or journal.sales_dispatch_id
+            or journal.sales_invoice_id,
             journal.template_origin_id,
             journal.reverses_id,
             journal.replaces_id,
@@ -470,6 +480,25 @@ def _save_revision(
             material,
         )
     )
+
+
+def _revision_material(prepared: PreparedRevision) -> dict[str, object]:
+    material = asdict(prepared)
+    if prepared.operation is None:
+        del material["operation"]
+    return material
+
+
+def _save_revision(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    journal: Journal,
+    version: int,
+    prepared: PreparedRevision,
+) -> JournalVersion:
+    material = _revision_material(prepared)
+    approval_digest = _revision_digest(journal, version, material)
     data = {
         name: value
         for name, value in material.items()
@@ -539,6 +568,10 @@ def _insert_draft(
     kind: str,
     prepared: PreparedRevision,
     source_id: uuid.UUID | None = None,
+    purchase_receipt_id: uuid.UUID | None = None,
+    purchase_invoice_id: uuid.UUID | None = None,
+    sales_dispatch_id: uuid.UUID | None = None,
+    sales_invoice_id: uuid.UUID | None = None,
     template_origin_id: uuid.UUID | None = None,
     reverses_id: uuid.UUID | None = None,
     replaces_id: uuid.UUID | None = None,
@@ -551,6 +584,10 @@ def _insert_draft(
         kind=kind,
         current_version=1,
         source_id=source_id,
+        purchase_receipt_id=purchase_receipt_id,
+        purchase_invoice_id=purchase_invoice_id,
+        sales_dispatch_id=sales_dispatch_id,
+        sales_invoice_id=sales_invoice_id,
         template_origin_id=template_origin_id,
         reverses_id=reverses_id,
         replaces_id=replaces_id,
@@ -601,6 +638,169 @@ def create_draft(
     access = _write_access(session, access, "create")
     return _create_draft(
         session, access, request_key=request_key, kind=kind, draft=draft, source_id=None
+    )
+
+
+def is_purchase_receipt_journal(journal: Journal) -> bool:
+    return journal.purchase_receipt_id is not None
+
+
+def _trade_document_journal(
+    session: Session,
+    access: CompanyAccess,
+    document_id: uuid.UUID,
+    source: TradeDocumentSource,
+    *,
+    lock: bool = False,
+) -> Journal | None:
+    _, column = _TRADE_DOCUMENT_SOURCES[source]
+    query = select(Journal).where(
+        Journal.company_id == access.company_id,
+        column == document_id,
+    )
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return session.scalar(query)
+
+
+def purchase_receipt_detail(
+    session: Session, access: CompanyAccess, receipt_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _trade_document_journal(session, access, receipt_id, "purchase_receipt")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def purchase_invoice_detail(
+    session: Session, access: CompanyAccess, invoice_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _trade_document_journal(session, access, invoice_id, "purchase_invoice")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def sales_dispatch_detail(
+    session: Session, access: CompanyAccess, dispatch_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _trade_document_journal(session, access, dispatch_id, "sales_dispatch")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def sales_invoice_detail(
+    session: Session, access: CompanyAccess, invoice_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _trade_document_journal(session, access, invoice_id, "sales_invoice")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def _prepare_trade_document(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    document_id: uuid.UUID,
+    source: TradeDocumentSource,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    """Append a trade document revision while the caller holds its order lock."""
+    access = _write_access(session, access, "view", "create")
+    journal = _trade_document_journal(session, access, document_id, source, lock=True)
+    prepared = replace(_prepare(session, access, "manual", draft), operation=operation)
+    if journal is None:
+        if expected_version is not None:
+            raise ConflictError("journal version changed", field_name="version")
+        prefix, _ = _TRADE_DOCUMENT_SOURCES[source]
+        journal, revision = _insert_draft(
+            session,
+            access,
+            request_key=f"{prefix}{document_id}",
+            request_hash=digest(operation),
+            kind="manual",
+            prepared=prepared,
+            purchase_receipt_id=document_id if source == "purchase_receipt" else None,
+            purchase_invoice_id=document_id if source == "purchase_invoice" else None,
+            sales_dispatch_id=document_id if source == "sales_dispatch" else None,
+            sales_invoice_id=document_id if source == "sales_invoice" else None,
+        )
+        return _record(session, access, journal, revision)
+
+    current = _get_revision(session, access, journal)
+    if journal.posted_at is not None:
+        raise ConflictError(f"{source.replace('_', ' ')} is already posted")
+    if current.digest == _revision_digest(journal, current.version, _revision_material(prepared)):
+        return _record(session, access, journal, current)
+    if expected_version is None:
+        raise ConflictError("journal version changed", field_name="version")
+    _check_version(current, expected_version)
+    access.require("journals", "edit")
+    return _save_edit(session, access, journal, prepared)
+
+
+def prepare_purchase_receipt(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    receipt_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_trade_document(
+        session, access, document_id=receipt_id, source="purchase_receipt",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def prepare_purchase_invoice(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    invoice_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_trade_document(
+        session, access, document_id=invoice_id, source="purchase_invoice",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def prepare_sales_dispatch(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    dispatch_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_trade_document(
+        session, access, document_id=dispatch_id, source="sales_dispatch",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def prepare_sales_invoice(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    invoice_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_trade_document(
+        session,
+        access,
+        document_id=invoice_id,
+        source="sales_invoice",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
     )
 
 
@@ -704,6 +904,14 @@ def update_draft(
     _check_version(current, version)
     if journal.posted_at is not None or journal.reverses_id or journal.replaces_id:
         raise ConflictError("journal draft cannot be edited here")
+    if is_purchase_receipt_journal(journal):
+        raise ConflictError("edit this journal from its purchase receipt")
+    if journal.purchase_invoice_id is not None:
+        raise ConflictError("edit this journal from its purchase invoice")
+    if journal.sales_dispatch_id is not None:
+        raise ConflictError("edit this journal from its sales dispatch")
+    if journal.sales_invoice_id is not None:
+        raise ConflictError("edit this journal from its sales invoice")
     if journal.source_id is not None:
         raise ConflictError("workbook draft preserves the confirmed imported rows")
     prepared = _prepare(session, access, journal.kind, draft)
@@ -838,6 +1046,14 @@ def _correction_original(
 ) -> JournalRecord:
     original_journal = _get_journal(session, access, journal_id, lock=True)
     original = _record(session, access, original_journal, include_links=False)
+    if is_purchase_receipt_journal(original_journal):
+        raise ConflictError("purchase receipt correction requires an inventory reversal")
+    if original_journal.purchase_invoice_id is not None:
+        raise ConflictError("purchase invoice correction requires a payable reversal")
+    if original_journal.sales_dispatch_id is not None:
+        raise ConflictError("sales dispatch correction requires an inventory and revenue reversal")
+    if original_journal.sales_invoice_id is not None:
+        raise ConflictError("sales invoice correction requires a receivable reversal")
     if original.journal.posted_at is None or original.journal.kind == "reversal":
         raise ConflictError("only a posted original or replacement can be corrected")
     if (
@@ -1002,11 +1218,25 @@ def post(
     journal_id: uuid.UUID,
     version: int,
     approved_digest: str,
+    purchase_receipt_id: uuid.UUID | None = None,
+    purchase_invoice_id: uuid.UUID | None = None,
+    sales_dispatch_id: uuid.UUID | None = None,
+    sales_invoice_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
     record = _record(session, access, journal, include_links=False)
     revision = record.revision
+    for label, recorded, requested in (
+        ("purchase receipt", journal.purchase_receipt_id, purchase_receipt_id),
+        ("purchase invoice", journal.purchase_invoice_id, purchase_invoice_id),
+        ("sales dispatch", journal.sales_dispatch_id, sales_dispatch_id),
+        ("sales invoice", journal.sales_invoice_id, sales_invoice_id),
+    ):
+        if recorded != requested:
+            if recorded is not None:
+                raise ConflictError(f"post this journal from its {label}")
+            raise ConflictError(f"journal does not belong to this {label}")
     _check_version(revision, version, approved_digest)
     if journal.posted_at is not None:
         return _record(session, access, journal, revision)

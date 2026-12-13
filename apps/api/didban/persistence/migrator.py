@@ -161,6 +161,14 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         "approval, posted_by, posted_at) "
         f"ON journals TO {quoted}",
         f"GRANT SELECT, INSERT ON journal_versions, journal_lines TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_receipt_layers TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_invoice_payables, "
+        f"purchase_invoice_allocations TO {quoted}",
+        f"GRANT SELECT, INSERT ON sales_dispatch_postings, sales_dispatch_lines, "
+        f"sales_dispatch_allocations TO {quoted}",
+        f"GRANT SELECT, INSERT ON sales_invoice_receivables, sales_invoice_allocations TO {quoted}",
+        f"GRANT SELECT, INSERT ON sales_invoice_delivery_obligations, "
+        f"sales_invoice_delivery_allocations TO {quoted}",
         f"GRANT SELECT, INSERT ON workbook_imports, workbook_import_versions TO {quoted}",
         f"GRANT UPDATE (current_version, confirmed_at) ON workbook_imports TO {quoted}",
         f"GRANT SELECT, INSERT ON provider_requests, provider_request_events TO {quoted}",

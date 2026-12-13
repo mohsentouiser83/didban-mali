@@ -536,7 +536,9 @@ def set_account_activity(
 
 @cache
 def operating_roles() -> tuple[str, ...]:
-    return tuple(sorted(item.role for item in load_template("commercial").accounts if item.role))
+    template_roles = {item.role for item in load_template("commercial").accounts if item.role}
+    added_roles = {"billed_delivery_obligation", "goods_received_not_invoiced", "unbilled_sales"}
+    return tuple(sorted(template_roles | added_roles))
 
 
 def list_roles(

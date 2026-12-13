@@ -17,6 +17,7 @@ from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, money, required_text
+from didban.persistence.journal_models import Journal
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.trade_document_models import (
     TradeDocument,
@@ -27,6 +28,7 @@ from didban.persistence.trade_models import TradeOrder, TradeOrderLine
 from didban.trade import matching, orders
 
 DocumentType = Literal["movement", "invoice"]
+DocumentStatus = Literal["draft", "posted"]
 MAX_MATCHES_PER_LINE: Final = 100
 MAX_MATCHES_PER_DOCUMENT: Final = 1000
 
@@ -81,7 +83,7 @@ class DocumentRecord:
     warehouse_name: str
     branch_id: uuid.UUID | None
     version: int
-    status: str
+    status: DocumentStatus
     created_at: datetime
     lines: tuple[LineRecord, ...]
 
@@ -156,7 +158,9 @@ def _visible_matches(
     return records
 
 
-def _document_record(document: TradeDocument, lines: Sequence[LineRecord]) -> DocumentRecord:
+def _document_record(
+    document: TradeDocument, lines: Sequence[LineRecord], *, posted: bool
+) -> DocumentRecord:
     return DocumentRecord(
         id=document.id,
         document_type=document.document_type,
@@ -165,7 +169,7 @@ def _document_record(document: TradeDocument, lines: Sequence[LineRecord]) -> Do
         warehouse_name=document.warehouse_name,
         branch_id=document.branch_id,
         version=document.version,
-        status=document.status,
+        status="posted" if posted else "draft",
         created_at=document.created_at,
         lines=tuple(lines),
     )
@@ -179,6 +183,7 @@ def _load_records(
 ) -> list[DocumentRecord]:
     if not documents:
         return []
+    document_ids = [document.id for document in documents]
     query = (
         select(TradeDocumentLine, TradeOrderLine)
         .join(
@@ -190,7 +195,7 @@ def _load_records(
         )
         .where(
             TradeDocumentLine.company_id == access.company_id,
-            TradeDocumentLine.document_id.in_([document.id for document in documents]),
+            TradeDocumentLine.document_id.in_(document_ids),
         )
         .order_by(TradeDocumentLine.document_id, TradeDocumentLine.position)
     )
@@ -213,7 +218,26 @@ def _load_records(
                 matches=tuple(matches.get(line.id, ())),
             )
         )
-    return [_document_record(document, by_document[document.id]) for document in documents]
+    sources = (
+        (Journal.purchase_receipt_id, Journal.sales_dispatch_id)
+        if document_type == "movement"
+        else (Journal.purchase_invoice_id, Journal.sales_invoice_id)
+    )
+    posted_query = select(*sources).where(
+        Journal.company_id == access.company_id,
+        or_(*(source.in_(document_ids) for source in sources)),
+        Journal.posted_at.is_not(None),
+    )
+    posted = {
+        source_id
+        for row in session.execute(posted_query)
+        for source_id in row
+        if source_id is not None
+    }
+    return [
+        _document_record(document, by_document[document.id], posted=document.id in posted)
+        for document in documents
+    ]
 
 
 def _scoped_documents(
@@ -256,6 +280,27 @@ def list_documents(
     return _load_records(session, access, document_type, session.scalars(query).all())
 
 
+def get_document(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: orders.OrderKind,
+    order_id: uuid.UUID,
+    document_type: DocumentType,
+    document_id: uuid.UUID,
+) -> tuple[TradeOrder, TradeDocument]:
+    order = _order_for_documents(
+        session, access, kind=kind, order_id=order_id, document_type=document_type
+    )
+    query = _scoped_documents(access, order_id, document_type).where(
+        TradeDocument.id == document_id
+    )
+    document = session.scalar(query)
+    if document is None:
+        raise NotFoundError("document not found")
+    return order, document
+
+
 def document_detail(
     session: Session,
     access: CompanyAccess,
@@ -265,14 +310,37 @@ def document_detail(
     document_type: DocumentType,
     document_id: uuid.UUID,
 ) -> DocumentRecord:
-    _order_for_documents(session, access, kind=kind, order_id=order_id, document_type=document_type)
-    query = _scoped_documents(access, order_id, document_type).where(
-        TradeDocument.id == document_id
+    _, document = get_document(
+        session,
+        access,
+        kind=kind,
+        order_id=order_id,
+        document_type=document_type,
+        document_id=document_id,
     )
-    document = session.scalar(query)
-    if document is None:
-        raise NotFoundError("document not found")
     return _load_records(session, access, document_type, [document])[0]
+
+
+def document_lines(
+    session: Session, document: TradeDocument
+) -> list[tuple[TradeDocumentLine, TradeOrderLine]]:
+    query = (
+        select(TradeDocumentLine, TradeOrderLine)
+        .join(
+            TradeOrderLine,
+            and_(
+                TradeOrderLine.company_id == TradeDocumentLine.company_id,
+                TradeOrderLine.order_id == TradeDocumentLine.order_id,
+                TradeOrderLine.id == TradeDocumentLine.order_line_id,
+            ),
+        )
+        .where(
+            TradeDocumentLine.company_id == document.company_id,
+            TradeDocumentLine.document_id == document.id,
+        )
+        .order_by(TradeDocumentLine.position)
+    )
+    return list(session.execute(query).tuples())
 
 
 def _prepare_line(line: LineInput, index: int, document_type: DocumentType) -> _PreparedLine:
@@ -333,6 +401,14 @@ def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
     )
 
 
+def lock_order_documents(session: Session, company_id: uuid.UUID, order_id: uuid.UUID) -> None:
+    """Serialize order links and receipt capacity across its documents."""
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:request, 0))"),
+        {"request": f"didban.trade.documents:{company_id}:{order_id}"},
+    )
+
+
 def _prior_request(
     session: Session,
     access: CompanyAccess,
@@ -342,11 +418,7 @@ def _prior_request(
     key: str,
     request_digest: str,
 ) -> TradeDocument | None:
-    # One order-level lock covers either creation order and all shared match targets.
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:request, 0))"),
-        {"request": f"didban.trade.documents:{access.company_id}:{order_id}"},
-    )
+    lock_order_documents(session, access.company_id, order_id)
     saved = session.scalar(
         select(TradeDocument).where(
             TradeDocument.company_id == access.company_id,
@@ -363,7 +435,7 @@ def _prior_request(
     return saved
 
 
-def _warehouse(
+def get_active_warehouse(
     session: Session, access: CompanyAccess, warehouse_id: uuid.UUID
 ) -> MasterDataRecord:
     query = select(MasterDataRecord).where(
@@ -543,7 +615,7 @@ def create_draft(
     )
     if saved is not None:
         return _load_records(session, access, document_type, [saved])[0]
-    warehouse = _warehouse(session, access, draft.warehouse_id)
+    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
     _validate_order_quantities(session, order, lines)
     document = TradeDocument(
         id=uuid.uuid4(),

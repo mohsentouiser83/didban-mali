@@ -1,0 +1,38 @@
+"""Posted purchase invoice obligations and their receipt allocations."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Date, Numeric, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from didban.persistence.base import Base, _created, _uuid
+
+
+class PurchaseInvoicePayable(Base):
+    __tablename__ = "purchase_invoice_payables"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    order_id: Mapped[uuid.UUID] = _uuid()
+    supplier_id: Mapped[uuid.UUID] = _uuid()
+    journal_id: Mapped[uuid.UUID] = _uuid()
+    invoice_reference: Mapped[str] = mapped_column(String(120))
+    reference_key: Mapped[str] = mapped_column(String(64))
+    due_date: Mapped[date | None] = mapped_column(Date)
+    amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    created_at: Mapped[datetime] = _created()
+
+
+class PurchaseInvoiceAllocation(Base):
+    __tablename__ = "purchase_invoice_allocations"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_line_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    receipt_line_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    cleared_irr: Mapped[Decimal] = mapped_column(Numeric)

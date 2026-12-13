@@ -93,7 +93,7 @@ class TradeDocumentOut(BaseModel):
     warehouse_name: str
     branch_id: uuid.UUID | None
     version: int
-    status: orders.OrderStatus
+    status: documents.DocumentStatus
     created_at: datetime
     lines: list[DocumentLineOut]
 
