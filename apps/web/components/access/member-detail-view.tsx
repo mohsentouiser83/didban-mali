@@ -18,6 +18,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField, Switch } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useToast } from '@/components/ui/toast';
+import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -162,6 +163,12 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
         </div>
         {!data.member.is_active ? (
           <p className="mb-3 text-xs text-muted">عضویت غیرفعال است؛ برای تغییر مجوزها ابتدا آن را فعال کنید.</p>
+        ) : null}
+        {can('members', 'export') ? (
+          <div className="mb-3 flex flex-wrap gap-2">
+            <WorkbookExportLink companyId={company.company_id} kind="member-permissions"
+              filters={{ membership_id: data.member.membership_id }} />
+          </div>
         ) : null}
         <PermissionGrid
           entries={data.permissions}

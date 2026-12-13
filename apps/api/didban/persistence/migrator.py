@@ -92,7 +92,7 @@ def apply_migrations(owner_url: str, app_role: str) -> list[str]:
                     if recorded[migration.version] != migration.checksum:
                         raise MigrationError(f"applied migration changed: {migration.name}")
                     continue
-                conn.exec_driver_sql(migration.sql)
+                conn.exec_driver_sql(migration.sql, execution_options={"no_parameters": True})
                 conn.execute(
                     text(
                         "INSERT INTO schema_migrations (version, name, checksum)"
@@ -140,6 +140,31 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         # Accounts are deactivated, never deleted, by the application role.
         f"GRANT SELECT, INSERT, UPDATE ON chart_accounts TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON chart_account_roles TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_periods TO {quoted}",
+        f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_periods TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_period_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_months TO {quoted}",
+        f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_months TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_month_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON company_currencies TO {quoted}",
+        f"GRANT UPDATE (name, default_rate_source, version, updated_by, updated_at) "
+        f"ON company_currencies TO {quoted}",
+        f"GRANT SELECT, INSERT ON master_data_records TO {quoted}",
+        f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "
+        f"ON master_data_records TO {quoted}",
+        f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",
+        f"GRANT SELECT, INSERT ON trade_documents, trade_document_lines, "
+        f"trade_document_matches TO {quoted}",
+        f"GRANT SELECT, INSERT ON journals TO {quoted}",
+        "GRANT UPDATE (current_version, number, sequence, posted_period_version, "
+        "posted_month_version, "
+        "approval, posted_by, posted_at) "
+        f"ON journals TO {quoted}",
+        f"GRANT SELECT, INSERT ON journal_versions, journal_lines TO {quoted}",
+        f"GRANT SELECT, INSERT ON workbook_imports, workbook_import_versions TO {quoted}",
+        f"GRANT UPDATE (current_version, confirmed_at) ON workbook_imports TO {quoted}",
+        f"GRANT SELECT, INSERT ON provider_requests, provider_request_events TO {quoted}",
+        f"GRANT UPDATE (current_version) ON provider_requests TO {quoted}",
     ]
     for statement in statements:
         conn.exec_driver_sql(statement)

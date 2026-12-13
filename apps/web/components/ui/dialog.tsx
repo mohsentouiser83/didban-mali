@@ -21,6 +21,7 @@ export function Dialog({
   children,
   footer,
   size = 'md',
+  placement = 'center',
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +31,7 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg';
+  placement?: 'center' | 'end';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -65,12 +67,12 @@ export function Dialog({
     return () => {
       dialog.removeEventListener('close', handleClose);
       // A conditionally rendered dialog unmounts while open and never fires
-      // `close`; restore focus to its opener once it has left the DOM.
+      // `close`. During a development effect remount the dialog stays in the
+      // DOM, so keep its original opener until it really closes or unmounts.
       const target = returnFocus.current;
-      returnFocus.current = null;
       if (target) {
         window.setTimeout(() => {
-          if (document.contains(target)) target.focus();
+          if (!dialog.isConnected && document.contains(target)) target.focus();
         }, 0);
       }
     };
@@ -93,13 +95,19 @@ export function Dialog({
         onClose();
       }}
       className={cn(
-        'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-hidden rounded-summary border border-border bg-surface p-0 text-foreground shadow-overlay',
+        'overflow-hidden border border-border bg-surface p-0 text-foreground shadow-overlay',
         'backdrop:bg-foreground/30 open:animate-dialog-reveal',
+        placement === 'end'
+          ? 'my-0 me-0 ms-auto h-dvh max-h-dvh w-full rounded-s-panel'
+          : 'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] rounded-summary',
         size === 'md' ? 'max-w-lg' : 'max-w-2xl',
       )}
     >
       {open ? (
-        <div className="flex max-h-[calc(100dvh-2rem)] flex-col">
+        <div className={cn(
+          'flex flex-col',
+          placement === 'end' ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
+        )}>
           <header className="flex items-start justify-between gap-3 px-5 pt-5 md:px-7 md:pt-7">
             <div className="min-w-0">
               <h2 id={titleId} className="flex items-center gap-2 text-xl font-medium leading-snug">
@@ -142,6 +150,7 @@ export function ConfirmDialog({
   busy,
   busyLabel = 'در حال انجام',
   destructive,
+  confirmDisabled,
   error,
 }: {
   open: boolean;
@@ -153,6 +162,7 @@ export function ConfirmDialog({
   busy?: boolean;
   busyLabel?: string;
   destructive?: boolean;
+  confirmDisabled?: boolean;
   error?: ReactNode;
 }) {
   return (
@@ -165,7 +175,7 @@ export function ConfirmDialog({
           <Button variant="secondary" onClick={onCancel} disabled={busy} data-initial-focus>
             انصراف
           </Button>
-          <Button variant={destructive ? 'destructive' : 'primary'} onClick={onConfirm} busy={busy} busyLabel={busyLabel}>
+          <Button variant={destructive ? 'destructive' : 'primary'} onClick={onConfirm} disabled={confirmDisabled} busy={busy} busyLabel={busyLabel}>
             {confirmLabel}
           </Button>
         </>

@@ -22,6 +22,13 @@ def _system_ping(_session: Session, _payload: dict[str, Any]) -> None:
     """Installation health check for the worker path."""
 
 
+def _prepare_workbook(session: Session, payload: dict[str, Any]) -> None:
+    from didban.workbooks.service import process_job  # noqa: PLC0415
+
+    process_job(session, payload)
+
+
 HANDLERS: dict[str, Handler] = {
     "system.ping": _system_ping,
+    "workbook.prepare": _prepare_workbook,
 }

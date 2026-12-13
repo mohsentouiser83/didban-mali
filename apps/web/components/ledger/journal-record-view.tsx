@@ -1,0 +1,244 @@
+'use client';
+
+import { NotebookIcon } from '@phosphor-icons/react';
+import { useRouter } from 'next/navigation';
+import { useRef, useState } from 'react';
+
+import { Button, ButtonLink } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { FormMessage } from '@/components/ui/field';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { SelectField } from '@/components/ui/selection';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { useToast } from '@/components/ui/toast';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useResource, type Resource } from '@/hooks/use-resource';
+import { isApiError } from '@/lib/api/client';
+import type { DisplayUnit } from '@/lib/api/company';
+import { journalsApi, type Journal, type JournalLine } from '@/lib/api/journals';
+import { errorMessage } from '@/lib/api/messages';
+import { workbooksApi } from '@/lib/api/workbooks';
+import { formatDate, formatDateTime, toPersianDigits } from '@/lib/format';
+import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
+
+import { JournalEditorView, JournalTotals } from './journal-editor-view';
+import { JournalStatusBadge } from './journal-list-view';
+
+export function JournalRecordView({ journalId, mode = 'read' }: { journalId: string; mode?: 'read' | 'edit' | 'correct' }) {
+  const { company, can } = useCompany();
+  const companyId = company.company_id;
+  const resource = useResource(`journal:${companyId}:${journalId}`, (signal) => journalsApi.get(companyId, journalId, signal));
+  const journal = resource.data;
+  if (!journal && resource.loading) return <Panel><SkeletonRows /></Panel>;
+  if (!journal) return <Panel><ErrorState message={errorMessage(resource.error)} /></Panel>;
+
+  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && can('journals', 'edit')) {
+    return <JournalEditorView journal={journal} correction={journal.kind === 'reversal'} />;
+  }
+  if (mode === 'correct' && journal.status === 'posted' && can('journals', 'create') && !journal.reversal_id) {
+    return <JournalEditorView journal={journal} correction />;
+  }
+  return <JournalDetail current={journal} resource={resource} />;
+}
+
+function JournalDetail({ current, resource }: { current: Journal; resource: Resource<Journal> }) {
+  const { company, can } = useCompany();
+  const router = useRouter();
+  const companyId = company.company_id;
+  const companyPath = `/companies/${companyId}`;
+  const path = `${companyPath}/journals`;
+  const [selectedVersion, setVersion] = useState<number>();
+  const [approval, setApproval] = useState<Journal>();
+  const [stale, setStale] = useState(false);
+  const templateRequest = useRef<string>(null);
+  const toast = useToast();
+  const submit = useFormSubmit('journal-post');
+  const templateSubmit = useFormSubmit('journal-template');
+  const version = selectedVersion === current.version ? undefined : selectedVersion;
+  const history = useResource(version ? `journal:${companyId}:${current.id}:${version}` : null, (signal) =>
+    journalsApi.version(companyId, current.id, version!, signal),
+  );
+  // The server lists only the versions this member may read (branch and confidential scope).
+  const versions = useResource(current.version > 1 ? `journal:${companyId}:${current.id}:versions:${current.version}` : null,
+    (signal) => journalsApi.versions(companyId, current.id, signal));
+  const visible = version ? history.data : current;
+  const canPost = !version && current.status === 'draft' && can('journals', 'approve') && can('journals', 'post');
+  const links = [
+    { id: current.reverses_id ?? current.replaces_id, label: 'سند اصلی' },
+    { id: current.reversal_id, label: 'سند برگشتی' },
+    { id: current.replacement_id, label: 'سند جایگزین' },
+    { id: current.template_origin_id, label: 'سند الگو' },
+  ].filter(({ id }) => id && id !== current.id);
+
+  function closeApproval() {
+    setApproval(undefined);
+    submit.clearErrors();
+    setStale(false);
+  }
+
+  async function post() {
+    if (!approval) return;
+    const saved = await submit.submit(async () => {
+      try {
+        return await journalsApi.post(companyId, approval);
+      } catch (error) {
+        if (isApiError(error) && error.code === 'conflict' && error.field === 'version') {
+          setStale(true);
+          resource.reload();
+        }
+        throw error;
+      }
+    });
+    if (saved) {
+      resource.setData(saved);
+      closeApproval();
+      toast.success('سند ثبت قطعی شد.');
+    }
+  }
+
+  async function copyTemplate() {
+    templateRequest.current ??= crypto.randomUUID();
+    const saved = await templateSubmit.submit(() => journalsApi.copyAsTemplate(companyId, current.id, templateRequest.current!));
+    if (saved) {
+      toast.success('پیش‌نویس از روی سند الگو ساخته شد.');
+      router.push(`${path}/${saved.id}${can('journals', 'edit') ? '/edit' : ''}`);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="سند حسابداری"
+        actions={<>
+          <ButtonLink href={path}>فهرست اسناد</ButtonLink>
+          {!version && current.status === 'draft' && !current.source_id && can('journals', 'edit') ? (
+            <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
+          ) : null}
+          {!version && current.status === 'posted' && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
+            <ButtonLink href={`${path}/${current.id}/correct`}>اصلاح سند</ButtonLink>
+          ) : null}
+          {!version && current.status === 'posted' && can('journals', 'create') && current.kind !== 'reversal' ? (
+            <Button variant="secondary" busy={templateSubmit.busy} busyLabel="در حال ساخت" onClick={() => void copyTemplate()}>
+              پیش‌نویس از روی این سند
+            </Button>
+          ) : null}
+          {canPost ? <Button onClick={() => setApproval(current)}>بازبینی و ثبت قطعی</Button> : null}
+        </>} />
+      <FormMessage>{templateSubmit.formError}</FormMessage>
+      <Panel className="flex flex-col gap-4" aria-label="مشخصات و نسخه‌های سند">
+        {visible ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <bdi dir="ltr" className="font-mono font-medium">{visible.number ?? visible.provisional_number}</bdi>
+              <JournalStatusBadge status={visible.status} />
+              <span className="text-sm text-muted">{kindLabel[visible.kind]}</span>
+            </div>
+            <dl className="grid gap-3 text-sm sm:grid-cols-3">
+              <div><dt className="text-muted">تاریخ سند</dt><dd>{formatDate(visible.document_date)}</dd></div>
+              <div><dt className="text-muted">سال مالی</dt><dd>{toPersianDigits(String(visible.fiscal_year))}</dd></div>
+              {visible.posted_at ? <div><dt className="text-muted">زمان ثبت قطعی</dt><dd>{formatDateTime(visible.posted_at)}</dd></div> : null}
+              {visible.prior_year_treatment ? (
+                <div className="sm:col-span-3">
+                  <dt className="text-muted">اثر درآمد و هزینهٔ سال قبل</dt>
+                  <dd className="wrap-anywhere">
+                    {visible.prior_year_treatment === 'prior_period_adjustments' ? 'تعدیلات سنواتی' : `سود و زیان سال جاری · ${visible.treatment_reason ?? ''}`}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+            {visible.description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{visible.description}</p> : null}
+            {visible.kind === 'opening' && visible.source_id ? (
+              <div>
+                <ButtonLink href={workbooksApi.source(companyId, 'opening-balances', visible.source_id)} download prefetch={false}>
+                  دریافت فایل اکسل مبدأ
+                </ButtonLink>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {current.version > 1 ? (
+          <div className="max-w-56">
+            <SelectField id="journal-read-version" label="نسخهٔ سند" value={String(version ?? current.version)}
+              options={(versions.data ?? [current.version]).map((value) => ({
+                value: String(value),
+                label: `${toPersianDigits(String(value))}${value === current.version ? ' · جاری' : ''}`,
+              }))}
+              onChange={(event) => setVersion(Number(event.target.value))} />
+          </div>
+        ) : <p className="text-sm text-muted">نسخهٔ ۱</p>}
+        {links.length ? (
+          <div className="flex flex-wrap gap-2">
+            {links.map(({ id, label }) => <ButtonLink key={id} href={`${path}/${id}`}>{label}</ButtonLink>)}
+          </div>
+        ) : null}
+      </Panel>
+      {version && history.loading ? <Panel><SkeletonRows /></Panel> : null}
+      {version && history.error ? <Panel><ErrorState message={errorMessage(history.error)} /></Panel> : null}
+      {visible ? (
+        <>
+          <JournalLinesPanel title="آرتیکل‌های سند" lines={visible.lines}
+            debit={visible.total_debit_irr} credit={visible.total_credit_irr} unit={visible.display_unit} />
+          {visible.replacement ? <JournalLinesPanel title="آرتیکل‌های سند جایگزین"
+            description={visible.replacement.description} lines={visible.replacement.lines}
+            debit={visible.replacement.total_debit_irr} credit={visible.replacement.total_credit_irr} unit={visible.display_unit} /> : null}
+        </>
+      ) : null}
+      {approval ? (
+        <ConfirmDialog open
+          title="تأیید نسخه و ثبت قطعی"
+          description={<>
+            <p>نسخهٔ {toPersianDigits(String(approval.version))} سند <bdi dir="ltr">{approval.provisional_number}</bdi></p>
+            <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
+            <JournalTotals debit={approval.total_debit_irr} credit={approval.total_credit_irr} unit={approval.display_unit} />
+            <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="آرتیکل‌های نسخهٔ در حال تأیید" />
+            {approval.replacement ? <JournalLinesTable lines={approval.replacement.lines} unit={approval.display_unit}
+              caption="آرتیکل‌های سند جایگزین در حال تأیید" /> : null}
+            {stale ? <FormMessage tone="warning">پنجره را ببندید و نسخه و وضعیت تازهٔ سند را بازبینی کنید.</FormMessage> : null}
+          </>}
+          confirmLabel="تأیید و ثبت قطعی"
+          busy={submit.busy}
+          confirmDisabled={stale}
+          onCancel={closeApproval}
+          onConfirm={() => void post()}
+          error={submit.formError} />
+      ) : null}
+    </>
+  );
+}
+
+function JournalLinesPanel({ title, description, lines, debit, credit, unit }: {
+  title: string; description?: string; lines: JournalLine[]; debit: string; credit: string; unit: DisplayUnit;
+}) {
+  return (
+    <Panel aria-label={title} className="flex flex-col gap-3">
+      <PanelTitle>{title}</PanelTitle>
+      {description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{description}</p> : null}
+      <JournalLinesTable lines={lines} unit={unit} caption={title} />
+      <JournalTotals debit={debit} credit={credit} unit={unit} />
+    </Panel>
+  );
+}
+
+function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; unit: DisplayUnit; caption: string }) {
+  return (
+    <Table caption={caption}>
+      <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
+      <tbody>
+        {lines.map((line, index) => (
+          <TR key={index}>
+            <TD className="min-w-36"><span>{line.account_title}</span> <bdi className="font-mono text-xs text-muted">{line.account_code}</bdi></TD>
+            <TD className="text-end">{line.side === 'debit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
+            <TD className="text-end">{line.side === 'credit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
+            <TD className="min-w-32 wrap-anywhere">
+              <p>{line.description}</p>
+              {[line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label]
+                .filter(Boolean).map((label, labelIndex) => <p key={labelIndex} className="text-xs text-muted">{label}</p>)}
+            </TD>
+          </TR>
+        ))}
+      </tbody>
+    </Table>
+  );
+}

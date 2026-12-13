@@ -10,6 +10,7 @@ import {
   LockSimpleIcon,
   MapPinIcon,
   PhoneIcon,
+  ShieldCheckIcon,
   TextAaIcon,
   UserIcon,
 } from '@phosphor-icons/react';
@@ -53,6 +54,7 @@ const fieldLabels: Record<keyof CompanySettingsValues, string> = {
   display_unit: 'واحد نمایش مبلغ',
   fiscal_year_start_month: 'آغاز سال مالی',
   letterhead_footer: 'پاورقی سربرگ',
+  separate_posting_approval: 'تفکیک تهیهکننده و تأییدکنندهٔ سند',
 };
 
 const editableKeys = Object.keys(fieldLabels) as (keyof CompanySettingsValues)[];
@@ -72,6 +74,10 @@ const entityOptions = [
 const unitOptions = [
   { value: 'IRR', label: 'ریال' },
   { value: 'IRT', label: 'تومان' },
+];
+const separationOptions = [
+  { value: 'false', label: 'خاموش' },
+  { value: 'true', label: 'روشن' },
 ];
 const monthOptions = jalaliMonths.map((month, index) => ({ value: String(index + 1), label: month }));
 
@@ -98,6 +104,7 @@ function toRequest(values: FormValues, version: number): CompanySettingsValues &
     display_unit: values.display_unit as DisplayUnit,
     fiscal_year_start_month: Number(values.fiscal_year_start_month),
     letterhead_footer: optional(values.letterhead_footer),
+    separate_posting_approval: values.separate_posting_approval === 'true',
   };
 }
 
@@ -343,6 +350,25 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
           </dl>
           <p className="text-xs leading-6 text-muted">
             مبلغها همیشه دقیق و به ریال نگهداری میشوند. اسناد رسمی و مالیاتی همیشه ریال نشان میدهند.
+          </p>
+        </Panel>
+
+        <Panel aria-labelledby="company-controls-title" className="flex flex-col gap-4">
+          <PanelTitle id="company-controls-title" icon={<ShieldCheckIcon size={18} aria-hidden className="text-primary" />}>
+            کنترل ثبت اسناد
+          </PanelTitle>
+          <div className="grid gap-4 md:grid-cols-2">
+            <SelectField
+              id="company-separate_posting_approval"
+              label="تفکیک تهیهکننده و تأییدکنندهٔ سند"
+              icon={<ShieldCheckIcon size={18} />}
+              aria-describedby="company-separation-help"
+              options={separationOptions}
+              {...bind('separate_posting_approval')}
+            />
+          </div>
+          <p id="company-separation-help" className="text-xs leading-6 text-muted">
+            وقتی روشن است، کسی که هر نسخهای از پیشنویس سند را ساخته نمیتواند همان سند را تأیید و ثبت قطعی کند. تغییر فقط روی ثبتهای بعدی اثر دارد.
           </p>
         </Panel>
       </fieldset>

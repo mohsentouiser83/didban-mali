@@ -1,6 +1,6 @@
 {
   "code": "commercial",
-  "version": 1,
+  "version": 2,
   "title": "الگوی سرفصل بازرگانی",
   "approved": "2026-12-13",
   "decision": "D25",
@@ -713,6 +713,15 @@
       "title": "سود (زیان) انباشته",
       "normal_balance": "either",
       "role": "retained_earnings",
+      "detail1": null,
+      "detail2": null
+    },
+    {
+      "level": "subsidiary",
+      "code": "50302",
+      "title": "تعدیلات سنواتی",
+      "normal_balance": "either",
+      "role": "prior_period_adjustments",
       "detail1": null,
       "detail2": null
     },

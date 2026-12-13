@@ -3,6 +3,7 @@
 
 import { branchScopeLabels, permissionLabel, roleLabels } from './access-labels';
 import type { AuditEvent, BranchScope, Role } from './api/types';
+import { toPersianDigits } from './format';
 
 type Detail = Record<string, unknown>;
 
@@ -54,6 +55,11 @@ export function auditSummary(event: AuditEvent): string | null {
       return typeof detail.name === 'string' ? `«${detail.name}»` : null;
     case 'company.created':
       return typeof detail.name === 'string' ? `«${detail.name}»` : null;
+    case 'trade_order.draft_created': {
+      const direction = detail.kind === 'purchase' ? 'خرید' : detail.kind === 'sale' ? 'فروش' : null;
+      if (!direction || typeof detail.version !== 'number') return null;
+      return `سفارش ${direction}، نسخهٔ ${toPersianDigits(String(detail.version))}`;
+    }
     default:
       return null;
   }

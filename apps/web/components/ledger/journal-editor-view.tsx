@@ -1,0 +1,293 @@
+'use client';
+
+import { NotebookIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { useRouter } from 'next/navigation';
+import { useRef, useState, type FormEvent } from 'react';
+
+import { AmountField } from '@/components/ui/amount-field';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { CheckboxField, SelectField } from '@/components/ui/selection';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { VersionReview } from '@/components/ui/version-review';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
+import { useJournalOptions } from '@/hooks/use-journal-options';
+import type { ChartAccount } from '@/lib/api/chart';
+import { isApiError } from '@/lib/api/client';
+import type { DisplayUnit } from '@/lib/api/company';
+import { journalsApi, type Journal } from '@/lib/api/journals';
+import { masterDataKind, type MasterKind, type MasterRecord } from '@/lib/api/master-data';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
+
+type Props = { journal?: Journal; correction?: boolean };
+type Options = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
+const treatmentOptions = [
+  { value: '', label: 'تعدیلات سنواتی (پیشفرض)' },
+  { value: 'current_profit_loss', label: 'سود و زیان سال جاری (اشتباه کماهمیت)' },
+];
+
+export function JournalEditorView(props: Props) {
+  const options = useJournalOptions();
+  if (options.loading) return <Panel><SkeletonRows rows={6} /></Panel>;
+  if (!options.data) return <Panel><ErrorState message={errorMessage(options.error)} /></Panel>;
+  return <Editor {...props} options={options.data} />;
+}
+
+function Editor({ journal, correction = false, options }: Props & { options: Options }) {
+  const { company, access, can } = useCompany();
+  const router = useRouter();
+  const request = useRef<string>(null);
+  const [baseVersion, setBaseVersion] = useState(journal?.version ?? 0);
+  const [newer, setNewer] = useState<Journal>();
+  const unit = options.displayUnit ?? journal?.display_unit ?? 'IRR';
+  const base = `/companies/${company.company_id}/journals`;
+  const editor = useJournalEditor(journal, unit, correction);
+  const branches = options.branches.map(({ id, code, name }) => ({ value: id, label: `${name} · ${code}` }));
+  const branchRequired = access?.branch_scope === 'selected';
+  if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
+  if (editor.branch && !branches.some(({ value }) => value === editor.branch)) {
+    branches.push({ value: editor.branch, label: 'شعبهٔ ثبت‌شده' });
+  }
+
+  const title = correction
+    ? (editor.editingCorrection ? 'ویرایش اصلاح سند' : 'اصلاح سند')
+    : journal ? 'ویرایش پیش‌نویس سند' : 'سند حسابداری جدید';
+  const back = journal ? `${base}/${journal.id}` : base;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (newer) return;
+    const values = editor.validate(options.accounts, branchRequired);
+    if (!values) return;
+    const saved = await editor.submit(async () => {
+      request.current ??= crypto.randomUUID();
+      const id = company.company_id;
+      try {
+        if (correction && journal) {
+          const correctionBody = {
+            document_date: values.document_date,
+            reason: editor.reason.trim(),
+            replacement: editor.withReplacement ? { description: values.description, lines: values.lines } : null,
+            prior_year_treatment: editor.treatment || null,
+            treatment_reason: editor.treatment ? editor.treatmentReason.trim() : null,
+          };
+          return await (editor.editingCorrection
+            ? journalsApi.editCorrection(id, journal.id, { ...correctionBody, version: baseVersion })
+            : journalsApi.correct(id, journal, { ...correctionBody, request_key: request.current }));
+        }
+        return await (journal
+          ? journalsApi.update(id, journal.id, { ...values, version: baseVersion })
+          : journalsApi.create(id, { ...values, kind: editor.kind, request_key: request.current }));
+      } catch (error) {
+        if (journal && (!correction || editor.editingCorrection) && isApiError(error) && error.field === 'version') {
+          const latest = await journalsApi.get(id, journal.id).catch(() => undefined);
+          if (latest) setNewer(latest);
+        }
+        throw error;
+      }
+    });
+    if (saved) router.push(`${base}/${saved.id}`);
+  }
+
+  return (
+    <>
+      <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title={title}
+        actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
+        <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
+          {!journal && !correction ? (
+            <SelectField id="journal-kind" label="نوع سند" value={editor.kind}
+              options={(['manual', 'opening', 'closing'] as const).map((value) => ({ value, label: kindLabel[value] }))}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === 'manual' || value === 'opening' || value === 'closing') editor.setKind(value);
+              }} />
+          ) : null}
+          <TextField id="journal-document_date" label="تاریخ سند (شمسی)" inputMode="text" required ltr
+            value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
+          {!correction ? (
+            <SelectField id="journal-branch_id" label="شعبه" required={branchRequired}
+              placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
+              onChange={(event) => editor.setBranch(event.target.value)} error={editor.fieldErrors.branch_id} />
+          ) : null}
+          {correction ? (
+            <div className="sm:col-span-2">
+              <TextAreaField id="journal-reason" label="دلیل اصلاح" required maxLength={500}
+                value={editor.reason} onChange={(event) => editor.setReason(event.target.value)} error={editor.fieldErrors.reason} />
+              <SelectField id="journal-prior_year_treatment" label="اثر آرتیکلهای درآمد و هزینهٔ سال قبل"
+                value={editor.treatment} options={treatmentOptions} error={editor.fieldErrors.prior_year_treatment}
+                aria-describedby="journal-treatment-help"
+                onChange={(event) => editor.setTreatment(event.target.value === 'current_profit_loss' ? 'current_profit_loss' : '')} />
+              <p id="journal-treatment-help" className="mb-3 text-xs leading-6 text-muted">
+                فقط وقتی اثر دارد که تاریخ اصلاح در سال مالی بعد از سند اصلی باشد. در غیر این صورت گزینه را تغییر ندهید.
+              </p>
+              {editor.treatment === 'current_profit_loss' ? (
+                <TextAreaField id="journal-treatment_reason" label="دلیل ثبت در سود و زیان سال جاری" required maxLength={500}
+                  value={editor.treatmentReason} onChange={(event) => editor.setTreatmentReason(event.target.value)}
+                  error={editor.fieldErrors.treatment_reason} />
+              ) : null}
+              <CheckboxField id="journal-replacement" label="سند جایگزین هم ساخته شود" checked={editor.withReplacement}
+                onChange={(event) => editor.setWithReplacement(event.target.checked)} />
+            </div>
+          ) : null}
+          {!correction || editor.withReplacement ? (
+            <div className="sm:col-span-2">
+              <TextAreaField id="journal-description" label={correction ? 'شرح سند جایگزین' : 'شرح سند'} maxLength={500}
+                value={editor.description} onChange={(event) => editor.setDescription(event.target.value)}
+                error={editor.fieldErrors.description} />
+            </div>
+          ) : null}
+        </Panel>
+        {!correction || editor.withReplacement ? (
+          <Panel className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
+            <PanelTitle id="journal-lines-title">آرتیکل‌ها</PanelTitle>
+            {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
+            {options.accounts.length === 0 && !journal ? (
+              <FormMessage tone="warning">
+                {options.accountsAllowed ? 'ابتدا حساب‌های معین را در سرفصل حساب‌ها ایجاد کنید.' : 'برای انتخاب حساب معین به مجوز مشاهدهٔ سرفصل‌ها نیاز دارید.'}
+                {can('chart_of_accounts', 'view') ? (
+                  <ButtonLink className="ms-2" href={`/companies/${company.company_id}/settings/chart-of-accounts`}>باز کردن سرفصل‌ها</ButtonLink>
+                ) : null}
+              </FormMessage>
+            ) : null}
+            <ol className="flex flex-col gap-3">
+              {editor.lines.map((line, index) => (
+                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} />
+              ))}
+            </ol>
+            <Button className="self-start" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
+              onClick={editor.addLine} disabled={editor.lines.length >= 500}>افزودن آرتیکل</Button>
+            <JournalTotals debit={editor.totals.debit} credit={editor.totals.credit} difference={editor.totals.difference} unit={unit} />
+          </Panel>
+        ) : null}
+        <FormMessage>{editor.formError}</FormMessage>
+        {newer?.status === 'draft' ? (
+          <VersionReview onAccept={() => {
+            setBaseVersion(newer.version);
+            setNewer(undefined);
+            editor.clearErrors();
+          }}>
+            <p>نسخهٔ {toPersianDigits(String(newer.version))} · {formatDate(newer.document_date)}</p>
+            <p className="wrap-anywhere">{newer.correction_reason ?? newer.description}</p>
+            <ul className="max-h-44 max-w-full space-y-1 overflow-y-auto">
+              {(newer.replacement?.lines ?? newer.lines).map((line, index) => (
+                <li key={index} className="wrap-anywhere">
+                  <bdi>{line.account_code}</bdi> · {line.account_title} · {line.side === 'debit' ? 'بدهکار' : 'بستانکار'}
+                  {' '}{formatJournalAmount(line.amount_irr, unit)} {unitLabel[unit]}
+                </li>
+              ))}
+            </ul>
+          </VersionReview>
+        ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
+        <div className="flex flex-wrap justify-end gap-2">
+          <ButtonLink href={back}>انصراف</ButtonLink>
+          <Button type="submit" busy={editor.busy} disabled={Boolean(newer)} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function recordOptions(items: MasterRecord[], code: string | null | undefined, branch: string) {
+  const options = items.filter((item) => !item.branch_id || item.branch_id === branch)
+    .map(({ id, name }) => ({ value: id, label: name }));
+  if (code && !options.some(({ value }) => value === code)) options.push({ value: code, label: 'مقدار ثبت‌شده' });
+  return [{ value: '', label: 'تخصیص داده نشده' }, ...options];
+}
+
+function JournalLineFields({ line, index, editor, options, journal }: {
+  line: JournalEditor['lines'][number];
+  index: number;
+  editor: JournalEditor;
+  options: Options;
+  journal?: Journal;
+}) {
+  const prefix = `lines.${line.key}`;
+  const errors = editor.fieldErrors;
+  const account = options.accounts.find(({ id }) => id === line.account_id);
+  const change = (values: Partial<typeof line>) => editor.changeLine(line.key, values);
+  const number = toPersianDigits(String(index + 1));
+  const accounts = options.accounts.map((item) => ({ value: item.id, label: `${item.code} · ${item.title}` }));
+  if (line.account_id && !account) {
+    const historical = [...journal?.lines ?? [], ...journal?.replacement?.lines ?? []].find(({ account_id }) => account_id === line.account_id);
+    accounts.push({
+      value: line.account_id,
+      label: historical ? `${historical.account_code} · ${historical.account_title}` : 'حساب ثبت‌شده',
+    });
+  }
+
+  const dimensions: { kind: MasterKind; field: 'project_id' | 'cost_center_id' | 'sales_channel_id' }[] = [
+    { kind: 'project', field: 'project_id' }, { kind: 'cost_center', field: 'cost_center_id' },
+    { kind: 'sales_channel', field: 'sales_channel_id' },
+  ];
+
+  function detail(field: 'detail1_id' | 'detail2_id', position: ChartAccount['detail1'] | undefined, label: string) {
+    if (!position && !line[field]) return null;
+    return (
+      <SelectField id={`journal-${prefix}.${field}`} label={position ? `${label} · ${masterDataKind[position.type].label}` : label}
+        required={position?.required} value={line[field] ?? ''} error={errors[`${prefix}.${field}`]}
+        options={recordOptions(position ? options.records[position.type] ?? [] : [], line[field], editor.branch)}
+        onChange={(event) => change({ [field]: event.target.value })} />
+    );
+  }
+
+  return (
+    <li className="rounded-control border border-border p-3 sm:p-4">
+      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
+        <legend className="px-2 text-sm font-medium">آرتیکل {number}</legend>
+        <SelectField id={`journal-${prefix}.account_id`} label="حساب معین" placeholder="انتخاب حساب معین" required
+          value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
+          onChange={(event) => change({ account_id: event.target.value, detail1_id: null, detail2_id: null })} />
+        <SelectField id={`journal-${prefix}.side`} label="طرف حسابداری" value={line.side}
+          options={[{ value: 'debit', label: 'بدهکار' }, { value: 'credit', label: 'بستانکار' }]}
+          onChange={(event) => change({ side: event.target.value === 'credit' ? 'credit' : 'debit' })} />
+        <AmountField id={`journal-${prefix}.amount`} label={`مبلغ (${line.unit === 'toman' ? 'تومان' : 'ریال'})`} required
+          value={line.amount} error={errors[`${prefix}.amount`]} onValueChange={(amount) => change({ amount })} />
+        <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
+          options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
+          onChange={(event) => change({ unit: event.target.value === 'toman' ? 'toman' : 'rial' })} />
+        {detail('detail1_id', account?.detail1, 'تفصیلی اول')}
+        {detail('detail2_id', account?.detail2, 'تفصیلی دوم')}
+        {dimensions.map(({ kind, field }) => options.records[kind]?.length || line[field] ? (
+          <SelectField key={kind} id={`journal-${prefix}.${field}`} label={masterDataKind[kind].label}
+            value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], editor.branch)}
+            error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
+        ) : null)}
+        <TextField id={`journal-${prefix}.description`} label="شرح آرتیکل" maxLength={500} value={line.description ?? ''}
+          onChange={(event) => change({ description: event.target.value })} error={errors[`${prefix}.description`]} />
+        {editor.lines.length > 2 ? (
+          <Button className="self-end justify-self-end" variant="destructive" icon={<TrashIcon size={17} aria-hidden />}
+            aria-label={`حذف آرتیکل ${number}`} onClick={() => editor.removeLine(line.key)}>حذف آرتیکل</Button>
+        ) : null}
+      </fieldset>
+    </li>
+  );
+}
+
+export function JournalTotals({ debit, credit, difference, unit }: { debit: string; credit: string; difference?: string; unit: DisplayUnit }) {
+  return (
+    <dl className="grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-3">
+      <div>
+        <dt className="text-muted">جمع بدهکار ({unitLabel[unit]})</dt>
+        <dd className="mt-1 break-all font-medium tabular-nums">{formatJournalAmount(debit, unit)}</dd>
+      </div>
+      <div>
+        <dt className="text-muted">جمع بستانکار ({unitLabel[unit]})</dt>
+        <dd className="mt-1 break-all font-medium tabular-nums">{formatJournalAmount(credit, unit)}</dd>
+      </div>
+      {difference ? (
+        <div>
+          <dt className="text-muted">اختلاف ({unitLabel[unit]})</dt>
+          <dd className={`mt-1 break-all font-medium tabular-nums ${difference === '0' ? '' : 'text-danger'}`}>
+            {formatJournalAmount(difference, unit)}
+          </dd>
+        </div>
+      ) : null}
+    </dl>
+  );
+}

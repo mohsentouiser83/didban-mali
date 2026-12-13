@@ -1,0 +1,108 @@
+'use client';
+
+import { ArchiveBoxIcon, BuildingsIcon, CalendarBlankIcon, PlusIcon, ReceiptIcon } from '@phosphor-icons/react';
+
+import { Button, ButtonLink } from '@/components/ui/button';
+import { FormMessage, TextField } from '@/components/ui/field';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { SelectField } from '@/components/ui/selection';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { useTradeDocumentEditor } from '@/hooks/use-trade-document-editor';
+import { useOppositeTradeDocuments, useTradeDocumentAccess, useTradeDocumentWarehouses } from '@/hooks/use-trade-documents';
+import { useTradeOrder } from '@/hooks/use-trade-orders';
+import type { MasterRecord } from '@/lib/api/master-data';
+import { errorMessage } from '@/lib/api/messages';
+import type { TradeDocumentScope } from '@/lib/api/trade-documents';
+import type { Order } from '@/lib/api/trade-orders';
+import { matchReferences, tradeDocumentLabel, tradeDocumentLimits } from '@/lib/trade-documents';
+import { formatOrderAmount, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
+
+import { DocumentLineFields } from './document-line-fields';
+
+export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentScope; listPage: number }) {
+  const { companyId, kind, orderId, documentType } = scope;
+  const { canViewOpposite } = useTradeDocumentAccess(kind, documentType);
+  const source = useTradeOrder(kind, orderId);
+  const warehouses = useTradeDocumentWarehouses(companyId);
+  const label = tradeDocumentLabel(kind, documentType);
+  const Icon = documentType === 'invoice' ? ReceiptIcon : ArchiveBoxIcon;
+  const orderPath = withOrderListPage(`${tradeOrderPath(companyId, kind)}/${orderId}`, listPage);
+
+  return (
+    <>
+      <PageHeader icon={<Icon size={24} weight="duotone" />} title={`پیش‌نویس ${label} جدید`}
+        actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
+      {source.loading || warehouses.loading ? <Panel><SkeletonRows rows={6} /></Panel> : source.error || warehouses.error || !source.data || !warehouses.data ? (
+        <Panel><ErrorState message={errorMessage(source.error ?? warehouses.error)} action={
+          <Button variant="secondary" onClick={source.error ? source.reload : warehouses.reload}>تلاش دوباره</Button>
+        } /></Panel>
+      ) : warehouses.data.length ? (
+        <DocumentForm scope={scope} listPage={listPage} order={source.data} warehouses={warehouses.data} matchingAllowed={canViewOpposite} />
+      ) : (
+        <Panel className="space-y-3" aria-label="انبار">
+          <p className="text-sm text-muted">انبار فعالی در محدودهٔ دسترسی شما نیست.</p>
+          <ButtonLink href={`/companies/${companyId}/settings/master-data/warehouse`}>فهرست انبارها</ButtonLink>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
+  scope: TradeDocumentScope;
+  listPage: number;
+  order: Order;
+  warehouses: MasterRecord[];
+  matchingAllowed: boolean;
+}) {
+  const editor = useTradeDocumentEditor(scope, order, listPage);
+  const invoice = scope.documentType === 'invoice';
+  const matching = matchingAllowed && Boolean(editor.warehouse);
+  const opposite = useOppositeTradeDocuments(scope, matching ? editor.warehouse : null);
+  const references = matchReferences(opposite.data ?? []);
+  const options = warehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.name} · ${warehouse.code}` }));
+
+  return (
+    <form noValidate onSubmit={(event) => editor.onSubmit(event, references)} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
+      <Panel aria-label="مشخصات سند" className="grid gap-4 sm:grid-cols-2">
+        <TextField id="trade-document-document_date" label="تاریخ سند (شمسی)" icon={<CalendarBlankIcon size={16} />} required ltr
+          value={editor.date} disabled={editor.busy} error={editor.fieldErrors.document_date}
+          onChange={(event) => editor.setDate(event.target.value)} />
+        <SelectField id="trade-document-warehouse_id" label="انبار" icon={<BuildingsIcon size={16} />} required
+          placeholder="انتخاب انبار" value={editor.warehouse} options={options} disabled={editor.busy}
+          onChange={(event) => editor.chooseWarehouse(event.target.value)} error={editor.fieldErrors.warehouse_id} />
+      </Panel>
+      <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines-title">
+        <PanelTitle id="trade-document-lines-title">اقلام سفارش</PanelTitle>
+        {matching && opposite.loading ? <SkeletonRows rows={1} label="در حال بارگذاری اسناد قابل‌تطبیق" /> : null}
+        {matching && opposite.error ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <FormMessage>بارگذاری اسناد قابل‌تطبیق انجام نشد. {errorMessage(opposite.error)}</FormMessage>
+            <Button variant="secondary" onClick={opposite.reload}>تلاش دوباره</Button>
+          </div>
+        ) : null}
+        {editor.lines.map((line, index) => (
+          <DocumentLineFields editor={editor} key={line.key} index={index} orderLines={order.lines}
+            invoice={invoice} matching={matching} references={references} />
+        ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {order.lines.length > 1 ? (
+            <Button variant="secondary" icon={<PlusIcon aria-hidden size={18} />} onClick={editor.addLine}
+              disabled={editor.busy || editor.lines.length >= Math.min(tradeDocumentLimits.lines, order.lines.length)}>افزودن ردیف</Button>
+          ) : null}
+          {matching && editor.matchCount > 0 && !opposite.loading && !opposite.error ? (
+            <Button variant="secondary" disabled={editor.busy} onClick={opposite.reload}>به‌روزرسانی اسناد قابل‌تطبیق</Button>
+          ) : null}
+          {editor.subtotal !== null ? (
+            <p className="ms-auto text-sm font-medium tabular-nums">جمع اقلام <bdi>{formatOrderAmount(editor.subtotal)}</bdi></p>
+          ) : null}
+        </div>
+      </Panel>
+      <FormMessage>{editor.formError}</FormMessage>
+      <div className="flex justify-end">
+        <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>
+      </div>
+    </form>
+  );
+}

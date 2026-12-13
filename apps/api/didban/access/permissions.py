@@ -30,18 +30,32 @@ ACTIONS: Final[tuple[str, ...]] = (
 
 _CRUD: Final = frozenset({"view", "create", "edit", "delete"})
 _DATA: Final = _CRUD | {"import", "export"}
+MASTER_DATA_MODULES: Final = (
+    "counterparties",
+    "items",
+    "warehouses",
+    "bank_accounts",
+    "cashboxes",
+    "dimensions",
+)
+TRADE_ORDER_MODULES: Final = {"purchase": "purchasing", "sale": "sales"}
+TRADE_ORDER_DRAFT_CREATED: Final = "trade_order.draft_created"
 
 # Supported operations per module. Modules are added with their work packages.
 CATALOG: Final[Mapping[str, frozenset[str]]] = {
-    "members": _CRUD,
-    "branches": _CRUD,
-    "company_settings": frozenset({"view", "edit"}),
+    "members": _CRUD | {"export"},
+    "branches": _CRUD | {"export"},
+    "company_settings": frozenset({"view", "edit", "export"}),
     "chart_of_accounts": _DATA,
-    "periods": frozenset({"view", "create", "edit", "approve"}),
+    "periods": frozenset({"view", "create", "edit", "approve", "export"}),
     "journals": _DATA | {"approve", "post"},
+    "purchasing": frozenset({"view", "create"}),
+    "sales": frozenset({"view", "create"}),
+    "inventory": frozenset({"view", "create"}),
     "reconciliation": frozenset({"view", "create", "edit", "export", "approve"}),
     "reports": frozenset({"view", "create", "edit", "delete", "export", "approve"}),
     "payroll": _DATA | {"approve", "post"},
+    **dict.fromkeys(MASTER_DATA_MODULES, _DATA),
 }
 
 REPORT_APPROVAL: Final[Permission] = ("reports", "approve")
@@ -73,6 +87,8 @@ def _advisor() -> frozenset[Permission]:
     granted |= _only("branches", "view")
     granted |= _only("company_settings", "view")
     granted |= _only("members", "view")
+    for module in MASTER_DATA_MODULES:
+        granted |= _only(module, "view")
     return frozenset(granted)
 
 

@@ -68,6 +68,7 @@ _SNAPSHOT_FIELDS: Final = (
     "fiscal_year_start_month",
     "fiscal_calendar_locked",
     "letterhead_footer",
+    "separate_posting_approval",
     "logo_sha256",
     "logo_content_type",
 )
@@ -229,6 +230,7 @@ class SettingsInput:
     display_unit: DisplayUnit
     fiscal_year_start_month: int
     letterhead_footer: str | None
+    separate_posting_approval: bool = False  # D27
 
 
 def _optional_text(value: str | None, *, field_name: str) -> str | None:
@@ -276,6 +278,7 @@ def _validated(data: SettingsInput) -> dict[str, Any]:
         "address": _optional_text(data.address, field_name="address"),
         "phone": _optional_text(data.phone, field_name="phone"),
         "letterhead_footer": _optional_text(data.letterhead_footer, field_name="letterhead_footer"),
+        "separate_posting_approval": bool(data.separate_posting_approval),
     }
     for name in _IDENTIFIER_SHAPES:
         values[name] = _identifier(getattr(data, name), field_name=name)
@@ -338,11 +341,16 @@ def update_settings(
     return settings
 
 
-def lock_fiscal_calendar(session: Session, access: CompanyAccess) -> None:
+def lock_fiscal_calendar(session: Session, access: CompanyAccess) -> CompanySettings:
     """Freeze the fiscal-year start. Called when the first fiscal period is created."""
-    settings = ensure_settings(session, access)
+    ensure_settings(session, access)
+    settings = session.get(
+        CompanySettings, access.company_id, with_for_update=True, populate_existing=True
+    )
+    if settings is None:
+        raise RuntimeError("company settings were not created")
     if settings.fiscal_calendar_locked:
-        return
+        return settings
     settings.fiscal_calendar_locked = True
     settings.version += 1
     settings.updated_by = access.actor.user_id
@@ -364,6 +372,7 @@ def lock_fiscal_calendar(session: Session, access: CompanyAccess) -> None:
         detail={"version": settings.version},
     )
     session.flush()
+    return settings
 
 
 def settings_input(settings: CompanySettings) -> SettingsInput:
@@ -501,8 +510,10 @@ def _branch(session: Session, access: CompanyAccess, branch_id: uuid.UUID) -> Br
     return branch
 
 
-def list_tax_units(session: Session, access: CompanyAccess) -> list[BranchTaxUnit]:
-    access.require("company_settings", "view")
+def list_tax_units(
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
+) -> list[BranchTaxUnit]:
+    access.require("company_settings", permission)
     rows = session.scalars(
         select(BranchTaxUnit)
         .where(BranchTaxUnit.company_id == access.company_id)
@@ -512,14 +523,14 @@ def list_tax_units(session: Session, access: CompanyAccess) -> list[BranchTaxUni
 
 
 def list_tax_units_with_branches(
-    session: Session, access: CompanyAccess
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
 ) -> list[tuple[BranchTaxUnit, Branch]]:
     """Tax units with their branch code and name, within the caller's branch scope.
 
     Reading a tax unit needs only company settings access; the branch identity
     shown with it comes from the unit's own branch, not the branch list.
     """
-    units = list_tax_units(session, access)
+    units = list_tax_units(session, access, permission=permission)
     branches = {
         b.id: b
         for b in session.scalars(
@@ -619,6 +630,11 @@ class SeriesView:
     def locked(self) -> bool:
         return self.last_number > 0
 
+    @property
+    def example(self) -> str:
+        next_number = self.last_number + 1
+        return f"{self.prefix}-{self.fiscal_year}-{next_number:0{self.digits}d}"
+
 
 def _series_view(kind: DocumentType, year: int, row: DocumentNumberSeries | None) -> SeriesView:
     if row is not None:
@@ -643,9 +659,12 @@ def _latest_series(
     )
 
 
-def list_series(session: Session, access: CompanyAccess, fiscal_year: int) -> list[SeriesView]:
+def list_series(
+    session: Session, access: CompanyAccess, fiscal_year: int, *,
+    permission: Literal["view", "export"] = "view",
+) -> list[SeriesView]:
     """Each document type's numbering for a fiscal year, without creating rows."""
-    access.require("company_settings", "view")
+    access.require("company_settings", permission)
     views = []
     for kind in DOCUMENT_TYPES.values():
         row = _latest_series(session, access, kind, fiscal_year)
@@ -762,8 +781,10 @@ def _template_view(kind: DocumentType, row: DocumentTemplate | None) -> Template
     )
 
 
-def list_templates(session: Session, access: CompanyAccess) -> list[TemplateView]:
-    access.require("company_settings", "view")
+def list_templates(
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
+) -> list[TemplateView]:
+    access.require("company_settings", permission)
     rows = {
         row.document_type: row
         for row in session.scalars(

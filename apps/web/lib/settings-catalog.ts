@@ -1,3 +1,5 @@
+import { masterDataKind, type MasterKind } from './api/master-data';
+
 // Shared navigation catalog for the gear menu. Each entry is a dedicated,
 // authorized route; entries appear only when the caller holds the permission
 // the server enforces for that route. Categories follow AGENTS.md.
@@ -22,6 +24,51 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
 ];
 
 export const settingsEntries: SettingsEntry[] = [
+  ...(Object.keys(masterDataKind) as MasterKind[]).map((kind): SettingsEntry => ({
+    id: kind,
+    category: 'accounting',
+    label: masterDataKind[kind].plural,
+    description: '',
+    keywords: [masterDataKind[kind].label],
+    permission: [masterDataKind[kind].module, 'view'],
+    path: `settings/master-data/${kind}`,
+  })),
+  {
+    id: 'currencies',
+    category: 'accounting',
+    label: 'ارزها و منابع نرخ',
+    description: 'ارزهای شرکت و منبع پیش‌فرض نرخ هر ارز',
+    keywords: ['ارز', 'نرخ تسعیر', 'منبع نرخ'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/currencies',
+  },
+  {
+    id: 'periods',
+    category: 'accounting',
+    label: 'دوره‌های مالی',
+    description: 'تعریف سال مالی، بستن و بازگشایی دوره',
+    keywords: ['سال مالی', 'دوره مالی', 'قفل', 'بستن', 'بازگشایی'],
+    permission: ['periods', 'view'],
+    path: 'settings/periods',
+  },
+  {
+    id: 'chart-of-accounts',
+    category: 'accounting',
+    label: 'سرفصل حسابها',
+    description: 'گروه، کل و معین حسابها با ماهیت و تفصیلیهای هر معین',
+    keywords: ['سرفصل', 'کدینگ', 'حساب', 'معین', 'کل', 'گروه', 'تفصیلی', 'ماهیت'],
+    permission: ['chart_of_accounts', 'view'],
+    path: 'settings/chart-of-accounts',
+  },
+  {
+    id: 'account-roles',
+    category: 'accounting',
+    label: 'حسابهای پیشفرض عملیات',
+    description: 'حساب معینی که هر عملیات، مثل فروش، خرید یا دریافت، بهطور پیشفرض به کار میبرد',
+    keywords: ['نقش', 'حساب پیشفرض', 'معین', 'فروش', 'خرید', 'مالیات', 'صندوق', 'بانک'],
+    permission: ['chart_of_accounts', 'view'],
+    path: 'settings/account-roles',
+  },
   {
     id: 'company-profile',
     category: 'company_users',

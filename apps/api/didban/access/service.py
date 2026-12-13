@@ -14,8 +14,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
-from sqlalchemy import delete, func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy.orm import Session, aliased
 
 from didban.access import passphrase as pw
 from didban.access.permissions import (
@@ -25,6 +25,8 @@ from didban.access.permissions import (
     PRIVILEGED_ROLES,
     REPORT_APPROVAL,
     ROLE_DEFAULTS,
+    TRADE_ORDER_DRAFT_CREATED,
+    TRADE_ORDER_MODULES,
     Permission,
     Role,
     effective_permissions,
@@ -54,12 +56,13 @@ MAX_EMAIL_LENGTH: Final = 254
 PROFILES: Final = ("commercial", "manufacturing")
 BRANCH_SCOPES: Final = ("all", "selected")
 
-# Administrative authority of an installation admin in any company. It grants no
-# posting, approval, reconciliation, or payroll authority.
+# Installation administration covers managing companies and access. Downloads
+# are granted independently through an explicit company membership.
 ADMIN_PERMISSIONS: Final[frozenset[Permission]] = frozenset(
-    {("members", a) for a in CATALOG["members"]}
-    | {("branches", a) for a in CATALOG["branches"]}
-    | {("company_settings", a) for a in CATALOG["company_settings"]}
+    (module, action)
+    for module in ("members", "branches", "company_settings")
+    for action in CATALOG[module]
+    if action != "export"
 )
 
 
@@ -576,8 +579,10 @@ def authorize_user(
 # --- Branches -----------------------------------------------------------------
 
 
-def list_branches(session: Session, access: CompanyAccess) -> list[Branch]:
-    access.require("branches", "view")
+def list_branches(
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
+) -> list[Branch]:
+    access.require("branches", permission)
     branches = session.scalars(
         select(Branch).where(Branch.company_id == access.company_id).order_by(Branch.code)
     ).all()
@@ -654,8 +659,10 @@ def update_branch(
 # --- Members ------------------------------------------------------------------
 
 
-def list_members(session: Session, access: CompanyAccess) -> list[MemberSummary]:
-    access.require("members", "view")
+def list_members(
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
+) -> list[MemberSummary]:
+    access.require("members", permission)
     rows = session.execute(
         select(Membership, User)
         .join(User, User.id == Membership.user_id)
@@ -682,8 +689,11 @@ def _membership(
     return membership, user
 
 
-def get_member(session: Session, access: CompanyAccess, membership_id: uuid.UUID) -> MemberDetail:
-    access.require("members", "view")
+def get_member(
+    session: Session, access: CompanyAccess, membership_id: uuid.UUID, *,
+    permission: Literal["view", "export"] = "view",
+) -> MemberDetail:
+    access.require("members", permission)
     membership, user = _membership(session, access, membership_id)
     return _detail(session, membership, user)
 
@@ -1008,32 +1018,40 @@ def set_override(
 # --- Audit --------------------------------------------------------------------
 
 
-def list_audit(session: Session, access: CompanyAccess, *, limit: int = 100) -> list[AuditEntry]:
-    access.require("members", "view")
-    limit = max(1, min(limit, 500))
-    events = session.scalars(
-        select(AccessAuditEvent)
-        .where(AccessAuditEvent.company_id == access.company_id)
-        .order_by(AccessAuditEvent.created_at.desc(), AccessAuditEvent.id.desc())
-        .limit(limit)
-    ).all()
-    user_ids = {e.actor_user_id for e in events} | {e.subject_user_id for e in events}
-    user_ids.discard(None)
-    emails = (
-        dict(
-            session.execute(select(User.id, User.email).where(User.id.in_(user_ids))).tuples().all()
+def list_audit(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    limit: int | None = 100,
+    permission: Literal["view", "export"] = "view",
+) -> list[AuditEntry]:
+    access.require("members", permission)
+    actor = aliased(User)
+    subject = aliased(User)
+    trade_kinds = [
+        kind for kind, module in TRADE_ORDER_MODULES.items() if access.can(module, "view")
+    ]
+    visible_trade_event = AccessAuditEvent.detail["kind"].as_string().in_(trade_kinds)
+    if access.branch_scope != "all":
+        visible_trade_event &= AccessAuditEvent.detail["branch_id"].as_string().in_(
+            str(branch_id) for branch_id in access.branch_ids
         )
-        if user_ids
-        else {}
+    query = (
+        select(AccessAuditEvent, actor.email, subject.email)
+        .outerjoin(actor, actor.id == AccessAuditEvent.actor_user_id)
+        .outerjoin(subject, subject.id == AccessAuditEvent.subject_user_id)
+        .where(
+            AccessAuditEvent.company_id == access.company_id,
+            or_(AccessAuditEvent.event != TRADE_ORDER_DRAFT_CREATED, visible_trade_event),
+        )
+        .order_by(AccessAuditEvent.created_at.desc(), AccessAuditEvent.id.desc())
     )
+    if limit is not None:
+        query = query.limit(max(1, min(limit, 500)))
     return [
         AuditEntry(
-            event_id=e.id,
-            event=e.event,
-            actor_email=emails.get(e.actor_user_id) if e.actor_user_id else None,
-            subject_email=emails.get(e.subject_user_id) if e.subject_user_id else None,
-            detail=e.detail,
-            created_at=e.created_at,
+            event_id=event.id, event=event.event, actor_email=actor_email,
+            subject_email=subject_email, detail=event.detail, created_at=event.created_at,
         )
-        for e in events
+        for event, actor_email, subject_email in session.execute(query)
     ]

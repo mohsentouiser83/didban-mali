@@ -95,7 +95,7 @@ def test_commercial_template_follows_d25() -> None:
     assert (levels.count("group"), levels.count("general"), levels.count("subsidiary")) == (
         9,
         34,
-        90,
+        91,
     )
     by_code = {a.code: a for a in template.accounts}
     # Asset categories in the fixed assets package choose these accounts.
@@ -133,13 +133,13 @@ def test_chart_is_built_once_with_its_origin_and_roles(world: World) -> None:
     with acting(world.viewer, world.company_id) as (session, access):
         origin = chart.company_chart(session, access)
         assert origin is not None
-        assert (origin.template_code, origin.template_version) == ("commercial", 1)
+        assert (origin.template_code, origin.template_version) == ("commercial", 2)
     accounts = _accounts(world)
-    assert len(accounts) == 133
+    assert len(accounts) == 134
     assert accounts["10101"].parent_id == accounts["101"].id
     assert accounts["101"].parent_id == accounts["1"].id
     roles = _roles(world)
-    assert len(roles) == 73
+    assert len(roles) == 74
     assert roles["cash"].account_id == accounts["10101"].id
     with pytest.raises(ConflictError):
         _build(world)
@@ -148,7 +148,7 @@ def test_chart_is_built_once_with_its_origin_and_roles(world: World) -> None:
             select(AccessAuditEvent).where(AccessAuditEvent.event == "chart_of_accounts.created")
         ).all()
     assert [e.detail for e in events] == [
-        {"template": "commercial", "template_version": 1, "accounts": 133}
+        {"template": "commercial", "template_version": 2, "accounts": 134}
     ]
 
 

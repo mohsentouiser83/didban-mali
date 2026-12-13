@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { eventLabel } from '@/lib/access-labels';
@@ -18,7 +19,7 @@ import { formatDateTime } from '@/lib/format';
 const LIMIT = 200;
 
 export function AccessAuditView() {
-  const { company } = useCompany();
+  const { company, can } = useCompany();
   const companyId = company.company_id;
   const events = useResource(`access-audit:${companyId}`, (signal) =>
     accessApi.accessAudit(companyId, { signal, limit: LIMIT }),
@@ -42,7 +43,10 @@ export function AccessAuditView() {
           </Button>
         }
       />
-      <Panel aria-label="رویدادهای دسترسی">
+      <Panel aria-label="رویدادهای دسترسی" className="flex flex-col gap-4">
+        {can('members', 'export') ? (
+          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="access-audit" /></div>
+        ) : null}
         {events.data === undefined && events.loading ? (
           <SkeletonRows rows={5} />
         ) : events.data === undefined ? (

@@ -25,6 +25,8 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 
 ## Stage 1 progress
 
+The earlier package sections record their original verification runs. See the [consolidated Stage 1 handoff](#consolidated-stage-1-handoff) for the current technical results and outstanding acceptance work.
+
 ### Application and environments
 
 Status: in progress. Implemented December 13, 2026, on branch `chatbox/stage1-application-environments`. The package is not accepted until the open items below are closed.
@@ -89,6 +91,63 @@ Status: in progress. Implemented December 13, 2026, on branch `chatbox/stage1-co
 - Run the backlog acceptance case with different rights for two users in one company and a third in another company, including revoked import, export, posting, and payroll access.
 - Review desktop widths of at least 768 px and emulate reduced motion in a browser that supports it.
 - Commit the HTTP routes, web views, regenerated OpenAPI contract, D23, and this record.
+
+### Fiscal periods and annual locks
+
+Implemented on December 13, 2026, as the first part of the periods, journals, and posting package. The annual lock and report date-range decision is recorded in [Approved decisions](financial-rules.md#approved-decisions). The financial posting and report workflows remain open for acceptance.
+
+| Case | Result |
+| --- | --- |
+| Fiscal-period workflow | Company members with the applicable permissions can create an annual period and review its history from accounting settings. Closing and reopening require the current version and a reason. The history preserves the actor, version, time, and reason. Creating the first period freezes the fiscal calendar in the same transaction. |
+| PostgreSQL verification through migration 0006 | 123 backend tests passed on isolated Docker Compose PostgreSQL with the restricted application role. The period API test verified inclusive Jalali year boundaries, calendar locking and rollback, company isolation, permission denial, duplicate years, required reasons, stale updates, and preservation of history after reopening. |
+| Browser verification | The built-in Codex Browser exercised the empty list, period creation with Persian digits, field validation, duplicate-year errors, closing, reopening, and history at 1180 × 820 and 390 × 844. Keyboard navigation, initial and returned focus, RTL, and the absence of page-level horizontal overflow at 390 px were checked. Reduced motion was not emulated. |
+| Build and contracts | Type checking, linting, and web build passed. OpenAPI and fresh-install DDL were regenerated for the fiscal-period change. |
+
+Financial posting against a closed period, opening-balance imports, and report date ranges require verification through their own workflows.
+
+### Consolidated Stage 1 handoff
+
+December 13, 2026. The representative commercial-company checkpoint was exercised from company setup and a private opening workbook through exact-version posting, correction, and report reconciliation. The shared core supports both active company profiles, with the approved starting chart for commercial companies. Formal financial and provider acceptance remains open as described below.
+
+| Area | Implemented and exercised scope |
+| --- | --- |
+| Application and recovery | Built and started the complete Compose stack with native ARM64 PostgreSQL 17 in a separate project. The migration service applied schema `0010`, the restricted API returned ready, the web served the Persian workspace, and the worker processed a real test workbook. The coordinated backup and separate-project restore matched table counts and the private source file. |
+| Company access and settings | The browser exercised the active company and period, gear navigation, a finance manager, a read-only viewer, an owner, and an unrelated company member. A viewer had no create, import, or export controls. An unrelated member could not open the first company's journals. An owner applied an individual denial and verified its effective source and the audit event. The installation administrator deactivated the test viewer, whose company list and direct route then denied company access. Duplicate-email validation focused the email field and preserved the entered name. Backend tests cover current permission revocation, branch scope, approval, posting, payroll confidentiality and installation authority. |
+| Chart, master data, and currencies | Versioned commercial chart with 133 accounts, manual and initial custom chart setup, subsidiary detail positions, role mapping, company master records and analytical dimensions, and configured currencies with default rate sources. The browser built the commercial chart, created a project and saved the USD manual rate source. The tests cover the restricted role, branch-scoped master records, stale changes and chart identity after posting. |
+| Periods, journals, and reports | Audited annual periods, exact rial and toman amounts, opening and manual drafts, provenance when copying a posted journal as a template, exact-version posting, linked reversal and replacement, and trial balance, journal/account activity and dimension reports. Tests cover a closed period, explicit report dates spanning annual periods, concurrent approvals, retry, and independent company, branch and payroll scope. |
+| Evidence and Excel | Specialized templates and external-workbook mapping, worker-backed preview, reviewed versions, row errors and duplicate detection, safe repeated confirmation, protected source bytes, and creation of a journal draft from reviewed opening rows. The model-proposal test uses a non-sending mapper and requires explicit review before import. The default installation offers header matching and user-reviewed mapping while the AI connection is unavailable. |
+| Table output | Current server-side export authority controls XLSX and PDF. Reports and journal exports use the authorized filter and exact amounts across result pages. The ten company settings and access lists use their module export permissions. Persian PDFs use A4 with 20 mm margins. The portrait dimension, landscape trial balance with long amounts, and multi-page ledger were visually inspected. Poppler verified that the four bundled IRANYekanX weights are embedded with Unicode maps. The user directed the use of the bundled weights with the license-code field left blank. The Compose API image supplies the PDF renderer's native Pango dependencies. |
+| Integration contracts | Durable company-scoped request identities and versioned lifecycle events for bank, store, POS, gateway, fiscal, email, messaging, and AI capabilities. Non-sending tests exercise renewal, stable request identity, permission revocation, and matched inquiry for an unknown fiscal result. |
+
+Approved December 13, 2026. A current installation administrator who may view the installation-wide users list may export that same list to XLSX or PDF. This approval applies to the installation directory. Company access and financial exports continue to use their company-scoped authority.
+
+The final backend suite passed 147 tests with the restricted role on native Compose PostgreSQL 17. Ruff, TypeScript, ESLint, the production web build, and the complete Compose rebuild passed. OpenAPI and fresh-install DDL were regenerated. A restored stack returned the same posted opening journal, byte-identical workbook, `1002.5` rial on each side of the trial balance, and valid XLSX and PDF exports.
+
+#### Reference amounts and browser evidence
+
+- The workbook provided `100.25` toman on one side and `1002.5` rial on the other. The browser preview showed two ready rows and confirmation created one draft. Exact-version approval produced `JV-1405-000001` for `1002.5` rial on each side with a link to the original workbook.
+- The next draft used two debit lines totaling `1500` rial and a `1500` rial credit. Approval assigned `JV-1405-000002`. The subsequent correction produced `JV-1405-000003` and `JV-1405-000004` for the reversal and `2100` rial replacement. The trial balance showed closing debits of `1752.5` and `1350` rial and a closing credit of `3102.5` rial. Account activity linked all four records. The one-day opening report returned only `1002.5` rial per side, and the annual dimension report displayed the unallocated result.
+- The built-in Codex Browser exercised the functional workflow at `1180 × 820` and `390 × 844`. Verified Persian RTL, no page-level horizontal overflow in the tested setup, journal, project, and report pages, internal table scrolling, loading and empty states, invalid-field focus, the safe initial confirmation focus, Escape and focus return, and downloading the journal PDF with the selected fiscal year and posting status intact. The browser exposes visibility and viewport controls and did not emulate the operating system's reduced-motion preference.
+- Copied a posted journal into an editable template draft. Two browser tabs edited the same version. The second showed the new server version and preserved its entered description. After review, saving produced version 3 and kept the journal as a draft. The installation administrator downloaded both directory formats in the browser, and the finance company member's navigation omitted the installation list.
+
+#### Preliminary Iranian rule-to-source mapping
+
+The references below start the D10 crosswalk. Qualified local review must confirm the applicability, effective period, exceptions, and evidence for the intended entity and release period.
+
+| Rule and source | Stage 1 reference case |
+| --- | --- |
+| Direct Taxes Act, Article 155. The available consolidated text distinguishes the default Farvardin tax year and the statutory fiscal year of eligible legal persons. [Enacted text and amendments](https://law-ir.ir/law/cat/1668/) | Exercise the default fiscal year, a different approved Jalali start month, inclusive dates, and the fiscal year identifier used for numbering under D24. Confirm statutory applicability separately from application numbering policy. |
+| Commercial Code, Articles 6–8 and 13, adopted in 1311. These provisions identify the journal and general ledger and address chronological entries and retention. [Published statutory text](https://adlio.ir/law/%D9%82%D8%A7%D9%86%D9%88%D9%86-%D8%AA%D8%AC%D8%A7%D8%B1%D8%AA-%D9%85%D8%B5%D9%88%D8%A8-1311-02-13/) | Trace registered journal dates and account movements, then reproduce the original and the linked correction from their stored versions. Confirm current electronic-books requirements as part of the statutory output work. |
+| Audit Organization, Accounting Standards 1 and 34, applicable to periods starting from 1398/01/01 in the published versions. Standard 1 covers classification and comparative presentation, and Standard 34 covers error correction and applicable prior-period restatement. [Standard 1](https://hesabgaranpishtaz.ir/wp-content/uploads/2023/12/1.pdf) · [Standard 34](https://hesabgaranpishtaz.ir/wp-content/uploads/2023/12/34.pdf) | Map the chart groupings and trial-balance rows to the later statement layouts. Preserve the accounting evidence for a correction and verify comparative presentation and restatement in the applicable reporting package. |
+| Audit Organization, Accounting Standard 16, revised in 1400 and effective for periods beginning in 1401 in the published version. [Published Standard 16](https://persianacc.ir/%D8%A7%D8%B3%D8%AA%D8%A7%D9%86%D8%AF%D8%A7%D8%B1%D8%AF-%D8%AD%D8%B3%D8%A7%D8%A8%D8%AF%D8%A7%D8%B1%DB%8C-%D8%B4%D9%85%D8%A7%D8%B1%D9%87-16-%D8%AC%D8%AF%DB%8C%D8%AF/) | The current case configures a default rate source. Initial recognition, period-end rates, documented alternatives and advances require their D20 financial cases in Stage 3. |
+| Central Bank Act, amended Article 58. The enacted text gives the Bank responsibility for announcing the start of the currency transition. [Published promulgation](https://kargozin.com/wp-content/uploads/2025/11/%D9%82%D8%A7%D9%86%D9%88%D9%86-%D8%A7%D8%B5%D9%84%D8%A7%D8%AD-%D8%A8%D9%86%D8%AF-%D8%A7%D9%84%D9%81-%D9%85%D8%A7%D8%AF%D9%87-%DB%B5%DB%B8-%D9%82%D8%A7%D9%86%D9%88%D9%86-%D8%A8%D8%A7%D9%86%DA%A9-%D9%85%D8%B1%DA%A9%D8%B2%DB%8C-%D8%AC%D9%85%D9%87%D9%88%D8%B1%DB%8C-%D8%A7%D8%B3%D9%84%D8%A7%D9%85%DB%8C-%D8%A7%DB%8C%D8%B1%D8%A7%D9%86-1.pdf#page=2) | The reference amounts use the unit convention approved in D24. Confirm transition terminology, effective dates, and historical amount handling against the official notice for the intended release period. |
+
+#### Outstanding acceptance work
+
+- Obtain qualified Iranian accounting review of the D10 crosswalk, including identifier formats, commercial chart classification and the governing releases and effective periods. Complete the applicable statutory evidence with the owning workflows.
+- Arrange authorized AI, Telegram, Bale, and Moadian test access under D17. Record actual service outcomes separately. The non-sending cases establish the adapter and lifecycle controls.
+- Exercise reduced motion through a browser environment with an emulation or preference control. Extend the case matrix to the remaining per-view visual and interaction states.
+- Complete opening inventory, receivables and payables, checks and fixed assets with their owning modules. Exercise their accounting effects and the relevant reporting and fixed-version approval packages in the later phases.
 
 ## Release gate
 

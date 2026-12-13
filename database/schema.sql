@@ -225,6 +225,154 @@ $$;
 
 
 --
+-- Name: didban_guard_fiscal_month(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fiscal_month() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT NEW.is_closed AND EXISTS (
+        SELECT 1 FROM fiscal_periods
+        WHERE company_id = NEW.company_id AND fiscal_year = NEW.fiscal_year AND is_closed
+    ) THEN
+        RAISE EXCEPTION 'a month of a closed fiscal year cannot be open'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fiscal_year_close(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fiscal_year_close() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.is_closed AND NOT OLD.is_closed AND (
+        NOT EXISTS (
+            SELECT 1 FROM fiscal_months
+            WHERE company_id = NEW.company_id AND fiscal_year = NEW.fiscal_year
+        )
+        OR EXISTS (
+            SELECT 1 FROM fiscal_months
+            WHERE company_id = NEW.company_id AND fiscal_year = NEW.fiscal_year
+              AND NOT is_closed
+        )
+    ) THEN
+        RAISE EXCEPTION 'close every month before closing the fiscal year'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_journal_transition(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_journal_transition() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    revision journal_versions%ROWTYPE;
+    period fiscal_periods%ROWTYPE;
+    period_month fiscal_months%ROWTYPE;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.current_version <> 1 OR NEW.posted_at IS NOT NULL THEN
+            RAISE EXCEPTION 'journal must start as a draft' USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.posted_at IS NOT NULL OR (
+        NEW.id, NEW.company_id, NEW.kind, NEW.request_key, NEW.request_digest,
+        NEW.source_id, NEW.template_origin_id, NEW.reverses_id, NEW.replaces_id, NEW.created_by, NEW.created_at
+    ) IS DISTINCT FROM (
+        OLD.id, OLD.company_id, OLD.kind, OLD.request_key, OLD.request_digest,
+        OLD.source_id, OLD.template_origin_id, OLD.reverses_id, OLD.replaces_id, OLD.created_by, OLD.created_at
+    ) THEN
+        RAISE EXCEPTION 'journal identity and posting history are fixed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.posted_at IS NULL THEN
+        IF NEW.current_version <> OLD.current_version + 1 THEN
+            RAISE EXCEPTION 'journal revisions must be consecutive'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    SELECT * INTO revision FROM journal_versions
+    WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+    SELECT * INTO period FROM fiscal_periods
+    WHERE company_id = NEW.company_id AND fiscal_year = revision.fiscal_year
+    FOR SHARE;
+    SELECT * INTO period_month FROM fiscal_months
+    WHERE company_id = NEW.company_id AND fiscal_year = revision.fiscal_year
+      AND revision.document_date BETWEEN start_date AND end_date
+    FOR SHARE;
+    IF NEW.current_version <> OLD.current_version
+        OR NEW.approval->>'digest' IS DISTINCT FROM revision.digest
+        OR period.is_closed IS DISTINCT FROM false
+        OR NEW.posted_period_version IS DISTINCT FROM period.version
+        OR period_month.is_closed IS DISTINCT FROM false
+        OR NEW.posted_month_version IS DISTINCT FROM period_month.version
+        OR NOT (revision.document_date BETWEEN period.start_date AND period.end_date)
+        OR NOT EXISTS (
+            SELECT 1 FROM journal_lines
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+              AND version = NEW.current_version AND NOT is_replacement
+        )
+        OR EXISTS (
+            SELECT 1 FROM journal_lines AS line
+            JOIN chart_accounts AS account
+              ON account.company_id = line.company_id AND account.id = line.account_id
+            WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.id
+              AND line.version = NEW.current_version
+              AND (account.level <> 'subsidiary' OR account.code <> line.account_code)
+        )
+        OR EXISTS (
+            SELECT 1 FROM journal_lines
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+              AND version = NEW.current_version
+            GROUP BY is_replacement
+            HAVING sum(CASE side WHEN 'debit' THEN amount_irr ELSE -amount_irr END) <> 0
+        ) THEN
+        RAISE EXCEPTION 'posting requires an approved balanced revision in an open period'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_new_journal_revision(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_new_journal_revision() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    parent journals%ROWTYPE;
+BEGIN
+    SELECT * INTO parent FROM journals
+    WHERE company_id = NEW.company_id AND id = NEW.journal_id
+    FOR UPDATE;
+    IF parent.posted_at IS NOT NULL OR NEW.version <> coalesce(parent.current_version, 0) + 1 THEN
+        RAISE EXCEPTION 'journal revision is fixed' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -409,6 +557,27 @@ ALTER TABLE ONLY public.company_charts FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: company_currencies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.company_currencies (
+    company_id uuid NOT NULL,
+    code character varying(3) NOT NULL,
+    name character varying(100) NOT NULL,
+    default_rate_source character varying(120) NOT NULL,
+    version integer NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT company_currencies_code_check CHECK ((((code)::text ~ '^[A-Z]{3}$'::text) AND ((code)::text <> 'IRR'::text))),
+    CONSTRAINT company_currencies_default_rate_source_check CHECK ((length(btrim((default_rate_source)::text)) > 0)),
+    CONSTRAINT company_currencies_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT company_currencies_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.company_currencies FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: company_settings; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -433,6 +602,7 @@ CREATE TABLE public.company_settings (
     version integer DEFAULT 1 NOT NULL,
     updated_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    separate_posting_approval boolean DEFAULT false NOT NULL,
     CONSTRAINT company_settings_check CHECK (((((entity_type)::text = 'legal'::text) AND (owner_national_code IS NULL)) OR (((entity_type)::text = 'natural'::text) AND (national_id IS NULL) AND (registration_number IS NULL)))),
     CONSTRAINT company_settings_check1 CHECK (((logo_storage_key IS NULL) = (logo_sha256 IS NULL))),
     CONSTRAINT company_settings_check2 CHECK (((logo_storage_key IS NULL) = (logo_content_type IS NULL))),
@@ -514,6 +684,252 @@ CREATE TABLE public.document_templates (
 );
 
 ALTER TABLE ONLY public.document_templates FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_month_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_month_events (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    month smallint NOT NULL,
+    version integer NOT NULL,
+    action character varying(10) NOT NULL,
+    reason character varying(500),
+    actor_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_month_events_action_check CHECK (((action)::text = ANY ((ARRAY['created'::character varying, 'closed'::character varying, 'reopened'::character varying])::text[]))),
+    CONSTRAINT fiscal_month_events_check CHECK (((((action)::text = 'created'::text) AND (version = 1) AND (reason IS NULL)) OR (((action)::text <> 'created'::text) AND (version > 1) AND (reason IS NOT NULL)))),
+    CONSTRAINT fiscal_month_events_reason_check CHECK ((length(btrim((reason)::text)) > 0)),
+    CONSTRAINT fiscal_month_events_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.fiscal_month_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_months; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_months (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    month smallint NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    is_closed boolean DEFAULT false NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_months_check CHECK ((end_date >= start_date)),
+    CONSTRAINT fiscal_months_month_check CHECK (((month >= 1) AND (month <= 12))),
+    CONSTRAINT fiscal_months_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.fiscal_months FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_period_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_period_events (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    version integer NOT NULL,
+    action character varying(10) NOT NULL,
+    reason character varying(500),
+    actor_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_period_events_action_check CHECK (((action)::text = ANY ((ARRAY['created'::character varying, 'closed'::character varying, 'reopened'::character varying])::text[]))),
+    CONSTRAINT fiscal_period_events_check CHECK (((((action)::text = 'created'::text) AND (version = 1) AND (reason IS NULL)) OR (((action)::text <> 'created'::text) AND (version > 1) AND (reason IS NOT NULL)))),
+    CONSTRAINT fiscal_period_events_reason_check CHECK ((length(btrim((reason)::text)) > 0)),
+    CONSTRAINT fiscal_period_events_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.fiscal_period_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_periods; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_periods (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    start_date date NOT NULL,
+    end_date date NOT NULL,
+    is_closed boolean DEFAULT false NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_periods_check CHECK ((end_date > start_date)),
+    CONSTRAINT fiscal_periods_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.fiscal_periods FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: journal_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal_lines (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    version integer NOT NULL,
+    is_replacement boolean NOT NULL,
+    "position" integer NOT NULL,
+    account_id uuid NOT NULL,
+    account_code character varying(5) NOT NULL,
+    account_title character varying(200) NOT NULL,
+    normal_balance character varying(6) NOT NULL,
+    side character varying(6) NOT NULL,
+    amount character varying(32) NOT NULL,
+    unit character varying(5) NOT NULL,
+    amount_irr numeric(26,0) NOT NULL,
+    description character varying(500),
+    detail1_id uuid,
+    detail2_id uuid,
+    project_id uuid,
+    cost_center_id uuid,
+    sales_channel_id uuid,
+    detail1_label character varying(240),
+    detail2_label character varying(240),
+    project_label character varying(240),
+    cost_center_label character varying(240),
+    sales_channel_label character varying(240),
+    CONSTRAINT journal_lines_account_code_check CHECK (((account_code)::text ~ '^[1-9][0-9]{4}$'::text)),
+    CONSTRAINT journal_lines_amount_check CHECK (((amount)::text ~ '^[0-9]{1,24}(\.[0-9])?$'::text)),
+    CONSTRAINT journal_lines_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
+    CONSTRAINT journal_lines_check CHECK (((detail1_id IS NULL) OR (detail2_id IS NULL) OR (detail1_id <> detail2_id))),
+    CONSTRAINT journal_lines_check1 CHECK ((((unit)::text = 'toman'::text) OR (strpos((amount)::text, '.'::text) = 0))),
+    CONSTRAINT journal_lines_check2 CHECK ((((amount)::numeric * (
+CASE unit
+    WHEN 'toman'::text THEN 10
+    ELSE 1
+END)::numeric) = amount_irr)),
+    CONSTRAINT journal_lines_normal_balance_check CHECK (((normal_balance)::text = ANY ((ARRAY['debit'::character varying, 'credit'::character varying, 'either'::character varying])::text[]))),
+    CONSTRAINT journal_lines_position_check CHECK (("position" >= 1)),
+    CONSTRAINT journal_lines_side_check CHECK (((side)::text = ANY ((ARRAY['debit'::character varying, 'credit'::character varying])::text[]))),
+    CONSTRAINT journal_lines_unit_check CHECK (((unit)::text = ANY ((ARRAY['rial'::character varying, 'toman'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.journal_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: journal_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal_versions (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    version integer NOT NULL,
+    digest character(64) NOT NULL,
+    document_date date NOT NULL,
+    fiscal_year smallint NOT NULL,
+    branch_id uuid,
+    description character varying(500) NOT NULL,
+    correction_reason character varying(500),
+    replacement_description character varying(500),
+    is_opening boolean NOT NULL,
+    is_confidential boolean NOT NULL,
+    display_unit character varying(3) NOT NULL,
+    settings_version integer NOT NULL,
+    template jsonb NOT NULL,
+    policy_version character varying(40) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    prior_year_treatment character varying(30),
+    treatment_reason character varying(500),
+    CONSTRAINT journal_versions_check CHECK (((replacement_description IS NULL) OR (correction_reason IS NOT NULL))),
+    CONSTRAINT journal_versions_correction_reason_check CHECK ((length(btrim((correction_reason)::text)) > 0)),
+    CONSTRAINT journal_versions_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT journal_versions_display_unit_check CHECK (((display_unit)::text = ANY ((ARRAY['IRR'::character varying, 'IRT'::character varying])::text[]))),
+    CONSTRAINT journal_versions_prior_year_treatment_check CHECK (((prior_year_treatment)::text = ANY ((ARRAY['prior_period_adjustments'::character varying, 'current_profit_loss'::character varying])::text[]))),
+    CONSTRAINT journal_versions_treatment_reason CHECK ((((prior_year_treatment)::text = 'current_profit_loss'::text) = (treatment_reason IS NOT NULL))),
+    CONSTRAINT journal_versions_treatment_reason_check CHECK ((length(btrim((treatment_reason)::text)) > 0)),
+    CONSTRAINT journal_versions_treatment_scope CHECK (((prior_year_treatment IS NULL) OR (correction_reason IS NOT NULL))),
+    CONSTRAINT journal_versions_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.journal_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: journals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journals (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character(64) NOT NULL,
+    kind character varying(12) NOT NULL,
+    current_version integer NOT NULL,
+    source_id uuid,
+    template_origin_id uuid,
+    reverses_id uuid,
+    replaces_id uuid,
+    number character varying(30),
+    sequence bigint,
+    posted_period_version integer,
+    approval jsonb,
+    posted_by uuid,
+    posted_at timestamp with time zone,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    posted_month_version integer,
+    CONSTRAINT journals_check CHECK ((((kind)::text = 'reversal'::text) = (reverses_id IS NOT NULL))),
+    CONSTRAINT journals_check1 CHECK ((((kind)::text = 'replacement'::text) = (replaces_id IS NOT NULL))),
+    CONSTRAINT journals_check2 CHECK (((reverses_id IS DISTINCT FROM id) AND (replaces_id IS DISTINCT FROM id) AND (template_origin_id IS DISTINCT FROM id))),
+    CONSTRAINT journals_check3 CHECK (((template_origin_id IS NULL) OR ((kind)::text = 'template'::text))),
+    CONSTRAINT journals_check4 CHECK ((((number IS NULL) AND (sequence IS NULL) AND (posted_period_version IS NULL) AND (approval IS NULL) AND (posted_by IS NULL) AND (posted_at IS NULL)) OR ((number IS NOT NULL) AND (sequence IS NOT NULL) AND (posted_period_version IS NOT NULL) AND (approval IS NOT NULL) AND (posted_by IS NOT NULL) AND (posted_at IS NOT NULL)))),
+    CONSTRAINT journals_current_version_check CHECK ((current_version >= 1)),
+    CONSTRAINT journals_kind_check CHECK (((kind)::text = ANY ((ARRAY['manual'::character varying, 'opening'::character varying, 'closing'::character varying, 'template'::character varying, 'reversal'::character varying, 'replacement'::character varying])::text[]))),
+    CONSTRAINT journals_month_version_only_when_posted CHECK (((posted_at IS NOT NULL) OR (posted_month_version IS NULL))),
+    CONSTRAINT journals_posted_month_version_check CHECK ((posted_month_version >= 1)),
+    CONSTRAINT journals_posted_period_version_check CHECK ((posted_period_version >= 1)),
+    CONSTRAINT journals_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT journals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT journals_sequence_check CHECK ((sequence > 0))
+);
+
+ALTER TABLE ONLY public.journals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: master_data_records; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.master_data_records (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(20) NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(200) NOT NULL,
+    branch_id uuid,
+    currency_code character varying(3),
+    foreign_currency_code character varying(3) GENERATED ALWAYS AS (NULLIF((currency_code)::text, 'IRR'::text)) STORED,
+    unit character varying(40),
+    is_active boolean DEFAULT true NOT NULL,
+    version integer NOT NULL,
+    updated_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT master_data_records_check CHECK (((branch_id IS NULL) OR ((kind)::text = ANY ((ARRAY['warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying])::text[])))),
+    CONSTRAINT master_data_records_check1 CHECK (((currency_code IS NOT NULL) = ((kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])))),
+    CONSTRAINT master_data_records_check2 CHECK (((unit IS NOT NULL) = ((kind)::text = 'item'::text))),
+    CONSTRAINT master_data_records_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT master_data_records_currency_code_check CHECK (((currency_code)::text ~ '^[A-Z]{3}$'::text)),
+    CONSTRAINT master_data_records_kind_check CHECK (((kind)::text = ANY ((ARRAY['counterparty'::character varying, 'item'::character varying, 'warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying, 'project'::character varying, 'cost_center'::character varying, 'sales_channel'::character varying])::text[]))),
+    CONSTRAINT master_data_records_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT master_data_records_unit_check CHECK ((length(btrim((unit)::text)) > 0)),
+    CONSTRAINT master_data_records_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.master_data_records FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -606,6 +1022,51 @@ ALTER TABLE ONLY public.permission_overrides FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: provider_request_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_request_events (
+    company_id uuid NOT NULL,
+    request_id uuid NOT NULL,
+    version integer NOT NULL,
+    state character varying(20) NOT NULL,
+    reason character varying(60),
+    reference character varying(160),
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_request_events_state_check CHECK (((state)::text = ANY ((ARRAY['queued'::character varying, 'in_flight'::character varying, 'accepted'::character varying, 'rejected'::character varying, 'retryable'::character varying, 'renewal_required'::character varying, 'inquiry_required'::character varying])::text[]))),
+    CONSTRAINT provider_request_events_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.provider_request_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: provider_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.provider_requests (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    connection_id uuid NOT NULL,
+    family character varying(20) NOT NULL,
+    operation character varying(20) NOT NULL,
+    intent_key character varying(120) NOT NULL,
+    payload_digest character varying(64) NOT NULL,
+    requested_by uuid NOT NULL,
+    permission_module character varying(40) NOT NULL,
+    permission_action character varying(20) NOT NULL,
+    current_version integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_requests_check CHECK (((((family)::text = ANY ((ARRAY['bank'::character varying, 'store'::character varying, 'pos'::character varying, 'gateway'::character varying])::text[])) AND ((operation)::text = 'fetch'::text)) OR (((family)::text = 'fiscal'::text) AND ((operation)::text = ANY ((ARRAY['submit'::character varying, 'inquire'::character varying])::text[]))) OR (((family)::text = 'email'::text) AND ((operation)::text = ANY ((ARRAY['send'::character varying, 'inquire'::character varying])::text[]))) OR (((family)::text = 'messaging'::text) AND ((operation)::text = ANY ((ARRAY['fetch'::character varying, 'send'::character varying, 'inquire'::character varying])::text[]))) OR (((family)::text = 'ai'::text) AND ((operation)::text = 'infer'::text)))),
+    CONSTRAINT provider_requests_current_version_check CHECK ((current_version > 0)),
+    CONSTRAINT provider_requests_intent_key_check CHECK ((length(btrim((intent_key)::text)) > 0)),
+    CONSTRAINT provider_requests_payload_digest_check CHECK (((payload_digest)::text ~ '^[0-9a-f]{64}$'::text))
+);
+
+ALTER TABLE ONLY public.provider_requests FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -615,6 +1076,139 @@ CREATE TABLE public.schema_migrations (
     checksum character(64) NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: trade_document_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_document_lines (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    document_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    document_type character varying(10) NOT NULL,
+    warehouse_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    quantity numeric NOT NULL,
+    unit_price_irr numeric,
+    CONSTRAINT trade_document_lines_check CHECK (((unit_price_irr IS NOT NULL) = ((document_type)::text = 'invoice'::text))),
+    CONSTRAINT trade_document_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
+    CONSTRAINT trade_document_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT trade_document_lines_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6)))
+);
+
+ALTER TABLE ONLY public.trade_document_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: trade_document_matches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_document_matches (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    invoice_type character varying(10) GENERATED ALWAYS AS ('invoice'::character varying) STORED,
+    movement_line_id uuid NOT NULL,
+    movement_type character varying(10) GENERATED ALWAYS AS ('movement'::character varying) STORED,
+    quantity numeric NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trade_document_matches_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.trade_document_matches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: trade_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_documents (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    document_type character varying(10) NOT NULL,
+    document_date date NOT NULL,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    warehouse_name character varying(200) NOT NULL,
+    branch_id uuid,
+    version integer NOT NULL,
+    status character varying(10) NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trade_documents_document_type_check CHECK (((document_type)::text = ANY ((ARRAY['movement'::character varying, 'invoice'::character varying])::text[]))),
+    CONSTRAINT trade_documents_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT trade_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT trade_documents_status_check CHECK (((status)::text = 'draft'::text)),
+    CONSTRAINT trade_documents_version_check CHECK ((version = 1)),
+    CONSTRAINT trade_documents_warehouse_name_check CHECK ((length(btrim((warehouse_name)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.trade_documents FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: trade_order_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_order_lines (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    item_name character varying(200) NOT NULL,
+    unit character varying(40) NOT NULL,
+    quantity numeric NOT NULL,
+    unit_price_irr numeric NOT NULL,
+    CONSTRAINT trade_order_lines_item_name_check CHECK ((length(btrim((item_name)::text)) > 0)),
+    CONSTRAINT trade_order_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
+    CONSTRAINT trade_order_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT trade_order_lines_unit_check CHECK ((length(btrim((unit)::text)) > 0)),
+    CONSTRAINT trade_order_lines_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6)))
+);
+
+ALTER TABLE ONLY public.trade_order_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: trade_orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_orders (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(8) NOT NULL,
+    order_date date NOT NULL,
+    branch_id uuid,
+    counterparty_id uuid NOT NULL,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    counterparty_name character varying(200) NOT NULL,
+    version integer NOT NULL,
+    status character varying(10) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT trade_orders_counterparty_name_check CHECK ((length(btrim((counterparty_name)::text)) > 0)),
+    CONSTRAINT trade_orders_kind_check CHECK (((kind)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
+    CONSTRAINT trade_orders_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT trade_orders_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT trade_orders_status_check CHECK (((status)::text = 'draft'::text)),
+    CONSTRAINT trade_orders_version_check CHECK ((version = 1))
+);
+
+ALTER TABLE ONLY public.trade_orders FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -636,6 +1230,51 @@ CREATE TABLE public.users (
     CONSTRAINT users_email_check CHECK ((((email)::text = lower(btrim((email)::text))) AND (POSITION(('@'::text) IN (email)) > 1))),
     CONSTRAINT users_failed_attempts_check CHECK ((failed_attempts >= 0))
 );
+
+
+--
+-- Name: workbook_import_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workbook_import_versions (
+    company_id uuid NOT NULL,
+    import_id uuid NOT NULL,
+    version integer NOT NULL,
+    status character varying(20) NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workbook_import_versions_status_check CHECK (((status)::text = ANY ((ARRAY['processing'::character varying, 'needs_mapping'::character varying, 'ready'::character varying, 'failed'::character varying, 'confirmed'::character varying])::text[]))),
+    CONSTRAINT workbook_import_versions_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.workbook_import_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: workbook_imports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.workbook_imports (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(40) NOT NULL,
+    mode character varying(10) NOT NULL,
+    filename character varying(160) NOT NULL,
+    storage_key character varying(160) NOT NULL,
+    sha256 character varying(64) NOT NULL,
+    size_bytes integer NOT NULL,
+    requested_by uuid NOT NULL,
+    current_version integer NOT NULL,
+    confirmed_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT workbook_imports_current_version_check CHECK ((current_version > 0)),
+    CONSTRAINT workbook_imports_mode_check CHECK (((mode)::text = ANY ((ARRAY['standard'::character varying, 'external'::character varying])::text[]))),
+    CONSTRAINT workbook_imports_sha256_check CHECK (((sha256)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT workbook_imports_size_bytes_check CHECK ((size_bytes > 0))
+);
+
+ALTER TABLE ONLY public.workbook_imports FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -751,6 +1390,14 @@ ALTER TABLE ONLY public.company_charts
 
 
 --
+-- Name: company_currencies company_currencies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_currencies
+    ADD CONSTRAINT company_currencies_pkey PRIMARY KEY (company_id, code);
+
+
+--
 -- Name: company_settings company_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -788,6 +1435,134 @@ ALTER TABLE ONLY public.document_number_series
 
 ALTER TABLE ONLY public.document_templates
     ADD CONSTRAINT document_templates_pkey PRIMARY KEY (company_id, document_type);
+
+
+--
+-- Name: fiscal_month_events fiscal_month_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_month_events
+    ADD CONSTRAINT fiscal_month_events_pkey PRIMARY KEY (company_id, fiscal_year, month, version);
+
+
+--
+-- Name: fiscal_months fiscal_months_company_id_start_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_months
+    ADD CONSTRAINT fiscal_months_company_id_start_date_key UNIQUE (company_id, start_date);
+
+
+--
+-- Name: fiscal_months fiscal_months_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_months
+    ADD CONSTRAINT fiscal_months_pkey PRIMARY KEY (company_id, fiscal_year, month);
+
+
+--
+-- Name: fiscal_period_events fiscal_period_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_period_events
+    ADD CONSTRAINT fiscal_period_events_pkey PRIMARY KEY (company_id, fiscal_year, version);
+
+
+--
+-- Name: fiscal_periods fiscal_periods_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_periods
+    ADD CONSTRAINT fiscal_periods_pkey PRIMARY KEY (company_id, fiscal_year);
+
+
+--
+-- Name: journal_lines journal_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_pkey PRIMARY KEY (company_id, journal_id, version, is_replacement, "position");
+
+
+--
+-- Name: journal_versions journal_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_pkey PRIMARY KEY (company_id, journal_id, version);
+
+
+--
+-- Name: journals journals_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: journals journals_company_id_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_number_key UNIQUE (company_id, number);
+
+
+--
+-- Name: journals journals_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: journals journals_company_id_source_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_source_id_key UNIQUE (company_id, source_id);
+
+
+--
+-- Name: journals journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: master_data_records master_data_record_code_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_record_code_unique UNIQUE (company_id, kind, code);
+
+
+--
+-- Name: master_data_records master_data_records_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: master_data_records master_data_records_company_id_id_kind_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_company_id_id_kind_key UNIQUE (company_id, id, kind);
+
+
+--
+-- Name: master_data_records master_data_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_pkey PRIMARY KEY (id);
 
 
 --
@@ -847,6 +1622,38 @@ ALTER TABLE ONLY public.permission_overrides
 
 
 --
+-- Name: provider_request_events provider_request_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_request_events
+    ADD CONSTRAINT provider_request_events_pkey PRIMARY KEY (company_id, request_id, version);
+
+
+--
+-- Name: provider_requests provider_requests_company_id_connection_id_family_operation_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_company_id_connection_id_family_operation_key UNIQUE (company_id, connection_id, family, operation, intent_key);
+
+
+--
+-- Name: provider_requests provider_requests_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: provider_requests provider_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -855,11 +1662,163 @@ ALTER TABLE ONLY public.schema_migrations
 
 
 --
+-- Name: trade_document_lines trade_document_lines_company_id_document_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_company_id_document_id_position_key UNIQUE (company_id, document_id, "position");
+
+
+--
+-- Name: trade_document_lines trade_document_lines_company_id_id_order_id_document_type_w_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_company_id_id_order_id_document_type_w_key UNIQUE (company_id, id, order_id, document_type, warehouse_id, order_line_id);
+
+
+--
+-- Name: trade_document_lines trade_document_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_document_matches trade_document_matches_company_id_invoice_line_id_movement__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_matches
+    ADD CONSTRAINT trade_document_matches_company_id_invoice_line_id_movement__key UNIQUE (company_id, invoice_line_id, movement_line_id);
+
+
+--
+-- Name: trade_document_matches trade_document_matches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_matches
+    ADD CONSTRAINT trade_document_matches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_id_order_id_document_type_wareho_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_id_order_id_document_type_wareho_key UNIQUE (company_id, id, order_id, document_type, warehouse_id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_order_id_document_type_request_k_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_order_id_document_type_request_k_key UNIQUE (company_id, order_id, document_type, request_key);
+
+
+--
+-- Name: trade_documents trade_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_order_lines trade_order_lines_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: trade_order_lines trade_order_lines_company_id_order_id_position_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_order_id_position_key UNIQUE (company_id, order_id, "position");
+
+
+--
+-- Name: trade_order_lines trade_order_lines_order_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_order_identity UNIQUE (company_id, order_id, id);
+
+
+--
+-- Name: trade_order_lines trade_order_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_kind_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_kind_request_key_key UNIQUE (company_id, kind, request_key);
+
+
+--
+-- Name: trade_orders trade_orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: workbook_import_versions workbook_import_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_import_versions
+    ADD CONSTRAINT workbook_import_versions_pkey PRIMARY KEY (company_id, import_id, version);
+
+
+--
+-- Name: workbook_imports workbook_imports_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: workbook_imports workbook_imports_company_id_kind_mode_sha256_requested_by_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_company_id_kind_mode_sha256_requested_by_key UNIQUE (company_id, kind, mode, sha256, requested_by);
+
+
+--
+-- Name: workbook_imports workbook_imports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_pkey PRIMARY KEY (id);
 
 
 --
@@ -884,6 +1843,48 @@ CREATE INDEX chart_accounts_parent ON public.chart_accounts USING btree (company
 
 
 --
+-- Name: journal_lines_by_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journal_lines_by_account ON public.journal_lines USING btree (company_id, account_id, journal_id);
+
+
+--
+-- Name: journal_versions_period; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journal_versions_period ON public.journal_versions USING btree (company_id, fiscal_year, document_date);
+
+
+--
+-- Name: journals_one_posted_replacement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX journals_one_posted_replacement ON public.journals USING btree (company_id, replaces_id) WHERE ((posted_at IS NOT NULL) AND (replaces_id IS NOT NULL));
+
+
+--
+-- Name: journals_one_posted_reversal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX journals_one_posted_reversal ON public.journals USING btree (company_id, reverses_id) WHERE ((posted_at IS NOT NULL) AND (reverses_id IS NOT NULL));
+
+
+--
+-- Name: journals_posted_company; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journals_posted_company ON public.journals USING btree (company_id, id) WHERE (posted_at IS NOT NULL);
+
+
+--
+-- Name: master_data_records_branch; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX master_data_records_branch ON public.master_data_records USING btree (company_id, branch_id);
+
+
+--
 -- Name: organizations_single; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -905,10 +1906,38 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 
 
 --
+-- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX trade_document_matches_movement ON public.trade_document_matches USING btree (company_id, movement_line_id);
+
+
+--
+-- Name: trade_documents_order_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX trade_documents_order_listing ON public.trade_documents USING btree (company_id, order_id, document_type, document_date DESC, created_at DESC, id DESC);
+
+
+--
+-- Name: trade_orders_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX trade_orders_listing ON public.trade_orders USING btree (company_id, kind, order_date DESC, created_at DESC, id DESC);
+
+
+--
 -- Name: users_email; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
+
+
+--
+-- Name: workbook_imports_confirmed_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX workbook_imports_confirmed_source ON public.workbook_imports USING btree (company_id, kind, sha256) WHERE (confirmed_at IS NOT NULL);
 
 
 --
@@ -937,6 +1966,41 @@ CREATE TRIGGER company_settings_fiscal_guard BEFORE UPDATE ON public.company_set
 --
 
 CREATE TRIGGER document_number_series_guard BEFORE UPDATE ON public.document_number_series FOR EACH ROW EXECUTE FUNCTION public.didban_check_number_series();
+
+
+--
+-- Name: fiscal_months fiscal_months_year_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fiscal_months_year_guard BEFORE INSERT OR UPDATE ON public.fiscal_months FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fiscal_month();
+
+
+--
+-- Name: fiscal_periods fiscal_periods_month_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fiscal_periods_month_guard BEFORE UPDATE ON public.fiscal_periods FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fiscal_year_close();
+
+
+--
+-- Name: journal_lines journal_lines_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journal_lines_immutable BEFORE INSERT ON public.journal_lines FOR EACH ROW EXECUTE FUNCTION public.didban_guard_new_journal_revision();
+
+
+--
+-- Name: journal_versions journal_versions_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journal_versions_immutable BEFORE INSERT ON public.journal_versions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_new_journal_revision();
+
+
+--
+-- Name: journals journals_transitions; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_transitions BEFORE INSERT OR UPDATE ON public.journals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_journal_transition();
 
 
 --
@@ -1090,6 +2154,22 @@ ALTER TABLE ONLY public.company_charts
 
 
 --
+-- Name: company_currencies company_currencies_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_currencies
+    ADD CONSTRAINT company_currencies_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: company_currencies company_currencies_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.company_currencies
+    ADD CONSTRAINT company_currencies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: company_settings company_settings_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1154,6 +2234,246 @@ ALTER TABLE ONLY public.document_templates
 
 
 --
+-- Name: fiscal_month_events fiscal_month_events_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_month_events
+    ADD CONSTRAINT fiscal_month_events_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: fiscal_month_events fiscal_month_events_company_id_fiscal_year_month_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_month_events
+    ADD CONSTRAINT fiscal_month_events_company_id_fiscal_year_month_fkey FOREIGN KEY (company_id, fiscal_year, month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: fiscal_months fiscal_months_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_months
+    ADD CONSTRAINT fiscal_months_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: fiscal_period_events fiscal_period_events_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_period_events
+    ADD CONSTRAINT fiscal_period_events_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: fiscal_period_events fiscal_period_events_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_period_events
+    ADD CONSTRAINT fiscal_period_events_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: fiscal_periods fiscal_periods_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_periods
+    ADD CONSTRAINT fiscal_periods_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_account_id_fkey FOREIGN KEY (company_id, account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_cost_center_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_cost_center_id_fkey FOREIGN KEY (company_id, cost_center_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_detail1_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_detail1_id_fkey FOREIGN KEY (company_id, detail1_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_detail2_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_detail2_id_fkey FOREIGN KEY (company_id, detail2_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_journal_id_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_journal_id_version_fkey FOREIGN KEY (company_id, journal_id, version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_project_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_project_id_fkey FOREIGN KEY (company_id, project_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_lines journal_lines_company_id_sales_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_lines
+    ADD CONSTRAINT journal_lines_company_id_sales_channel_id_fkey FOREIGN KEY (company_id, sales_channel_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_versions journal_versions_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: journal_versions journal_versions_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: journal_versions journal_versions_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: journal_versions journal_versions_company_id_settings_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_company_id_settings_version_fkey FOREIGN KEY (company_id, settings_version) REFERENCES public.company_settings_versions(company_id, version);
+
+
+--
+-- Name: journal_versions journal_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_versions
+    ADD CONSTRAINT journal_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: journals journals_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: journals journals_company_id_replaces_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_replaces_id_fkey FOREIGN KEY (company_id, replaces_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: journals journals_company_id_reverses_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_reverses_id_fkey FOREIGN KEY (company_id, reverses_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: journals journals_company_id_template_origin_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_template_origin_id_fkey FOREIGN KEY (company_id, template_origin_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: journals journals_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: journals journals_current_version; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_current_version FOREIGN KEY (company_id, id, current_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: journals journals_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: journals journals_workbook_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_workbook_source FOREIGN KEY (company_id, source_id) REFERENCES public.workbook_imports(company_id, id);
+
+
+--
+-- Name: master_data_records master_data_records_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: master_data_records master_data_records_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: master_data_records master_data_records_company_id_foreign_currency_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_company_id_foreign_currency_code_fkey FOREIGN KEY (company_id, foreign_currency_code) REFERENCES public.company_currencies(company_id, code);
+
+
+--
+-- Name: master_data_records master_data_records_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_data_records_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: membership_branches membership_branches_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1199,6 +2519,198 @@ ALTER TABLE ONLY public.permission_overrides
 
 ALTER TABLE ONLY public.permission_overrides
     ADD CONSTRAINT permission_overrides_granted_by_fkey FOREIGN KEY (granted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: provider_request_events provider_request_events_company_id_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_request_events
+    ADD CONSTRAINT provider_request_events_company_id_request_id_fkey FOREIGN KEY (company_id, request_id) REFERENCES public.provider_requests(company_id, id);
+
+
+--
+-- Name: provider_requests provider_requests_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: provider_requests provider_requests_company_id_id_current_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_company_id_id_current_version_fkey FOREIGN KEY (company_id, id, current_version) REFERENCES public.provider_request_events(company_id, request_id, version) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: provider_requests provider_requests_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.provider_requests
+    ADD CONSTRAINT provider_requests_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_document_lines trade_document_lines_company_id_document_id_order_id_docum_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_company_id_document_id_order_id_docum_fkey FOREIGN KEY (company_id, document_id, order_id, document_type, warehouse_id) REFERENCES public.trade_documents(company_id, id, order_id, document_type, warehouse_id);
+
+
+--
+-- Name: trade_document_lines trade_document_lines_company_id_order_id_order_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_company_id_order_id_order_line_id_fkey FOREIGN KEY (company_id, order_id, order_line_id) REFERENCES public.trade_order_lines(company_id, order_id, id);
+
+
+--
+-- Name: trade_document_matches trade_document_matches_company_id_invoice_line_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_matches
+    ADD CONSTRAINT trade_document_matches_company_id_invoice_line_id_order_id_fkey FOREIGN KEY (company_id, invoice_line_id, order_id, invoice_type, warehouse_id, order_line_id) REFERENCES public.trade_document_lines(company_id, id, order_id, document_type, warehouse_id, order_line_id);
+
+
+--
+-- Name: trade_document_matches trade_document_matches_company_id_movement_line_id_order_i_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_matches
+    ADD CONSTRAINT trade_document_matches_company_id_movement_line_id_order_i_fkey FOREIGN KEY (company_id, movement_line_id, order_id, movement_type, warehouse_id, order_line_id) REFERENCES public.trade_document_lines(company_id, id, order_id, document_type, warehouse_id, order_line_id);
+
+
+--
+-- Name: trade_document_matches trade_document_matches_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_matches
+    ADD CONSTRAINT trade_document_matches_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_warehouse_id_warehouse_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_warehouse_id_warehouse_kind_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: trade_documents trade_documents_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_order_lines trade_order_lines_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: trade_order_lines trade_order_lines_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_counterparty_id_counterparty_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_counterparty_id_counterparty_kind_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: trade_orders trade_orders_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: workbook_import_versions workbook_import_versions_company_id_import_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_import_versions
+    ADD CONSTRAINT workbook_import_versions_company_id_import_id_fkey FOREIGN KEY (company_id, import_id) REFERENCES public.workbook_imports(company_id, id);
+
+
+--
+-- Name: workbook_import_versions workbook_import_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_import_versions
+    ADD CONSTRAINT workbook_import_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: workbook_imports workbook_imports_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: workbook_imports workbook_imports_company_id_id_current_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_company_id_id_current_version_fkey FOREIGN KEY (company_id, id, current_version) REFERENCES public.workbook_import_versions(company_id, import_id, version) DEFERRABLE INITIALLY DEFERRED;
+
+
+--
+-- Name: workbook_imports workbook_imports_requested_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.workbook_imports
+    ADD CONSTRAINT workbook_imports_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
 
 
 --
@@ -1280,6 +2792,19 @@ CREATE POLICY company_charts_company_isolation ON public.company_charts USING ((
 
 
 --
+-- Name: company_currencies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.company_currencies ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: company_currencies company_currencies_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_currencies_company_isolation ON public.company_currencies USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: company_settings; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -1332,6 +2857,110 @@ CREATE POLICY document_templates_company_isolation ON public.document_templates 
 
 
 --
+-- Name: fiscal_month_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_month_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_month_events fiscal_month_events_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_month_events_company_isolation ON public.fiscal_month_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_months; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_months ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_months fiscal_months_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_months_company_isolation ON public.fiscal_months USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_period_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_period_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_period_events fiscal_period_events_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_period_events_company_isolation ON public.fiscal_period_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_periods; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_periods ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_periods fiscal_periods_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_periods_company_isolation ON public.fiscal_periods USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: journal_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: journal_lines journal_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY journal_lines_company_isolation ON public.journal_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: journal_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: journal_versions journal_versions_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY journal_versions_company_isolation ON public.journal_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: journals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: journals journals_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY journals_company_isolation ON public.journals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: master_data_records; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.master_data_records ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: master_data_records master_data_records_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY master_data_records_company_isolation ON public.master_data_records USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: membership_branches; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -1381,6 +3010,123 @@ ALTER TABLE public.permission_overrides ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY permission_overrides_company_isolation ON public.permission_overrides USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: provider_requests provider_request_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY provider_request_company_scope ON public.provider_requests USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: provider_request_events provider_request_event_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY provider_request_event_company_scope ON public.provider_request_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: provider_request_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.provider_request_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: provider_requests; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.provider_requests ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_document_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_document_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_document_lines trade_document_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_document_lines_company_isolation ON public.trade_document_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_document_matches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_document_matches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_document_matches trade_document_matches_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_document_matches_company_isolation ON public.trade_document_matches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_documents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_documents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_documents trade_documents_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_documents_company_isolation ON public.trade_documents USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_order_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_order_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_order_lines trade_order_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_order_lines_company_isolation ON public.trade_order_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_orders; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_orders ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_orders trade_orders_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_orders_company_isolation ON public.trade_orders USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: workbook_import_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workbook_import_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: workbook_import_versions workbook_import_versions_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY workbook_import_versions_company_scope ON public.workbook_import_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: workbook_imports; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.workbook_imports ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: workbook_imports workbook_imports_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY workbook_imports_company_scope ON public.workbook_imports USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

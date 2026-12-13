@@ -1,0 +1,46 @@
+import type { OrderKind } from '@/lib/api/trade-orders';
+import type { TradeDocument, TradeDocumentLine, TradeDocumentScope, TradeDocumentType } from '@/lib/api/trade-documents';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { scaledTradeDecimal, tradeOrderPath } from '@/lib/trade-orders';
+
+export const tradeDocumentTypes = ['movement', 'invoice'] as const;
+export const tradeDocumentPageSize = 10;
+export const tradeDocumentLimits = { lines: 100, matchesPerLine: 100, matchesPerDocument: 1000 } as const;
+
+export function isTradeDocumentType(value: string): value is TradeDocumentType {
+  return value === 'movement' || value === 'invoice';
+}
+
+export function oppositeDocumentType(documentType: TradeDocumentType): TradeDocumentType {
+  return documentType === 'invoice' ? 'movement' : 'invoice';
+}
+
+export function tradeDocumentLabel(kind: OrderKind, documentType: TradeDocumentType) {
+  if (documentType === 'invoice') return kind === 'purchase' ? 'فاکتور خرید' : 'فاکتور فروش';
+  return kind === 'purchase' ? 'رسید انبار' : 'حوالهٔ انبار';
+}
+
+export function tradeDocumentPath({ companyId, kind, orderId, documentType }: TradeDocumentScope) {
+  return `${tradeOrderPath(companyId, kind)}/${orderId}/documents/${documentType}`;
+}
+
+export function tradeDocumentReference(document: TradeDocument) {
+  return `${formatDate(document.document_date)} · ${document.warehouse_name} · ${document.id.slice(0, 8)}`;
+}
+
+export function tradeDocumentLineLabel(document: TradeDocument, line: TradeDocumentLine) {
+  return `${tradeDocumentReference(document)} · ردیف ${toPersianDigits(String(line.position))}`;
+}
+
+export function availableMatchQuantity(line: TradeDocumentLine) {
+  const linked = line.matches.reduce((sum, match) => sum + scaledTradeDecimal(match.quantity), 0n);
+  const available = scaledTradeDecimal(line.quantity) - linked;
+  const digits = available.toString().padStart(7, '0');
+  return available > 0n ? `${digits.slice(0, -6)}.${digits.slice(-6)}` : null;
+}
+
+export type MatchReference = { document: TradeDocument; line: TradeDocumentLine };
+
+export function matchReferences(documents: TradeDocument[]) {
+  return documents.flatMap((document) => document.lines.map((line) => ({ document, line })));
+}

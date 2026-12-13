@@ -3,24 +3,33 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import BigInteger, Boolean, DateTime, Integer, SmallInteger, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    Integer,
+    SmallInteger,
+    String,
+    Text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
 
-
-class Base(DeclarativeBase):
-    pass
-
-
-def _uuid(*, primary_key: bool = False) -> Mapped[Any]:
-    return mapped_column(UUID(as_uuid=True), primary_key=primary_key)
-
-
-def _created() -> Mapped[datetime]:
-    return mapped_column(DateTime(timezone=True), server_default=func.now())
+from didban.integrations.models import ProviderRequest, ProviderRequestEvent
+from didban.persistence.base import Base, _created, _uuid
+from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
+from didban.persistence.master_data_models import CompanyCurrency, MasterDataRecord
+from didban.persistence.trade_document_models import (
+    TradeDocument,
+    TradeDocumentLine,
+    TradeDocumentMatch,
+)
+from didban.persistence.trade_models import TradeOrder, TradeOrderLine
+from didban.workbooks.models import WorkbookImport, WorkbookImportVersion
 
 
 class OutboxMessage(Base):
@@ -169,6 +178,7 @@ class CompanySettings(Base):
     fiscal_year_start_month: Mapped[int] = mapped_column(SmallInteger)
     fiscal_calendar_locked: Mapped[bool] = mapped_column(Boolean)
     letterhead_footer: Mapped[str | None] = mapped_column(String(500))
+    separate_posting_approval: Mapped[bool] = mapped_column(Boolean)
     logo_storage_key: Mapped[str | None] = mapped_column(String(200))
     logo_sha256: Mapped[str | None] = mapped_column(String(64))
     logo_content_type: Mapped[str | None] = mapped_column(String(40))
@@ -279,7 +289,70 @@ class ChartAccountRole(Base):
     updated_at: Mapped[datetime] = _created()
 
 
+class FiscalPeriod(Base):
+    """A general ledger posting period spanning the company's fiscal year."""
+
+    __tablename__ = "fiscal_periods"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    is_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _created()
+
+
+class FiscalPeriodEvent(Base):
+    """Append-only audit history of a period's creation and lock changes."""
+
+    __tablename__ = "fiscal_period_events"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    action: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class FiscalMonth(Base):
+    """A monthly posting lock inside a fiscal year (D30)."""
+
+    __tablename__ = "fiscal_months"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    month: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    is_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime] = _created()
+
+
+class FiscalMonthEvent(Base):
+    """Append-only audit history of a month's creation and lock changes."""
+
+    __tablename__ = "fiscal_month_events"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    month: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    action: Mapped[str] = mapped_column(String(10))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
 REGISTRY: tuple[type[Base], ...] = (
+    FiscalPeriod,
+    FiscalPeriodEvent,
+    FiscalMonth,
+    FiscalMonthEvent,
     OutboxMessage,
     Organization,
     User,
@@ -298,4 +371,18 @@ REGISTRY: tuple[type[Base], ...] = (
     CompanyChart,
     ChartAccount,
     ChartAccountRole,
+    CompanyCurrency,
+    MasterDataRecord,
+    TradeOrder,
+    TradeOrderLine,
+    TradeDocument,
+    TradeDocumentLine,
+    TradeDocumentMatch,
+    Journal,
+    JournalVersion,
+    JournalLine,
+    WorkbookImport,
+    WorkbookImportVersion,
+    ProviderRequest,
+    ProviderRequestEvent,
 )

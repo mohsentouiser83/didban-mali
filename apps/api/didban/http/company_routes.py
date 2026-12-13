@@ -56,6 +56,7 @@ class SettingsOut(_Out):
     fiscal_year_start_month: int
     fiscal_calendar_locked: bool
     letterhead_footer: str | None
+    separate_posting_approval: bool
     has_logo: bool
     version: int
     updated_at: datetime
@@ -76,6 +77,7 @@ class SettingsRequest(BaseModel):
     display_unit: Literal["IRR", "IRT"]
     fiscal_year_start_month: int = Field(ge=1, le=12)
     letterhead_footer: str | None = Field(default=None, max_length=500)
+    separate_posting_approval: bool
 
 
 class SettingsVersionOut(BaseModel):
@@ -156,7 +158,6 @@ def _settings_out(settings: Any) -> SettingsOut:
 
 
 def _series_out(view: service.SeriesView) -> SeriesOut:
-    next_number = view.last_number + 1
     return SeriesOut(
         document_type=view.document_type,
         label=view.label,
@@ -166,7 +167,7 @@ def _series_out(view: service.SeriesView) -> SeriesOut:
         last_number=view.last_number,
         version=view.version,
         locked=view.locked,
-        example=f"{view.prefix}-{view.fiscal_year}-{next_number:0{view.digits}d}",
+        example=view.example,
     )
 
 

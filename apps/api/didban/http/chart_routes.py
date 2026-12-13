@@ -72,7 +72,48 @@ class RoleOut(_Out):
 
 class RoleRequest(BaseModel):
     account_id: uuid.UUID
-    version: int = Field(ge=1)
+    version: int = Field(strict=True, ge=0)
+
+
+class DetailPositionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: DetailType
+    required: bool = Field(strict=True)
+
+
+class AccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    level: Level
+    code: str = Field(min_length=1, max_length=5)
+    parent_id: uuid.UUID | None = None
+    title: str = Field(min_length=1, max_length=chart.MAX_ACCOUNT_TITLE_LENGTH)
+    normal_balance: Balance | None = None
+    detail1: DetailPositionRequest | None = None
+    detail2: DetailPositionRequest | None = None
+
+    def to_spec(self) -> chart.AccountSpec:
+        return chart.AccountSpec(
+            level=self.level,
+            code=self.code,
+            parent_id=self.parent_id,
+            title=self.title,
+            normal_balance=self.normal_balance,
+            detail1=chart.DetailPosition(**self.detail1.model_dump()) if self.detail1 else None,
+            detail2=chart.DetailPosition(**self.detail2.model_dump()) if self.detail2 else None,
+        )
+
+
+class AccountEditRequest(AccountRequest):
+    version: int = Field(strict=True, ge=1)
+
+
+class AccountActivationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, ge=1)
+    is_active: bool = Field(strict=True)
 
 
 # --- Helpers ------------------------------------------------------------------
@@ -129,6 +170,46 @@ def post_chart(
 def get_accounts(company_id: uuid.UUID, actor: CurrentActor) -> list[AccountOut]:
     with company_scope(actor, company_id) as (session, access):
         return [_account_out(a) for a in chart.list_accounts(session, access)]
+
+
+@router.post(
+    "/chart-of-accounts/accounts", response_model=AccountOut, status_code=status.HTTP_201_CREATED
+)
+def post_account(company_id: uuid.UUID, body: AccountRequest, actor: CurrentActor) -> AccountOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _account_out(chart.create_account(session, access, spec=body.to_spec()))
+
+
+@router.put("/chart-of-accounts/accounts/{account_id}", response_model=AccountOut)
+def put_account(
+    company_id: uuid.UUID, account_id: uuid.UUID, body: AccountEditRequest, actor: CurrentActor
+) -> AccountOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _account_out(
+            chart.update_account(
+                session, access, account_id=account_id, version=body.version, spec=body.to_spec()
+            )
+        )
+
+
+@router.put("/chart-of-accounts/accounts/{account_id}/activation", response_model=AccountOut)
+def put_account_activity(
+    company_id: uuid.UUID,
+    account_id: uuid.UUID,
+    body: AccountActivationRequest,
+    actor: CurrentActor,
+) -> AccountOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _account_out(
+            chart.set_account_activity(session, access, account_id=account_id, **body.model_dump())
+        )
+
+
+@router.get("/chart-of-accounts/role-catalog", response_model=list[str])
+def get_role_catalog(company_id: uuid.UUID, actor: CurrentActor) -> list[str]:
+    with company_scope(actor, company_id) as (_, access):
+        access.require("chart_of_accounts", "view")
+        return list(chart.operating_roles())
 
 
 @router.get("/chart-of-accounts/roles", response_model=list[RoleOut])

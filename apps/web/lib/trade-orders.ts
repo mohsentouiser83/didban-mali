@@ -1,0 +1,62 @@
+import type { OrderKind, OrderLineInput } from '@/lib/api/trade-orders';
+import { toPersianDigits } from '@/lib/format';
+import { formatJournalAmount, latinDigits } from '@/lib/journal-format';
+
+export const tradeOrderKind = {
+  purchase: { path: 'purchases', module: 'purchasing', title: 'خرید', party: 'تأمین‌کننده' },
+  sale: { path: 'sales', module: 'sales', title: 'فروش', party: 'مشتری' },
+} as const;
+
+export const orderPageSize = 25;
+
+export function tradeOrderPath(companyId: string, kind: OrderKind) {
+  return `/companies/${companyId}/${tradeOrderKind[kind].path}`;
+}
+
+export function readOrderListPage(value: string | string[] | undefined) {
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) return 0;
+  const page = Number(value) - 1;
+  return Number.isSafeInteger(page) && page >= 0 && Number.isSafeInteger(page * orderPageSize) ? page : 0;
+}
+
+export function withOrderListPage(path: string, page: number) {
+  return page > 0 ? `${path}?page=${page + 1}` : path;
+}
+
+export function formatOrderAmount(value: string) {
+  return `${formatJournalAmount(value, 'IRR')} ریال`;
+}
+
+export function formatOrderQuantity(value: string) {
+  const [whole, fraction] = value.split('.');
+  const trimmedFraction = fraction?.replace(/0+$/, '');
+  return toPersianDigits(whole + (trimmedFraction ? `٫${trimmedFraction}` : ''));
+}
+
+export function parseOrderDecimal(value: string): string | null {
+  const normalized = latinDigits(value.trim())
+    .replace(/٫/g, '.')
+    .replace(/^\./, '0.')
+    .replace(/^0+(?=\d)/, '');
+  const match = /^(\d{1,18})(?:\.(\d{1,6}))?$/.exec(normalized);
+  if (!match) return null;
+  const fraction = match[2]?.replace(/0+$/, '');
+  return match[1] + (fraction ? `.${fraction}` : '');
+}
+
+export function scaledTradeDecimal(value: string) {
+  const [whole, fraction = ''] = value.split('.');
+  return BigInt(whole + fraction.padEnd(6, '0'));
+}
+
+export function orderDraftSubtotal(lines: Pick<OrderLineInput, 'quantity' | 'unit_price_irr'>[]): string | null {
+  let total = 0n;
+  for (const line of lines) {
+    const quantity = parseOrderDecimal(line.quantity);
+    const price = parseOrderDecimal(line.unit_price_irr);
+    if (!quantity || quantity === '0' || price === null) return null;
+    total += scaledTradeDecimal(quantity) * scaledTradeDecimal(price);
+  }
+  const digits = total.toString().padStart(13, '0');
+  return `${digits.slice(0, -12)}.${digits.slice(-12)}`;
+}

@@ -5,7 +5,19 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from didban.http import access_routes, chart_routes, company_routes, health
+from didban.http import (
+    access_routes,
+    chart_routes,
+    company_routes,
+    health,
+    journal_routes,
+    master_data_routes,
+    period_routes,
+    trade_document_routes,
+    trade_order_routes,
+    workbook_export_routes,
+    workbook_routes,
+)
 from didban.http.errors import install_error_handlers
 from didban.http.security import REQUEST_HEADER, CrossSiteGuard
 from didban.settings import get_settings
@@ -26,10 +38,24 @@ def create_app() -> FastAPI:
         allow_origins=[settings.web_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Idempotency-Key", "X-Didban-Company", REQUEST_HEADER],
+        allow_headers=[
+            "Content-Type", "Idempotency-Key", "X-Didban-Company", "X-Didban-Source-Name",
+            REQUEST_HEADER,
+        ],
     )
     install_error_handlers(app)
     app.include_router(health.router)
-    for router in (*access_routes.ROUTERS, *company_routes.ROUTERS, *chart_routes.ROUTERS):
+    app.include_router(period_routes.router)
+    app.include_router(workbook_routes.router)
+    app.include_router(workbook_export_routes.router)
+    for router in (
+        *access_routes.ROUTERS,
+        *company_routes.ROUTERS,
+        *chart_routes.ROUTERS,
+        *master_data_routes.ROUTERS,
+        *journal_routes.ROUTERS,
+        *trade_document_routes.ROUTERS,
+        *trade_order_routes.ROUTERS,
+    ):
         app.include_router(router)
     return app

@@ -15,6 +15,7 @@ import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -47,7 +48,10 @@ export function MembersView() {
         description="نقش، دامنهٔ شعبه و مجوزهای اعضای این شرکت"
         actions={addButton}
       />
-      <Panel aria-label="اعضای شرکت">
+      <Panel aria-label="اعضای شرکت" className="flex flex-col gap-4">
+        {can('members', 'export') ? (
+          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="members" /></div>
+        ) : null}
         {members.data === undefined && members.loading ? (
           <SkeletonRows rows={4} />
         ) : members.data === undefined ? (

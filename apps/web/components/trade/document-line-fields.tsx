@@ -1,0 +1,97 @@
+'use client';
+
+import { HashIcon, LinkSimpleIcon, PackageIcon, PlusIcon, TagIcon, TrashIcon } from '@phosphor-icons/react';
+
+import { AmountField } from '@/components/ui/amount-field';
+import { Button } from '@/components/ui/button';
+import { TextField } from '@/components/ui/field';
+import { SelectField } from '@/components/ui/selection';
+import type { useTradeDocumentEditor } from '@/hooks/use-trade-document-editor';
+import type { OrderLine } from '@/lib/api/trade-orders';
+import { toPersianDigits } from '@/lib/format';
+import { availableMatchQuantity, tradeDocumentLineLabel, tradeDocumentLimits, type MatchReference } from '@/lib/trade-documents';
+import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
+
+type Editor = ReturnType<typeof useTradeDocumentEditor>;
+
+export function DocumentLineFields({ editor, index, orderLines, invoice, matching, references }: {
+  editor: Editor;
+  index: number;
+  orderLines: OrderLine[];
+  invoice: boolean;
+  matching: boolean;
+  references: MatchReference[];
+}) {
+  const line = editor.lines[index];
+  const original = orderLines.find(({ id }) => id === line.order_line_id);
+  const row = toPersianDigits(String(index + 1));
+  const field = `lines.${index}`;
+  const selectedOrderLines = new Set(editor.lines.map((value) => value.order_line_id));
+  const itemOptions = orderLines.filter(({ id }) => id === line.order_line_id || !selectedOrderLines.has(id)).map((item) => ({
+    value: item.id,
+    label: `${item.item_name} · ردیف ${toPersianDigits(String(item.position))} · ${formatOrderQuantity(item.quantity)} ${item.unit}`,
+  }));
+  const selectedMatches = new Set(line.matches.map(({ document_line_id }) => document_line_id));
+  const candidates = references.filter(({ line: reference }) => reference.order_line_id === line.order_line_id);
+  const available = candidates.some(({ line: reference }) => !selectedMatches.has(reference.id) && availableMatchQuantity(reference));
+
+  return (
+    <section aria-label={`ردیف ${row}`} className="space-y-4 rounded-control border border-border p-3">
+      <div className="grid min-w-0 items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <SelectField id={`trade-document-${field}.order_line_id`} label={`ردیف سفارش ${row}`}
+          icon={<PackageIcon size={16} />} required placeholder="انتخاب ردیف سفارش" value={line.order_line_id}
+          options={itemOptions} disabled={editor.busy} error={editor.fieldErrors[`${field}.order_line_id`]}
+          onChange={(event) => editor.chooseOrderLine(index, event.target.value)} />
+        <TextField id={`trade-document-${field}.quantity`} label={original ? `مقدار (${original.unit})` : 'مقدار'}
+          icon={<HashIcon size={16} />} required ltr inputMode="decimal" value={line.quantity} disabled={editor.busy}
+          error={editor.fieldErrors[`${field}.quantity`]}
+          onChange={(event) => editor.updateLine(index, (value) => ({ ...value, quantity: event.target.value }))} />
+        {invoice ? (
+          <AmountField id={`trade-document-${field}.unit_price_irr`} label="قیمت واحد فاکتور (ریال)" icon={<TagIcon size={16} />}
+            required value={line.unit_price_irr} disabled={editor.busy} error={editor.fieldErrors[`${field}.unit_price_irr`]}
+            hint={original ? `قیمت واحد سفارش ${formatOrderAmount(original.unit_price_irr)}` : undefined}
+            onValueChange={(unit_price_irr) => editor.updateLine(index, (value) => ({ ...value, unit_price_irr }))} />
+        ) : null}
+      </div>
+      {matching && line.order_line_id && (line.matches.length > 0 || available) ? (
+        <div className="flex flex-col gap-3 border-t border-border pt-3">
+          <h3 className="text-sm font-medium">تطبیق پیشنهادی</h3>
+          {line.matches.map((match, matchIndex) => {
+            const matchField = `${field}.matches.${matchIndex}`;
+            const matchRow = toPersianDigits(String(matchIndex + 1));
+            const matchOptions = candidates.flatMap(({ document, line: candidate }) => {
+              const quantity = availableMatchQuantity(candidate);
+              if (candidate.id !== match.document_line_id && (!quantity || selectedMatches.has(candidate.id))) return [];
+              return [{
+                value: candidate.id,
+                label: `${tradeDocumentLineLabel(document, candidate)}${quantity ? ` · قابل‌تطبیق ${formatOrderQuantity(quantity)} ${candidate.unit}` : ''}`,
+              }];
+            });
+            return (
+              <div key={match.key} className="grid min-w-0 items-start gap-3 rounded-control bg-canvas p-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+                <SelectField id={`trade-document-${matchField}.document_line_id`} label={`ردیف سند مرتبط ${matchRow}`} required
+                  icon={<LinkSimpleIcon size={16} />} placeholder="انتخاب ردیف سند" options={matchOptions} value={match.document_line_id}
+                  disabled={editor.busy} error={editor.fieldErrors[`${matchField}.document_line_id`]}
+                  onChange={(event) => editor.updateMatch(index, matchIndex, 'document_line_id', event.target.value)} />
+                <TextField id={`trade-document-${matchField}.quantity`} label="مقدار تطبیق" icon={<HashIcon size={16} />} required ltr
+                  inputMode="decimal" value={match.quantity} disabled={editor.busy} error={editor.fieldErrors[`${matchField}.quantity`]}
+                  onChange={(event) => editor.updateMatch(index, matchIndex, 'quantity', event.target.value)} />
+                <Button className="justify-self-start md:mt-6" variant="secondary" aria-label={`حذف تطبیق ${matchRow}`}
+                  icon={<TrashIcon aria-hidden size={16} />} disabled={editor.busy} onClick={() => editor.removeMatch(index, matchIndex)}>
+                  حذف
+                </Button>
+              </div>
+            );
+          })}
+          <Button className="self-start" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
+            disabled={editor.busy || !available || line.matches.length >= tradeDocumentLimits.matchesPerLine || editor.matchCount >= tradeDocumentLimits.matchesPerDocument}
+            onClick={() => editor.addMatch(index)}>افزودن تطبیق</Button>
+        </div>
+      ) : null}
+      {editor.lines.length > 1 ? (
+        <Button variant="secondary" aria-label={`حذف ردیف ${row}`} icon={<TrashIcon aria-hidden size={16} />}
+          disabled={editor.busy} onClick={() => editor.removeLine(index)}>حذف ردیف</Button>
+      ) : null}
+    </section>
+  );
+}

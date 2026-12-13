@@ -12,6 +12,7 @@ import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -49,6 +50,9 @@ export function TaxUnitsView() {
         actions={addButton}
       />
       <Panel aria-label="واحدهای مالیاتی شعبه" className="flex flex-col gap-4">
+        {can('company_settings', 'export') ? (
+          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="tax-units" /></div>
+        ) : null}
         {units.data === undefined && units.error ? (
           <ErrorState
             message={errorMessage(units.error)}

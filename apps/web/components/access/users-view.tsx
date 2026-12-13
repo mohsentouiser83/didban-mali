@@ -14,6 +14,7 @@ import { CheckboxField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
@@ -47,7 +48,10 @@ export function UsersView() {
           </>
         }
       />
-      <Panel aria-label="کاربران نصب">
+      <Panel aria-label="کاربران نصب" className="flex flex-col gap-4">
+        {users.data !== undefined ? (
+          <div className="flex flex-wrap gap-2"><TableDownloadLinks path="/api/users/export" /></div>
+        ) : null}
         {users.data === undefined && users.loading ? (
           <SkeletonRows rows={3} />
         ) : users.data === undefined ? (

@@ -28,6 +28,14 @@ export function formatDate(isoDate: string): string {
   return Number.isNaN(date.getTime()) ? '—' : plainDate.format(date);
 }
 
+const monthOnly = new Intl.DateTimeFormat('fa-IR-u-ca-persian', { month: 'long', timeZone: 'UTC' });
+
+// The Jalali month name of a financial date (YYYY-MM-DD).
+export function formatMonthName(isoDate: string): string {
+  const date = new Date(`${isoDate}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '—' : monthOnly.format(date);
+}
+
 // Jalali date and time in Tehran time with Persian digits.
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);

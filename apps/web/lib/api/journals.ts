@@ -1,0 +1,174 @@
+import { apiRequest } from './client';
+import type { DisplayUnit } from './company';
+
+export type JournalKind = 'manual' | 'opening' | 'closing' | 'template' | 'reversal' | 'replacement';
+export type JournalStatus = 'draft' | 'posted';
+export type JournalSide = 'debit' | 'credit';
+export type JournalLineInput = {
+  account_id: string;
+  side: JournalSide;
+  amount: string;
+  unit: 'rial' | 'toman';
+  detail1_id?: string | null;
+  detail2_id?: string | null;
+  project_id?: string | null;
+  cost_center_id?: string | null;
+  sales_channel_id?: string | null;
+  description?: string;
+};
+
+export type JournalLine = JournalLineInput & {
+  amount_irr: string;
+  account_code: string;
+  account_title: string;
+  detail1_label?: string | null;
+  detail2_label?: string | null;
+  project_label?: string | null;
+  cost_center_label?: string | null;
+  sales_channel_label?: string | null;
+};
+
+export type JournalReplacementInput = { description: string; lines: JournalLineInput[] };
+
+type JournalReplacement = {
+  description: string;
+  lines: JournalLine[];
+  total_debit_irr: string;
+  total_credit_irr: string;
+};
+
+export type Journal = {
+  id: string;
+  provisional_number: string;
+  number: string | null;
+  version: number;
+  digest: string;
+  status: JournalStatus;
+  kind: JournalKind;
+  document_date: string;
+  fiscal_year: number;
+  branch_id: string | null;
+  description: string;
+  display_unit: DisplayUnit;
+  settings_version: number;
+  policy_version: string;
+  source_id: string | null;
+  template_origin_id: string | null;
+  correction_reason: string | null;
+  prior_year_treatment: PriorYearTreatment | null;
+  treatment_reason: string | null;
+  lines: JournalLine[];
+  total_debit_irr: string;
+  total_credit_irr: string;
+  reverses_id: string | null;
+  replaces_id: string | null;
+  reversal_id: string | null;
+  replacement_id: string | null;
+  replacement: JournalReplacement | null;
+  posted_at: string | null;
+};
+
+export type JournalInput = JournalReplacementInput & { document_date: string; branch_id: string | null };
+export type PriorYearTreatment = 'prior_period_adjustments' | 'current_profit_loss';
+type CorrectionInput = {
+  document_date: string;
+  reason: string;
+  replacement: JournalReplacementInput | null;
+  prior_year_treatment: PriorYearTreatment | null;
+  treatment_reason: string | null;
+};
+export type LedgerTrialRow = {
+  account_id: string;
+  account_code: string;
+  account_title: string;
+  normal_balance: 'debit' | 'credit' | 'either';
+  is_memorandum: boolean;
+  opening_debit_irr: string;
+  opening_credit_irr: string;
+  debit_irr: string;
+  credit_irr: string;
+  closing_debit_irr: string;
+  closing_credit_irr: string;
+};
+export type LedgerActivityRow = {
+  journal_id: string;
+  number: string;
+  document_date: string;
+  kind: JournalKind;
+  branch_id: string | null;
+  position: number;
+  account_id: string;
+  account_code: string;
+  account_title: string;
+  side: JournalSide;
+  amount_irr: string;
+  detail1_id: string | null;
+  detail2_id: string | null;
+  project_id: string | null;
+  cost_center_id: string | null;
+  sales_channel_id: string | null;
+  description: string;
+};
+export type LedgerResult<T> = {
+  fiscal_year: number | null;
+  start_date: string;
+  end_date: string;
+  display_unit: DisplayUnit;
+  settings_version: number;
+  policy_version: string;
+  coverage_limited: boolean;
+  coverage_reasons: ('branch_scope' | 'confidential_scope' | 'missing_period')[];
+  rows: T[];
+};
+
+export type LedgerDimension = 'branch' | 'project' | 'cost_center' | 'sales_channel';
+export type LedgerDimensionRow = { dimension_id: string | null; dimension_label: string | null; debit_irr: string; credit_irr: string };
+export type LedgerBasis = { fiscal_year: string } | { start_date: string; end_date: string };
+
+export function ledgerQuery(basis: LedgerBasis, params: Record<string, string> = {}) {
+  return new URLSearchParams({ ...basis, ...params }).toString();
+}
+
+const company = (id: string) => `/api/companies/${encodeURIComponent(id)}`;
+const journals = (id: string) => `${company(id)}/journals`;
+const record = (id: string, journal: string) => `${journals(id)}/${encodeURIComponent(journal)}`;
+
+export const journalsApi = {
+  list(id: string, filters: { year?: number; status?: JournalStatus; offset: number; limit: number }, signal?: AbortSignal) {
+    const query = new URLSearchParams({ offset: String(filters.offset), limit: String(filters.limit) });
+    if (filters.year) query.set('fiscal_year', String(filters.year));
+    if (filters.status) query.set('status', filters.status);
+    return apiRequest<Journal[]>(`${journals(id)}?${query}`, { signal });
+  },
+  get: (id: string, journal: string, signal?: AbortSignal) =>
+    apiRequest<Journal>(record(id, journal), { signal }),
+  create: (id: string, body: JournalInput & { request_key: string; kind: 'manual' | 'opening' | 'closing' | 'template' }) =>
+    apiRequest<Journal>(journals(id), { method: 'POST', body }),
+  update: (id: string, journal: string, body: JournalInput & { version: number }) =>
+    apiRequest<Journal>(record(id, journal), { method: 'PUT', body }),
+  copyAsTemplate: (id: string, journal: string, requestKey: string) =>
+    apiRequest<Journal>(`${record(id, journal)}/copy-as-template`, { method: 'POST', body: { request_key: requestKey } }),
+  post: (id: string, journal: Pick<Journal, 'id' | 'version' | 'digest'>) =>
+    apiRequest<Journal>(`${record(id, journal.id)}/post`, {
+      method: 'POST', body: { version: journal.version, digest: journal.digest },
+    }),
+  correct: (id: string, journal: Pick<Journal, 'id' | 'version' | 'digest'>, body: CorrectionInput & { request_key: string }) =>
+    apiRequest<Journal>(`${record(id, journal.id)}/corrections`, {
+      method: 'POST', body: { ...body, version: journal.version, digest: journal.digest },
+    }),
+  editCorrection: (id: string, journal: string, body: CorrectionInput & { version: number }) =>
+    apiRequest<Journal>(`${record(id, journal)}/correction`, { method: 'PUT', body }),
+  versions: (id: string, journal: string, signal?: AbortSignal) =>
+    apiRequest<number[]>(`${record(id, journal)}/versions`, { signal }),
+  version: (id: string, journal: string, version: number, signal?: AbortSignal) =>
+    apiRequest<Journal>(`${record(id, journal)}/versions/${version}`, { signal }),
+  trialBalance: (id: string, basis: LedgerBasis, filters: Record<string, string>, signal?: AbortSignal) =>
+    apiRequest<LedgerResult<LedgerTrialRow>>(`${company(id)}/ledger/trial-balance?${ledgerQuery(basis, filters)}`, { signal }),
+  activity(id: string, basis: LedgerBasis, filters: Record<string, string>, signal?: AbortSignal) {
+    return apiRequest<LedgerResult<LedgerActivityRow>>(`${company(id)}/ledger/activity?${ledgerQuery(basis, filters)}`, { signal });
+  },
+  dimensions: (id: string, basis: LedgerBasis, dimension: LedgerDimension, filters: Record<string, string>, signal?: AbortSignal) =>
+    apiRequest<LedgerResult<LedgerDimensionRow>>(
+      `${company(id)}/ledger/dimension-balances?${ledgerQuery(basis, { ...filters, dimension })}`, { signal },
+    ),
+};

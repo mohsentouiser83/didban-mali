@@ -1,0 +1,170 @@
+"""HTTP entry points for warehouse movement and invoice drafts linked to orders."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Query, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from didban.http.access_routes import company_scope
+from didban.http.security import CurrentActor
+from didban.http.trade_order_routes import DecimalInput, ISODate, RequestKey
+from didban.trade import documents, orders
+
+router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/{kind}/orders/{order_id}/documents/{document_type}",
+    tags=["trade documents"],
+)
+
+
+class DocumentMatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_line_id: uuid.UUID
+    quantity: DecimalInput
+
+
+class DocumentLineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    order_line_id: uuid.UUID
+    quantity: DecimalInput
+    unit_price_irr: DecimalInput | None = None
+    matches: list[DocumentMatchRequest] = Field(
+        default_factory=list, max_length=documents.MAX_MATCHES_PER_LINE
+    )
+
+    def draft_line(self) -> documents.LineInput:
+        return documents.LineInput(
+            order_line_id=self.order_line_id,
+            quantity=self.quantity,
+            unit_price_irr=self.unit_price_irr,
+            matches=tuple(documents.MatchInput(**match.model_dump()) for match in self.matches),
+        )
+
+
+class CreateTradeDocumentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_date: ISODate
+    warehouse_id: uuid.UUID
+    lines: list[DocumentLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+
+    def draft(self) -> documents.DraftInput:
+        return documents.DraftInput(
+            document_date=self.document_date,
+            warehouse_id=self.warehouse_id,
+            lines=tuple(line.draft_line() for line in self.lines),
+        )
+
+
+class DocumentMatchOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    document_id: uuid.UUID
+    document_line_id: uuid.UUID
+    quantity: str
+
+
+class DocumentLineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    position: int
+    order_line_id: uuid.UUID
+    item_name: str
+    unit: str
+    quantity: str
+    unit_price_irr: str | None
+    order_unit_price_irr: str
+    matches: list[DocumentMatchOut]
+
+
+class TradeDocumentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    document_type: documents.DocumentType
+    document_date: date
+    warehouse_id: uuid.UUID
+    warehouse_name: str
+    branch_id: uuid.UUID | None
+    version: int
+    status: orders.OrderStatus
+    created_at: datetime
+    lines: list[DocumentLineOut]
+
+
+@router.get("", response_model=list[TradeDocumentOut])
+def list_trade_documents(
+    company_id: uuid.UUID,
+    kind: orders.OrderKind,
+    order_id: uuid.UUID,
+    document_type: documents.DocumentType,
+    actor: CurrentActor,
+    warehouse_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[TradeDocumentOut]:
+    with company_scope(actor, company_id) as (session, access):
+        records = documents.list_documents(
+            session,
+            access,
+            kind=kind,
+            order_id=order_id,
+            document_type=document_type,
+            limit=limit,
+            offset=offset,
+            warehouse_id=warehouse_id,
+        )
+        return [TradeDocumentOut.model_validate(record) for record in records]
+
+
+@router.post("", response_model=TradeDocumentOut, status_code=status.HTTP_201_CREATED)
+def create_trade_document(
+    company_id: uuid.UUID,
+    kind: orders.OrderKind,
+    order_id: uuid.UUID,
+    document_type: documents.DocumentType,
+    body: CreateTradeDocumentRequest,
+    idempotency_key: RequestKey,
+    actor: CurrentActor,
+) -> TradeDocumentOut:
+    with company_scope(actor, company_id) as (session, access):
+        record = documents.create_draft(
+            session,
+            access,
+            kind=kind,
+            order_id=order_id,
+            document_type=document_type,
+            request_key=idempotency_key,
+            draft=body.draft(),
+        )
+        return TradeDocumentOut.model_validate(record)
+
+
+@router.get("/{document_id}", response_model=TradeDocumentOut)
+def read_trade_document(
+    company_id: uuid.UUID,
+    kind: orders.OrderKind,
+    order_id: uuid.UUID,
+    document_type: documents.DocumentType,
+    document_id: uuid.UUID,
+    actor: CurrentActor,
+) -> TradeDocumentOut:
+    with company_scope(actor, company_id) as (session, access):
+        record = documents.document_detail(
+            session,
+            access,
+            kind=kind,
+            order_id=order_id,
+            document_type=document_type,
+            document_id=document_id,
+        )
+        return TradeDocumentOut.model_validate(record)
+
+
+ROUTERS: tuple[APIRouter, ...] = (router,)

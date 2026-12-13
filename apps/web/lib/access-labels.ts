@@ -26,9 +26,18 @@ const moduleLabels: Record<string, string> = {
   chart_of_accounts: 'سرفصل حسابها',
   periods: 'دورههای مالی',
   journals: 'اسناد حسابداری',
+  purchasing: 'خرید',
+  sales: 'فروش',
+  inventory: 'موجودی انبار',
   reconciliation: 'مغایرتگیری',
   reports: 'گزارشها',
   payroll: 'حقوق و دستمزد',
+  counterparties: 'طرف‌های حساب',
+  items: 'کالاها',
+  warehouses: 'انبارها',
+  bank_accounts: 'حساب‌های بانکی',
+  cashboxes: 'صندوق‌ها',
+  dimensions: 'ابعاد تحلیلی',
 };
 
 const actionLabels: Record<string, string> = {
@@ -54,6 +63,7 @@ const eventLabels: Record<string, string> = {
   'member.added': 'افزودن عضو',
   'member.updated': 'تغییر عضویت',
   'member.permission_changed': 'تغییر مجوز',
+  'trade_order.draft_created': 'ایجاد پیش‌نویس سفارش',
 };
 
 export const ACTION_ORDER = ['view', 'create', 'edit', 'delete', 'import', 'export', 'approve', 'post'] as const;

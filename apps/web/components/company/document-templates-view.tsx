@@ -13,6 +13,7 @@ import { Switch } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -45,6 +46,9 @@ export function DocumentTemplatesView() {
       />
       <LetterheadLogoPanel />
       <Panel aria-label="قالب اسناد" className="flex flex-col gap-4">
+        {can('company_settings', 'export') ? (
+          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="document-templates" /></div>
+        ) : null}
         {templates.data === undefined && templates.error ? (
           <ErrorState
             message={errorMessage(templates.error)}

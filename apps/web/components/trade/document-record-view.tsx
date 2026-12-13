@@ -1,0 +1,109 @@
+'use client';
+
+import { ArchiveBoxIcon, ReceiptIcon } from '@phosphor-icons/react';
+import Link from 'next/link';
+
+import { Badge } from '@/components/ui/badge';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { useTradeDocument, useTradeDocumentAccess } from '@/hooks/use-trade-documents';
+import { useTradeOrder } from '@/hooks/use-trade-orders';
+import { errorMessage } from '@/lib/api/messages';
+import type { TradeDocumentScope } from '@/lib/api/trade-documents';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
+import { formatOrderAmount, formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
+
+export function DocumentRecordView({ scope, documentId, listPage }: { scope: TradeDocumentScope; documentId: string; listPage: number }) {
+  const { companyId, kind, orderId, documentType } = scope;
+  const { canViewOpposite } = useTradeDocumentAccess(kind, documentType);
+  const resource = useTradeDocument(scope, documentId);
+  const orderResource = useTradeOrder(kind, orderId);
+  const document = resource.data;
+  const order = orderResource.data;
+  const error = resource.error ?? orderResource.error;
+  const label = tradeDocumentLabel(kind, documentType);
+  const opposite = oppositeDocumentType(documentType);
+  const oppositeLabel = tradeDocumentLabel(kind, opposite);
+  const oppositePath = tradeDocumentPath({ ...scope, documentType: opposite });
+  const orderPath = withOrderListPage(`${tradeOrderPath(companyId, kind)}/${orderId}`, listPage);
+  const invoice = documentType === 'invoice';
+  const Icon = invoice ? ReceiptIcon : ArchiveBoxIcon;
+  const orderLines = new Map((order?.lines ?? []).map((line) => [line.id, line]));
+
+  return (
+    <>
+      <PageHeader icon={<Icon size={24} weight="duotone" />} title={label}
+        actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
+      {resource.loading || orderResource.loading ? <Panel><SkeletonRows rows={5} /></Panel> : error || !document || !order ? (
+        <Panel><ErrorState message={errorMessage(error)} action={
+          <Button variant="secondary" onClick={resource.error ? resource.reload : orderResource.reload}>تلاش دوباره</Button>
+        } /></Panel>
+      ) : (
+        <>
+          <Panel className="space-y-4" aria-label={`مشخصات ${label}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone="neutral">پیش‌نویس</Badge>
+              <span className="text-sm text-muted">نسخهٔ {toPersianDigits(String(document.version))}</span>
+            </div>
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              <div><dt className="text-muted">تاریخ</dt><dd>{formatDate(document.document_date)}</dd></div>
+              <div><dt className="text-muted">انبار</dt><dd className="wrap-anywhere">{document.warehouse_name}</dd></div>
+              <div className="sm:col-span-2">
+                <dt className="text-muted">شناسهٔ پیش‌نویس</dt>
+                <dd className="wrap-anywhere font-mono"><bdi dir="ltr">{document.id}</bdi></dd>
+              </div>
+            </dl>
+          </Panel>
+          <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
+            <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
+            <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
+              <THead><tr>
+                <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>مقدار پیش‌نویس</TH>
+                {invoice ? <><TH className="text-end">قیمت واحد سفارش</TH><TH className="text-end">قیمت واحد فاکتور</TH></> : null}
+                {canViewOpposite ? <TH>تطبیق پیشنهادی</TH> : null}
+              </tr></THead>
+              <tbody>
+                {document.lines.map((line) => {
+                  const orderLine = orderLines.get(line.order_line_id);
+                  return (
+                    <TR key={line.id} id={`document-line-${line.id}`}>
+                      <TD>
+                        <Link className="inline-flex min-h-11 items-center gap-2 text-primary hover:underline"
+                          href={`${orderPath}#order-line-${line.order_line_id}`}>
+                          {line.item_name} {orderLine ? `· ردیف ${toPersianDigits(String(orderLine.position))}` : ''}
+                        </Link>
+                      </TD>
+                      <TD className="whitespace-nowrap">{orderLine ? `${formatOrderQuantity(orderLine.quantity)} ${orderLine.unit}` : '—'}</TD>
+                      <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
+                      {invoice ? <>
+                        <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.order_unit_price_irr)}</TD>
+                        <TD className="whitespace-nowrap text-end">{line.unit_price_irr !== null ? formatOrderAmount(line.unit_price_irr) : '—'}</TD>
+                      </> : null}
+                      {canViewOpposite ? <TD>{line.matches.length ? (
+                        <ul className="flex flex-col">
+                          {line.matches.map((match) => (
+                            <li key={match.document_line_id}>
+                              <Link className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap text-primary hover:underline"
+                                href={`${withOrderListPage(`${oppositePath}/${match.document_id}`, listPage)}#document-line-${match.document_line_id}`}>
+                                {oppositeLabel} <bdi dir="ltr" className="font-mono text-xs">{match.document_id.slice(0, 8)}</bdi>
+                                <span>· {formatOrderQuantity(match.quantity)} {line.unit}</span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : <span className="whitespace-nowrap text-muted">بدون تطبیق</span>}</TD> : null}
+                    </TR>
+                  );
+                })}
+              </tbody>
+            </Table>
+          </Panel>
+        </>
+      )}
+    </>
+  );
+}

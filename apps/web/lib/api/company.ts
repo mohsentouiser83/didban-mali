@@ -21,6 +21,8 @@ export type CompanySettingsValues = {
   display_unit: DisplayUnit;
   fiscal_year_start_month: number;
   letterhead_footer: string | null;
+  /** D27: the preparer of a journal cannot approve and post it. */
+  separate_posting_approval: boolean;
 };
 
 export type CompanySettings = CompanySettingsValues & {

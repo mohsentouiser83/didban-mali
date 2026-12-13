@@ -35,8 +35,10 @@
   --duration-page: 280ms;
   --duration-dialog: 240ms;
 
-  --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) both;
-  --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) both;
+  /* `backwards`, not `both`: a retained end-state transform would make the element the
+     containing block for `position: fixed` descendants and offset row-action menus. */
+  --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) backwards;
+  --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) backwards;
 
   @keyframes dialog-reveal {
     from {

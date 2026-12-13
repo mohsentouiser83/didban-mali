@@ -1,0 +1,341 @@
+"""Company-scoped master registers and journal reference validation."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Final, Literal
+
+from sqlalchemy import or_, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from didban.access.service import (
+    CompanyAccess,
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+    record_audit,
+)
+from didban.company import currencies
+from didban.persistence.master_data_models import MasterDataRecord
+from didban.persistence.models import Branch
+
+RecordKind = Literal[
+    "counterparty",
+    "item",
+    "warehouse",
+    "bank_account",
+    "cash_box",
+    "employee",
+    "project",
+    "cost_center",
+    "sales_channel",
+]
+MODULE_BY_KIND: Final = {
+    "counterparty": "counterparties",
+    "item": "items",
+    "warehouse": "warehouses",
+    "bank_account": "bank_accounts",
+    "cash_box": "cashboxes",
+    "employee": "payroll",
+    "project": "dimensions",
+    "cost_center": "dimensions",
+    "sales_channel": "dimensions",
+}
+_BRANCHED: Final = frozenset({"warehouse", "bank_account", "cash_box"})
+_MONETARY: Final = frozenset({"bank_account", "cash_box"})
+_CODE_UNIQUE: Final = "master_data_record_code_unique"
+
+
+@dataclass(frozen=True)
+class RecordInput:
+    code: str
+    name: str
+    branch_id: uuid.UUID | None = None
+    currency_code: str | None = None
+    unit: str | None = None
+    is_active: bool = True
+
+
+def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
+    try:
+        module = MODULE_BY_KIND[kind]
+    except KeyError:
+        raise NotFoundError("master data register not found") from None
+    if kind == "employee":
+        access.require(module, "view")
+    access.require(module, action)
+
+
+def _branch_in_scope(access: CompanyAccess, branch_id: uuid.UUID | None) -> bool:
+    return branch_id is None or access.branch_scope == "all" or branch_id in access.branch_ids
+
+
+def _require_branch(
+    session: Session, access: CompanyAccess, branch_id: uuid.UUID, *, lock: bool = False
+) -> None:
+    query = select(Branch.id).where(
+        Branch.id == branch_id, Branch.company_id == access.company_id, Branch.is_active.is_(True)
+    )
+    if lock:
+        query = query.with_for_update(read=True)
+    if not _branch_in_scope(access, branch_id) or session.scalar(query) is None:
+        raise InvalidInputError("active branch not found", field_name="branch_id")
+
+
+def _require_write_scope(access: CompanyAccess, branch_id: uuid.UUID | None) -> None:
+    if branch_id is None and access.branch_scope != "all":
+        raise PermissionDeniedError("company-wide records require access to all branches")
+
+
+def _required(value: str, field: str, limit: int) -> str:
+    cleaned = value.strip()
+    if not cleaned or len(cleaned) > limit or "\x00" in cleaned:
+        raise InvalidInputError(f"{field} must be 1 to {limit} characters", field_name=field)
+    return cleaned
+
+
+def _record_data(
+    session: Session,
+    access: CompanyAccess,
+    kind: str,
+    values: RecordInput,
+    *,
+    existing: MasterDataRecord | None = None,
+) -> dict[str, str | uuid.UUID | None]:
+    branch_id = values.branch_id
+    if branch_id is not None:
+        if kind not in _BRANCHED:
+            raise InvalidInputError("this record cannot specify a branch", field_name="branch_id")
+        if existing is None or existing.branch_id != branch_id:
+            _require_branch(session, access, branch_id, lock=True)
+    _require_write_scope(access, branch_id)
+
+    currency = values.currency_code
+    if kind in _MONETARY:
+        if existing is not None:
+            if (
+                currency is not None
+                and currencies.currency_code(currency) != existing.currency_code
+            ):
+                raise InvalidInputError(
+                    "the currency of this account is fixed", field_name="currency_code"
+                )
+            currency = existing.currency_code
+        else:
+            currency = currencies.currency_code(currency if currency is not None else "IRR")
+            currencies.require_currency(session, access.company_id, currency)
+    elif currency is not None:
+        raise InvalidInputError("this record cannot specify a currency", field_name="currency_code")
+
+    unit = values.unit
+    if kind == "item":
+        unit = _required(unit or "", "unit", 40)
+    elif unit is not None:
+        raise InvalidInputError("this record cannot specify a unit", field_name="unit")
+    return {
+        "code": _required(values.code, "code", 40),
+        "name": _required(values.name, "name", 200),
+        "branch_id": branch_id,
+        "currency_code": currency,
+        "unit": unit,
+    }
+
+
+def list_records(
+    session: Session, access: CompanyAccess, *, kind: str, branch_id: uuid.UUID | None = None,
+    permission: Literal["view", "export"] = "view",
+) -> list[MasterDataRecord]:
+    _require_action(access, kind, permission)
+    query = select(MasterDataRecord).where(
+        MasterDataRecord.company_id == access.company_id, MasterDataRecord.kind == kind
+    )
+    if branch_id is not None:
+        _require_branch(session, access, branch_id)
+        query = query.where(
+            or_(MasterDataRecord.branch_id.is_(None), MasterDataRecord.branch_id == branch_id)
+        )
+    elif access.branch_scope != "all":
+        query = query.where(
+            or_(
+                MasterDataRecord.branch_id.is_(None),
+                MasterDataRecord.branch_id.in_(access.branch_ids),
+            )
+        )
+    return list(session.scalars(query.order_by(MasterDataRecord.code)))
+
+
+def _lookup_record(
+    session: Session, access: CompanyAccess, record_id: uuid.UUID, kind: str, *, editing: bool
+) -> MasterDataRecord | None:
+    query = (
+        select(MasterDataRecord)
+        .where(
+            MasterDataRecord.id == record_id,
+            MasterDataRecord.company_id == access.company_id,
+            MasterDataRecord.kind == kind,
+        )
+        .with_for_update(read=not editing)
+        .execution_options(populate_existing=True)
+    )
+    record = session.scalar(query)
+    if record is None or not _branch_in_scope(access, record.branch_id):
+        return None
+    return record
+
+
+def require_reference(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    record_id: uuid.UUID,
+    kind: str,
+    field_name: str,
+    branch_id: uuid.UUID | None = None,
+    allow_inactive: bool = False,
+) -> MasterDataRecord:
+    """Validate a selected journal reference within the caller's transaction."""
+    _require_action(access, kind, "view")
+    record = _lookup_record(session, access, record_id, kind, editing=False)
+    if (
+        record is None
+        or (record.branch_id is not None and record.branch_id != branch_id)
+        or (not record.is_active and not allow_inactive)
+    ):
+        raise InvalidInputError("an applicable reference is required", field_name=field_name)
+    return record
+
+
+def _audit_record(
+    session: Session, access: CompanyAccess, record: MasterDataRecord, action: str
+) -> None:
+    record_audit(
+        session,
+        access,
+        event=f"master_data.{action}",
+        detail={"kind": record.kind, "record_id": str(record.id), "version": record.version},
+    )
+
+
+def _duplicate_code() -> ConflictError:
+    return ConflictError("the code already exists in this register", field_name="code")
+
+
+def create_record(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: str,
+    values: RecordInput,
+    action: Literal["create", "import"] = "create",
+) -> MasterDataRecord:
+    _require_action(access, kind, action)
+    if not values.is_active:
+        _require_action(access, kind, "delete")
+    data = _record_data(session, access, kind, values)
+    query = (
+        insert(MasterDataRecord)
+        .values(
+            id=uuid.uuid4(),
+            company_id=access.company_id,
+            kind=kind,
+            is_active=values.is_active,
+            version=1,
+            updated_by=access.actor.user_id,
+            **data,
+        )
+        .on_conflict_do_nothing(constraint=_CODE_UNIQUE)
+        .returning(MasterDataRecord)
+    )
+    record = session.scalar(query)
+    if record is None:
+        raise _duplicate_code()
+    _audit_record(session, access, record, "created")
+    return record
+
+
+def _editable_record(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: str,
+    record_id: uuid.UUID,
+    version: int,
+    action: str,
+) -> MasterDataRecord:
+    _require_action(access, kind, action)
+    record = _lookup_record(session, access, record_id, kind, editing=True)
+    if record is None:
+        raise NotFoundError("record not found")
+    _require_write_scope(access, record.branch_id)
+    if record.version != version:
+        raise ConflictError("the record was changed by someone else", field_name="version")
+    return record
+
+
+def _touch_record(record: MasterDataRecord, access: CompanyAccess) -> None:
+    record.version += 1
+    record.updated_by = access.actor.user_id
+    record.updated_at = datetime.now(UTC)
+
+
+def update_record(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: str,
+    record_id: uuid.UUID,
+    version: int,
+    values: RecordInput,
+) -> MasterDataRecord:
+    record = _editable_record(
+        session, access, kind=kind, record_id=record_id, version=version, action="edit"
+    )
+    data = _record_data(session, access, kind, values, existing=record)
+    if all(getattr(record, field) == value for field, value in data.items()):
+        return record
+    try:
+        with session.begin_nested():
+            for field, value in data.items():
+                if field != "currency_code":
+                    setattr(record, field, value)
+            _touch_record(record, access)
+            session.flush()
+    except IntegrityError as exc:
+        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == _CODE_UNIQUE:
+            raise _duplicate_code() from None
+        raise
+    _audit_record(session, access, record, "updated")
+    return record
+
+
+def set_record_activity(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: str,
+    record_id: uuid.UUID,
+    version: int,
+    is_active: bool,
+) -> MasterDataRecord:
+    record = _editable_record(
+        session,
+        access,
+        kind=kind,
+        record_id=record_id,
+        version=version,
+        action="edit" if is_active else "delete",
+    )
+    if record.is_active == is_active:
+        return record
+    if is_active and record.branch_id is not None:
+        _require_branch(session, access, record.branch_id, lock=True)
+    record.is_active = is_active
+    _touch_record(record, access)
+    session.flush()
+    _audit_record(session, access, record, "reactivated" if is_active else "archived")
+    return record

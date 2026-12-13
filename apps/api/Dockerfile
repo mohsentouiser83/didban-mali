@@ -9,10 +9,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 RUN groupadd --system didban && useradd --system --gid didban --home /app didban
 
-COPY requirements.txt .
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY apps/api/requirements.txt ./
 RUN pip install -r requirements.txt
 
-COPY didban ./didban
+COPY apps/api/didban ./didban
+COPY apps/web/app/fonts/iranyekanx ./fonts/iranyekanx
 RUN mkdir -p /data/private && chown didban:didban /data/private
 
 USER didban

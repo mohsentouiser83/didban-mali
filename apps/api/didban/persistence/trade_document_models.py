@@ -1,0 +1,61 @@
+"""Order-linked draft inventory documents, invoices, and quantity matches."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from didban.persistence.base import Base, _created, _uuid
+
+
+class TradeDocument(Base):
+    __tablename__ = "trade_documents"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    document_type: Mapped[str] = mapped_column(String(10))
+    document_date: Mapped[date] = mapped_column(Date)
+    warehouse_id: Mapped[uuid.UUID] = _uuid()
+    warehouse_name: Mapped[str] = mapped_column(String(200))
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    version: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10))
+    request_key: Mapped[str] = mapped_column(String(120))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class TradeDocumentLine(Base):
+    __tablename__ = "trade_document_lines"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    document_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    document_type: Mapped[str] = mapped_column(String(10))
+    warehouse_id: Mapped[uuid.UUID] = _uuid()
+    order_line_id: Mapped[uuid.UUID] = _uuid()
+    position: Mapped[int] = mapped_column(Integer)
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    unit_price_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+
+
+class TradeDocumentMatch(Base):
+    __tablename__ = "trade_document_matches"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    warehouse_id: Mapped[uuid.UUID] = _uuid()
+    order_line_id: Mapped[uuid.UUID] = _uuid()
+    invoice_line_id: Mapped[uuid.UUID] = _uuid()
+    movement_line_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()

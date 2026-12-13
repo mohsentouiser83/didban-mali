@@ -22,10 +22,10 @@ type ErrorBody = { error?: { code?: string; message?: string; field?: string | n
 
 export async function apiRequest<T>(
   path: string,
-  options: { method?: Method; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: Method; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const { method = 'GET', body, signal } = options;
-  const headers: Record<string, string> = { [REQUEST_HEADER]: '1', Accept: 'application/json' };
+  const headers: Record<string, string> = { ...options.headers, [REQUEST_HEADER]: '1', Accept: 'application/json' };
   // A Blob (for example a selected File) is sent as raw bytes with its own type.
   const raw = typeof Blob !== 'undefined' && body instanceof Blob;
   if (raw) headers['Content-Type'] = (body as Blob).type || 'application/octet-stream';
