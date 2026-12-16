@@ -100,7 +100,7 @@ def _journal_row(
         change_irr=amount,
         reference=entry.journal.number,
         document_date=entry.revision.document_date,
-        branch_id=entry.revision.branch_id,
+        branch_id=entry.branch_id,
         account_id=entry.line.account_id if source_id is None else None,
         journal_id=entry.journal.id,
         journal_version=entry.revision.version,
@@ -190,7 +190,7 @@ def _item_margins(session: Session, access: CompanyAccess, entries: list[Entry])
                 journal_id=entry.journal.id,
                 journal_version=entry.revision.version,
                 source_id=line.dispatch_line_id,
-                branch_id=entry.revision.branch_id,
+                branch_id=entry.branch_id,
             )
         )
     return [Section(str(item_id), rows) for item_id, rows in by_item.items()], (
@@ -336,7 +336,7 @@ def _ledger_schedule(
     entries: list[Entry],
 ) -> Output:
     if kind == "branch-performance":
-        branch_ids = {entry.revision.branch_id for entry in entries} - {None}
+        branch_ids = {entry.branch_id for entry in entries} - {None}
         branches = dict(
             session.execute(
                 select(Branch.id, Branch.name).where(
@@ -348,7 +348,7 @@ def _ledger_schedule(
         )
         groups: dict[uuid.UUID | None, list[Entry]] = defaultdict(list)
         for entry in entries:
-            groups[entry.revision.branch_id].append(entry)
+            groups[entry.branch_id].append(entry)
         return [
             Section(
                 branches.get(branch_id, "بدون شعبه"),

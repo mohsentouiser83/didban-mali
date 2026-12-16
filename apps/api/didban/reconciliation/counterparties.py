@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.selectable import CTE, Exists, Subquery
 
 from didban.access.service import CompanyAccess
+from didban.ledger.fiscal_carryforward import line_branch
 from didban.ledger.journal_inputs import money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join
@@ -322,7 +323,7 @@ def _comparison(
             select(
                 Journal.id.label("journal_id"),
                 JournalVersion.document_date,
-                JournalVersion.branch_id,
+                line_branch().label("branch_id"),
                 counterparty.label("counterparty_id"),
                 cast(null(), Uuid).label("source_document_id"),
                 zero.label("subledger_irr"),

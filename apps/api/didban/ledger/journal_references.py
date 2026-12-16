@@ -189,6 +189,33 @@ def input_from_line(line: JournalLine, *, reverse: bool = False) -> LineInput:
     )
 
 
+def resolve_branch_lines(
+    session: Session,
+    access: CompanyAccess,
+    values: tuple[LineInput, ...],
+    branches: tuple[uuid.UUID | None, ...],
+    *,
+    lock: bool = False,
+) -> tuple[tuple[ResolvedLine, ...], bool]:
+    if len(values) != len(branches) or not MIN_LINES <= len(values) <= MAX_LINES:
+        raise InvalidInputError("invalid year-end journal line allocation", field_name="lines")
+    grouped = {}
+    for position, (branch, line) in enumerate(zip(branches, values, strict=True), start=1):
+        grouped.setdefault(branch, []).append((position, line))
+    lines, confidential = [], False
+    for branch, inputs in grouped.items():
+        require_branch(session, access, branch, allow_inactive=True, lock=lock)
+        resolved, sensitive = resolve_lines(
+            session, access, tuple(value for _, value in inputs), branch, lock=lock,
+        )
+        confidential |= sensitive
+        lines.extend(
+            replace(line, position=position)
+            for (position, _), line in zip(inputs, resolved, strict=True)
+        )
+    return tuple(sorted(lines, key=lambda line: line.position)), confidential
+
+
 def resolved_from_line(line: JournalLine, *, reverse: bool = False) -> ResolvedLine:
     return ResolvedLine(
         value=input_from_line(line, reverse=reverse),

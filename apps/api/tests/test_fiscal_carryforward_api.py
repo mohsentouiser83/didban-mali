@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from tests import test_journals_api as journals
+from tests.test_access_api import _login, _user
 from tests.test_periods_api import _close_months
 
 books = journals.books
@@ -223,23 +224,45 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
     assert _trial(books, fiscal_year=1406)["10101"]["closing_debit_irr"] == "1400"
 
 
-def test_carryforward_does_not_merge_different_branch_balances(books: journals.Books) -> None:
+def test_one_fiscal_opening_preserves_the_branch_of_each_balance(books: journals.Books) -> None:
     manager, base = books.manager, books.base
     branch = _created(
         books.admin.post(f"{base}/branches", json={"name": "Second scope", "code": "B"})
     )
     _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
-    for key, branch_id in (("general", None), ("branch", branch["id"])):
+    branch_id = branch["id"]
+    for key, scope, amount in (("general", None, "30"), ("branch", branch_id, "70")):
         draft = _created(
-            manager.post(f"{base}/journals", json=books.draft(key, "30", branch_id=branch_id))
+            manager.post(f"{base}/journals", json=books.draft(key, amount, branch_id=scope))
         )
         _ok(_post(books, draft))
-    response = manager.post(
-        f"{base}/periods/1405/closing-draft",
-        json={
-            "request_key": "mixed-close",
-            "reason": "Preserve branch accounting dimensions",
-        },
-    )
-    assert response.status_code == 422
-    assert response.json()["error"]["field"] == "fiscal_year"
+    closing = _close_draft(books, "mixed-close")
+    assert {row["branch_id"] for row in closing["lines"]} == {None, branch_id}
+    _ok(_post(books, closing))
+    [carry] = _ok(manager.get(f"{base}/periods/1405/carryforwards"))
+    opening_path = f"{base}/journals/{carry['opening_journal_id']}"
+    opening = _ok(manager.get(opening_path))
+    _close_months(manager, f"{base}/periods", 1405)
+    _ok(manager.put(f"{base}/periods/1405/lock", json={
+        "version": 1, "is_closed": True, "reason": "Year reconciled by branch",
+    }))
+    posted = _ok(_post(books, opening))
+    assert posted["kind"] == "opening"
+    assert _trial(books, fiscal_year=1406)["10101"]["opening_credit_irr"] == "100"
+    branch_trial = _trial(books, fiscal_year=1406, branch_id=branch_id)
+    assert branch_trial["10101"]["opening_credit_irr"] == "70"
+    _user(books.admin, "branch-viewer")
+    _created(books.admin.post(f"{base}/members", json={
+        "email": "branch-viewer@example.com", "role": "viewer",
+        "branch_scope": "selected", "branch_ids": [branch_id],
+    }))
+    viewer = _login("branch-viewer@example.com")
+    scoped = _ok(viewer.get(f"{base}/ledger/trial-balance", params={"fiscal_year": 1406}))
+    cash, = [line for line in scoped["rows"] if line["account_code"] == "10101"]
+    assert cash["opening_credit_irr"] == "70"
+    assert viewer.get(opening_path).status_code == 404
+    reversed_opening = _reverse(books, posted, "mixed-reverse")
+    assert {row["branch_id"] for row in reversed_opening["lines"]} == {None, branch_id}
+    _ok(_post(books, reversed_opening))
+    branch_trial = _trial(books, fiscal_year=1406, branch_id=branch_id)
+    assert branch_trial["10101"]["opening_credit_irr"] == "0"

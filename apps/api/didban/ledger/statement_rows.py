@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
 from didban.ledger import ledger_reports
+from didban.ledger.fiscal_carryforward import branch_at
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import ChartAccountRole
 
@@ -71,6 +72,10 @@ class Entry:
     @property
     def debit(self) -> int:
         return int(self.line.amount_irr) * (1 if self.line.side == "debit" else -1)
+
+    @property
+    def branch_id(self) -> uuid.UUID | None:
+        return branch_at(self.revision, self.line.position)
 
 
 @dataclass

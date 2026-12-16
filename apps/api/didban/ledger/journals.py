@@ -47,6 +47,7 @@ from didban.ledger.journal_references import (
     get_accounts,
     input_from_line,
     require_branch,
+    resolve_branch_lines,
     resolve_lines,
     resolved_from_line,
 )
@@ -219,10 +220,11 @@ def _visible_revision(access: CompanyAccess, revision: JournalVersion) -> bool:
     )
 
 
-def allowed_revisions(access: CompanyAccess) -> tuple:
+def allowed_revisions(access: CompanyAccess, *, lines: bool = False) -> tuple:
     conditions = []
     if access.branch_scope != "all":
-        conditions.append(JournalVersion.branch_id.in_(access.branch_ids))
+        branch = fiscal_carryforward.line_branch() if lines else JournalVersion.branch_id
+        conditions.append(branch.in_(access.branch_ids))
     if not access.can("payroll", "view"):
         conditions.append(JournalVersion.is_confidential.is_(False))
     return tuple(conditions)
@@ -531,6 +533,8 @@ def _prepare(
     access: CompanyAccess,
     kind: DraftKind,
     value: DraftInput,
+    *,
+    line_branches: tuple[uuid.UUID | None, ...] = (),
 ) -> PreparedRevision:
     day = value.document_date or datetime.now(_TEHRAN).date()
     period = _period_for_date(session, access.company_id, day)
@@ -538,7 +542,10 @@ def _prepare(
         raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
     require_branch(session, access, value.branch_id)
     description = optional_text(value.description, "description")
-    lines, is_confidential = resolve_lines(session, access, value.lines, value.branch_id)
+    if line_branches:
+        lines, is_confidential = resolve_branch_lines(session, access, value.lines, line_branches)
+    else:
+        lines, is_confidential = resolve_lines(session, access, value.lines, value.branch_id)
     currency_code, rate_date, rate_version, rate_irr, rate_source, original = _currency_evidence(
         session, access, value, lines, day,
     )
@@ -968,6 +975,7 @@ def prepare_fiscal_close(
     prepared = _prepare(
         session, access, "closing",
         DraftInput(period.end_date, plan.branch_id, reason, plan.closing_lines),
+        line_branches=plan.closing_branches,
     )
     prepared = replace(
         prepared, is_confidential=prepared.is_confidential or plan.confidential,
@@ -976,6 +984,7 @@ def prepare_fiscal_close(
             "source_year": year, "target_year": following.fiscal_year,
             "source_basis_digest": plan.checksum, "reason": reason,
             "reconciliation": _fiscal_assessment(session, access, year),
+            **fiscal_carryforward.branch_evidence(plan.closing_branches),
             **({"foreign_currency_basis": plan.foreign_currency_basis}
                if plan.foreign_currency_basis is not None else {}),
         },
@@ -1005,6 +1014,7 @@ def _prepare_carryforward_opening(
         session, access, "opening",
         DraftInput(target.start_date, plan.branch_id, f"افتتاحیه از اختتامیهٔ {period.fiscal_year}",
                    plan.opening_lines),
+        line_branches=plan.opening_branches,
     )
     return replace(
         prepared, is_confidential=prepared.is_confidential or plan.confidential,
@@ -1013,6 +1023,7 @@ def _prepare_carryforward_opening(
             "source_year": period.fiscal_year, "closing_journal_id": str(record.id),
             "closing_version": record.version, "closing_digest": record.digest,
             "source_basis_digest": plan.checksum,
+            **fiscal_carryforward.branch_evidence(plan.opening_branches),
             **({"foreign_currency_basis": plan.foreign_currency_basis}
                if plan.foreign_currency_basis is not None else {}),
         },
@@ -2476,6 +2487,29 @@ def _lock_dependent_posting(
     return effects
 
 
+def _check_posted_line_references(
+    session: Session, access: CompanyAccess, record: JournalRecord,
+) -> tuple[tuple[ResolvedLine, ...], bool]:
+    revision = record.revision
+    lines = record.replacement_lines if record.journal.reverses_id is not None else record.lines
+    if not lines:
+        return (), False
+    inputs = tuple(input_from_line(line) for line in lines)
+    if fiscal_carryforward.LINE_BRANCHES in (revision.operation or {}):
+        branches = tuple(fiscal_carryforward.branch_at(revision, line.position) for line in lines)
+        resolved, confidential = resolve_branch_lines(session, access, inputs, branches, lock=True)
+    else:
+        resolved, confidential = resolve_lines(
+            session, access, inputs, revision.branch_id,
+            prefix="replacement.lines" if record.replacement_lines else "lines", lock=True,
+        )
+    if resolved != tuple(resolved_from_line(line) for line in lines):
+        raise ConflictError(
+            "journal references changed since the draft was prepared", field_name="version",
+        )
+    return resolved, confidential
+
+
 def post(
     session: Session,
     access: CompanyAccess,
@@ -2602,22 +2636,7 @@ def post(
         lock=True,
     )
     has_replacement = bool(record.replacement_lines)
-    checked_lines = record.replacement_lines if journal.reverses_id is not None else record.lines
-    prepared_lines: tuple[ResolvedLine, ...] = ()
-    confidential = False
-    if checked_lines:
-        prepared_lines, confidential = resolve_lines(
-            session,
-            access,
-            tuple(input_from_line(line) for line in checked_lines),
-            revision.branch_id,
-            prefix="replacement.lines" if has_replacement else "lines",
-            lock=True,
-        )
-        if prepared_lines != tuple(resolved_from_line(line) for line in checked_lines):
-            raise ConflictError(
-                "journal references changed since the draft was prepared", field_name="version"
-            )
+    prepared_lines, confidential = _check_posted_line_references(session, access, record)
 
     sources = {}
     for action in ("approve", "post"):

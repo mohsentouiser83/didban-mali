@@ -14656,6 +14656,18 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
           "cost_center_id": {
             "anyOf": [
               {
@@ -14819,6 +14831,7 @@
           "account_code",
           "account_title",
           "position",
+          "branch_id",
           "side",
           "unit",
           "amount",

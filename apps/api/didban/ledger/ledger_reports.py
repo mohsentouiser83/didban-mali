@@ -15,7 +15,7 @@ from didban.access.service import CompanyAccess
 from didban.company import service as company_settings
 from didban.company.fiscal import fiscal_year_of
 from didban.errors import InvalidInputError, NotFoundError
-from didban.ledger.fiscal_carryforward import is_carried_opening
+from didban.ledger.fiscal_carryforward import branch_at, is_carried_opening, line_branch
 from didban.ledger.journal_inputs import POLICY_VERSION, money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join
@@ -195,7 +195,7 @@ def posted_lines_query(
             Journal.posted_at.is_not(None),
             JournalLine.is_replacement.is_(False),
             JournalVersion.document_date <= through_date,
-            *allowed_revisions(access),
+            *allowed_revisions(access, lines=True),
         )
     )
     return result if include_carried_openings else result.where(~is_carried_opening())
@@ -207,7 +207,7 @@ def period_lines(query: Select, access: CompanyAccess, basis: Basis, *, start: d
         ~is_carried_opening() | (JournalVersion.document_date == basis.first_fiscal_start),
     )
     if basis.branch_id is not None:
-        result = result.where(JournalVersion.branch_id == basis.branch_id)
+        result = result.where(line_branch() == basis.branch_id)
     return result
 
 
@@ -341,7 +341,7 @@ def activity(
                 number=journal.number,
                 document_date=version.document_date,
                 kind=journal.kind,
-                branch_id=version.branch_id,
+                branch_id=branch_at(version, line.position),
                 position=line.position,
                 account_id=line.account_id,
                 account_code=line.account_code,
@@ -375,7 +375,7 @@ def dimension_balances(
     basis = report_basis(session, access, filters, permission)
     if dimension == "branch":
         model = Branch
-        reference_id, label = JournalVersion.branch_id, Branch.name
+        reference_id, label = line_branch(), Branch.name
         join = and_(Branch.company_id == JournalVersion.company_id, Branch.id == reference_id)
     else:
         model = MasterDataRecord

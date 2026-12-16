@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import uuid
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import Uuid, and_, case, cast, func, select
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess
@@ -23,6 +24,7 @@ CLOSE_REVERSAL = "fiscal_year_close_reversal"
 OPENING_REVERSAL = "fiscal_carryforward_reversal"
 MANAGED = {CLOSE, OPENING, CLOSE_REVERSAL, OPENING_REVERSAL}
 PROFIT_LOSS_GROUPS = ("6", "7", "8")
+LINE_BRANCHES = "branch_ids_by_position"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +35,27 @@ class Plan:
     checksum: str
     confidential: bool
     foreign_currency_basis: dict | None = None
+    closing_branches: tuple[uuid.UUID | None, ...] = ()
+    opening_branches: tuple[uuid.UUID | None, ...] = ()
+
+
+def line_branch(line=JournalLine, revision=JournalVersion):
+    return func.coalesce(
+        cast(revision.operation[LINE_BRANCHES].op("->>")(line.position - 1), Uuid),
+        revision.branch_id,
+    )
+
+
+def branch_at(revision: JournalVersion, position: int) -> uuid.UUID | None:
+    scopes = (revision.operation or {}).get(LINE_BRANCHES)
+    if scopes is None:
+        return revision.branch_id
+    saved = scopes[position - 1]
+    return uuid.UUID(saved) if saved is not None else None
+
+
+def branch_evidence(scopes: tuple[uuid.UUID | None, ...]) -> dict:
+    return {LINE_BRANCHES: [str(branch) if branch else None for branch in scopes]} if scopes else {}
 
 
 def require_access(access: CompanyAccess) -> None:
@@ -117,7 +140,7 @@ def _read_balances(session: Session, period: FiscalPeriod):
         line.sales_channel_id,
     )
     amount = func.sum(case((line.side == "debit", line.amount_irr), else_=-line.amount_irr))
-    keys = (revisions.c.branch_id, line.account_code, *dimensions)
+    keys = (line_branch(line, revisions.c).label("branch_id"), line.account_code, *dimensions)
     balances = session.execute(
         select(*keys, amount)
         .select_from(line)
@@ -146,53 +169,80 @@ def _lines(items: dict[LedgerLeg, int]) -> tuple[LineInput, ...]:
     )
 
 
-def plan(session: Session, access: CompanyAccess, period: FiscalPeriod) -> Plan:
+def _branch_lines(
+    balances: dict[uuid.UUID | None, dict[LedgerLeg, int]],
+    branches: tuple[uuid.UUID | None, ...],
+) -> tuple[tuple[LineInput, ...], tuple[uuid.UUID | None, ...]]:
+    lines, scopes = [], []
+    for branch in branches:
+        branch_lines = _lines(balances[branch])
+        lines.extend(branch_lines)
+        scopes.extend([branch] * len(branch_lines))
+    return tuple(lines), tuple(scopes) if len(branches) > 1 else ()
+
+
+def _retained_earnings(session: Session, company: uuid.UUID) -> ChartAccountRole:
+    mapping = session.get(ChartAccountRole, (company, "retained_earnings"), populate_existing=True)
+    retained = session.get(ChartAccount, mapping.account_id) if mapping else None
+    if retained is None or not retained.code.startswith("5"):
+        raise InvalidInputError(
+            "configure the retained earnings account", field_name="account_mapping",
+        )
+    return mapping
+
+
+def _currency_basis(
+    session: Session, access: CompanyAccess, day: date, branches: tuple[uuid.UUID | None, ...],
+) -> dict | None:
     from didban.ledger import fiscal_currency  # noqa: PLC0415
 
+    books = tuple(
+        (branch, fiscal_currency.review(session, access, day, branch)) for branch in branches
+    )
+    if len(books) == 1:
+        return books[0][1]
+    verified = [
+        {"branch_id": str(branch) if branch is not None else None, **basis}
+        for branch, basis in books if basis is not None
+    ]
+    return {"as_of": day.isoformat(), "branches": verified} if verified else None
+
+
+def plan(session: Session, access: CompanyAccess, period: FiscalPeriod) -> Plan:
     company, year = period.company_id, period.fiscal_year
     saved = _posted_revisions(company, year).order_by(JournalVersion.journal_id)
     revisions = tuple(session.scalars(saved))
     balances = _read_balances(session, period)
-    branches = {row[0] for row in balances}
-    if len(branches) > 1:
-        raise InvalidInputError(
-            "carryforward requires balances in a single branch scope", field_name="fiscal_year"
-        )
-    closing: dict[LedgerLeg, int] = {}
-    opening: dict[LedgerLeg, int] = {}
-    for _, code, *columns, amount in balances:
+    branches = tuple(sorted({row[0] for row in balances}, key=lambda value: str(value or "")))
+    closing: dict[uuid.UUID | None, dict[LedgerLeg, int]] = defaultdict(dict)
+    opening: dict[uuid.UUID | None, dict[LedgerLeg, int]] = defaultdict(dict)
+    for branch, code, *columns, amount in balances:
         if code.startswith("9"):
             raise InvalidInputError(
                 "memorandum balances require a separate close", field_name="fiscal_year"
             )
         leg = LedgerLeg(*columns)
         if code.startswith(PROFIT_LOSS_GROUPS):
-            closing[leg] = -int(amount)
+            closing[branch][leg] = -int(amount)
         else:
-            opening[leg] = int(amount)
+            opening[branch][leg] = int(amount)
     if not closing:
         raise InvalidInputError(
             "no open income or expense balances to close", field_name="fiscal_year"
         )
 
-    net = -sum(closing.values())
-    mapping = None
-    if net:
-        mapping = session.get(
-            ChartAccountRole, (company, "retained_earnings"), populate_existing=True
-        )
-        retained = session.get(ChartAccount, mapping.account_id) if mapping else None
-        if retained is None or not retained.code.startswith("5"):
-            raise InvalidInputError(
-                "configure the retained earnings account", field_name="account_mapping"
-            )
+    net = {branch: -sum(closing[branch].values()) for branch in branches}
+    mapping = _retained_earnings(session, company) if any(net.values()) else None
+    if mapping is not None:
         leg = LedgerLeg(mapping.account_id, None, None)
-        closing[leg] = net
-        opening[leg] = opening.get(leg, 0) + net
-    if sum(opening.values()):
-        raise ConflictError("year-end balances do not balance")
-    branch_id = next(iter(branches), None)
-    foreign_basis = fiscal_currency.review(session, access, period.end_date, branch_id)
+        for branch, amount in net.items():
+            closing[branch][leg] = amount
+            opening[branch][leg] = opening[branch].get(leg, 0) + amount
+    if any(sum(lines.values()) for lines in opening.values()):
+        raise ConflictError("year-end balances do not balance within each branch")
+    closing_lines, closing_branches = _branch_lines(closing, branches)
+    opening_lines, opening_branches = _branch_lines(opening, branches)
+    foreign_basis = _currency_basis(session, access, period.end_date, branches)
     checksum = digest(
         (
             company,
@@ -205,12 +255,14 @@ def plan(session: Session, access: CompanyAccess, period: FiscalPeriod) -> Plan:
         ) + ((foreign_basis,) if foreign_basis is not None else ())
     )
     return Plan(
-        branch_id,
-        _lines(closing),
-        _lines(opening),
+        branches[0] if len(branches) == 1 else None,
+        closing_lines,
+        opening_lines,
         checksum,
         any(revision.is_confidential for revision in revisions),
         foreign_basis,
+        closing_branches,
+        opening_branches,
     )
 
 
@@ -329,4 +381,5 @@ def reverse_operation(operation: dict | None, day: date, original_date: date) ->
     return {
         "workflow": CLOSE_REVERSAL if kind == CLOSE else OPENING_REVERSAL,
         "source_year": operation["source_year"],
+        **({LINE_BRANCHES: operation[LINE_BRANCHES]} if LINE_BRANCHES in operation else {}),
     }

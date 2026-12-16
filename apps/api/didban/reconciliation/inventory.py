@@ -13,6 +13,7 @@ from sqlalchemy.sql.selectable import CTE, Subquery
 
 from didban.access.service import CompanyAccess
 from didban.inventory.reports import StockFilters, owned_stock_events
+from didban.ledger.fiscal_carryforward import line_branch
 from didban.ledger.journal_inputs import money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join
@@ -123,7 +124,7 @@ def _stock_and_ledger(
     ledger = posted_lines_query(
         select(
             JournalVersion.document_date,
-            JournalVersion.branch_id,
+            line_branch().label("branch_id"),
             Journal.id.label("journal_id"),
             null_uuid.label("unlinked_document_id"),
             null_uuid.label("source_document_id"),
@@ -136,7 +137,7 @@ def _stock_and_ledger(
         through_date,
     ).where(JournalLine.account_id.in_(select(accounts.c.account_id)))
     if branch_id is not None:
-        ledger = ledger.where(JournalVersion.branch_id == branch_id)
+        ledger = ledger.where(line_branch() == branch_id)
     return union_all(stock, ledger).subquery()
 
 

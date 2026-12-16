@@ -14,6 +14,7 @@ from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.inventory import opening as opening_inventory
 from didban.ledger import adjustment_evidence, journals, ledger_reports
+from didban.ledger.fiscal_carryforward import branch_at
 from didban.ledger.journal_inputs import (
     AMOUNT_PATTERN,
     MAX_LINES,
@@ -160,6 +161,7 @@ class LineOut(_Out):
     account_code: str
     account_title: str
     position: int
+    branch_id: uuid.UUID | None
     side: Side
     unit: InputUnit
     amount: str
@@ -304,15 +306,16 @@ class LedgerOut[Row](BaseModel):
     rows: list[Row]
 
 
-def _line_out(line) -> LineOut:
+def _line_out(line, branch_id: uuid.UUID | None) -> LineOut:
     return LineOut.model_validate(
         {
             **{
                 field: getattr(line, field)
                 for field in LineOut.model_fields
-                if field not in {"amount_irr", "amount_currency"}
+                if field not in {"branch_id", "amount_irr", "amount_currency"}
             },
             "amount_irr": money(line.amount_irr),
+            "branch_id": branch_id,
             "amount_currency": (
                 money(line.amount_currency) if line.amount_currency is not None else None
             ),
@@ -334,7 +337,7 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         replacement_debit, replacement_credit = journals.totals(replacement_lines)
         replacement = ReplacementOut(
             description=revision.replacement_description or "",
-            lines=[_line_out(line) for line in replacement_lines],
+            lines=[_line_out(line, revision.branch_id) for line in replacement_lines],
             total_debit_irr=replacement_debit,
             total_credit_irr=replacement_credit,
         )
@@ -382,7 +385,7 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         correction_reason=revision.correction_reason,
         prior_year_treatment=revision.prior_year_treatment,
         treatment_reason=revision.treatment_reason,
-        lines=[_line_out(line) for line in lines],
+        lines=[_line_out(line, branch_at(revision, line.position)) for line in lines],
         total_debit_irr=debit,
         total_credit_irr=credit,
         reverses_id=journal.reverses_id,
