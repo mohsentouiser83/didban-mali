@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from fractions import Fraction
 
-from sqlalchemy import and_, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
@@ -186,7 +186,10 @@ def _basis(session: Session, company: uuid.UUID, invoice_id: uuid.UUID, cutoff: 
     effect, returned = SalesReturnPosting, TradeReturn
     returns = list(
         session.execute(
-            select(effect.journal_id, effect.receivable_reduction_irr + effect.customer_credit_irr)
+            select(effect.journal_id, func.coalesce(
+                effect.original_sale_value_irr,
+                effect.receivable_reduction_irr + effect.customer_credit_irr,
+            ))
             .join(
                 returned,
                 and_(returned.company_id == effect.company_id, returned.id == effect.return_id),
@@ -225,8 +228,8 @@ def _plan(
         document_id=invoice_id,
     )
     access.require("journals", "view")
-    if invoice.document_date > cutoff or invoice.currency_code not in (None, "IRR"):
-        raise InvalidInputError("select a rial invoice by the assessment date", field_name="as_of")
+    if invoice.document_date > cutoff:
+        raise InvalidInputError("select an invoice by the assessment date", field_name="as_of")
     receivable = session.get(SalesInvoiceReceivable, (access.company_id, invoice_id))
     if receivable is None:
         raise ConflictError("post the sales invoice before assessing commission")

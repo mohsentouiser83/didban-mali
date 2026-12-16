@@ -308,15 +308,21 @@ def credited_amounts(
     *,
     direction: Literal["receipt", "payment"],
     as_of: date | None = None,
+    original_currency: bool = False,
 ) -> dict[uuid.UUID, Decimal]:
     if not invoice_ids:
         return {}
     if direction == "receipt":
-        posting, reduction = SalesReturnPosting, SalesReturnPosting.receivable_reduction_irr
+        posting = SalesReturnPosting
+        reduction = (
+            posting.original_amount if original_currency else posting.receivable_reduction_irr
+        )
     else:
+        if original_currency:
+            return {}
         posting, reduction = PurchaseReturnPosting, PurchaseReturnPosting.payable_reduction_irr
     query = (
-        select(posting.invoice_id, func.sum(reduction))
+        select(posting.invoice_id, func.coalesce(func.sum(reduction), 0))
         .where(posting.company_id == company_id, posting.invoice_id.in_(invoice_ids))
         .group_by(posting.invoice_id)
     )
@@ -329,6 +335,8 @@ def credited_amounts(
             ),
         ).where(TradeReturn.document_date <= as_of)
     result = dict(session.execute(query).tuples().all())
+    if original_currency:
+        return result
     operation = JournalVersion.operation
     requested = {str(invoice_id): invoice_id for invoice_id in invoice_ids}
     for row in session.scalars(effective_adjustments(company_id, as_of).where(

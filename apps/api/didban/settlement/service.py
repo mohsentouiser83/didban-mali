@@ -841,20 +841,21 @@ def _validate_linked_order(
 
 
 def _open_original_amount(
-    invoice: _Invoice, paid_irr: Decimal, paid_original: Decimal, credit_irr: Decimal
+    invoice: _Invoice, paid_irr: Decimal, paid_original: Decimal, credit_irr: Decimal,
+    credit_original: Decimal,
 ) -> Decimal | None:
     if (
         invoice.original_amount is None
         or invoice.carrying_rate_irr is None
-        or credit_irr
     ):
         return None
     with localcontext() as context:
         context.prec = 65
-        remaining = invoice.original_amount - paid_original
+        remaining = invoice.original_amount - paid_original - credit_original
         return (
             remaining
-            if remaining * invoice.carrying_rate_irr == invoice.amount - paid_irr else None
+            if remaining * invoice.carrying_rate_irr == invoice.amount - paid_irr - credit_irr
+            else None
         )
 
 
@@ -965,6 +966,9 @@ def _planned_allocations(
         session, access.company_id, ids, direction=direction, cutoff=settlement.settlement_date
     )
     credited = credited_amounts(session, access.company_id, ids, direction=direction)
+    credited_original = credited_amounts(
+        session, access.company_id, ids, direction=direction, original_currency=True,
+    ) if is_fx else {}
     evidence: list[_AllocationEvidence] = []
     total = Decimal(0)
     for index, allocation in enumerate(requested):
@@ -998,7 +1002,8 @@ def _planned_allocations(
             item["opening_invoice"] = True
         if is_fx:
             original_open = _open_original_amount(
-                invoice, paid, settled_original.get(invoice.invoice_id, Decimal(0)), credit
+                invoice, paid, settled_original.get(invoice.invoice_id, Decimal(0)), credit,
+                credited_original.get(invoice.invoice_id, Decimal(0)),
             )
             item.update(
                 _fx_allocation(settlement, invoice, allocation, amount, original_open, field)
@@ -1649,7 +1654,11 @@ def invoice_balance(
             direction=direction, as_of=as_of, original_currency=True,
         )
         original_amount = _open_original_amount(
-            invoice, settled, original_settled.get(invoice_id, Decimal(0)), credited
+            invoice, settled, original_settled.get(invoice_id, Decimal(0)), credited,
+            credited_amounts(
+                session, access.company_id, ids, direction=direction, as_of=as_of,
+                original_currency=True,
+            ).get(invoice_id, Decimal(0)),
         )
     return InvoiceBalance(
         invoice.branch_id,
@@ -1689,16 +1698,21 @@ def open_items(
         if (invoice.opening_on or invoice.invoice_date) <= as_of
     ]
     ids = [invoice.invoice_id for invoice in invoices]
+    foreign_ids = [item.invoice_id for item in invoices if item.currency_code]
     settled = settled_amounts(session, access.company_id, ids, direction=direction, as_of=as_of)
     settled_original = settled_amounts(
         session,
         access.company_id,
-        [item.invoice_id for item in invoices if item.currency_code],
+        foreign_ids,
         direction=direction,
         as_of=as_of,
         original_currency=True,
     )
     credited = credited_amounts(session, access.company_id, ids, direction=direction, as_of=as_of)
+    credited_original = credited_amounts(
+        session, access.company_id, foreign_ids, direction=direction, as_of=as_of,
+        original_currency=True,
+    )
     names = _names(session, access, {invoice.counterparty_id for invoice in invoices})
     items: list[OpenItem] = []
     for invoice in invoices:
@@ -1708,7 +1722,8 @@ def open_items(
         if remaining <= 0:
             continue
         open_original = _open_original_amount(
-            invoice, paid, settled_original.get(invoice.invoice_id, Decimal(0)), credit
+            invoice, paid, settled_original.get(invoice.invoice_id, Decimal(0)), credit,
+            credited_original.get(invoice.invoice_id, Decimal(0)),
         )
         overdue = (as_of - invoice.due_date).days if invoice.due_date else None
         items.append(

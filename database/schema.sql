@@ -1049,6 +1049,8 @@ DECLARE
     carrying_rate numeric;
     allocated_original numeric;
     allocated_irr numeric;
+    returned_original numeric;
+    returned_irr numeric;
     target uuid := coalesce(NEW.sales_invoice_id, NEW.purchase_invoice_id, NEW.opening_invoice_id);
     direction_sign integer;
     latest_rate numeric;
@@ -1101,6 +1103,14 @@ BEGIN
         RAISE EXCEPTION 'a foreign settlement must follow the latest posted revaluation'
             USING ERRCODE = 'check_violation';
     END IF;
+    SELECT coalesce(sum(posting.original_amount), 0), coalesce(sum(posting.receivable_reduction_irr), 0)
+    INTO returned_original, returned_irr
+    FROM sales_return_postings AS posting
+    WHERE posting.company_id = NEW.company_id AND posting.invoice_id = NEW.sales_invoice_id;
+    IF didban_has_later_settlement_effect(NEW.company_id, target, source.settlement_date) THEN
+        RAISE EXCEPTION 'a foreign settlement cannot predate later settlement or return effects'
+            USING ERRCODE = 'check_violation';
+    END IF;
     carrying_rate := coalesce(latest_rate, carrying_rate);
     invoice_value := invoice_value + coalesce(revaluation_delta, 0);
     direction_sign := CASE source.direction WHEN 'receipt' THEN 1 ELSE -1 END;
@@ -1108,8 +1118,9 @@ BEGIN
         OR invoice_original IS NULL OR carrying_rate IS NULL
         OR NEW.carrying_rate_irr IS DISTINCT FROM carrying_rate
         OR NEW.settlement_rate_irr IS DISTINCT FROM source.settlement_rate_irr
-        OR invoice_value - allocated_irr <> (invoice_original - allocated_original) * carrying_rate
-        OR NEW.original_amount + allocated_original > invoice_original
+        OR invoice_value - allocated_irr - returned_irr
+           <> (invoice_original - allocated_original - returned_original) * carrying_rate
+        OR NEW.original_amount + allocated_original + returned_original > invoice_original
         OR NEW.amount_irr <> NEW.original_amount * carrying_rate
         OR NEW.exchange_difference_irr IS DISTINCT FROM direction_sign *
             (NEW.original_amount * source.settlement_rate_irr - NEW.amount_irr)
@@ -2548,6 +2559,13 @@ DECLARE
     paid numeric;
     returned_cost_quantity numeric;
     credit numeric;
+    invoice_rate numeric;
+    active_rate numeric;
+    last_revaluation date;
+    revaluation_delta numeric;
+    return_date date;
+    expected_reduction numeric;
+    expected_customer_credit numeric;
 BEGIN
     SELECT order_id INTO source_order FROM sales_invoice_receivables
     WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
@@ -2557,8 +2575,10 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
-    SELECT sale.quantity, sale.value_irr, billed.quantity, billed.net_irr, invoice.amount_irr
-    INTO original_quantity, original_cost, billed_quantity, billed_value, receivable
+    SELECT sale.quantity, sale.value_irr, billed.quantity, billed.net_irr, invoice.amount_irr,
+           invoice.carrying_rate_irr, returned.document_date
+    INTO original_quantity, original_cost, billed_quantity, billed_value, receivable,
+         invoice_rate, return_date
     FROM inventory_layer_consumptions AS sale
     JOIN inventory_movements AS issue ON issue.company_id = sale.company_id AND issue.id = sale.movement_id
     JOIN sales_billed_deliveries AS billed
@@ -2600,10 +2620,37 @@ BEGIN
     credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
                   2 * billed_quantity)
               - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
+    IF invoice_rate IS NULL THEN
+        IF NEW.original_amount IS NOT NULL THEN
+            RAISE EXCEPTION 'a rial return does not carry an original currency amount'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        expected_reduction := least(credit, greatest(0, receivable - paid - already_applied));
+        expected_customer_credit := credit - expected_reduction;
+    ELSE
+        SELECT rate_irr, revalued_on, sum(delta_irr) OVER ()
+        INTO active_rate, last_revaluation, revaluation_delta
+        FROM fx_invoice_carrying_timeline
+        WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id AND reversal_date IS NULL
+        ORDER BY revalued_on DESC, journal_id DESC LIMIT 1;
+        active_rate := coalesce(active_rate, invoice_rate);
+        IF last_revaluation >= return_date
+            OR NEW.original_amount * invoice_rate IS DISTINCT FROM credit
+            OR NEW.original_sale_value_irr IS DISTINCT FROM credit
+            OR NEW.original_amount IS NULL
+            OR NEW.original_amount * active_rate > receivable
+                + coalesce(revaluation_delta, 0) - paid - already_applied
+        THEN
+            RAISE EXCEPTION 'a foreign return requires the matching open original and carrying amounts'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        expected_reduction := NEW.original_amount * active_rate;
+        expected_customer_credit := 0;
+    END IF;
     IF returned_quantity + NEW.quantity > billed_quantity
         OR returned_cost_quantity + NEW.quantity > original_quantity
-        OR NEW.receivable_reduction_irr <> least(credit, greatest(0, receivable - paid - already_applied))
-        OR NEW.customer_credit_irr <> credit - NEW.receivable_reduction_irr
+        OR NEW.receivable_reduction_irr <> expected_reduction
+        OR NEW.customer_credit_irr <> expected_customer_credit
         OR NEW.restored_cost_irr <>
             div(2 * original_cost * (returned_cost_quantity + NEW.quantity) + original_quantity,
                 2 * original_quantity)
@@ -3165,6 +3212,12 @@ CREATE FUNCTION public.didban_has_later_settlement_effect(company uuid, invoice 
         WHERE company_id = company
           AND (sales_invoice_id = invoice OR purchase_invoice_id = invoice)
           AND (settlement_date > event_date OR reversal_date > event_date)
+    ) OR EXISTS (
+        SELECT 1 FROM sales_return_postings AS posting
+        JOIN trade_returns AS returned
+          ON returned.company_id = posting.company_id AND returned.id = posting.return_id
+        WHERE posting.company_id = company AND posting.invoice_id = invoice
+          AND posting.original_amount IS NOT NULL AND returned.document_date > event_date
     );
 $$;
 
@@ -7283,6 +7336,9 @@ CREATE TABLE public.sales_return_postings (
     receivable_reduction_irr numeric NOT NULL,
     customer_credit_irr numeric NOT NULL,
     restored_cost_irr numeric NOT NULL,
+    original_amount numeric,
+    original_sale_value_irr numeric,
+    CONSTRAINT sales_return_original_currency CHECK (((num_nonnulls(original_amount, original_sale_value_irr) = 0) OR ((num_nonnulls(original_amount, original_sale_value_irr) = 2) AND (original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (original_sale_value_irr > (0)::numeric) AND (scale(original_sale_value_irr) = 0) AND (customer_credit_irr = (0)::numeric)))),
     CONSTRAINT sales_return_postings_check CHECK (((scale(receivable_reduction_irr) = 0) AND (scale(customer_credit_irr) = 0) AND (scale(restored_cost_irr) = 0))),
     CONSTRAINT sales_return_postings_customer_credit_irr_check CHECK ((customer_credit_irr >= (0)::numeric)),
     CONSTRAINT sales_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),

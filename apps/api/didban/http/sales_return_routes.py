@@ -71,6 +71,10 @@ class SalesReturnOut(BaseModel):
     receivable_reduction_irr: str | None = None
     customer_credit_irr: str | None = None
     restored_cost_irr: str | None = None
+    currency_code: str | None = None
+    original_amount: str | None = None
+    original_sale_value_irr: str | None = None
+    carrying_rate_irr: str | None = None
     posted_at: datetime | None = None
 
     @classmethod
@@ -99,6 +103,10 @@ class SalesReturnOut(BaseModel):
             receivable_reduction_irr=operation.get("receivable_reduction_irr"),
             customer_credit_irr=operation.get("customer_credit_irr"),
             restored_cost_irr=operation.get("restored_cost_irr"),
+            currency_code=operation.get("currency_code"),
+            original_amount=operation.get("original_amount"),
+            original_sale_value_irr=operation.get("original_sale_value_irr"),
+            carrying_rate_irr=operation.get("carrying_rate_irr"),
             posted_at=source.posted_at,
         )
 

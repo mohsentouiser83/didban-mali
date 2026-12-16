@@ -78,6 +78,8 @@ class SalesReturnPosting(Base):
     receivable_reduction_irr: Mapped[Decimal] = mapped_column(Numeric)
     customer_credit_irr: Mapped[Decimal] = mapped_column(Numeric)
     restored_cost_irr: Mapped[Decimal] = mapped_column(Numeric)
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    original_sale_value_irr: Mapped[Decimal | None] = mapped_column(Numeric)
 
 
 class SalesInvoiceDeliveryObligation(Base):

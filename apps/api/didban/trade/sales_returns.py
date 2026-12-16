@@ -5,7 +5,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
+from fractions import Fraction
 from typing import Literal, cast
 
 from sqlalchemy import and_, exists, func, select, text
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates import carrying
 from didban.inventory.ledger import (
     StockPosition,
     StockSource,
@@ -33,13 +35,13 @@ from didban.persistence.inventory_ledger_models import (
     InventoryMovement,
 )
 from didban.persistence.journal_models import JournalVersion
-from didban.persistence.models import ChartAccountRole
+from didban.persistence.models import ChartAccount, ChartAccountRole
 from didban.persistence.sales_dispatch_models import SalesDispatchLine, SalesDispatchPosted
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn, TradeReturnLine
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
-from didban.settlement.service import lock_invoice
+from didban.settlement.service import invoice_balance, lock_invoice
 from didban.trade import documents, orders
 from didban.trade.delivery_obligations import billed_deliveries
 from didban.trade.return_evidence import (
@@ -99,10 +101,6 @@ def _invoice(
         document_type="invoice",
         document_id=invoice_id,
     )
-    if receivable.currency_code not in (None, "IRR"):
-        raise InvalidInputError(
-            "select a rial invoice with posted delivery evidence", field_name="invoice_id"
-        )
     return receivable, invoice
 
 
@@ -444,8 +442,9 @@ def _entries(
             "configure a separate debit account for sales returns", field_name="account_mapping"
         )
     credit_total = posting.receivable_reduction_irr + posting.customer_credit_irr
+    sale_value = posting.original_sale_value_irr
     entries = counterparty_leg(debit, row.counterparty_id).whole_rial_lines(
-        int(credit_total), "debit"
+        int(sale_value if sale_value is not None else credit_total), "debit"
     )
     entries.extend(
         outstanding_leg.whole_rial_lines(int(posting.receivable_reduction_irr), "credit")
@@ -471,11 +470,70 @@ def _entries(
     if cogs_leg is not None:
         entries.extend(stock_leg.whole_rial_lines(int(posting.restored_cost_irr), "debit"))
         entries.extend(cogs_leg.whole_rial_lines(int(posting.restored_cost_irr), "credit"))
+    exchange_role_version = None
+    if sale_value is not None and credit_total != sale_value:
+        lines, exchange, exchange_role_version = _exchange_entries(
+            session, access, int(credit_total) - int(sale_value), ids,
+        )
+        entries.extend(lines)
+        accounts[exchange.id] = exchange
     if not entries:
         raise InvalidInputError("the return has no financial value to post", field_name="quantity")
     return tuple(entries), {
         "role_version": debit_role.version,
         "account_versions": {str(k): v.version for k, v in accounts.items()},
+        **({"exchange_role_version": exchange_role_version} if exchange_role_version else {}),
+    }
+
+
+def _exchange_entries(
+    session: Session, access: CompanyAccess, difference: int, used_accounts: set[uuid.UUID],
+) -> tuple[list[LineInput], ChartAccount, int]:
+    side = "debit" if difference > 0 else "credit"
+    role = session.get(ChartAccountRole, (
+        access.company_id, "fx_loss" if difference > 0 else "fx_gain",
+    ), populate_existing=True)
+    if role is None or role.account_id in used_accounts:
+        raise InvalidInputError("map a separate exchange account", field_name="account_mapping")
+    exchange = get_accounts(session, access, {role.account_id})[role.account_id]
+    if not exchange.is_active or exchange.normal_balance != side or exchange.code.startswith("9"):
+        raise InvalidInputError("select an active exchange account", field_name="account_mapping")
+    lines = LedgerLeg(exchange.id, None, None).whole_rial_lines(abs(difference), side)
+    return lines, exchange, role.version
+
+
+def _foreign_credit(
+    session: Session, access: CompanyAccess, receivable: SalesInvoiceReceivable,
+    document_date: date, historical_amount: int,
+) -> tuple[Decimal, Decimal, dict[str, str]]:
+    invoice_id = receivable.invoice_id
+    latest = carrying.changes(session, access.company_id, {invoice_id}, None).get(invoice_id)
+    if latest is not None and latest.day >= document_date:
+        raise ConflictError(
+            "the return must follow the latest revaluation", field_name="document_date",
+        )
+    balance = invoice_balance(session, access, "receipt", invoice_id, as_of=document_date)
+    invoice_rate = receivable.carrying_rate_irr
+    carrying_rate = latest.rate_irr if latest else invoice_rate
+    scaled = Fraction(historical_amount * 10**10) / Fraction(invoice_rate)
+    if scaled.denominator != 1 or scaled.numerator <= 0 or scaled.numerator >= 10**30:
+        raise InvalidInputError(
+            "return does not convert exactly to invoice currency", field_name="quantity",
+        )
+    with localcontext(prec=65):
+        original = Decimal(scaled.numerator).scaleb(-10)
+        reduction = original * carrying_rate
+    if balance.open_original_amount is None or original > Decimal(balance.open_original_amount):
+        raise InvalidInputError(
+            "return exceeds the open foreign receivable", field_name="quantity",
+        )
+    if reduction != reduction.to_integral_value():
+        raise InvalidInputError("return must reduce a whole rial amount", field_name="quantity")
+    return Decimal(int(reduction)), original, {
+        "currency_code": receivable.currency_code,
+        "original_amount": money(original),
+        "original_sale_value_irr": str(historical_amount),
+        "carrying_rate_irr": money(carrying_rate),
     }
 
 
@@ -491,6 +549,8 @@ def _plan(
     session.refresh(row)
     if row.status != "draft":
         raise ConflictError("sales return is already posted")
+    if receivable.currency_code is not None:
+        carrying.lock_invoices_book(session, access.company_id)
     lock_invoice(session, access.company_id, receivable.invoice_id)
     warehouse = documents.get_active_warehouse(session, access, row.warehouse_id)
     if warehouse.branch_id is not None and warehouse.branch_id != row.branch_id:
@@ -529,7 +589,16 @@ def _plan(
         )
     amount = rounded_share(billed.net_irr, billed.quantity, billed_prior, line.quantity)
     cost = rounded_share(allocation.value_irr, allocation.quantity, issue_prior, line.quantity)
-    applied = min(Decimal(amount), max(Decimal(0), outstanding(session, receivable)))
+    original_amount, original_sale_value, currency_evidence = None, None, {}
+    if receivable.currency_code is not None:
+        applied, original_amount, currency_evidence = _foreign_credit(
+            session, access, receivable, row.document_date, amount,
+        )
+        original_sale_value = Decimal(amount)
+        customer_credit = Decimal(0)
+    else:
+        applied = min(Decimal(amount), max(Decimal(0), outstanding(session, receivable)))
+        customer_credit = Decimal(amount) - applied
     posting = SalesReturnPosting(
         company_id=access.company_id,
         return_id=row.id,
@@ -540,8 +609,10 @@ def _plan(
         original_layer_id=allocation.layer_id,
         quantity=line.quantity,
         receivable_reduction_irr=applied,
-        customer_credit_irr=Decimal(amount) - applied,
+        customer_credit_irr=customer_credit,
         restored_cost_irr=Decimal(cost),
+        original_amount=original_amount,
+        original_sale_value_irr=original_sale_value,
     )
     invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
     dispatch_version = posted_revision(session, access.company_id, delivery.journal_id)
@@ -575,6 +646,7 @@ def _plan(
         if customer_credit_account_id
         else None,
         "accounts": accounts,
+        **currency_evidence,
     }
     return _Plan(posting, position, operation, entries)
 

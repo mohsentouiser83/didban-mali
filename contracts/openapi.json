@@ -24672,6 +24672,28 @@
             ],
             "title": "Branch Id"
           },
+          "carrying_rate_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carrying Rate Irr"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
           "customer_credit_irr": {
             "anyOf": [
               {
@@ -24750,6 +24772,28 @@
               }
             ],
             "title": "Journal Number"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "original_sale_value_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Sale Value Irr"
           },
           "posted_at": {
             "anyOf": [

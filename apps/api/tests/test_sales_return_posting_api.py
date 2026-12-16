@@ -5,11 +5,13 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
+import pytest
+
 from tests import test_sales_invoice_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
 from tests.test_journals_api import _OPENING_DATE
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
-from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
+from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 from tests.test_workbook_import_api import _confirm, _standard, _upload
 
 admin = sales_api.admin
@@ -222,7 +224,10 @@ def test_discounted_prebilling_relieves_net_obligation_and_supports_return(
     assert _ok(manager.get(path))["outstanding_irr"] == "733"
 
 
-def test_commission_uses_contract_terms_and_adjusts_after_return(sales_books: TradeDrafts):
+@pytest.mark.parametrize("foreign", [False, True])
+def test_commission_uses_contract_terms_and_adjusts_after_return(
+    sales_books: TradeDrafts, foreign: bool,
+):
     books, manager = sales_books, sales_books.manager
     sales_api._stock(books, "2", "400")
     purchase = _ok(manager.get(books.documents.removesuffix("/documents")))
@@ -253,8 +258,12 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(sales_books: Tr
     line = order["lines"][0]["id"]
     _, delivery = sales_api._post_delivery(books, documents, line, "2", "commission-issue",
                                           day="2026-12-15")
-    path, invoice = sales_api._invoice(books, documents, line, "commission-invoice", "2",
-                                      (delivery, "2"))
+    if foreign:
+        path, invoice = _commission_foreign_invoice(books, documents, line, delivery)
+    else:
+        path, invoice = sales_api._invoice(
+            books, documents, line, "commission-invoice", "2", (delivery, "2"),
+        )
     review = _ok(manager.put(path, json={**sales_api._review("COMMISSION-SALE"), "discount": {
         "invoice_irr": "100", "evidence": "Approved customer concession",
     }}))
@@ -271,6 +280,8 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(sales_books: Tr
         return result
 
     assess("2026-12-18", "35")
+    if foreign:
+        _commission_revalue(books)
     returns = f"{books.base}/stage2/sales-returns"
     returned = _created(_submit(manager, returns, {
         "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
@@ -280,9 +291,79 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(sales_books: Tr
     }, "commission-return"))
     posting = f"{returns}/{returned['id']}/posting"
     draft = _ok(manager.put(posting, json={}))
+    if foreign:
+        assert (
+            draft["receivable_reduction_irr"], draft["original_sale_value_irr"],
+            draft["original_amount"], draft["carrying_rate_irr"],
+        ) == ("525", "350", "0.875", "600")
     _ok(manager.post(f"{posting}/post", json=_approval(draft)))
     assess("2026-12-21", "-17")
     assert _trial(books)["80104"] == ("18", "0")
+    if foreign:
+        _verify_foreign_return_settlement(books, buyer, invoice["id"])
+
+
+def _commission_foreign_invoice(
+    books: TradeDrafts, documents: str, line: str, delivery: dict,
+) -> tuple[str, dict]:
+    from tests.test_fx_invoice_settlements_api import _RATE_SOURCE, _rate
+
+    client = books.manager
+    _ok(client.put(f"{books.base}/master-data/currencies/USD", json={
+        "name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0,
+    }))
+    day = "2026-12-17"
+    _rate(books, day, "400")
+    invoices = f"{documents.removesuffix('/movement')}/invoice"
+    invoice = _created(_submit(client, invoices, {
+        **_document(books.warehouse, {
+            **_line(line, "2", (delivery["lines"][0]["id"], "2")), "unit_price_currency": "1",
+        }),
+        "document_date": day, "currency_code": "USD", "rate_effective_date": day,
+        "rate_irr": "400", "rate_version": 1, "rate_source": _RATE_SOURCE,
+    }, "commission-invoice"))
+    return f"{invoices}/{invoice['id']}/posting", invoice
+
+
+def _commission_revalue(books: TradeDrafts) -> None:
+    from tests.test_fx_invoice_settlements_api import _rate
+
+    client = books.manager
+    day = "2026-12-20"
+    _rate(books, day, "600")
+    root = f"{books.base}/fx-rates/revaluation/invoices"
+    params = {"as_of": day, "branch_id": books.north}
+    preview = _ok(client.get(root, params=params))
+    draft = _created(client.post(root, json={**params, "digest": preview["digest"]}))["journal"]
+    _ok(client.post(f"{books.base}/journals/{draft['id']}/post", json=_approval(draft)))
+
+
+def _verify_foreign_return_settlement(books: TradeDrafts, buyer: str, invoice: str) -> None:
+    from tests.test_fx_invoice_settlements_api import _RATE_SOURCE, _rate
+
+    client = books.manager
+    root = f"{books.base}/settlements/receipt"
+    day = "2026-12-22"
+    [item] = _ok(client.get(f"{root}/open-items", params={"as_of": day}))
+    assert (item["open_irr"], item["open_original_amount"]) == ("525", "0.875")
+    _rate(books, day, "600")
+    cash = _created(client.post(f"{books.base}/master-data/cash_box", json={
+        "code": "RETURN-USD", "name": "USD cash", "currency_code": "USD",
+    }))
+    receipt = _created(_submit(client, root, {
+        "settlement_date": day, "branch_id": books.north, "counterparty_id": buyer,
+        "instrument_kind": "cash_box", "instrument_id": cash["id"], "amount_irr": "525",
+        "currency_code": "USD", "original_amount": "0.875", "reference": "Collection after return",
+        "settlement_rate_effective_date": day, "settlement_rate_irr": "600",
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "commission-sale-collection"))
+    posting = f"{root}/{receipt['id']}/posting"
+    draft = _ok(client.put(posting, json={
+        "version": None, "evidence": "Payment record",
+        "allocations": [{"invoice_id": invoice, "amount_irr": "525", "original_amount": "0.875"}],
+    }))
+    _ok(client.post(f"{posting}/post", json=_approval(draft)))
+    assert _ok(client.get(f"{root}/open-items", params={"as_of": day})) == []
 
 
 def _check_refund_capacity(
