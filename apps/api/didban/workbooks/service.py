@@ -26,10 +26,11 @@ from didban.persistence.journal_models import Journal
 from didban.persistence.models import OutboxMessage
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.trade import orders
 from didban.treasury import checks
 from didban.workbooks import workbook
 from didban.workbooks.models import WorkbookImport, WorkbookImportVersion
-from didban.workbooks.targets import TARGETS, Kind, apply_rows
+from didban.workbooks.targets import ORDER_KINDS, TARGETS, Kind, apply_rows
 from didban.workbooks.workbook import Mapping, Row, RowError
 
 Mode = Literal["standard", "external"]
@@ -129,17 +130,19 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
     if item.kind == "bank-statements":
         reconciliation.require_workbook_access(session, access, item.id)
         return
-    if item.kind == "opening-assets":
+    reader = {
+        "opening-assets": assets.asset,
+        "opening-checks": checks.get,
+        "opening-invoices": opening_invoices.get,
+    }.get(item.kind)
+    if reader is not None:
         for effect in _version(session, item).snapshot["effects"]:
-            assets.asset(session, access, uuid.UUID(effect["id"]))
+            reader(session, access, uuid.UUID(effect["id"]))
         return
-    if item.kind == "opening-checks":
+    if item.kind in ORDER_KINDS:
+        kind = ORDER_KINDS[item.kind]
         for effect in _version(session, item).snapshot["effects"]:
-            checks.get(session, access, uuid.UUID(effect["id"]))
-        return
-    if item.kind == "opening-invoices":
-        for effect in _version(session, item).snapshot["effects"]:
-            opening_invoices.get(session, access, uuid.UUID(effect["id"]))
+            orders.get_order(session, access, kind=kind, order_id=uuid.UUID(effect["id"]))
         return
     if item.kind not in {"opening-balances", "opening-inventory"}:
         return

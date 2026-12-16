@@ -111,6 +111,109 @@ def _confirm(client: TestClient, path: str, preview: dict) -> dict:
     return result.json()
 
 
+@pytest.mark.parametrize(
+    ("target", "kind", "module", "mode"),
+    [
+        ("purchase-orders", "purchase", "purchasing", "standard"),
+        ("sales-orders", "sale", "sales", "external"),
+    ],
+)
+def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    target: str,
+    kind: str,
+    module: str,
+    mode: str,
+) -> None:
+    base, _, manager, viewer, other = companies
+    path = f"{base}/imports/{target}"
+    orders = f"{base}/trade/{kind}/orders"
+    counterparty = manager.post(
+        f"{base}/master-data/counterparty", json={"code": "SUP", "name": "Supplier"},
+    ).json()["id"]
+    item = manager.post(
+        f"{base}/master-data/item", json={"code": "ITEM", "name": "Goods", "unit": "kg"},
+    ).json()["id"]
+    branch = manager.post(f"{base}/branches", json={"code": "01", "name": "Main"}).json()["id"]
+    other_branch = manager.post(
+        f"{base}/branches", json={"code": "02", "name": "Other"},
+    ).json()["id"]
+    row = {
+        "order_reference": "ORDER-001", "line_number": "2", "date": "2026-04-04",
+        "counterparty_id": counterparty, "branch_code": "01", "item_id": item,
+        "quantity": "1.25", "unit_price_irr": "3.2",
+    }
+    earlier = {**row, "line_number": "1", "quantity": "2"}
+    admin = _login("admin")
+    member = next(
+        entry for entry in admin.get(f"{base}/members").json()
+        if entry["email"] == "manager@example.com"
+    )
+    denied = admin.put(
+        f"{base}/members/{member['membership_id']}/permissions/{module}/create",
+        json={"effect": "deny", "version": member["version"]},
+    )
+    assert denied.status_code == 200, denied.text
+    assert manager.post(orders, json={
+        "order_date": row["date"], "counterparty_id": counterparty,
+        "branch_id": branch, "lines": [{"item_id": item, "quantity": "1", "unit_price_irr": "1"}],
+    }, headers={"Idempotency-Key": "manual"}).status_code == 403
+
+    content = _standard(manager, path, row, earlier)
+    if mode == "external":
+        book = Workbook()
+        book.active.title = "Orders"
+        book.active.append(list(row))
+        book.active.append(list(row.values()))
+        book.active.append([earlier[key] for key in row])
+        content = _bytes(book)
+    preview = _upload(manager, path, content, mode)
+    if mode == "external":
+        assert preview["status"] == "needs_mapping"
+        detail = f"{path}/{preview['id']}"
+        mapping = {"sheet": "Orders", "columns": {key: i for i, key in enumerate(row, 1)}}
+        assert manager.put(
+            f"{detail}/mapping", json={"version": preview["version"], **mapping},
+        ).status_code == 202
+        assert run_once(10) == 1
+        preview = manager.get(detail).json()
+    assert preview["status"] == "ready" and [line["errors"] for line in preview["rows"]] == [[], []]
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    assert len(confirmed["effects"]) == 1
+    line = manager.get(f"{orders}/{confirmed['effects'][0]['id']}").json()
+    assert line["status"] == "draft" and line["subtotal_irr"] == "10.4"
+    assert [entry["quantity"] for entry in line["lines"]] == ["2", "1.25"]
+    assert (line["workbook_import_id"], line["workbook_import_version"]) == (
+        preview["id"], preview["version"],
+    )
+    assert line["workbook_reference"] == "ORDER-001"
+    assert manager.get(f"{base}/journals").json() == []
+    source = f"{path}/{preview['id']}/source"
+    assert manager.get(source).content == content
+    assert (
+        other.get(source).status_code,
+        viewer.post(
+            f"{path}/{preview['id']}/confirm", json={"version": preview["version"]},
+        ).status_code,
+    ) == (404, 403)
+
+    duplicate = _upload(manager, path, _standard(manager, path, {**row, "quantity": "9"}))
+    assert duplicate["rows"][0]["errors"] == [{"field": "order_reference", "code": "duplicate"}]
+    malformed = _upload(manager, path, _standard(
+        manager, path, {**row, "order_reference": "BAD", "quantity": "-1"},
+    ))
+    assert malformed["rows"][0]["errors"] == [{"field": "quantity", "code": "invalid_value"}]
+    changed = admin.patch(f"{base}/members/{member['membership_id']}", json={
+        "version": member["version"] + 1, "branch_scope": "selected",
+        "branch_ids": [other_branch],
+    })
+    assert changed.status_code == 200, changed.text
+    assert (
+        manager.get(source).status_code, manager.get(f"{path}/{preview['id']}").status_code,
+    ) == (404, 404)
+
+
 def test_chart_template_preview_then_confirm_preserves_source_and_one_effect(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
 ) -> None:

@@ -16064,6 +16064,40 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "workbook_import_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Import Id"
+          },
+          "workbook_import_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Import Version"
+          },
+          "workbook_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Reference"
           }
         },
         "required": [
@@ -16189,6 +16223,40 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "workbook_import_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Import Id"
+          },
+          "workbook_import_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Import Version"
+          },
+          "workbook_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workbook Reference"
           }
         },
         "required": [
@@ -28619,7 +28687,9 @@
               "opening-checks",
               "opening-inventory",
               "opening-invoices",
-              "bank-statements"
+              "bank-statements",
+              "purchase-orders",
+              "sales-orders"
             ],
             "title": "Kind",
             "type": "string"
@@ -28740,7 +28810,9 @@
               "opening-checks",
               "opening-inventory",
               "opening-invoices",
-              "bank-statements"
+              "bank-statements",
+              "purchase-orders",
+              "sales-orders"
             ],
             "title": "Kind",
             "type": "string"
@@ -35012,7 +35084,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -41668,7 +41742,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -41795,7 +41871,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -41863,7 +41941,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -41957,7 +42037,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -42044,7 +42126,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"
@@ -42131,7 +42215,9 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
-                "bank-statements"
+                "bank-statements",
+                "purchase-orders",
+                "sales-orders"
               ],
               "title": "Kind",
               "type": "string"

@@ -95,6 +95,9 @@ class OrderSummaryOut(BaseModel):
     sales_channel_name: str | None = None
     contract_id: uuid.UUID | None = None
     contract_version: int | None = None
+    workbook_import_id: uuid.UUID | None = None
+    workbook_import_version: int | None = None
+    workbook_reference: str | None = None
 
 
 class OrderLineOut(BaseModel):

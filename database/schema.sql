@@ -7205,7 +7205,11 @@ CREATE TABLE public.trade_orders (
     sales_channel_name character varying(200),
     contract_id uuid,
     contract_version integer,
+    workbook_import_id uuid,
+    workbook_import_version integer,
+    workbook_reference character varying(120),
     CONSTRAINT trade_orders_check CHECK ((num_nonnulls(contract_id, contract_version) = ANY (ARRAY[0, 2]))),
+    CONSTRAINT trade_orders_check1 CHECK ((num_nonnulls(workbook_import_id, workbook_import_version, workbook_reference) = ANY (ARRAY[0, 3]))),
     CONSTRAINT trade_orders_counterparty_name_check CHECK ((length(btrim((counterparty_name)::text)) > 0)),
     CONSTRAINT trade_orders_kind_check CHECK (((kind)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
     CONSTRAINT trade_orders_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
@@ -10894,6 +10898,13 @@ CREATE INDEX trade_document_matches_movement ON public.trade_document_matches US
 --
 
 CREATE INDEX trade_documents_order_listing ON public.trade_documents USING btree (company_id, order_id, document_type, document_date DESC, created_at DESC, id DESC);
+
+
+--
+-- Name: trade_order_workbook_reference; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX trade_order_workbook_reference ON public.trade_orders USING btree (company_id, kind, branch_id, workbook_reference) NULLS NOT DISTINCT WHERE (workbook_reference IS NOT NULL);
 
 
 --
@@ -14867,6 +14878,14 @@ ALTER TABLE ONLY public.trade_orders
 
 ALTER TABLE ONLY public.trade_orders
     ADD CONSTRAINT trade_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_workbook_import_id_workbook_import_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_workbook_import_id_workbook_import_fkey FOREIGN KEY (company_id, workbook_import_id, workbook_import_version) REFERENCES public.workbook_import_versions(company_id, import_id, version);
 
 
 --

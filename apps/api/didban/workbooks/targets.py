@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
@@ -26,10 +26,11 @@ from didban.errors import (
 from didban.fixed_assets import register as assets
 from didban.inventory import opening as opening_inventory
 from didban.ledger import chart
-from didban.ledger.journal_inputs import LineInput, line_amount
+from didban.ledger.journal_inputs import LineInput, line_amount, required_text
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.trade import orders
 from didban.treasury import checks
 from didban.workbooks.workbook import Field, Row, RowError
 
@@ -47,7 +48,11 @@ Kind = Literal[
     "opening-inventory",
     "opening-invoices",
     "bank-statements",
+    "purchase-orders",
+    "sales-orders",
 ]
+
+ORDER_KINDS: dict[Kind, orders.OrderKind] = {"purchase-orders": "purchase", "sales-orders": "sale"}
 
 _ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 _CHART_LEVELS = {"group": 1, "general": 3, "subsidiary": 5}
@@ -102,6 +107,19 @@ _STOCK_FIELDS = (
     Field("stock_lot_id", "شناسهٔ سری ساخت", required=False),
     Field("stock_quantity", "مقدار موجودی به واحد پایه", required=False, cell_type="amount"),
 )
+_ORDER_FIELDS = (
+    Field("order_reference", "شناسهٔ سفارش در فایل مبدأ"),
+    Field("line_number", "شماره ردیف سفارش", cell_type="amount"),
+    Field("date", "تاریخ سفارش", cell_type="date"),
+    Field("calendar", "تقویم تاریخ", required=False),
+    Field("counterparty_id", "شناسهٔ طرف حساب"),
+    _BRANCH,
+    Field("contract_id", "شناسهٔ قرارداد", required=False),
+    Field("item_id", "شناسهٔ کالا"),
+    Field("quantity", "تعداد", cell_type="amount"),
+    Field("unit_price_irr", "بهای واحد (ریال)", cell_type="amount"),
+)
+_ORDER_HEADER_FIELDS = ("date", "calendar", "counterparty_id", "contract_id", "sales_channel_id")
 
 TARGETS: dict[Kind, Target] = {
     "chart": Target(
@@ -198,6 +216,15 @@ TARGETS: dict[Kind, Target] = {
     ),
     "opening-balances": Target("journals", _OPENING_FIELDS),
     "opening-inventory": Target("inventory", _OPENING_FIELDS + _STOCK_FIELDS),
+    "purchase-orders": Target("purchasing", _ORDER_FIELDS),
+    "sales-orders": Target(
+        "sales",
+        (
+            *_ORDER_FIELDS,
+            Field("sales_channel_id", "شناسهٔ کانال فروش", required=False),
+            Field("price_rule_id", "شناسهٔ قاعدهٔ قیمت", required=False),
+        ),
+    ),
 }
 
 
@@ -352,7 +379,10 @@ def _record_writer(
 
 def _row_error(row: Row, exc: AccessError) -> Row:
     if isinstance(exc, ConflictError):
-        code = "duplicate" if exc.field_name in {"code", "external_id"} else "conflict"
+        code = (
+            "duplicate" if exc.field_name in {"code", "external_id", "order_reference"}
+            else "conflict"
+        )
     elif isinstance(exc, PermissionDeniedError):
         code = "forbidden"
     elif isinstance(exc, NotFoundError):
@@ -543,6 +573,103 @@ def _positive_integer(value: str, field: str, *, digits: int = 9) -> int:
     if not re.fullmatch(rf"[0-9]{{1,{digits}}}", normalized) or int(normalized) < 1:
         raise InvalidInputError("expected a positive whole number", field_name=field)
     return int(normalized)
+
+
+def _order_lines(
+    group: list[Row], checked: dict[int, Row],
+) -> list[tuple[Row, orders.OrderLineInput]]:
+    header = group[0].values
+    lines: dict[int, tuple[Row, orders.OrderLineInput]] = {}
+    for row in group:
+        if row.errors:
+            continue
+        values = row.values
+        try:
+            for field in _ORDER_HEADER_FIELDS:
+                if values.get(field) != header.get(field):
+                    raise InvalidInputError("order header differs across rows", field_name=field)
+            position = _positive_integer(values["line_number"] or "", "line_number")
+            if position in lines:
+                raise InvalidInputError("order line number is repeated", field_name="line_number")
+            lines[position] = (row, orders.OrderLineInput(
+                item_id=_required_id(values, "item_id"),
+                quantity=(values["quantity"] or "").translate(_ASCII_DIGITS),
+                unit_price_irr=(values["unit_price_irr"] or "").translate(_ASCII_DIGITS),
+                price_rule_id=_identifier(values.get("price_rule_id"), "price_rule_id"),
+            ))
+        except AccessError as exc:
+            checked[row.row] = _row_error(row, exc)
+    return [lines[position] for position in sorted(lines)]
+
+
+def _order_drafts(
+    session: Session,
+    access: CompanyAccess,
+    kind: orders.OrderKind,
+    rows: list[Row],
+    import_id: uuid.UUID,
+    version: int,
+    *,
+    preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    checked = {row.row: row for row in rows}
+    groups: dict[tuple[str, str], list[Row]] = defaultdict(list)
+    for row in rows:
+        if reference := row.values["order_reference"]:
+            groups[(row.values["branch_code"] or "", reference)].append(row)
+
+    drafts: dict[int, tuple[str, orders.OrderDraftInput]] = {}
+    source_lines: dict[int, list[Row]] = {}
+    for (branch_code, source_reference), group in sorted(groups.items()):
+        anchor = group[0]
+        header = anchor.values
+        ordered = _order_lines(group, checked)
+        if any(checked[row.row].errors for row in group):
+            continue
+        try:
+            reference = required_text(source_reference, "order_reference", maximum=120)
+            draft = orders.OrderDraftInput(
+                order_date=_financial_date(header["date"] or "", header["calendar"]),
+                branch_id=_branch(session, access, branch_code or None),
+                counterparty_id=_required_id(header, "counterparty_id"),
+                contract_id=_identifier(header["contract_id"], "contract_id"),
+                sales_channel_id=_identifier(header.get("sales_channel_id"), "sales_channel_id"),
+                lines=tuple(line for _, line in ordered),
+            )
+        except AccessError as exc:
+            checked[anchor.row] = _row_error(anchor, exc)
+            continue
+        drafts[anchor.row] = (reference, draft)
+        source_lines[anchor.row] = [row for row, _ in ordered]
+
+    anchors = [checked[number] for number in drafts]
+    anchors.sort(key=lambda row: (str(drafts[row.row][1].branch_id), drafts[row.row][0]))
+
+    def write(row: Row) -> Effect:
+        reference, draft = drafts[row.row]
+        created = orders.create_draft(
+            session, access, kind=kind, request_key=f"workbook:{import_id}:{row.row}",
+            draft=draft, source=orders.WorkbookSource(import_id, version, reference),
+        ).summary
+        return {"row": row.row, "resource": "trade_order", "id": str(created.id),
+                "version": created.version}
+
+    results, effects = _write_rows(
+        session, anchors, anchors, write,
+        preview=preview or any(row.errors for row in checked.values()),
+    )
+    for anchor in results:
+        for error in anchor.errors:
+            field = error.field or ""
+            if field.startswith("lines."):
+                _, index, cell = field.split(".", maxsplit=2)
+                original = source_lines[anchor.row][int(index)]
+                checked[original.row] = replace(
+                    original, errors=[*original.errors, RowError(cell, error.code)],
+                )
+            else:
+                checked[anchor.row] = anchor
+    return [checked[row.row] for row in rows], effects
 
 
 def _opening_assets(
@@ -888,12 +1015,15 @@ def apply_rows(
             session, access, rows, import_id, preview=preview,
             with_inventory=kind == "opening-inventory",
         )
-    if kind == "opening-assets":
-        return _opening_assets(session, access, rows, preview=preview)
     if kind == "opening-checks":
         return _opening_checks(session, access, rows, import_id, preview=preview)
-    if kind == "opening-invoices":
-        return _opening_invoices(session, access, rows, preview=preview)
+    opening_adapters = {"opening-assets": _opening_assets, "opening-invoices": _opening_invoices}
+    opening_adapter = opening_adapters.get(kind)
+    if opening_adapter is not None:
+        return opening_adapter(session, access, rows, preview=preview)
     if kind == "bank-statements":
         return _bank_statements(session, access, rows, import_id, version, preview=preview)
+    if kind in ORDER_KINDS:
+        return _order_drafts(session, access, ORDER_KINDS[kind], rows, import_id, version,
+                             preview=preview)
     return _resources(session, access, kind, rows, preview=preview)

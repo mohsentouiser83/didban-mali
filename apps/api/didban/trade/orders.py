@@ -54,6 +54,13 @@ class OrderDraftInput:
 
 
 @dataclass(frozen=True)
+class WorkbookSource:
+    id: uuid.UUID
+    version: int
+    reference: str
+
+
+@dataclass(frozen=True)
 class OrderSummary:
     id: uuid.UUID
     kind: str
@@ -69,6 +76,9 @@ class OrderSummary:
     sales_channel_name: str | None = None
     contract_id: uuid.UUID | None = None
     contract_version: int | None = None
+    workbook_import_id: uuid.UUID | None = None
+    workbook_import_version: int | None = None
+    workbook_reference: str | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,9 @@ def _summary(
         sales_channel_name=order.sales_channel_name if show_channel else None,
         contract_id=order.contract_id,
         contract_version=order.contract_version,
+        workbook_import_id=order.workbook_import_id,
+        workbook_import_version=order.workbook_import_version,
+        workbook_reference=order.workbook_reference,
     )
 
 
@@ -233,10 +246,10 @@ def lock_current_membership(session: Session, access: CompanyAccess) -> CompanyA
 
 
 def _require_create_access(
-    session: Session, access: CompanyAccess, kind: OrderKind
+    session: Session, access: CompanyAccess, kind: OrderKind, *, importing: bool
 ) -> CompanyAccess:
     current = lock_current_membership(session, access)
-    current.require(TRADE_ORDER_MODULES[kind], "create")
+    current.require(TRADE_ORDER_MODULES[kind], "import" if importing else "create")
     current.require("counterparties", "view")
     current.require("items", "view")
     return current
@@ -362,8 +375,9 @@ def create_draft(
     kind: OrderKind,
     request_key: str,
     draft: OrderDraftInput,
+    source: WorkbookSource | None = None,
 ) -> OrderRecord:
-    access = _require_create_access(session, access, kind)
+    access = _require_create_access(session, access, kind, importing=source is not None)
     if access.branch_scope != "all" and draft.branch_id not in access.branch_ids:
         raise PermissionDeniedError("order is outside your branch scope", field_name="branch_id")
     if draft.sales_channel_id is not None:
@@ -373,6 +387,21 @@ def create_draft(
             )
         access.require("dimensions", "view")
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
+    reference = None
+    if source is not None:
+        reference = required_text(source.reference, "order_reference", maximum=120)
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:reference, 0))"),
+            {"reference": f"didban.trade.workbook:{access.company_id}:{kind}:"
+                          f"{draft.branch_id}:{reference}"},
+        )
+        if session.scalar(select(TradeOrder.id).where(
+            TradeOrder.company_id == access.company_id,
+            TradeOrder.kind == kind,
+            TradeOrder.branch_id == draft.branch_id,
+            TradeOrder.workbook_reference == reference,
+        )) is not None:
+            raise ConflictError("order reference is already imported", field_name="order_reference")
     lines = _parse_lines(draft)
     request_digest = digest(
         (
@@ -390,6 +419,8 @@ def create_draft(
     )
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)
     if saved is not None:
+        if source is not None or saved.workbook_import_id is not None:
+            raise ConflictError("order request is already in use", field_name="idempotency_key")
         return _record(session, access, saved)
     if draft.branch_id is not None:
         _require_active_branch(session, access, draft.branch_id)
@@ -424,6 +455,9 @@ def create_draft(
         sales_channel_name=channel.name if channel else None,
         contract_id=contract.id if contract else None,
         contract_version=contract.version if contract else None,
+        workbook_import_id=source.id if source else None,
+        workbook_import_version=source.version if source else None,
+        workbook_reference=reference,
         request_key=key,
         request_digest=request_digest,
         version=1,
