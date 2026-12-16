@@ -223,7 +223,7 @@ def _obligation_events(access: CompanyAccess, posted: CTE, is_receipt: bool) -> 
             journal.branch_id,
             Settlement.counterparty_id,
             AdvanceApplication.id,
-            -AdvanceApplication.amount_irr,
+            -func.coalesce(AdvanceApplication.invoice_reduction_irr, AdvanceApplication.amount_irr),
         )
         .join_from(
             posted, AdvanceApplication, AdvanceApplication.id == journal.advance_application_id

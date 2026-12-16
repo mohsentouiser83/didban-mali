@@ -19,11 +19,19 @@ from didban.persistence.journal_models import Journal
 from didban.persistence.models import Company
 from didban.persistence.sales_dispatch_models import SalesDispatchLine
 from didban.persistence.sales_invoice_models import SalesReturnPosting
+from didban.persistence.settlement_models import AdvanceApplication
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
 from didban.reporting.operational import SALES_DISCOUNT_ACCOUNT_PREFIX
+from didban.trade.delivery_obligations import billed_deliveries
 
 MODULES = ("reports", "sales", "inventory", "journals")
 AdjustmentKind = Literal["booked_discount", "sales_return", "late_purchase_cost", "other_ledger"]
+
+
+@dataclass(frozen=True)
+class AdvanceRateAdjustment:
+    revenue_irr: str
+    evidence_path: str
 
 
 @dataclass(frozen=True)
@@ -48,6 +56,7 @@ class Delivery:
     customer_name: str | None = None
     sales_channel_id: uuid.UUID | None = None
     sales_channel_name: str | None = None
+    advance_rate_adjustments: tuple[AdvanceRateAdjustment, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,6 +155,7 @@ def _deliveries(
     records = []
     channels_visible = access.can("dimensions", "view")
     customers_visible = access.can("counterparties", "view")
+    adjustments = _advance_rate_adjustments(session, access, entries)
     for row, name, unit, source in session.execute(query):
         revision = journals[row.dispatch_id].revision
         document = f"{base}/{row.order_id}/documents/movement/{row.dispatch_id}"
@@ -170,9 +180,47 @@ def _deliveries(
                 customer_name=source.counterparty_name if customers_visible else None,
                 sales_channel_id=source.sales_channel_id if channels_visible else None,
                 sales_channel_name=source.sales_channel_name if channels_visible else None,
+                advance_rate_adjustments=tuple(adjustments.get(row.dispatch_line_id, ())),
             )
         )
     return tuple(records)
+
+
+def _advance_rate_adjustments(
+    session: Session, access: CompanyAccess, entries: list[statement_rows.Entry],
+) -> dict[uuid.UUID, list[AdvanceRateAdjustment]]:
+    revisions = {
+        row.journal.id: row.revision for row in entries
+        if row.journal.advance_application_id is not None
+    }
+    if not revisions:
+        return {}
+    application, billed = AdvanceApplication, billed_deliveries
+    query = (
+        select(billed.dispatch_line_id, Journal.id, application.amount_irr
+               - application.invoice_reduction_irr)
+        .join(application, and_(
+            application.company_id == billed.company_id,
+            application.sales_invoice_id == billed.invoice_id,
+        ))
+        .join(Journal, and_(
+            Journal.company_id == application.company_id,
+            Journal.advance_application_id == application.id,
+        ))
+        .where(
+            application.company_id == access.company_id,
+            application.delivery_journal_id.is_not(None),
+            Journal.id.in_(revisions),
+        )
+        .order_by(Journal.id)
+    )
+    base = f"/api/companies/{access.company_id}/journals"
+    adjustments = defaultdict(list)
+    for line, journal, revenue in session.execute(query):
+        adjustments[line].append(AdvanceRateAdjustment(
+            money(revenue), f"{base}/{journal}/versions/{revisions[journal].version}",
+        ))
+    return adjustments
 
 
 def _adjustments(

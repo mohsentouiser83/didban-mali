@@ -128,6 +128,8 @@ class AdvanceApplication(Base):
     document_date: Mapped[date] = mapped_column(Date)
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    invoice_reduction_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+    delivery_journal_id: Mapped[uuid.UUID | None] = _uuid()
     evidence: Mapped[str] = mapped_column(String(240))
     request_key: Mapped[str] = mapped_column(String(200))
     request_digest: Mapped[str] = mapped_column(String(64))

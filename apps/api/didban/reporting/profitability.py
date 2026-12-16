@@ -107,6 +107,7 @@ def _aggregate(
         if isinstance(row, delivery_margin.Delivery):
             group.name = name
             group.revenue += int(row.revenue_irr)
+            group.revenue += sum(int(effect.revenue_irr) for effect in row.advance_rate_adjustments)
             group.cost += int(row.cost_irr)
         else:
             group.revenue += int(row.revenue_change_irr)

@@ -362,6 +362,70 @@ def test_apply_foreign_advance_at_the_matching_historical_rate(
     _assert_reconciled_carrying_balance(books, direction, party, item["open_irr"])
 
 
+@pytest.mark.parametrize(("advance_rate", "advance_irr", "revenue"), (
+    ("200", "100", "700"), ("600", "300", "900"),
+))
+def test_differing_foreign_sales_advance_rates_adjust_delivered_revenue(
+    sales_books: TradeDrafts, advance_rate: str, advance_irr: str, revenue: str,
+) -> None:
+    books = sales_books
+    client = books.manager
+    _ok(client.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    invoice, party, _ = _posted_foreign_invoice(books, "receipt", invoice_day=_DISPATCH_DATE)
+    root = f"{books.base}/settlements/receipt"
+    [original] = _ok(client.get(f"{root}/open-items", params={"as_of": _DISPATCH_DATE}))
+    prior = "2026-12-13"
+    _rate(books, prior, advance_rate)
+    cash = _created(client.post(f"{books.base}/master-data/cash_box", json={
+        "code": "DELIVERY-USD", "name": "USD cash", "currency_code": "USD",
+    }))
+    source = _created(_submit(client, root, {
+        "sales_order_id": original["order_id"], "settlement_date": prior,
+        "branch_id": books.north, "counterparty_id": party, "instrument_kind": "cash_box",
+        "instrument_id": cash["id"], "amount_irr": advance_irr, "currency_code": "USD",
+        "original_amount": "0.5", "reference": "Reviewed advance",
+        "settlement_rate_effective_date": prior, "settlement_rate_irr": advance_rate,
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "historical-delivery-advance"))
+    settlement = f"{root}/{source['id']}"
+    posting = f"{settlement}/posting"
+    reviewed = _ok(client.put(posting, json={
+        "version": None, "evidence": "Actual payment instrument", "allocations": [],
+    }))
+    _ok(client.post(f"{posting}/post", json=_approval(reviewed)))
+    applications = f"{settlement}/advance-applications"
+    body = {
+        "invoice_id": invoice, "document_date": _DISPATCH_DATE, "amount_irr": advance_irr,
+        "evidence": "Matched to the delivered and billed order",
+    }
+    late = _submit(client, applications, {**body, "document_date": _TARGET_DATE}, "late")
+    _reject(late, "invoice_id")
+    application = _created(_submit(client, applications, body, "historical-delivery-rate"))
+    assert application["invoice_reduction_irr"] == "200"
+    _ok(client.post(
+        f"{applications}/{application['id']}/post", json=_approval(application["journal"]),
+    ))
+    [item] = _ok(client.get(f"{root}/open-items", params={"as_of": _DISPATCH_DATE}))
+    assert (item["open_original_amount"], item["open_irr"]) == ("1.5", "600")
+    assert _ok(client.get(settlement))["remaining_advance_original_amount"] == "0"
+    assert _trial(books)["60101"] == ("0", revenue)
+    _assert_reconciled_carrying_balance(books, "receipt", party, "600")
+    report = _ok(client.get(
+        f"{books.base}/financial-review/profitability/item",
+        params={"start_date": _DISPATCH_DATE, "end_date": _DISPATCH_DATE},
+    ))
+    [item_group] = report["groups"]
+    assert item_group["net_revenue_irr"] == revenue
+    assert report["unallocated_ledger_irr"] == "0"
+    [delivery] = _ok(client.get(item_group["evidence_path"]))["rows"]
+    [effect] = delivery["advance_rate_adjustments"]
+    assert effect["revenue_irr"] == str(int(revenue) - 800)
+    _ok(client.get(effect["evidence_path"]))
+
+
 @pytest.mark.parametrize(
     ("direction", "cash_side", "invoice_side", "difference", "exchange_leg"),
     [

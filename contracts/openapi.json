@@ -1354,6 +1354,17 @@
             "title": "Invoice Id",
             "type": "string"
           },
+          "invoice_reduction_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Reduction Irr"
+          },
           "journal": {
             "$ref": "#/components/schemas/JournalOut"
           },
@@ -1384,6 +1395,24 @@
           "journal"
         ],
         "title": "AdvanceApplicationOut",
+        "type": "object"
+      },
+      "AdvanceRateAdjustment": {
+        "properties": {
+          "evidence_path": {
+            "title": "Evidence Path",
+            "type": "string"
+          },
+          "revenue_irr": {
+            "title": "Revenue Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revenue_irr",
+          "evidence_path"
+        ],
+        "title": "AdvanceRateAdjustment",
         "type": "object"
       },
       "AgreementOut": {
@@ -32675,6 +32704,14 @@
       },
       "didban__reporting__delivery_margin__Delivery": {
         "properties": {
+          "advance_rate_adjustments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AdvanceRateAdjustment"
+            },
+            "title": "Advance Rate Adjustments",
+            "type": "array"
+          },
           "cost_irr": {
             "title": "Cost Irr",
             "type": "string"

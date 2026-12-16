@@ -19,9 +19,11 @@ from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, digest, money, required_text
 from didban.ledger.journal_references import get_accounts
 from didban.persistence.commission_models import SalesCommissionPosting, SalesCommissionTerm
+from didban.persistence.journal_models import Journal
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.sales_dispatch_models import SalesDispatchLine, SalesDispatchPosted
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
+from didban.persistence.settlement_models import AdvanceApplication
 from didban.persistence.stage2_models import CommercialContract, TradeReturn
 from didban.persistence.trade_models import TradeOrder
 from didban.trade import documents, orders
@@ -202,14 +204,36 @@ def _basis(session: Session, company: uuid.UUID, invoice_id: uuid.UUID, cutoff: 
             .order_by(effect.journal_id)
         )
     )
+    application = AdvanceApplication
+    rate_adjustments = session.execute(
+        select(Journal.id, application.amount_irr - application.invoice_reduction_irr)
+        .join(Journal, and_(
+            Journal.company_id == application.company_id,
+            Journal.advance_application_id == application.id,
+        ))
+        .where(
+            application.company_id == company,
+            application.sales_invoice_id == invoice_id,
+            application.document_date <= cutoff,
+            application.delivery_journal_id.is_not(None),
+            Journal.posted_at.is_not(None),
+        )
+        .order_by(Journal.id)
+    ).all()
     net = sum(int(amount) for _, _, amount in delivered) - sum(int(amount) for _, amount in returns)
-    return {
+    net += sum(int(amount) for _, amount in rate_adjustments)
+    basis = {
         "net_irr": str(net),
         "deliveries": [
             [str(invoice), str(dispatch), money(amount)] for invoice, dispatch, amount in delivered
         ],
         "returns": [[str(journal), money(amount)] for journal, amount in returns],
     }
+    if rate_adjustments:
+        basis["advance_rate_adjustments"] = [
+            [str(journal), money(amount)] for journal, amount in rate_adjustments
+        ]
+    return basis
 
 
 def _plan(

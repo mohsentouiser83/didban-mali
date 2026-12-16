@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import cast
 
@@ -108,6 +108,8 @@ def _require_capacity(
     access: CompanyAccess,
     source: Settlement,
     row: AdvanceApplication,
+    *,
+    preparing: bool = False,
 ) -> tuple[SettlementPosting, PurchaseInvoicePayable | SalesInvoiceReceivable]:
     if source.currency_code is not None:
         documents.lock_order_documents(session, access.company_id, source.linked_order_id)
@@ -153,30 +155,41 @@ def _require_capacity(
             "the invoice has a later settlement or return", field_name="document_date"
         )
     advance = posted.advance_irr - applied_advance(session, access.company_id, source.id)
-    if row.amount_irr > advance or row.amount_irr > outstanding(session, payable):
+    if source.currency_code is not None:
+        reduction, delivery = _foreign_application_basis(
+            session, access, source, payable, invoice, row,
+        )
+        if preparing:
+            row.invoice_reduction_irr, row.delivery_journal_id = reduction, delivery
+        elif (row.invoice_reduction_irr, row.delivery_journal_id) != (reduction, delivery):
+            raise ConflictError("the advance application basis changed", field_name="version")
+    if row.amount_irr > advance or (
+        row.invoice_reduction_irr or row.amount_irr
+    ) > outstanding(session, payable):
         raise InvalidInputError(
             "application exceeds the available advance or invoice balance", field_name="amount_irr"
         )
-    if source.currency_code is not None:
-        _verify_foreign_application(session, access, source, payable, row)
     return posted, payable
 
 
-def _verify_foreign_application(
+def _foreign_application_basis(
     session: Session, access: CompanyAccess, source: Settlement,
-    invoice: PurchaseInvoicePayable | SalesInvoiceReceivable, row: AdvanceApplication,
-) -> None:
-    if source.settlement_rate_irr != invoice.carrying_rate_irr or carrying.changes(
+    invoice: PurchaseInvoicePayable | SalesInvoiceReceivable, document: TradeDocument,
+    row: AdvanceApplication,
+) -> tuple[Decimal | None, uuid.UUID | None]:
+    if carrying.changes(
         session, access.company_id, {invoice.invoice_id}, None,
     ):
-        raise InvalidInputError(
-            "application requires the original advance rate on the delivered invoice",
-            field_name="invoice_id",
+        raise ConflictError(
+            "apply the advance before revaluing the invoice", field_name="invoice_id",
         )
+    delivery_journal = None
     if isinstance(invoice, SalesInvoiceReceivable):
         billed, line, delivery = billed_deliveries, SalesDispatchLine, SalesDispatchPosted
-        delivered = session.scalar(
-            select(func.coalesce(func.sum(billed.net_irr), 0))
+        deliveries = session.execute(
+            select(
+                delivery.document_date, delivery.journal_id, func.sum(billed.net_irr), func.count(),
+            )
             .join(line, and_(
                 line.company_id == billed.company_id,
                 line.dispatch_line_id == billed.dispatch_line_id,
@@ -188,9 +201,15 @@ def _verify_foreign_application(
                 billed.company_id == access.company_id, billed.invoice_id == invoice.invoice_id,
                 delivery.document_date <= row.document_date,
             )
-        )
-        if delivered != invoice.amount_irr:
+            .group_by(delivery.document_date, delivery.journal_id)
+        ).all()
+        if sum((value for _, _, value, _ in deliveries), Decimal(0)) != invoice.amount_irr:
             raise InvalidInputError("apply the advance after delivery", field_name="document_date")
+        if (
+            len(deliveries) == 1 and deliveries[0][3] == 1
+            and deliveries[0][0] == document.document_date == row.document_date
+        ):
+            delivery_journal = deliveries[0][1]
     balance = service.invoice_balance(
         session, access, cast(service.Direction, source.direction), invoice.invoice_id,
         as_of=row.document_date,
@@ -202,6 +221,20 @@ def _verify_foreign_application(
         raise InvalidInputError(
             "application exceeds the verified original-currency balance", field_name="amount_irr",
         )
+    if source.settlement_rate_irr == invoice.carrying_rate_irr:
+        return None, None
+    if delivery_journal is None:
+        raise InvalidInputError(
+            "different rates require billing and a single sales delivery on the application date",
+            field_name="invoice_id",
+        )
+    with localcontext(prec=65):
+        reduction = row.original_amount * invoice.carrying_rate_irr
+    if reduction != reduction.to_integral_value():
+        raise InvalidInputError(
+            "application must reduce a whole rial invoice balance", field_name="amount_irr",
+        )
+    return Decimal(int(reduction)), delivery_journal
 
 
 def _draft(
@@ -231,9 +264,28 @@ def _draft(
     advance = original_leg(session, payment_version, advance_account, advance_side)
     supplier_payable = original_leg(session, invoice_version, payable_account, invoice_side)
     amount = int(row.amount_irr)
-    lines = supplier_payable.whole_rial_lines(amount, advance_side) + advance.whole_rial_lines(
-        amount, invoice_side
-    )
+    reduction = int(row.invoice_reduction_irr or amount)
+    lines = supplier_payable.whole_rial_lines(reduction, advance_side)
+    lines.extend(advance.whole_rial_lines(amount, invoice_side))
+    delivery_evidence = {}
+    if row.delivery_journal_id is not None:
+        access.require("sales", "create")
+        delivery = posted_revision(session, access.company_id, row.delivery_journal_id)
+        sales_account = (
+            (delivery.operation or {})
+            .get("account_mappings", {})
+            .get("sales", {})
+            .get("sales_revenue", {})
+            .get("account_id")
+        )
+        revenue = original_leg(session, delivery, sales_account, "credit")
+        difference = amount - reduction
+        side = "credit" if difference > 0 else "debit"
+        lines.extend(revenue.whole_rial_lines(abs(difference), side))
+        delivery_evidence = {
+            "delivery_journal_id": str(delivery.journal_id), "delivery_digest": delivery.digest,
+            "invoice_reduction_irr": str(reduction), "revenue_change_irr": str(difference),
+        }
     return journals.prepare_advance_application(
         session,
         access,
@@ -254,6 +306,7 @@ def _draft(
             "invoice_journal_digest": invoice_version.digest,
             "amount_irr": money(row.amount_irr),
             "evidence": row.evidence,
+            **delivery_evidence,
             **({
                 "currency_code": source.currency_code,
                 "original_amount": money(row.original_amount),
@@ -375,7 +428,7 @@ def create(
         request_digest=identity,
         created_by=access.actor.user_id,
     )
-    posted, payable = _require_capacity(session, access, source, row)
+    posted, payable = _require_capacity(session, access, source, row, preparing=True)
     session.add(row)
     session.flush()
     journal = _draft(session, access, source, row, posted, payable)
@@ -401,6 +454,8 @@ def post(
     source = _settlement(session, access, settlement_id, direction)
     record = _get(session, access, source, application_id)
     row, draft = record.source, record.journal
+    if row.delivery_journal_id is not None:
+        access.require("sales", "approve")
     if draft.version != version or draft.digest != approved_digest:
         raise ConflictError("journal version changed", field_name="version")
     if draft.journal.posted_at is not None:
