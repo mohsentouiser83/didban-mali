@@ -40,9 +40,10 @@ def plan(
     expected: Decimal | None,
     no_vat_confirmed: bool,
     recoverable: bool = False,
+    nonrecoverable: bool = False,
 ) -> Vat:
     if no_vat_confirmed:
-        if expected is not None or recoverable:
+        if expected is not None or recoverable or nonrecoverable:
             raise InvalidInputError("select one VAT treatment", field_name="expected_vat_irr")
         return Vat(0, {}, ())
     if expected is None:
@@ -86,12 +87,17 @@ def plan(
         raise InvalidInputError(
             "reviewed VAT must equal the approved per-line basis", field_name="expected_vat_irr",
         )
-    if direction == "purchase" and total and not recoverable:
+    if nonrecoverable and (recoverable or direction != "purchase" or not total):
         raise InvalidInputError(
-            "confirm recoverable input VAT for these invoice lines",
+            "confirm one treatment for the assessed purchase VAT",
+            field_name="nonrecoverable_vat_confirmed",
+        )
+    if direction == "purchase" and total and not (recoverable or nonrecoverable):
+        raise InvalidInputError(
+            "confirm whether the assessed VAT is recoverable",
             field_name="recoverable_vat_confirmed",
         )
-    mapping = _tax_mapping(session, access, direction) if total else None
+    mapping = _tax_mapping(session, access, direction) if total and not nonrecoverable else None
     side = "debit" if direction == "purchase" else "credit"
     tax_lines = (
         LedgerLeg(mapping.account_id, None, None).whole_rial_lines(total, side) if mapping else ()
@@ -101,6 +107,7 @@ def plan(
         "account_id": str(mapping.account_id) if mapping else None,
         "account_role_version": mapping.version if mapping else None,
         **({"recoverable": recoverable} if direction == "purchase" else {}),
+        **({"capitalized": True} if nonrecoverable else {}),
     }, tuple(tax_lines))
 
 
@@ -131,6 +138,7 @@ def verify(
         session, access, invoice, direction, net,
         expected=Decimal(approved["total_irr"]), no_vat_confirmed=False,
         recoverable=approved.get("recoverable", False),
+        nonrecoverable=approved.get("capitalized", False),
     )
     if current.evidence != approved:
         raise ConflictError("approved invoice VAT evidence has changed", field_name="version")

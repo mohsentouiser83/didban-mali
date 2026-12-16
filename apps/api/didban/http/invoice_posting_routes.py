@@ -48,6 +48,7 @@ class PrepareInvoicePostingRequest(BaseModel):
 
     expected_vat_irr: DecimalInput | None = None
     recoverable_vat_confirmed: StrictBool = False
+    nonrecoverable_vat_confirmed: StrictBool = False
 
     def review(self) -> invoice_posting.PreparationInput:
         amount = self.expected_vat_irr
@@ -97,6 +98,7 @@ class InvoicePostingOut(BaseModel):
     due_date: date | None
     payable_irr: str
     vat_irr: str | None
+    nonrecoverable_vat_irr: str | None = None
     outstanding_irr: str | None
     posted_at: datetime | None
     lines: list[InvoicePostingLineOut]

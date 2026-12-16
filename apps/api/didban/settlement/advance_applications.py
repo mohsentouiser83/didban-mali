@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
-from didban.inventory import advance_costs
+from didban.inventory import advance_costs, receipt_costs
+from didban.inventory.costing import PURCHASE_ADVANCE_SOURCE
 from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, digest, money, required_text
 from didban.persistence.journal_models import Journal
@@ -113,7 +114,7 @@ def _require_capacity(
     preparing: bool = False,
 ) -> tuple[
     SettlementPosting, PurchaseInvoicePayable | SalesInvoiceReceivable,
-    tuple[advance_costs.LayerCost, ...],
+    tuple[receipt_costs.LayerCost, ...],
 ]:
     if source.currency_code is not None:
         documents.lock_order_documents(session, access.company_id, source.linked_order_id)
@@ -179,7 +180,8 @@ def _require_capacity(
         access.require("inventory", "create" if preparing else "approve")
         difference = int(row.amount_irr - row.invoice_reduction_irr)
         costs = advance_costs.plan(
-            session, access, payable, row.document_date, difference,
+            session, access, payable, row.document_date, source.settlement_date,
+            source.branch_id, difference,
         )
     return posted, payable, costs
 
@@ -240,11 +242,6 @@ def _foreign_application_basis(
             "different rates require billing and a single sales delivery on the application date",
             field_name="invoice_id",
         )
-    if isinstance(invoice, PurchaseInvoicePayable) and document.document_date != row.document_date:
-        raise InvalidInputError(
-            "apply different rates on the date of the purchase invoice and receipts",
-            field_name="document_date",
-        )
     with localcontext(prec=65):
         reduction = row.original_amount * invoice.carrying_rate_irr
     if reduction != reduction.to_integral_value():
@@ -261,7 +258,7 @@ def _draft(
     row: AdvanceApplication,
     posted: SettlementPosting,
     payable: PurchaseInvoicePayable | SalesInvoiceReceivable,
-    costs: tuple[advance_costs.LayerCost, ...],
+    costs: tuple[receipt_costs.LayerCost, ...],
 ) -> journals.JournalRecord:
     payment_version = posted_revision(session, access.company_id, posted.journal_id)
     invoice_version = posted_revision(session, access.company_id, payable.journal_id)
@@ -285,7 +282,7 @@ def _draft(
     reduction = int(row.invoice_reduction_irr or amount)
     lines = supplier_payable.whole_rial_lines(reduction, advance_side)
     lines.extend(advance.whole_rial_lines(amount, invoice_side))
-    lines.extend(advance_costs.journal_lines(costs))
+    lines.extend(receipt_costs.journal_lines(costs))
     delivery_evidence = {}
     if row.delivery_journal_id is not None:
         access.require("sales", "create")
@@ -501,6 +498,9 @@ def post(
         advance_application_id=row.id,
     )
     if costs:
-        advance_costs.apply(session, access, row.id, journal.journal, row.document_date, costs)
+        receipt_costs.apply(
+            session, access, PURCHASE_ADVANCE_SOURCE, row.id, journal.journal,
+            row.document_date, costs,
+        )
     record_audit(session, access, event="advance_application.posted", detail={"id": str(row.id)})
     return ApplicationRecord(row, journal)

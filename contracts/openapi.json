@@ -13088,6 +13088,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "nonrecoverable_vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonrecoverable Vat Irr"
+          },
           "outstanding_irr": {
             "anyOf": [
               {
@@ -18967,6 +18978,11 @@
             "title": "No Vat Confirmed",
             "type": "boolean"
           },
+          "nonrecoverable_vat_confirmed": {
+            "default": false,
+            "title": "Nonrecoverable Vat Confirmed",
+            "type": "boolean"
+          },
           "recoverable_vat_confirmed": {
             "default": false,
             "title": "Recoverable Vat Confirmed",
@@ -20336,6 +20352,17 @@
               }
             ],
             "title": "Journal Number"
+          },
+          "nonrecoverable_vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonrecoverable Vat Irr"
           },
           "payable_reduction_irr": {
             "anyOf": [

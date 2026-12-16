@@ -71,6 +71,7 @@ class PurchaseReturnOut(BaseModel):
     supplier_claim_irr: str | None = None
     inventory_cost_irr: str | None = None
     vat_irr: str | None = None
+    nonrecoverable_vat_irr: str | None = None
     posted_at: datetime | None = None
 
     @classmethod
@@ -99,6 +100,7 @@ class PurchaseReturnOut(BaseModel):
             supplier_claim_irr=operation.get("supplier_claim_irr"),
             inventory_cost_irr=operation.get("inventory_cost_irr"),
             vat_irr=operation.get("vat_irr"),
+            nonrecoverable_vat_irr=operation.get("nonrecoverable_vat_irr"),
             posted_at=source.posted_at,
         )
 

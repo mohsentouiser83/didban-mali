@@ -64,6 +64,7 @@ def _assert_reconciled_carrying_balance(
 def _posted_foreign_invoice(
     books: TradeDrafts, direction: str, *, invoice_day: str | None = None,
     discount: bool = False, sale_order: tuple[str, str, str] | None = None,
+    receipt_day: str | None = None,
 ) -> tuple[str, str, str]:
     if direction == "receipt":
         _stock(books, "4", "800")
@@ -89,7 +90,7 @@ def _posted_foreign_invoice(
             matches = []
             for key in ("first", "second"):
                 path, movement, draft = _receipt_with_date(
-                    books, f"fx-receipt-{key}", day, (source_line, "1", "200"),
+                    books, f"fx-receipt-{key}", receipt_day or day, (source_line, "1", "200"),
                 )
                 _ok(books.manager.post(f"{path}/post", json=_approval(draft)))
                 matches.append((movement["lines"][0]["id"], "1"))
@@ -639,8 +640,9 @@ def test_differing_foreign_sales_advance_rates_adjust_delivered_revenue(
 @pytest.mark.parametrize(("advance_rate", "stock_value", "cogs"), (
     ("100", "300", "225"), ("300", "500", "375"),
 ))
+@pytest.mark.parametrize("early_delivery", ("0", "0.5", "2"))
 def test_differing_purchase_advance_rate_changes_approved_fifo_cost(
-    sales_books: TradeDrafts, advance_rate: str, stock_value: str, cogs: str,
+    sales_books: TradeDrafts, advance_rate: str, stock_value: str, cogs: str, early_delivery: str,
 ) -> None:
     books = sales_books
     client, base = books.manager, books.base
@@ -669,30 +671,54 @@ def test_differing_purchase_advance_rate_changes_approved_fifo_cost(
         "version": None, "evidence": "Actual payment instrument", "allocations": [],
     }))
     _ok(client.post(f"{posting}/post", json=_approval(prepared)))
-    invoice, _, _ = _posted_foreign_invoice(books, "payment", invoice_day=day)
+    invoice, _, _ = _posted_foreign_invoice(
+        books, "payment", invoice_day=day, receipt_day=prior if early_delivery != "0" else day,
+    )
+    application_day = "2026-12-16" if early_delivery != "0" else day
     applications = f"{settlement}/advance-applications"
     body = {
-        "invoice_id": invoice, "document_date": day, "amount_irr": advance_rate,
+        "invoice_id": invoice, "document_date": application_day, "amount_irr": advance_rate,
         "evidence": "Matched to both fully received and invoiced lines",
     }
     application = _created(_submit(client, applications, body, "apply-historical-purchase"))
     assert application["invoice_reduction_irr"] == "200"
     assert _trial(books)["10501"] == ("400", "0")
+    unit = Decimal(stock_value) / 2
+    early = Decimal(early_delivery)
+    if early:
+        documents, order_line, _ = _sale_order(books, "before-correction", early_delivery)
+        _post_delivery(
+            books, documents, order_line, early_delivery, "before-correction", day=_DISPATCH_DATE,
+        )
+        _reject(
+            client.post(f"{applications}/{application['id']}/post",
+                        json=_approval(application["journal"])), "version", status=409,
+        )
+        application = _created(_submit(client, applications, body, "apply-after-issued-stock"))
     endpoint = f"{applications}/{application['id']}/post"
     approval = _approval(application["journal"])
     posted = _ok(client.post(endpoint, json=approval))
     assert _ok(client.post(endpoint, json=approval)) == posted
-    assert _trial(books)["10501"] == (stock_value, "0")
+    trial = _trial(books)
+    after_application = int(Decimal(stock_value) - unit * early)
+    assert trial.get("10501", ("0", "0")) == (str(after_application), "0")
+    assert trial.get("70101", ("0", "0")) == (str(int(unit * early)), "0")
     assert _ok(client.get(settlement))["remaining_advance_original_amount"] == "0"
-    [item] = _ok(client.get(f"{root}/open-items", params={"as_of": day}))
+    [item] = _ok(client.get(f"{root}/open-items", params={"as_of": application_day}))
     assert (item["open_original_amount"], item["open_irr"]) == ("1", "200")
     _assert_reconciled_carrying_balance(books, "payment", supplier, "200")
-    documents, order_line, _ = _sale_order(books, "adjusted-fifo", "1.5")
-    _post_delivery(books, documents, order_line, "1.5", "adjusted-fifo-sale", day=_DISPATCH_DATE)
-    assert _trial(books)["70101"] == (cogs, "0")
-    stock = str(int(stock_value) - int(cogs))
+    if early < 2:
+        quantity = str(Decimal("1.5") - early)
+        documents, order_line, _ = _sale_order(books, "adjusted-fifo", quantity)
+        _post_delivery(
+            books, documents, order_line, quantity, "adjusted-fifo-sale", day="2026-12-17",
+        )
+        assert _trial(books)["70101"] == (cogs, "0")
+        stock = str(int(stock_value) - int(cogs))
+    else:
+        stock = "0"
     report = _ok(client.get(
-        f"{base}/reconciliation/inventory-ledger", params={"through_date": _DISPATCH_DATE},
+        f"{base}/reconciliation/inventory-ledger", params={"through_date": "2026-12-17"},
     ))
     assert (report["status"], report["ledger_irr"], report["stock_irr"]) == (
         "matched", stock, stock,

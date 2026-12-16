@@ -17,6 +17,9 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates.carrying import lock_invoices_book
+from didban.inventory import receipt_costs
+from didban.inventory.costing import PURCHASE_VAT_SOURCE
+from didban.inventory.ledger import lock_stock_items
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import (
     MAX_LINES,
@@ -68,6 +71,7 @@ class PreparationInput:
     due_date: date | None
     expected_vat_irr: Decimal | None = None
     recoverable_vat_confirmed: bool = False
+    nonrecoverable_vat_confirmed: bool = False
 
 
 class _MatchEvidence(TypedDict):
@@ -99,6 +103,7 @@ class _Operation(TypedDict):
     payable_irr: str
     lines: list[_LineEvidence]
     vat: NotRequired[dict]
+    purchase_costs: NotRequired[list[dict]]
 
 
 @dataclass(frozen=True)
@@ -127,6 +132,7 @@ class PostingRecord:
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
     vat_irr: str | None = None
+    nonrecoverable_vat_irr: str | None = None
 
 
 @dataclass(frozen=True)
@@ -505,6 +511,7 @@ def _account_mappings(
 
 def _journal_lines(
     order: TradeOrder, lines: Sequence[_InvoiceLine], accounts: _Accounts, vat: invoice_vat.Vat,
+    purchase_costs: tuple[receipt_costs.LayerCost, ...],
 ) -> tuple[LineInput, ...]:
     debit_values: dict[LedgerLeg, int] = defaultdict(int)
     for line in lines:
@@ -524,7 +531,12 @@ def _journal_lines(
     if any(line.account_id in {key.account_id for key in (*debit_values, supplier_key)}
            for line in vat.lines):
         raise InvalidInputError("use a separate input VAT account", field_name="account_mapping")
+    costs = receipt_costs.journal_lines(purchase_costs)
+    if any(entry.account_id in {key.account_id for key in (*debit_values, supplier_key)}
+           for entry in costs):
+        raise InvalidInputError("use separate purchase cost accounts", field_name="account_mapping")
     result.extend(vat.lines)
+    result.extend(costs)
     result.extend(supplier_key.whole_rial_lines(sum(debit_values.values()) + vat.total, "credit"))
     if len(result) > MAX_LINES:
         raise InvalidInputError("invoice requires too many journal lines", field_name="lines")
@@ -563,6 +575,8 @@ def _posting_record(
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         payable_irr=evidence["payable_irr"],
         vat_irr=evidence.get("vat", {}).get("total_irr"),
+        nonrecoverable_vat_irr=evidence["vat"]["total_irr"]
+        if evidence.get("vat", {}).get("capitalized") else None,
         outstanding_irr=money(outstanding(session, payable)) if payable is not None else None,
         posted_at=record.journal.posted_at,
         lines=evidence["lines"],
@@ -721,6 +735,36 @@ def _require_active_invoice(session: Session, invoice: TradeDocument) -> None:
         raise ConflictError("the purchase invoice was withdrawn", field_name="version")
 
 
+def _capitalized_vat_costs(
+    session: Session,
+    access: CompanyAccess,
+    invoice: TradeDocument,
+    lines: list[_LineEvidence],
+    vat: dict,
+    *,
+    approving: bool,
+) -> tuple[receipt_costs.LayerCost, ...]:
+    if not vat.get("capitalized"):
+        return ()
+    access.require("inventory", "view")
+    access.require("inventory", "approve" if approving else "create")
+    access.require("tax", "approve" if approving else "view")
+    taxes = {row["invoice_line_id"]: int(row["amount_irr"]) for row in vat["lines"]}
+    shares: dict[uuid.UUID, int] = defaultdict(int)
+    for line in lines:
+        tax = taxes[line["invoice_line_id"]]
+        if tax:
+            matches = sorted(line["matches"], key=lambda match: match["receipt_line_id"])
+            allocated = receipt_costs.apportioned(
+                tax, [Decimal(match["cleared_irr"]) for match in matches],
+            )
+            for match, amount in zip(matches, allocated, strict=True):
+                shares[uuid.UUID(match["receipt_line_id"])] += amount
+    return receipt_costs.plan(
+        session, access, day=invoice.document_date, branch_id=invoice.branch_id, shares=shares,
+    )
+
+
 def prepare(
     session: Session,
     access: CompanyAccess,
@@ -744,12 +788,21 @@ def prepare(
     _require_unique_reference(session, order, invoice.id, reference_key)
     source = _validated_source(session, access, order, invoice)
     lines = _planned_lines(session, order, invoice)
+    if review.nonrecoverable_vat_confirmed:
+        lock_stock_items(
+            session, access.company_id, invoice.warehouse_id,
+            (line.order_line.item_id for line in lines),
+        )
     accounts = _account_mappings(session, access, lines)
     line_evidence = [line.evidence() for line in lines]
     net = {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence}
     vat = invoice_vat.plan(
         session, access, invoice, "purchase", net, expected=review.expected_vat_irr,
         no_vat_confirmed=review.no_vat_confirmed, recoverable=review.recoverable_vat_confirmed,
+        nonrecoverable=review.nonrecoverable_vat_confirmed,
+    )
+    costs = _capitalized_vat_costs(
+        session, access, invoice, line_evidence, vat.evidence, approving=False,
     )
     payable = sum(net.values()) + vat.total
     if payable > _MAX_PAYABLE_RIAL:
@@ -763,7 +816,7 @@ def prepare(
             invoice.document_date,
             invoice.branch_id,
             f"فاکتور خرید {reference}",
-            _journal_lines(order, lines, accounts, vat),
+            _journal_lines(order, lines, accounts, vat, costs),
         ),
         operation={
             "policy": {
@@ -772,6 +825,7 @@ def prepare(
             "source": source,
             "no_vat_confirmed": review.no_vat_confirmed,
             **({"vat": vat.evidence} if vat.evidence else {}),
+            **({"purchase_costs": [cost.evidence() for cost in costs]} if costs else {}),
             "invoice_reference": reference,
             "reference_key": reference_key,
             "vat_basis": basis,
@@ -860,6 +914,11 @@ def post(
     line_evidence = [line.evidence() for line in lines]
     if evidence["source"] != source or evidence["lines"] != line_evidence:
         raise ConflictError("invoice review evidence changed", field_name="version")
+    costs = _capitalized_vat_costs(
+        session, access, invoice, line_evidence, evidence.get("vat", {}), approving=True,
+    )
+    if evidence.get("purchase_costs", []) != [cost.evidence() for cost in costs]:
+        raise ConflictError("the reviewed purchase cost has changed", field_name="version")
     posted = journals.post(
         session,
         access,
@@ -883,4 +942,9 @@ def post(
         {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence},
     )
     _record_payable(session, order, invoice, posted.id, evidence)
+    if costs:
+        receipt_costs.apply(
+            session, access, PURCHASE_VAT_SOURCE, invoice.id, posted.journal,
+            invoice.document_date, costs,
+        )
     return _posting_record(session, invoice.id, posted)

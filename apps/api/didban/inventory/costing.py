@@ -36,6 +36,8 @@ from didban.persistence.inventory_ledger_models import (
 Basis = Literal["value", "quantity", "weight"]
 _P = 50
 PURCHASE_ADVANCE_SOURCE = "purchase_advance_application"
+PURCHASE_VAT_SOURCE = "purchase_nonrecoverable_vat"
+PURCHASE_COST_SOURCES = (PURCHASE_ADVANCE_SOURCE, PURCHASE_VAT_SOURCE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,19 +204,24 @@ def _consumed_totals(
 
 def base_cost_corrections(
     session: Session, company_id: uuid.UUID, layer_ids: set[uuid.UUID],
-) -> dict[uuid.UUID, Decimal]:
+) -> dict[uuid.UUID, tuple[Decimal, Decimal]]:
     if not layer_ids:
         return {}
     adjustment = InventoryLayerAdjustment
-    return dict(session.execute(
-        select(adjustment.layer_id, func.sum(adjustment.remaining_share_irr))
+    rows = session.execute(
+        select(
+            adjustment.layer_id,
+            func.sum(adjustment.remaining_share_irr),
+            func.sum(adjustment.amount_irr),
+        )
         .where(
             adjustment.company_id == company_id, adjustment.layer_id.in_(layer_ids),
             adjustment.adjustment_kind == "price_correction",
-            adjustment.source_kind == PURCHASE_ADVANCE_SOURCE,
+            adjustment.source_kind.in_(PURCHASE_COST_SOURCES),
         )
         .group_by(adjustment.layer_id)
-    ).tuples().all())
+    )
+    return {layer_id: (capitalized, total) for layer_id, capitalized, total in rows}
 
 
 def _allocation_bases(
@@ -222,15 +229,16 @@ def _allocation_bases(
     targets: Sequence[CostTarget],
     by_layer: dict[uuid.UUID, tuple[InventoryCostLayer, InventoryItemProfile]],
     used: dict[uuid.UUID, tuple[Decimal, Decimal]],
-    corrections: dict[uuid.UUID, Decimal],
+    corrections: dict[uuid.UUID, tuple[Decimal, Decimal]],
 ) -> list[tuple[CostTarget, Decimal, Decimal, Decimal, Decimal]]:
     bases = []
     for target in targets:
         layer, profile = by_layer[target.layer_id]
         used_quantity, used_value = used.get(layer.id, (Decimal(0), Decimal(0)))
         remaining_quantity = layer.quantity - used_quantity
-        layer_cost = layer.value_irr + corrections.get(layer.id, 0)
-        remaining_value = layer_cost - used_value
+        capitalized, correction_total = corrections.get(layer.id, (Decimal(0), Decimal(0)))
+        layer_cost = layer.value_irr + correction_total
+        remaining_value = layer.value_irr + capitalized - used_value
         if remaining_quantity < 0 or remaining_value < 0:
             raise ConflictError("posted FIFO stock layer is inconsistent")
         if basis == "value":

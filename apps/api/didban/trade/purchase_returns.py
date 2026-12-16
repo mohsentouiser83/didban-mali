@@ -7,12 +7,13 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, exists, func, select, text
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.budgets import purchases
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.inventory.costing import PURCHASE_VAT_SOURCE
 from didban.inventory.ledger import (
     LayerConsumption,
     StockPosition,
@@ -291,6 +292,7 @@ def _fifo_issue(
     row: TradeReturn,
     line: TradeReturnLine,
     receipt: PurchaseReceiptLayer,
+    capitalized_vat_invoice: uuid.UUID | None,
 ) -> tuple[StockPosition, LayerConsumption]:
     source = session.get(TradeDocumentLine, receipt.receipt_line_id)
     if source is None:
@@ -314,14 +316,16 @@ def _fifo_issue(
             "FIFO does not select the original receipt layer", field_name="receipt_line_id"
         )
     layer = layers[0]
-    if layer.landed_cost is not None or session.scalar(
-        select(
-            exists().where(
-                InventoryLayerAdjustment.company_id == row.company_id,
-                InventoryLayerAdjustment.layer_id == layer.layer_id,
-            )
-        )
-    ):
+    adjustment = InventoryLayerAdjustment
+    unsupported = select(adjustment.id).where(
+        adjustment.company_id == row.company_id, adjustment.layer_id == layer.layer_id,
+    )
+    if capitalized_vat_invoice is not None:
+        unsupported = unsupported.where(~and_(
+            adjustment.source_kind == PURCHASE_VAT_SOURCE,
+            adjustment.source_document_id == capitalized_vat_invoice,
+        ))
+    if layer.landed_cost is not None or session.scalar(unsupported.limit(1)) is not None:
         raise InvalidInputError(
             "the original receipt layer has cost adjustments", field_name="receipt_line_id"
         )
@@ -434,14 +438,22 @@ def _plan(
         raise InvalidInputError(
             "return exceeds the remaining billed receipt quantity", field_name="quantity"
         )
-    position, consumed = _fifo_issue(session, row, line, receipt)
+    invoice_version = posted_revision(session, access.company_id, payable.journal_id)
+    capitalized = (invoice_version.operation or {}).get("vat", {}).get("capitalized")
+    position, consumed = _fifo_issue(
+        session, row, line, receipt, invoice.id if capitalized else None,
+    )
+    capitalized_tax = session.scalar(select(func.didban_returned_capitalized_vat(
+        access.company_id, payable.journal_id, billed.invoice_line_id, receipt.receipt_line_id,
+        billed.quantity, prior, line.quantity,
+    ))) if capitalized else Decimal(0)
     credit = Decimal(rounded_share(billed.cleared_irr, billed.quantity, prior, line.quantity))
+    credit += capitalized_tax
     if not credit or credit != consumed.value_irr:
         raise InvalidInputError(
             "the invoice credit differs from the returnable FIFO cost", field_name="quantity"
         )
-    invoice_version = posted_revision(session, access.company_id, payable.journal_id)
-    tax = invoice_vat.returned_amount(
+    tax = 0 if capitalized else invoice_vat.returned_amount(
         session, invoice_version, billed.invoice_line_id, line.quantity, purchase=True,
     )
     gross = credit + tax
@@ -477,6 +489,9 @@ def _plan(
         **({
             "vat_irr": str(tax), "vat_account_id": invoice_version.operation["vat"]["account_id"],
         } if tax else {}),
+        **({
+            "vat_irr": money(capitalized_tax), "nonrecoverable_vat_irr": money(capitalized_tax),
+        } if capitalized else {}),
         "supplier_claim_account_id": str(supplier_claim_account_id)
         if supplier_claim_account_id
         else None,

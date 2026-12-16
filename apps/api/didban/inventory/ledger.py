@@ -25,7 +25,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
 from didban.errors import ConflictError, InvalidInputError
-from didban.inventory.costing import PURCHASE_ADVANCE_SOURCE, base_cost_corrections
+from didban.inventory.costing import PURCHASE_COST_SOURCES
 from didban.inventory.fifo import FifoLayer, InsufficientStockError, allocate_fifo
 from didban.persistence.inventory_ledger_models import (
     InventoryCarriedLandedCost,
@@ -163,7 +163,7 @@ class _CapitalizedCost:
 @dataclass(frozen=True, slots=True)
 class _OpenLayer:
     layer: InventoryCostLayer
-    base_value_irr: Decimal
+    price_corrections: tuple[InventoryLayerAdjustment, ...]
     source_kind: str
     source_line_id: uuid.UUID
     journal_id: uuid.UUID | None
@@ -840,13 +840,27 @@ def _open_layers(
 
     layer_ids = {layer.id for layer, *_ in rows}
     capitalized = _layer_landed_costs(session, company_id, layer_ids)
-    corrections = base_cost_corrections(session, company_id, layer_ids)
+    corrections = defaultdict(list)
+    adjustment = InventoryLayerAdjustment
+    for item in session.scalars(
+        select(adjustment).where(
+            adjustment.company_id == company_id,
+            adjustment.layer_id.in_(layer_ids),
+            adjustment.adjustment_kind == "price_correction",
+            adjustment.source_kind.in_(PURCHASE_COST_SOURCES),
+            adjustment.remaining_share_irr != 0,
+        )
+    ):
+        corrections[item.layer_id].append(item)
     layers: dict[uuid.UUID, _OpenLayer] = {}
     with localcontext(prec=_PRECISION):
         for layer, source_kind, source_line_id, journal_id, used_quantity, used_value in rows:
             remaining_quantity = layer.quantity - Decimal(used_quantity)
             cost = capitalized.get(layer.id)
-            base_value = layer.value_irr + corrections.get(layer.id, 0)
+            price_corrections = tuple(corrections.get(layer.id, ()))
+            base_value = layer.value_irr + sum(
+                item.remaining_share_irr for item in price_corrections
+            )
             total_value = base_value + (cost.value_irr if cost else 0)
             remaining_value = total_value - Decimal(used_value)
             if (
@@ -866,7 +880,7 @@ def _open_layers(
             if remaining_quantity > 0:
                 layers[layer.id] = _OpenLayer(
                     layer,
-                    base_value,
+                    price_corrections,
                     source_kind,
                     source_line_id,
                     journal_id,
@@ -895,7 +909,7 @@ def _layer_landed_costs(
         .where(adjustment.company_id == company_id, adjustment.layer_id.in_(layer_ids),
                adjustment.remaining_share_irr != 0,
                ~and_(adjustment.adjustment_kind == "price_correction",
-                     adjustment.source_kind == PURCHASE_ADVANCE_SOURCE))
+                     adjustment.source_kind.in_(PURCHASE_COST_SOURCES)))
         .group_by(adjustment.id)
     )
     result = {}
@@ -987,7 +1001,16 @@ def _rounded_consumption(
     with localcontext(prec=_PRECISION):
         cumulative_quantity = entry.consumed_quantity + quantity
     proportion = Fraction(cumulative_quantity) / Fraction(layer.quantity)
-    exact = Fraction(entry.base_value_irr) * proportion
+    exact = Fraction(layer.value_irr) * proportion
+    for correction in entry.price_corrections:
+        if document_date < correction.document_date:
+            raise ConflictError(
+                "stock issue predates a posted price correction on this layer",
+                field_name="document_date",
+            )
+        basis = Fraction(correction.capitalized_quantity or layer.quantity)
+        consumed = basis - Fraction(entry.remaining_quantity) + Fraction(quantity)
+        exact += Fraction(correction.remaining_share_irr) * consumed / basis
     landed = entry.landed_cost
     landed_exact = Fraction(0)
     if landed is not None:

@@ -53,6 +53,7 @@ def _invoice(
     quantity: str,
     *matches: tuple[dict, str],
     price: str = "200",
+    day: str = "2026-12-14",
 ) -> tuple[str, dict]:
     invoices = f"{books.documents}/invoice"
     line = _line(
@@ -61,7 +62,7 @@ def _invoice(
         *((receipt["lines"][0]["id"], allocated) for receipt, allocated in matches),
         price=price,
     )
-    document = {**_document(books.warehouse, line), "document_date": "2026-12-14"}
+    document = {**_document(books.warehouse, line), "document_date": day}
     invoice = _created(_submit(books.manager, invoices, document, key))
     return f"{invoices}/{invoice['id']}/posting", invoice
 

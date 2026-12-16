@@ -16,6 +16,7 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
 from didban.fx_rates.service import default_rate_on
+from didban.inventory.costing import PURCHASE_COST_SOURCES
 from didban.inventory.ledger import (
     StockPosition,
     StockSource,
@@ -33,6 +34,7 @@ from didban.persistence.inventory_ledger_models import (
     InventoryAdjustmentConsumption,
     InventoryCostLayer,
     InventoryLandedCostConsumption,
+    InventoryLayerAdjustment,
     InventoryLayerConsumption,
     InventoryMovement,
 )
@@ -322,13 +324,13 @@ def _issue(
     issue, allocation = rows[0]
     if allocation.quantity != line.quantity or allocation.value_irr != line.cost_irr:
         raise ConflictError("original FIFO issue does not reconcile to the delivery")
-    for costs in (InventoryLandedCostConsumption, InventoryAdjustmentConsumption):
-        if session.scalar(
-            select(exists().where(costs.company_id == company_id, costs.movement_id == issue.id))
-        ):
-            raise InvalidInputError(
-                "the original issue has landed-cost effects", field_name="dispatch_line_id"
-            )
+    if session.scalar(select(exists().where(
+        InventoryLandedCostConsumption.company_id == company_id,
+        InventoryLandedCostConsumption.movement_id == issue.id,
+    ))):
+        raise InvalidInputError(
+            "the original issue has landed-cost effects", field_name="dispatch_line_id"
+        )
     layer = session.get(InventoryCostLayer, allocation.layer_id)
     root = (
         session.get(InventoryCostLayer, layer.fifo_root_layer_id)
@@ -626,7 +628,28 @@ def _plan(
             "return exceeds the remaining returnable quantity", field_name="quantity"
         )
     amount = rounded_share(billed.net_irr, billed.quantity, billed_prior, line.quantity)
-    cost = rounded_share(allocation.value_irr, allocation.quantity, issue_prior, line.quantity)
+    adjustment = InventoryLayerAdjustment
+    consumed_cost = InventoryAdjustmentConsumption
+    corrections = session.execute(
+        select(adjustment, consumed_cost.value_irr)
+        .join_from(adjustment, consumed_cost, and_(
+            consumed_cost.company_id == adjustment.company_id,
+            consumed_cost.adjustment_id == adjustment.id,
+        ))
+        .where(
+            adjustment.company_id == access.company_id, consumed_cost.movement_id == issue.id,
+            adjustment.layer_id == allocation.layer_id,
+        )
+        .order_by(adjustment.document_date, adjustment.id)
+    ).all()
+    if any(entry.source_kind not in PURCHASE_COST_SOURCES for entry, _ in corrections):
+        raise InvalidInputError(
+            "the original issue has landed-cost effects", field_name="dispatch_line_id"
+        )
+    if any(entry.document_date > row.document_date for entry, _ in corrections):
+        raise ConflictError("return precedes a later purchase cost", field_name="document_date")
+    adjusted_value = allocation.value_irr + sum(share for _, share in corrections)
+    cost = rounded_share(adjusted_value, allocation.quantity, issue_prior, line.quantity)
     invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
     tax = invoice_vat.returned_amount(
         session, invoice_version, billed.invoice_line_id, line.quantity, purchase=False,
@@ -689,6 +712,10 @@ def _plan(
         "receivable_reduction_irr": money(applied),
         "customer_credit_irr": money(posting.customer_credit_irr),
         "restored_cost_irr": str(cost),
+        **({"purchase_cost_adjustments": [
+            {"adjustment_id": str(entry.id), "amount_irr": money(share)}
+            for entry, share in corrections
+        ]} if corrections else {}),
         **({
             "vat_irr": str(tax), "vat_account_id": invoice_version.operation["vat"]["account_id"],
         } if tax else {}),
