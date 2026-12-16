@@ -79,7 +79,7 @@ def unbilled_sales(session: Session, access: CompanyAccess, cutoff: date) -> Dec
     )
     before = SalesInvoiceDeliveryAllocation
     billed_before = session.scalar(
-        select(func.coalesce(func.sum(before.relieved_irr), 0))
+        select(func.coalesce(func.sum(before.relieved_irr + before.discount_irr), 0))
         .join(dispatched, dispatched.c.dispatch_line_id == before.dispatch_line_id)
         .where(before.company_id == access.company_id)
     )

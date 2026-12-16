@@ -81,7 +81,7 @@ def _billed_delivery_value(as_of: date) -> ColumnElement[Decimal]:
         .scalar_subquery()
     )
     before = (
-        select(func.coalesce(func.sum(fulfilled.relieved_irr), 0))
+        select(func.coalesce(func.sum(fulfilled.relieved_irr + fulfilled.discount_irr), 0))
         .join(
             obligation,
             and_(

@@ -5641,6 +5641,167 @@
         "title": "CommissionOut",
         "type": "object"
       },
+      "CommissionPostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "CommissionPostRequest",
+        "type": "object"
+      },
+      "CommissionPrepareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "digest"
+        ],
+        "title": "CommissionPrepareRequest",
+        "type": "object"
+      },
+      "CommissionPreviewOut": {
+        "properties": {
+          "accrued_irr": {
+            "title": "Accrued Irr",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "change_irr": {
+            "title": "Change Irr",
+            "type": "string"
+          },
+          "contract_id": {
+            "format": "uuid",
+            "title": "Contract Id",
+            "type": "string"
+          },
+          "contract_version": {
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "deliveries": {
+            "items": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "net_irr": {
+            "title": "Net Irr",
+            "type": "string"
+          },
+          "payee_id": {
+            "format": "uuid",
+            "title": "Payee Id",
+            "type": "string"
+          },
+          "prior_journals": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Prior Journals",
+            "type": "array"
+          },
+          "rate_percent": {
+            "title": "Rate Percent",
+            "type": "string"
+          },
+          "returns": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Returns",
+            "type": "array"
+          },
+          "terms_evidence": {
+            "title": "Terms Evidence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_id",
+          "contract_id",
+          "contract_version",
+          "payee_id",
+          "as_of",
+          "rate_percent",
+          "net_irr",
+          "accrued_irr",
+          "change_irr",
+          "terms_evidence",
+          "deliveries",
+          "returns",
+          "prior_journals",
+          "digest"
+        ],
+        "title": "CommissionPreviewOut",
+        "type": "object"
+      },
       "CommissionRequest": {
         "additionalProperties": false,
         "properties": {
@@ -5689,6 +5850,111 @@
           "evidence"
         ],
         "title": "CommissionRequest",
+        "type": "object"
+      },
+      "CommissionTermOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "approved_by": {
+            "format": "uuid",
+            "title": "Approved By",
+            "type": "string"
+          },
+          "contract_id": {
+            "format": "uuid",
+            "title": "Contract Id",
+            "type": "string"
+          },
+          "contract_version": {
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "liability_account_id": {
+            "format": "uuid",
+            "title": "Liability Account Id",
+            "type": "string"
+          },
+          "payee_id": {
+            "format": "uuid",
+            "title": "Payee Id",
+            "type": "string"
+          },
+          "rate_percent": {
+            "title": "Rate Percent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "payee_id",
+          "liability_account_id",
+          "rate_percent",
+          "evidence",
+          "contract_id",
+          "approved_by",
+          "approved_at"
+        ],
+        "title": "CommissionTermOut",
+        "type": "object"
+      },
+      "CommissionTermRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "minimum": 1.0,
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "liability_account_id": {
+            "format": "uuid",
+            "title": "Liability Account Id",
+            "type": "string"
+          },
+          "payee_id": {
+            "format": "uuid",
+            "title": "Payee Id",
+            "type": "string"
+          },
+          "rate_percent": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Rate Percent"
+          }
+        },
+        "required": [
+          "contract_version",
+          "payee_id",
+          "liability_account_id",
+          "rate_percent",
+          "evidence"
+        ],
+        "title": "CommissionTermRequest",
         "type": "object"
       },
       "CommitmentRecord": {
@@ -9508,6 +9774,40 @@
           "withdrawals_irr"
         ],
         "title": "DirectionalAmounts",
+        "type": "object"
+      },
+      "DiscountRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "maxLength": 240,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "invoice_irr": {
+            "default": "0",
+            "pattern": "^[0-9]{1,26}$",
+            "title": "Invoice Irr",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineDiscountRequest"
+            },
+            "maxItems": 100,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "title": "DiscountRequest",
         "type": "object"
       },
       "DiscrepancyOut": {
@@ -13865,6 +14165,27 @@
           "rows"
         ],
         "title": "LedgerOut[TrialRowOut]",
+        "type": "object"
+      },
+      "LineDiscountRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "pattern": "^[0-9]{1,26}$",
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "invoice_line_id": {
+            "format": "uuid",
+            "title": "Invoice Line Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "invoice_line_id",
+          "amount_irr"
+        ],
+        "title": "LineDiscountRequest",
         "type": "object"
       },
       "LineInput": {
@@ -18335,6 +18656,16 @@
               }
             ],
             "title": "Delivery Obligation Evidence"
+          },
+          "discount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscountRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "due_date": {
             "anyOf": [
@@ -23250,6 +23581,11 @@
       },
       "SalesDispatchInvoiceMatchOut": {
         "properties": {
+          "discount_irr": {
+            "default": "0",
+            "title": "Discount Irr",
+            "type": "string"
+          },
           "invoice_id": {
             "format": "uuid",
             "title": "Invoice Id",
@@ -23528,6 +23864,22 @@
       },
       "SalesInvoicePostingLineOut": {
         "properties": {
+          "gross_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Irr"
+          },
+          "invoice_discount_irr": {
+            "default": "0",
+            "title": "Invoice Discount Irr",
+            "type": "string"
+          },
           "invoice_line_id": {
             "format": "uuid",
             "title": "Invoice Line Id",
@@ -23535,6 +23887,11 @@
           },
           "item_name": {
             "title": "Item Name",
+            "type": "string"
+          },
+          "line_discount_irr": {
+            "default": "0",
+            "title": "Line Discount Irr",
             "type": "string"
           },
           "matches": {
@@ -23572,6 +23929,11 @@
         "properties": {
           "cleared_irr": {
             "title": "Cleared Irr",
+            "type": "string"
+          },
+          "discount_irr": {
+            "default": "0",
+            "title": "Discount Irr",
             "type": "string"
           },
           "dispatch_id": {
@@ -23626,6 +23988,17 @@
           "digest": {
             "title": "Digest",
             "type": "string"
+          },
+          "discount_evidence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discount Evidence"
           },
           "due_date": {
             "anyOf": [
@@ -23757,7 +24130,8 @@
           "outstanding_irr",
           "posted_at",
           "lines",
-          "entries"
+          "entries",
+          "discount_evidence"
         ],
         "title": "SalesInvoicePostingOut",
         "type": "object"
@@ -56184,6 +56558,69 @@
         ]
       }
     },
+    "/api/companies/{company_id}/stage2/contracts/{contract_id}/commission-terms": {
+      "put": {
+        "operationId": "approve_commission_term_api_companies__company_id__stage2_contracts__contract_id__commission_terms_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contract_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Contract Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionTermRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionTermOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Commission Term",
+        "tags": [
+          "sales commissions"
+        ]
+      }
+    },
     "/api/companies/{company_id}/stage2/credit-limits": {
       "post": {
         "operationId": "create_credit_limit_api_companies__company_id__stage2_credit_limits_post",
@@ -61636,6 +62073,233 @@
         "summary": "Post Invoice Journal",
         "tags": [
           "sales invoice posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/invoice/{invoice_id}/commission": {
+      "get": {
+        "operationId": "preview_invoice_commission_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__invoice_id__commission_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommissionPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Invoice Commission",
+        "tags": [
+          "sales commissions"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_invoice_commission_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__invoice_id__commission_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionPrepareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Invoice Commission",
+        "tags": [
+          "sales commissions"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/sale/orders/{order_id}/documents/invoice/{invoice_id}/commission/{journal_id}/post": {
+      "post": {
+        "operationId": "post_invoice_commission_api_companies__company_id__trade_sale_orders__order_id__documents_invoice__invoice_id__commission__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommissionPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Invoice Commission",
+        "tags": [
+          "sales commissions"
         ]
       }
     },

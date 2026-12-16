@@ -66,6 +66,7 @@ from didban.trade.delivery_obligations import (
 MAX_EVIDENCE: Final = 240
 _MAX_DISPATCH_TOTAL_RIAL: Final = 10**26 - 1
 _SALES_ROLES: Final[dict[str, Side]] = {
+    "sales_discounts": "debit",
     "unbilled_sales": "debit",
     "sales_revenue": "credit",
     "cogs": "debit",
@@ -120,6 +121,7 @@ class _InvoiceMatchEvidence(TypedDict):
     invoice_line_id: str
     quantity: str
     relieved_irr: str
+    discount_irr: NotRequired[str]
     invoice_journal_id: str
     invoice_journal_version: int
     credit_positions: list[int]
@@ -235,7 +237,11 @@ class _PlannedLine:
 
     @property
     def billed_irr(self) -> int:
-        return sum(match.relieved_irr for match in self.invoice_matches)
+        return sum(match.relieved_irr + match.discount_irr for match in self.invoice_matches)
+
+    @property
+    def discount_irr(self) -> int:
+        return sum(match.discount_irr for match in self.invoice_matches)
 
     def evidence(self) -> _LineEvidence:
         evidence: _LineEvidence = {
@@ -254,6 +260,7 @@ class _PlannedLine:
                     "invoice_line_id": str(match.invoice_line_id),
                     "quantity": money(match.quantity),
                     "relieved_irr": str(match.relieved_irr),
+                    **({"discount_irr": str(match.discount_irr)} if match.discount_irr else {}),
                     "invoice_journal_id": str(match.journal_id),
                     "invoice_journal_version": match.journal_version,
                     "credit_positions": list(match.credit_positions),
@@ -439,7 +446,7 @@ def _margin_review(
             raise ConflictError("the reviewed price rule is unavailable")
         if rule.margin_floor_irr is None:
             continue
-        margin = line.revenue_irr - line.cost_irr
+        margin = line.revenue_irr - line.discount_irr - line.cost_irr
         floor = Fraction(rule.margin_floor_irr) * Fraction(line.line.quantity)
         checked.append({
             "dispatch_line_id": str(line.line.id), "rule_id": str(rule.id),
@@ -470,6 +477,8 @@ def _account_mappings(
     roles_needed = set(_SALES_ROLES)
     if not any(line.revenue_irr > line.billed_irr for line in lines):
         roles_needed.remove("unbilled_sales")
+    if not any(line.discount_irr for line in lines):
+        roles_needed.remove("sales_discounts")
     roles = tuple(
         session.scalars(
             select(ChartAccountRole)
@@ -509,6 +518,7 @@ def _account_mappings(
             (account.detail1_required and account.detail1_type != "counterparty")
             or (account.detail2_required and account.detail2_type != "counterparty")
             or (mapping.role == "unbilled_sales" and "counterparty" not in details)
+            or (mapping.role == "sales_discounts" and not account.code.startswith("6"))
         ):
             raise InvalidInputError(
                 "configure supported customer detail on sales posting accounts",
@@ -553,7 +563,10 @@ def _journal_lines(
     billed = sum(line.billed_irr for line in lines)
     if max(revenue, cost) > _MAX_DISPATCH_TOTAL_RIAL:
         raise InvalidInputError("dispatch exceeds the posting amount limit", field_name="lines")
-    amounts = {"unbilled_sales": revenue - billed, "sales_revenue": revenue, "cogs": cost}
+    amounts = {
+        "unbilled_sales": revenue - billed, "sales_revenue": revenue, "cogs": cost,
+        "sales_discounts": sum(line.discount_irr for line in lines),
+    }
     result = []
     for role, side in _SALES_ROLES.items():
         if not amounts[role]:
@@ -782,6 +795,7 @@ def _record_dispatch(
             invoice_line_id=uuid.UUID(match["invoice_line_id"]),
             quantity=Decimal(match["quantity"]),
             relieved_irr=Decimal(match["relieved_irr"]),
+            discount_irr=Decimal(match.get("discount_irr", "0")),
         )
         for line in evidence["lines"]
         for match in line.get("invoice_matches", [])

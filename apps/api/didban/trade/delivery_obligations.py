@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import Numeric, Uuid, and_, column, func, select, table
 from sqlalchemy.orm import Session
 
 from didban.errors import InvalidInputError
@@ -16,6 +16,16 @@ from didban.persistence.sales_invoice_models import (
     SalesInvoiceDeliveryAllocation,
     SalesInvoiceDeliveryObligation,
 )
+
+billed_deliveries = table(
+    "sales_billed_deliveries",
+    column("company_id", Uuid),
+    column("invoice_id", Uuid),
+    column("invoice_line_id", Uuid),
+    column("dispatch_line_id", Uuid),
+    column("quantity", Numeric),
+    column("net_irr", Numeric),
+).c
 
 
 def require_supported_fiscal_start(
@@ -73,7 +83,7 @@ def dispatch_fulfillment_totals(
             line.dispatch_id,
             line.dispatch_line_id,
             func.sum(fulfilled.quantity),
-            func.sum(fulfilled.relieved_irr),
+            func.sum(fulfilled.relieved_irr + fulfilled.discount_irr),
         )
         .join(
             fulfilled,

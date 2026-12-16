@@ -490,7 +490,7 @@ def _contract(
     contract = session.scalar(select(CommercialContract).where(
         CommercialContract.company_id == access.company_id,
         CommercialContract.id == draft.contract_id,
-    ).with_for_update(read=True))
+    ))
     if (
         contract is None or contract.status != "active"
         or contract.counterparty_id != draft.counterparty_id

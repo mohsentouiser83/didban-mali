@@ -28,6 +28,7 @@ from didban.persistence.assistant_models import (
 from didban.persistence.automation_models import FinanceAutomationRule, FinanceAutomationRun
 from didban.persistence.base import Base, _created, _uuid
 from didban.persistence.check_models import Checkbook, CheckCancellation, TreasuryCheck
+from didban.persistence.commission_models import SalesCommissionPosting, SalesCommissionTerm
 from didban.persistence.commitment_models import LoanInstallment, TreasuryCommitment
 from didban.persistence.currency_rate_models import (
     CurrencyRate,
@@ -495,6 +496,8 @@ class FiscalMonthEvent(Base):
 
 
 REGISTRY: tuple[type[Base], ...] = (
+    SalesCommissionTerm,
+    SalesCommissionPosting,
     FiscalPeriod,
     FiscalPeriodEvent,
     FiscalMonth,

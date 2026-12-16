@@ -74,6 +74,7 @@ class SalesDispatchInvoiceMatchOut(BaseModel):
     invoice_line_id: uuid.UUID
     quantity: str
     relieved_irr: str
+    discount_irr: str = "0"
 
 
 class SalesDispatchLineOut(BaseModel):

@@ -136,6 +136,155 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
     _check_refund_capacity(books, customer, cash, references["invoice_id"], second["id"])
 
 
+def test_invoice_discount_allocates_rounding_and_reduces_the_return_credit(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    sales_api._stock(books, "2", "400")
+    documents, order_line, _ = sales_api._sale_order(books, "discounted-sale", "2")
+    deliveries = [
+        sales_api._post_delivery(books, documents, order_line, "1", key, day="2026-12-15")[1]
+        for key in ("discount-first", "discount-second")
+    ]
+    endpoint = f"{documents.removesuffix('/movement')}/invoice"
+    invoice = _created(_submit(manager, endpoint, {
+        "document_date": "2026-12-17", "warehouse_id": books.warehouse,
+        "lines": [
+            {"order_line_id": order_line, "quantity": "1", "unit_price_irr": "400",
+             "matches": [{"document_line_id": movement["lines"][0]["id"], "quantity": "1"}]}
+            for movement in deliveries
+        ],
+    }, "discount-invoice"))
+    path = f"{endpoint}/{invoice['id']}/posting"
+    review = _ok(manager.put(path, json={**sales_api._review("DISCOUNT-SALE"), "discount": {
+        "invoice_irr": "101", "evidence": "Reviewed after-delivery price concession",
+    }}))
+    assert review["receivable_irr"] == "699"
+    assert [row["invoice_discount_irr"] for row in review["lines"]] == ["51", "50"]
+    _ok(manager.post(f"{path}/post", json=_approval(review)))
+    assert _trial(books)["60103"] == ("101", "0")
+
+    root = f"{books.base}/stage2/sales-returns"
+    returned = _created(_submit(manager, root, {
+        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
+        "dispatch_line_id": deliveries[0]["lines"][0]["id"], "document_date": "2026-12-21",
+        "quantity": "1", "stock_state": "available", "reference": "Returned discounted sale",
+        "inspection_evidence": "Checked original item",
+    }, "discounted-return"))
+    posting = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(posting, json={}))
+    assert draft["receivable_reduction_irr"] == "349"
+    _ok(manager.post(f"{posting}/post", json=_approval(draft)))
+    assert _ok(manager.get(path))["outstanding_irr"] == "350"
+
+
+def test_discounted_prebilling_relieves_net_obligation_and_supports_return(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    sales_api._stock(books, "3", "600")
+    documents, order_line, _ = sales_api._sale_order(books, "prebilled-return", "3")
+    sales_api._map_delivery_obligation(books, sales_api._OBLIGATION_ACCOUNT, 0)
+    path, invoice = sales_api._invoice(
+        books, documents, order_line, "prebilled-invoice", "3", day="2026-12-14",
+    )
+    reviewed = _ok(manager.put(path, json={
+        **sales_api._review("PREBILLED-DISCOUNT"),
+        "billing_timing": "before_delivery",
+        "delivery_obligation_evidence": "Reviewed advance billing right",
+        "discount": {"invoice_irr": "101", "evidence": "Documented customer agreement"},
+    }))
+    posted = _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
+    assert posted["undelivered_irr"] == "1099"
+    assert "60103" not in _trial(books)
+    dispatch_path, delivery = sales_api._matched_dispatch(
+        books, documents, order_line, invoice, "prebilled-first", "1", "1",
+    )
+    draft = _ok(manager.put(dispatch_path, json=sales_api._evidence()))
+    assert draft["lines"][0]["invoice_matches"][0]["discount_irr"] == "34"
+    _ok(manager.post(f"{dispatch_path}/post", json=_approval(draft)))
+    assert _ok(manager.get(path))["undelivered_irr"] == "733"
+    assert _trial(books)["60103"] == ("34", "0")
+
+    root = f"{books.base}/stage2/sales-returns"
+    returned = _created(_submit(manager, root, {
+        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
+        "dispatch_line_id": delivery["lines"][0]["id"], "document_date": "2026-12-21",
+        "quantity": "1", "stock_state": "available", "reference": "Returned prebilled sale",
+        "inspection_evidence": "Checked original item",
+    }, "prebilled-return"))
+    posting = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(posting, json={}))
+    assert draft["receivable_reduction_irr"] == "366"
+    _ok(manager.post(f"{posting}/post", json=_approval(draft)))
+    assert _ok(manager.get(path))["outstanding_irr"] == "733"
+
+
+def test_commission_uses_contract_terms_and_adjusts_after_return(sales_books: TradeDrafts):
+    books, manager = sales_books, sales_books.manager
+    sales_api._stock(books, "2", "400")
+    purchase = _ok(manager.get(books.documents.removesuffix("/documents")))
+    buyer, agent = [
+        _created(manager.post(f"{books.base}/master-data/counterparty", json={
+            "code": code, "name": code,
+        }))["id"]
+        for code in ("COMMISSION-BUYER", "COMMISSION-AGENT")
+    ]
+    contract = _ok(manager.post(f"{books.base}/stage2/contracts", json={
+        "counterparty_id": buyer, "contract_kind": "sale", "valid_from": "2026-12-01",
+        "terms": {"reference": "Reviewed agreement"},
+    }))
+    accounts = _ok(manager.get(f"{books.base}/chart-of-accounts/accounts"))
+    liability = next(row["id"] for row in accounts if row["code"] == "30207")
+    _ok(manager.put(f"{books.base}/stage2/contracts/{contract['id']}/commission-terms", json={
+        "contract_version": contract["version"], "payee_id": agent,
+        "liability_account_id": liability, "rate_percent": "5", "evidence": "Agency fee schedule",
+    }))
+    root = f"{books.base}/trade/sale/orders"
+    order = _created(_submit(manager, root, {
+        "counterparty_id": buyer, "contract_id": contract["id"], "order_date": "2026-12-13",
+        "branch_id": books.north,
+        "lines": [{"item_id": purchase["lines"][0]["item_id"], "quantity": "2",
+                   "unit_price_irr": "400"}],
+    }, "commission-sale"))
+    documents = f"{root}/{order['id']}/documents/movement"
+    line = order["lines"][0]["id"]
+    _, delivery = sales_api._post_delivery(books, documents, line, "2", "commission-issue",
+                                          day="2026-12-15")
+    path, invoice = sales_api._invoice(books, documents, line, "commission-invoice", "2",
+                                      (delivery, "2"))
+    review = _ok(manager.put(path, json={**sales_api._review("COMMISSION-SALE"), "discount": {
+        "invoice_irr": "100", "evidence": "Approved customer concession",
+    }}))
+    _ok(manager.post(f"{path}/post", json=_approval(review)))
+    commission = f"{path.removesuffix('/posting')}/commission"
+
+    def assess(day: str, expected: str) -> dict:
+        preview = _ok(manager.get(commission, params={"as_of": day}))
+        assert preview["change_irr"] == expected
+        draft = _created(manager.post(commission, json={"as_of": day, "digest": preview["digest"]}))
+        endpoint = f"{commission}/{draft['id']}/post"
+        result = _ok(manager.post(endpoint, json=_approval(draft)))
+        assert _ok(manager.post(endpoint, json=_approval(draft))) == result
+        return result
+
+    assess("2026-12-18", "35")
+    returns = f"{books.base}/stage2/sales-returns"
+    returned = _created(_submit(manager, returns, {
+        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
+        "dispatch_line_id": delivery["lines"][0]["id"], "document_date": "2026-12-21",
+        "quantity": "1", "stock_state": "available", "reference": "Agency sale return",
+        "inspection_evidence": "Matched to the original issue",
+    }, "commission-return"))
+    posting = f"{returns}/{returned['id']}/posting"
+    draft = _ok(manager.put(posting, json={}))
+    _ok(manager.post(f"{posting}/post", json=_approval(draft)))
+    assess("2026-12-21", "-17")
+    assert _trial(books)["80104"] == ("18", "0")
+
+
 def _check_refund_capacity(
     books: TradeDrafts, customer: str, cash: str, invoice_id: str, return_id: str,
 ) -> None:

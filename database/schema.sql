@@ -1992,6 +1992,30 @@ $$;
 
 
 --
+-- Name: didban_guard_return_line_billed_source(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_return_line_billed_source() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.dispatch_line_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM trade_returns AS returned
+        JOIN sales_billed_deliveries AS billed
+          ON billed.company_id = returned.company_id AND billed.invoice_id = returned.source_invoice_id
+        WHERE returned.company_id = NEW.company_id AND returned.id = NEW.return_id
+          AND billed.invoice_line_id = NEW.source_line_id
+          AND billed.dispatch_line_id = NEW.dispatch_line_id
+    ) THEN
+        RAISE EXCEPTION 'a sales return line requires an invoice allocation for its delivery'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_sales_delivery_allocation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2006,14 +2030,15 @@ DECLARE
     liability_account uuid;
     obligation_quantity numeric;
     delivered_quantity numeric;
+    obligation_amount numeric;
     previous_quantity numeric;
     previous_relief numeric;
     ledger_relief numeric;
 BEGIN
     SELECT obligation.order_id, dispatch.dispatch_id, journal.id, journal.current_version,
-           obligation.account_id, obligation.quantity, delivered.quantity
+           obligation.account_id, obligation.quantity, delivered.quantity, obligation.amount_irr
     INTO matched_order, dispatch_identity, posted_journal, posted_version,
-         liability_account, obligation_quantity, delivered_quantity
+         liability_account, obligation_quantity, delivered_quantity, obligation_amount
     FROM sales_invoice_delivery_obligations AS obligation
     JOIN sales_invoice_receivables AS receivable
       ON receivable.company_id = obligation.company_id AND receivable.invoice_id = obligation.invoice_id
@@ -2035,8 +2060,7 @@ BEGIN
       AND dispatch.warehouse_id = invoice.warehouse_id
       AND dispatch.branch_id IS NOT DISTINCT FROM invoice.branch_id
       AND invoice.document_date <= dispatch.document_date AND matched.quantity = NEW.quantity
-      AND NEW.relieved_irr * obligation.quantity = obligation.amount_irr * NEW.quantity
-      AND NEW.relieved_irr * delivered.quantity = delivered.revenue_irr * NEW.quantity;
+      AND (NEW.relieved_irr + NEW.discount_irr) * delivered.quantity = delivered.revenue_irr * NEW.quantity;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'delivery relief requires a matching posted obligation and exact consideration'
             USING ERRCODE = 'check_violation';
@@ -2052,6 +2076,16 @@ BEGIN
         OR NEW.quantity + didban_sales_dispatch_allocated(NEW.company_id, NEW.dispatch_line_id) > delivered_quantity
     THEN
         RAISE EXCEPTION 'delivery allocations exceed the remaining obligation or dispatched quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.relieved_irr IS DISTINCT FROM (
+        div(2 * obligation_amount * (previous_quantity + NEW.quantity) + obligation_quantity,
+            2 * obligation_quantity)
+        - div(2 * obligation_amount * previous_quantity + obligation_quantity,
+              2 * obligation_quantity)
+    ) THEN
+        RAISE EXCEPTION 'delivery relief must use the cumulative net consideration'
             USING ERRCODE = 'check_violation';
     END IF;
 
@@ -2098,7 +2132,7 @@ BEGIN
           AND receivable.billing_timing = 'before_delivery' AND receivable.order_id = NEW.order_id
           AND invoiced.id = NEW.invoice_line_id AND ordered.id = NEW.order_line_id
           AND invoiced.quantity = NEW.quantity AND invoiced.unit_price_irr = ordered.unit_price_irr
-          AND NEW.amount_irr = invoiced.unit_price_irr * NEW.quantity
+          AND NEW.amount_irr + NEW.discount_irr = invoiced.unit_price_irr * NEW.quantity
           AND NOT EXISTS (
               SELECT 1 FROM trade_document_matches AS matched
               JOIN sales_dispatch_lines AS delivered
@@ -2404,11 +2438,11 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
-    SELECT sale.quantity, sale.value_irr, billed.quantity, billed.cleared_irr, invoice.amount_irr
+    SELECT sale.quantity, sale.value_irr, billed.quantity, billed.net_irr, invoice.amount_irr
     INTO original_quantity, original_cost, billed_quantity, billed_value, receivable
     FROM inventory_layer_consumptions AS sale
     JOIN inventory_movements AS issue ON issue.company_id = sale.company_id AND issue.id = sale.movement_id
-    JOIN sales_invoice_allocations AS billed
+    JOIN sales_billed_deliveries AS billed
       ON billed.company_id = issue.company_id AND billed.dispatch_line_id = issue.source_line_id
     JOIN sales_invoice_receivables AS invoice
       ON invoice.company_id = billed.company_id AND invoice.invoice_id = billed.invoice_id
@@ -3303,7 +3337,7 @@ BEGIN
         WHERE delivered.company_id = NEW.company_id AND delivered.dispatch_id = NEW.sales_dispatch_id
         GROUP BY obligation.account_id
         HAVING sum(allocation.relieved_irr) IS DISTINCT FROM (
-            SELECT sum(line.amount_irr) FROM journal_lines AS line
+            SELECT coalesce(sum(line.amount_irr), 0) FROM journal_lines AS line
             WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.id
               AND line.version = NEW.current_version AND line.account_id = obligation.account_id
               AND line.side = 'debit' AND NOT line.is_replacement
@@ -3371,6 +3405,9 @@ DECLARE
     receivable_amount numeric;
     debit_amount numeric;
     credit_amount numeric;
+    discount_amount numeric;
+    discount_account uuid;
+    ledger_discount numeric;
 BEGIN
     SELECT billing_timing, amount_irr INTO invoice_timing, receivable_amount
     FROM sales_invoice_receivables
@@ -3379,9 +3416,29 @@ BEGIN
     INTO debit_amount, credit_amount
     FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
         AND version = NEW.current_version AND NOT is_replacement;
+    SELECT coalesce(sum(discount_irr), 0) INTO discount_amount
+    FROM sales_invoice_allocations
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id;
+    IF discount_amount > 0 THEN
+        SELECT (operation #>> '{account_mappings,discount,account_id}')::uuid INTO discount_account
+        FROM journal_versions
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+        SELECT sum(line.amount_irr) INTO ledger_discount
+        FROM journal_lines AS line
+        JOIN chart_accounts AS account ON account.company_id = line.company_id
+            AND account.id = line.account_id
+        WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.id
+            AND line.version = NEW.current_version AND NOT line.is_replacement
+            AND line.account_id = discount_account AND line.side = 'debit'
+            AND account.code LIKE '6%' AND account.normal_balance = 'debit';
+        IF discount_amount IS DISTINCT FROM ledger_discount THEN
+            RAISE EXCEPTION 'a discounted invoice must post the full approved sales discount'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
     IF receivable_amount IS NULL
-        OR receivable_amount IS DISTINCT FROM debit_amount
-        OR receivable_amount IS DISTINCT FROM credit_amount
+        OR receivable_amount + discount_amount IS DISTINCT FROM debit_amount
+        OR receivable_amount + discount_amount IS DISTINCT FROM credit_amount
     THEN
         RAISE EXCEPTION 'a posted sales invoice requires its balanced customer receivable'
             USING ERRCODE = 'check_violation';
@@ -3412,7 +3469,7 @@ BEGIN
                 USING ERRCODE = 'check_violation';
         END IF;
     ELSIF receivable_amount IS DISTINCT FROM (
-        SELECT sum(cleared_irr) FROM sales_invoice_allocations
+        SELECT sum(cleared_irr - discount_irr) FROM sales_invoice_allocations
         WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id
     ) OR EXISTS (
         SELECT 1 FROM trade_document_lines AS invoiced
@@ -6751,6 +6808,133 @@ ALTER TABLE ONLY public.report_deliveries FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: sales_invoice_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_allocations (
+    company_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    cleared_irr numeric NOT NULL,
+    discount_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT sales_invoice_allocations_check CHECK (((discount_irr >= (0)::numeric) AND (discount_irr <= cleared_irr) AND (scale(discount_irr) = 0))),
+    CONSTRAINT sales_invoice_allocations_cleared_irr_check CHECK (((cleared_irr > (0)::numeric) AND (cleared_irr < '100000000000000000000000000'::numeric) AND (scale(cleared_irr) = 0))),
+    CONSTRAINT sales_invoice_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_delivery_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_delivery_allocations (
+    company_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    relieved_irr numeric NOT NULL,
+    discount_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT sales_delivery_allocation_net_amount CHECK (((relieved_irr >= (0)::numeric) AND (relieved_irr < '100000000000000000000000000'::numeric) AND (scale(relieved_irr) = 0))),
+    CONSTRAINT sales_invoice_delivery_allocations_discount_irr_check CHECK (((discount_irr >= (0)::numeric) AND (discount_irr < '100000000000000000000000000'::numeric) AND (scale(discount_irr) = 0))),
+    CONSTRAINT sales_invoice_delivery_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_delivery_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_invoice_delivery_obligations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_invoice_delivery_obligations (
+    company_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    amount_irr numeric NOT NULL,
+    account_id uuid NOT NULL,
+    discount_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT sales_delivery_obligation_net_amount CHECK (((amount_irr >= (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT sales_invoice_delivery_obligations_discount_irr_check CHECK (((discount_irr >= (0)::numeric) AND (discount_irr < '100000000000000000000000000'::numeric) AND (scale(discount_irr) = 0))),
+    CONSTRAINT sales_invoice_delivery_obligations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
+);
+
+ALTER TABLE ONLY public.sales_invoice_delivery_obligations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_billed_deliveries; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.sales_billed_deliveries WITH (security_invoker='true') AS
+ SELECT sales_invoice_allocations.company_id,
+    sales_invoice_allocations.invoice_id,
+    sales_invoice_allocations.invoice_line_id,
+    sales_invoice_allocations.dispatch_line_id,
+    sales_invoice_allocations.quantity,
+    (sales_invoice_allocations.cleared_irr - sales_invoice_allocations.discount_irr) AS net_irr
+   FROM public.sales_invoice_allocations
+UNION ALL
+ SELECT allocation.company_id,
+    obligation.invoice_id,
+    allocation.invoice_line_id,
+    allocation.dispatch_line_id,
+    allocation.quantity,
+    allocation.relieved_irr AS net_irr
+   FROM (public.sales_invoice_delivery_allocations allocation
+     JOIN public.sales_invoice_delivery_obligations obligation ON (((obligation.company_id = allocation.company_id) AND (obligation.invoice_line_id = allocation.invoice_line_id))));
+
+
+--
+-- Name: sales_commission_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_commission_postings (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    invoice_id uuid NOT NULL,
+    contract_id uuid NOT NULL,
+    contract_version integer NOT NULL,
+    as_of date NOT NULL,
+    change_irr numeric NOT NULL,
+    accrued_irr numeric NOT NULL,
+    CONSTRAINT sales_commission_postings_accrued_irr_check CHECK (((accrued_irr >= (0)::numeric) AND (scale(accrued_irr) = 0))),
+    CONSTRAINT sales_commission_postings_change_irr_check CHECK (((change_irr <> (0)::numeric) AND (scale(change_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.sales_commission_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_commission_terms; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_commission_terms (
+    company_id uuid NOT NULL,
+    contract_id uuid NOT NULL,
+    contract_version integer NOT NULL,
+    payee_id uuid NOT NULL,
+    payee_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    liability_account_id uuid NOT NULL,
+    rate_percent numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sales_commission_terms_contract_version_check CHECK ((contract_version > 0)),
+    CONSTRAINT sales_commission_terms_rate_percent_check CHECK (((rate_percent > (0)::numeric) AND (rate_percent <= (100)::numeric) AND (scale(rate_percent) <= 4)))
+);
+
+ALTER TABLE ONLY public.sales_commission_terms FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: sales_dispatch_allocations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -6811,61 +6995,6 @@ CREATE TABLE public.sales_dispatch_postings (
 );
 
 ALTER TABLE ONLY public.sales_dispatch_postings FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: sales_invoice_allocations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.sales_invoice_allocations (
-    company_id uuid NOT NULL,
-    invoice_line_id uuid NOT NULL,
-    dispatch_line_id uuid NOT NULL,
-    invoice_id uuid NOT NULL,
-    quantity numeric NOT NULL,
-    cleared_irr numeric NOT NULL,
-    CONSTRAINT sales_invoice_allocations_cleared_irr_check CHECK (((cleared_irr > (0)::numeric) AND (cleared_irr < '100000000000000000000000000'::numeric) AND (scale(cleared_irr) = 0))),
-    CONSTRAINT sales_invoice_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
-);
-
-ALTER TABLE ONLY public.sales_invoice_allocations FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: sales_invoice_delivery_allocations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.sales_invoice_delivery_allocations (
-    company_id uuid NOT NULL,
-    dispatch_line_id uuid NOT NULL,
-    invoice_line_id uuid NOT NULL,
-    quantity numeric NOT NULL,
-    relieved_irr numeric NOT NULL,
-    CONSTRAINT sales_invoice_delivery_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
-    CONSTRAINT sales_invoice_delivery_allocations_relieved_irr_check CHECK (((relieved_irr > (0)::numeric) AND (relieved_irr < '100000000000000000000000000'::numeric) AND (scale(relieved_irr) = 0)))
-);
-
-ALTER TABLE ONLY public.sales_invoice_delivery_allocations FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: sales_invoice_delivery_obligations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.sales_invoice_delivery_obligations (
-    company_id uuid NOT NULL,
-    invoice_line_id uuid NOT NULL,
-    invoice_id uuid NOT NULL,
-    order_id uuid NOT NULL,
-    order_line_id uuid NOT NULL,
-    quantity numeric NOT NULL,
-    amount_irr numeric NOT NULL,
-    account_id uuid NOT NULL,
-    CONSTRAINT sales_invoice_delivery_obligations_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
-    CONSTRAINT sales_invoice_delivery_obligations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
-);
-
-ALTER TABLE ONLY public.sales_invoice_delivery_obligations FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -9693,6 +9822,22 @@ ALTER TABLE ONLY public.report_deliveries
 
 
 --
+-- Name: sales_commission_postings sales_commission_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_postings
+    ADD CONSTRAINT sales_commission_postings_pkey PRIMARY KEY (company_id, journal_id);
+
+
+--
+-- Name: sales_commission_terms sales_commission_terms_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_terms
+    ADD CONSTRAINT sales_commission_terms_pkey PRIMARY KEY (company_id, contract_id, contract_version);
+
+
+--
 -- Name: sales_dispatch_allocations sales_dispatch_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11067,6 +11212,13 @@ CREATE INDEX reconciliation_matches_journal_line ON public.reconciliation_matche
 
 
 --
+-- Name: sales_commission_invoice_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_commission_invoice_history ON public.sales_commission_postings USING btree (company_id, invoice_id, as_of);
+
+
+--
 -- Name: sales_dispatch_allocations_receipts; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11869,6 +12021,13 @@ CREATE TRIGGER settlements_sales_order_guard BEFORE INSERT ON public.settlements
 --
 
 CREATE TRIGGER trade_order_lines_price_evidence_guard BEFORE INSERT ON public.trade_order_lines FOR EACH ROW WHEN ((new.price_rule_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_price_evidence();
+
+
+--
+-- Name: trade_return_lines trade_return_lines_verify_billed_source; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trade_return_lines_verify_billed_source BEFORE INSERT OR UPDATE ON public.trade_return_lines FOR EACH ROW EXECUTE FUNCTION public.didban_guard_return_line_billed_source();
 
 
 --
@@ -14660,6 +14819,62 @@ ALTER TABLE ONLY public.report_deliveries
 
 
 --
+-- Name: sales_commission_postings sales_commission_postings_company_id_contract_id_contract__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_postings
+    ADD CONSTRAINT sales_commission_postings_company_id_contract_id_contract__fkey FOREIGN KEY (company_id, contract_id, contract_version) REFERENCES public.sales_commission_terms(company_id, contract_id, contract_version);
+
+
+--
+-- Name: sales_commission_postings sales_commission_postings_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_postings
+    ADD CONSTRAINT sales_commission_postings_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: sales_commission_postings sales_commission_postings_company_id_journal_id_journal_ve_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_postings
+    ADD CONSTRAINT sales_commission_postings_company_id_journal_id_journal_ve_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: sales_commission_terms sales_commission_terms_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_terms
+    ADD CONSTRAINT sales_commission_terms_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: sales_commission_terms sales_commission_terms_company_id_contract_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_terms
+    ADD CONSTRAINT sales_commission_terms_company_id_contract_id_fkey FOREIGN KEY (company_id, contract_id) REFERENCES public.commercial_contracts(company_id, id);
+
+
+--
+-- Name: sales_commission_terms sales_commission_terms_company_id_liability_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_terms
+    ADD CONSTRAINT sales_commission_terms_company_id_liability_account_id_fkey FOREIGN KEY (company_id, liability_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: sales_commission_terms sales_commission_terms_company_id_payee_id_payee_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_commission_terms
+    ADD CONSTRAINT sales_commission_terms_company_id_payee_id_payee_kind_fkey FOREIGN KEY (company_id, payee_id, payee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
 -- Name: sales_dispatch_allocations sales_dispatch_allocations_company_id_dispatch_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14916,19 +15131,19 @@ ALTER TABLE ONLY public.sales_quotes
 
 
 --
+-- Name: sales_return_postings sales_return_postings_company_id_dispatch_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_dispatch_line_id_fkey FOREIGN KEY (company_id, dispatch_line_id) REFERENCES public.sales_dispatch_lines(company_id, dispatch_line_id);
+
+
+--
 -- Name: sales_return_postings sales_return_postings_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.sales_return_postings
     ADD CONSTRAINT sales_return_postings_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
-
-
---
--- Name: sales_return_postings sales_return_postings_company_id_invoice_line_id_dispatch__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.sales_return_postings
-    ADD CONSTRAINT sales_return_postings_company_id_invoice_line_id_dispatch__fkey FOREIGN KEY (company_id, invoice_line_id, dispatch_line_id) REFERENCES public.sales_invoice_allocations(company_id, invoice_line_id, dispatch_line_id);
 
 
 --
@@ -14953,6 +15168,14 @@ ALTER TABLE ONLY public.sales_return_postings
 
 ALTER TABLE ONLY public.sales_return_postings
     ADD CONSTRAINT sales_return_postings_company_id_return_id_fkey FOREIGN KEY (company_id, return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_invoice_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_invoice_line_id_fkey FOREIGN KEY (invoice_line_id) REFERENCES public.trade_document_lines(id);
 
 
 --
@@ -15353,14 +15576,6 @@ ALTER TABLE ONLY public.trade_orders
 
 ALTER TABLE ONLY public.trade_return_lines
     ADD CONSTRAINT trade_return_lines_company_id_return_id_fkey FOREIGN KEY (company_id, return_id) REFERENCES public.trade_returns(company_id, id);
-
-
---
--- Name: trade_return_lines trade_return_lines_company_id_source_line_id_dispatch_line_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.trade_return_lines
-    ADD CONSTRAINT trade_return_lines_company_id_source_line_id_dispatch_line_fkey FOREIGN KEY (company_id, source_line_id, dispatch_line_id) REFERENCES public.sales_invoice_allocations(company_id, invoice_line_id, dispatch_line_id);
 
 
 --
@@ -17232,6 +17447,32 @@ CREATE POLICY replenishment_suggestions_company ON public.replenishment_suggesti
 --
 
 ALTER TABLE public.report_deliveries ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_commission_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_commission_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_commission_postings sales_commission_postings_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_commission_postings_company_scope ON public.sales_commission_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_commission_terms; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_commission_terms ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_commission_terms sales_commission_terms_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_commission_terms_company_scope ON public.sales_commission_terms USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
 
 --
 -- Name: sales_dispatch_allocations; Type: ROW SECURITY; Schema: public; Owner: -

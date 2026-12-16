@@ -81,6 +81,7 @@ from didban.persistence.treasury_models import (
     TreasuryDocument,
 )
 from didban.settlement import adjustments
+from didban.trade import sales_commissions
 
 PriorYearTreatment = Literal["prior_period_adjustments", "current_profit_loss"]
 PRIOR_PERIOD_ROLE = "prior_period_adjustments"
@@ -1608,6 +1609,7 @@ def copy_as_template(
         or revaluation.managed(source.revision.operation)
         or impairment_basis.managed(source.revision.operation)
         or loan_evidence.managed(source.revision.operation)
+        or sales_commissions.managed(source.revision.operation)
         or remittances.managed(source.revision.operation)
         or opening_inventory.rows(source.revision.operation)
     ):
@@ -1745,6 +1747,7 @@ def update_draft(
         or revaluation.managed(current.operation)
         or impairment_basis.managed(current.operation)
         or loan_evidence.managed(current.operation)
+        or sales_commissions.managed(current.operation)
         or remittances.managed(current.operation)
         or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
     ):
@@ -1919,8 +1922,10 @@ def _correction_original(
 ) -> JournalRecord:
     original_journal = _get_journal(session, access, journal_id, lock=True)
     original = _record(session, access, original_journal, include_links=False)
-    if allowances.managed(original.revision.operation):
-        raise ConflictError("reverse the allowance from the inventory valuation workflow")
+    if allowances.managed(original.revision.operation) or sales_commissions.managed(
+        original.revision.operation
+    ):
+        raise ConflictError("correct this journal from its originating workflow")
     if is_purchase_receipt_journal(original_journal):
         raise ConflictError("purchase receipt correction requires an inventory reversal")
     if (
@@ -2445,6 +2450,7 @@ def post(
     fixed_asset_retirement_id: uuid.UUID | None = None,
     impairment_asset_id: uuid.UUID | None = None,
     employee_loan_id: uuid.UUID | None = None,
+    commission_invoice_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -2485,6 +2491,12 @@ def post(
             uuid.UUID(revision.operation["loan_id"])
             if loan_evidence.managed(revision.operation) else None,
             employee_loan_id,
+        ),
+        (
+            "sales commission",
+            uuid.UUID(revision.operation["invoice_id"])
+            if sales_commissions.managed(revision.operation) else None,
+            commission_invoice_id,
         ),
     ):
         if recorded != requested:

@@ -7,14 +7,14 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from didban.http.access_routes import company_scope
 from didban.http.receipt_posting_routes import PostReceiptPostingRequest, Version
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import ISODate
 from didban.ledger.journal_inputs import Side
-from didban.trade import documents, sales_invoice_posting
+from didban.trade import documents, sales_discounts, sales_invoice_posting
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/trade/sale/orders/{order_id}"
@@ -40,6 +40,29 @@ Evidence = Annotated[
         max_length=sales_invoice_posting.MAX_EVIDENCE,
     ),
 ]
+DiscountAmount = Annotated[str, Field(strict=True, pattern=sales_discounts.AMOUNT_PATTERN)]
+
+
+class LineDiscountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_line_id: uuid.UUID
+    amount_irr: DiscountAmount
+
+
+class DiscountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_irr: DiscountAmount = "0"
+    lines: list[LineDiscountRequest] = Field(default_factory=list, max_length=100)
+    evidence: Evidence | None = None
+
+    def review(self) -> sales_discounts.DiscountInput:
+        return sales_discounts.DiscountInput(
+            invoice_irr=self.invoice_irr,
+            lines=tuple(sales_discounts.LineDiscount(**line.model_dump()) for line in self.lines),
+            evidence=self.evidence,
+        )
 
 
 class PrepareSalesInvoicePostingRequest(BaseModel):
@@ -54,6 +77,7 @@ class PrepareSalesInvoicePostingRequest(BaseModel):
     due_date: ISODate | None = None
     billing_timing: sales_invoice_posting.BillingTiming = "after_delivery"
     delivery_obligation_evidence: Evidence | None = None
+    discount: DiscountRequest | None = None
 
     @field_validator("entitlement_confirmed", "no_vat_confirmed", mode="before")
     @classmethod
@@ -63,7 +87,10 @@ class PrepareSalesInvoicePostingRequest(BaseModel):
         return value
 
     def review(self) -> sales_invoice_posting.PreparationInput:
-        return sales_invoice_posting.PreparationInput(**self.model_dump())
+        return sales_invoice_posting.PreparationInput(
+            **self.model_dump(exclude={"discount"}),
+            discount=self.discount.review() if self.discount is not None else None,
+        )
 
 
 class SalesInvoicePostingMatchOut(BaseModel):
@@ -71,6 +98,7 @@ class SalesInvoicePostingMatchOut(BaseModel):
     dispatch_line_id: uuid.UUID
     quantity: str
     cleared_irr: str
+    discount_irr: str = "0"
 
 
 class SalesInvoicePostingLineOut(BaseModel):
@@ -80,6 +108,9 @@ class SalesInvoicePostingLineOut(BaseModel):
     quantity: str
     net_irr: str
     matches: list[SalesInvoicePostingMatchOut]
+    gross_irr: str | None = None
+    line_discount_irr: str = "0"
+    invoice_discount_irr: str = "0"
 
 
 class SalesInvoicePostingEntryOut(BaseModel):
@@ -113,6 +144,7 @@ class SalesInvoicePostingOut(BaseModel):
     posted_at: datetime | None
     lines: list[SalesInvoicePostingLineOut]
     entries: list[SalesInvoicePostingEntryOut]
+    discount_evidence: str | None
 
 
 @router.get("", response_model=SalesInvoicePostingOut | None)

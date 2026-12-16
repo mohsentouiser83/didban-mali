@@ -60,6 +60,7 @@ class SalesInvoiceAllocation(Base):
     invoice_id: Mapped[uuid.UUID] = _uuid()
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     cleared_irr: Mapped[Decimal] = mapped_column(Numeric)
+    discount_irr: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
 
 
 class SalesReturnPosting(Base):
@@ -89,6 +90,7 @@ class SalesInvoiceDeliveryObligation(Base):
     order_line_id: Mapped[uuid.UUID] = _uuid()
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    discount_irr: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
     account_id: Mapped[uuid.UUID] = _uuid()
 
 
@@ -100,3 +102,4 @@ class SalesInvoiceDeliveryAllocation(Base):
     invoice_line_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     relieved_irr: Mapped[Decimal] = mapped_column(Numeric)
+    discount_irr: Mapped[Decimal] = mapped_column(Numeric, server_default="0")

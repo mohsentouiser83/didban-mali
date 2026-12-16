@@ -33,7 +33,7 @@ from didban.persistence.sales_invoice_models import (
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentMatch
 from didban.persistence.trade_models import TradeOrder
 from didban.settlement.invoice_balances import outstanding
-from didban.trade import delivery_obligations, documents, orders, sales_credit
+from didban.trade import delivery_obligations, documents, orders, sales_credit, sales_discounts
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
     InvoiceMovementMatch,
@@ -76,6 +76,7 @@ class PreparationInput:
     due_date: date | None
     billing_timing: BillingTiming = "after_delivery"
     delivery_obligation_evidence: str | None = None
+    discount: sales_discounts.DiscountInput | None = None
 
 
 class _MatchEvidence(TypedDict):
@@ -88,6 +89,7 @@ class _MatchEvidence(TypedDict):
     contract_asset_debit_positions: list[int]
     quantity: str
     cleared_irr: str
+    discount_irr: NotRequired[str]
 
 
 class _LineEvidence(TypedDict):
@@ -97,6 +99,9 @@ class _LineEvidence(TypedDict):
     quantity: str
     net_irr: str
     matches: list[_MatchEvidence]
+    gross_irr: NotRequired[str]
+    line_discount_irr: NotRequired[str]
+    invoice_discount_irr: NotRequired[str]
 
 
 class _Operation(TypedDict):
@@ -111,6 +116,7 @@ class _Operation(TypedDict):
     lines: list[_LineEvidence]
     billing_timing: NotRequired[BillingTiming]
     delivery_obligation_evidence: NotRequired[str]
+    discount_evidence: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -142,6 +148,7 @@ class PostingRecord:
     posted_at: datetime | None
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
+    discount_evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -176,6 +183,8 @@ class _InvoicePlan:
     lines: list[_LineEvidence]
     credits: dict[LedgerLeg, int]
     receivable_irr: int
+    discount_irr: int = 0
+    discount_evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -184,6 +193,7 @@ class _Accounts:
     role_version: int
     historical: dict[uuid.UUID, ChartAccount]
     obligation: tuple[ChartAccount, int] | None = None
+    discount: tuple[ChartAccount, int] | None = None
 
     def evidence(self) -> dict[str, object]:
         evidence: dict[str, object] = {
@@ -199,6 +209,13 @@ class _Accounts:
         if self.obligation is not None:
             account, version = self.obligation
             evidence["delivery_obligation"] = {
+                "account_id": str(account.id),
+                "account_version": account.version,
+                "role_version": version,
+            }
+        if self.discount is not None:
+            account, version = self.discount
+            evidence["discount"] = {
                 "account_id": str(account.id),
                 "account_version": account.version,
                 "role_version": version,
@@ -586,15 +603,61 @@ def _plan_invoice(
     order: TradeOrder,
     invoice: TradeDocument,
     timing: BillingTiming,
+    discount: sales_discounts.DiscountInput | None = None,
 ) -> _InvoicePlan:
     plan = (
         _plan_before_delivery(session, order, invoice)
         if timing == "before_delivery"
         else _plan_after_delivery(session, access, order, invoice)
     )
+    if discount is not None:
+        if invoice.currency_code not in (None, "IRR"):
+            raise InvalidInputError(
+                "discount review requires a rial invoice", field_name="discount",
+            )
+        plan = _discounted(plan, discount)
     if not 0 < plan.receivable_irr <= _MAX_RECEIVABLE_RIAL:
         raise InvalidInputError("invoice exceeds the receivable amount limit", field_name="lines")
     return plan
+
+
+def _discounted(plan: _InvoicePlan, discount: sales_discounts.DiscountInput) -> _InvoicePlan:
+    gross = {uuid.UUID(line["invoice_line_id"]): int(line["net_irr"]) for line in plan.lines}
+    line_amounts, invoice_amounts, evidence = sales_discounts.amounts(discount, gross)
+    total = sum(line_amounts) + sum(invoice_amounts)
+    if not total:
+        return plan
+    for line, line_discount, invoice_discount in zip(
+        plan.lines, line_amounts, invoice_amounts, strict=True,
+    ):
+        base = int(line["net_irr"])
+        net = base - line_discount - invoice_discount
+        line.update(
+            gross_irr=str(base), net_irr=str(net), line_discount_irr=str(line_discount),
+            invoice_discount_irr=str(invoice_discount),
+        )
+        if line["matches"]:
+            values = [int(match["cleared_irr"]) for match in line["matches"]]
+            for match, share in zip(
+                line["matches"], sales_discounts.allocate(base - net, values), strict=True,
+            ):
+                match["discount_irr"] = str(share)
+    return _InvoicePlan(plan.lines, plan.credits, plan.receivable_irr - total, total, evidence)
+
+
+def _discount_review(evidence: _Operation) -> sales_discounts.DiscountInput | None:
+    if "discount_evidence" not in evidence:
+        return None
+    invoice = sum(int(line.get("invoice_discount_irr", "0")) for line in evidence["lines"])
+    return sales_discounts.DiscountInput(
+        invoice_irr=str(invoice), evidence=evidence["discount_evidence"],
+        lines=tuple(
+            sales_discounts.LineDiscount(
+                uuid.UUID(line["invoice_line_id"]), line["line_discount_irr"],
+            )
+            for line in evidence["lines"] if int(line.get("line_discount_irr", "0"))
+        ),
+    )
 
 
 def _customer_account(account: ChartAccount | None, side: Literal["credit", "debit"]) -> bool:
@@ -676,7 +739,14 @@ def _account_mappings(
     obligation = (
         _billed_obligation_mapping(session, access) if timing == "before_delivery" else None
     )
-    return _Accounts(receivable, mapping.version, historical, obligation)
+    discount = None
+    if plan.discount_irr and timing == "after_delivery":
+        discount = sales_discounts.account(session, access)
+        if discount[0].id in {*historical_ids, receivable.id}:
+            raise InvalidInputError(
+                "configure a distinct discount account", field_name="account_mapping",
+            )
+    return _Accounts(receivable, mapping.version, historical, obligation, discount)
 
 
 def _customer_leg(account: ChartAccount, customer_id: uuid.UUID) -> LedgerLeg:
@@ -692,6 +762,9 @@ def _journal_lines(
 ) -> tuple[LineInput, ...]:
     customer = _customer_leg(accounts.receivable, order.counterparty_id)
     result = customer.whole_rial_lines(plan.receivable_irr, "debit")
+    if accounts.discount is not None:
+        discount = _customer_leg(accounts.discount[0], order.counterparty_id)
+        result.extend(discount.whole_rial_lines(plan.discount_irr, "debit"))
     if accounts.obligation is not None:
         obligation = _customer_leg(accounts.obligation[0], order.counterparty_id)
         result.extend(obligation.whole_rial_lines(plan.receivable_irr, "credit"))
@@ -748,6 +821,7 @@ def _posting_record(
         receivable_irr=evidence["receivable_irr"],
         outstanding_irr=money(outstanding(session, receivable)) if receivable is not None else None,
         posted_at=record.journal.posted_at,
+        discount_evidence=evidence.get("discount_evidence"),
         lines=evidence["lines"],
         entries=tuple(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))
@@ -817,7 +891,9 @@ def prepare(
     reference_key = invoice_reference_key(reference)
     _require_unique_reference(session, invoice, reference_key)
     source = _validated_source(session, access, order, invoice)
-    plan = _plan_invoice(session, access, order, invoice, review.billing_timing)
+    plan = _plan_invoice(session, access, order, invoice, review.billing_timing, review.discount)
+    if plan.discount_evidence is not None:
+        billing_evidence["discount_evidence"] = plan.discount_evidence
     accounts = _account_mappings(session, access, plan, review.billing_timing)
     record = journals.prepare_sales_invoice(
         session,
@@ -895,6 +971,10 @@ def _record_receivable(
                 account_id=account.id,
                 quantity=Decimal(line["quantity"]),
                 amount_irr=Decimal(line["net_irr"]),
+                discount_irr=(
+                    Decimal(line.get("line_discount_irr", "0"))
+                    + Decimal(line.get("invoice_discount_irr", "0"))
+                ),
             )
             for line in evidence["lines"]
         )
@@ -907,6 +987,7 @@ def _record_receivable(
                 dispatch_line_id=uuid.UUID(match["dispatch_line_id"]),
                 quantity=Decimal(match["quantity"]),
                 cleared_irr=Decimal(match["cleared_irr"]),
+                discount_irr=Decimal(match.get("discount_irr", "0")),
             )
             for line in evidence["lines"]
             for match in line["matches"]
@@ -934,17 +1015,20 @@ def post(
         raise NotFoundError("invoice journal draft not found")
     if record.version != version or record.digest != approved_digest:
         raise ConflictError("journal version changed", field_name="version")
+    evidence = _evidence(record)
+    discount = _discount_review(evidence)
+    if discount is not None:
+        access.require("sales", "approve_discount")
     if record.journal.posted_at is not None:
         return _posting_record(session, invoice.id, record)
     if invoice.currency_code is not None and invoice.currency_code != "IRR":
         lock_invoices_book(session, access.company_id)
     credit = sales_credit.posting_basis(session, access, order, invoice.document_date)
 
-    evidence = _evidence(record)
     timing = evidence.get("billing_timing", "after_delivery")
     _require_unique_reference(session, invoice, evidence["reference_key"])
     source = _validated_source(session, access, order, invoice)
-    plan = _plan_invoice(session, access, order, invoice, timing)
+    plan = _plan_invoice(session, access, order, invoice, timing, discount)
     if evidence["source"] != source or evidence["lines"] != plan.lines:
         raise ConflictError("invoice review evidence changed", field_name="version")
     posted = journals.post(

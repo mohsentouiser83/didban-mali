@@ -35,16 +35,13 @@ from didban.persistence.inventory_ledger_models import (
 from didban.persistence.journal_models import JournalVersion
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.sales_dispatch_models import SalesDispatchLine, SalesDispatchPosted
-from didban.persistence.sales_invoice_models import (
-    SalesInvoiceAllocation,
-    SalesInvoiceReceivable,
-    SalesReturnPosting,
-)
+from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn, TradeReturnLine
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
 from didban.settlement.service import lock_invoice
 from didban.trade import documents, orders
+from didban.trade.delivery_obligations import billed_deliveries
 from didban.trade.return_evidence import (
     counterparty_leg,
     original_leg,
@@ -102,14 +99,19 @@ def _invoice(
         document_type="invoice",
         document_id=invoice_id,
     )
-    if receivable.billing_timing != "after_delivery" or receivable.currency_code not in (
-        None,
-        "IRR",
-    ):
+    if receivable.currency_code not in (None, "IRR"):
         raise InvalidInputError(
-            "select a rial invoice posted after delivery", field_name="invoice_id"
+            "select a rial invoice with posted delivery evidence", field_name="invoice_id"
         )
     return receivable, invoice
+
+
+@dataclass(frozen=True)
+class _BilledDelivery:
+    invoice_line_id: uuid.UUID
+    dispatch_line_id: uuid.UUID
+    quantity: Decimal
+    net_irr: Decimal
 
 
 def _allocation(
@@ -117,10 +119,11 @@ def _allocation(
     invoice: TradeDocument,
     invoice_line_id: uuid.UUID,
     dispatch_line_id: uuid.UUID,
-) -> tuple[SalesInvoiceAllocation, SalesDispatchLine, SalesDispatchPosted]:
-    billed, line, delivery = SalesInvoiceAllocation, SalesDispatchLine, SalesDispatchPosted
+) -> tuple[_BilledDelivery, SalesDispatchLine, SalesDispatchPosted]:
+    billed, line, delivery = billed_deliveries, SalesDispatchLine, SalesDispatchPosted
     match = session.execute(
-        select(billed, line, delivery)
+        select(billed.invoice_line_id, billed.dispatch_line_id, billed.quantity, billed.net_irr,
+               line, delivery)
         .join(
             line,
             and_(
@@ -145,7 +148,7 @@ def _allocation(
         raise InvalidInputError(
             "select a delivery matched to the invoice line", field_name="dispatch_line_id"
         )
-    return tuple(match)
+    return _BilledDelivery(*match[:4]), match[4], match[5]
 
 
 def _scoped(
@@ -524,7 +527,7 @@ def _plan(
         raise InvalidInputError(
             "return exceeds the remaining returnable quantity", field_name="quantity"
         )
-    amount = rounded_share(billed.cleared_irr, billed.quantity, billed_prior, line.quantity)
+    amount = rounded_share(billed.net_irr, billed.quantity, billed_prior, line.quantity)
     cost = rounded_share(allocation.value_irr, allocation.quantity, issue_prior, line.quantity)
     applied = min(Decimal(amount), max(Decimal(0), outstanding(session, receivable)))
     posting = SalesReturnPosting(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
@@ -12,7 +13,7 @@ from fractions import Fraction
 from sqlalchemy import and_, func, select, tuple_
 from sqlalchemy.orm import Session
 
-from didban.errors import InvalidInputError
+from didban.errors import ConflictError, InvalidInputError
 from didban.ledger.journal_legs import LedgerLeg
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.sales_dispatch_models import SalesDispatchLine
@@ -54,6 +55,7 @@ class InvoiceFulfillment:
     journal_version: int
     credit: LedgerLeg
     credit_positions: tuple[int, ...]
+    discount_irr: int = 0
 
 
 def _match_rows(
@@ -249,7 +251,10 @@ def _match_fulfillment(
         quantity <= 0
         or amount <= 0
         or amount.denominator != 1
-        or amount != quantity * Fraction(obligation.amount_irr) / Fraction(obligation.quantity)
+        or amount != (
+            quantity * Fraction(obligation.amount_irr + obligation.discount_irr)
+            / Fraction(obligation.quantity)
+        )
     ):
         raise InvalidInputError(
             "delivery obligation relief requires exact whole-rial consideration",
@@ -257,7 +262,18 @@ def _match_fulfillment(
         )
     prior_qty, prior_amount = prior.get(obligation.invoice_line_id, (Fraction(0), 0))
     total_quantity = prior_qty + quantity
-    total_amount = prior_amount + amount.numerator
+    expected = math.floor(
+        Fraction(obligation.amount_irr) * total_quantity / Fraction(obligation.quantity)
+        + Fraction(1, 2)
+    )
+    expected_prior = math.floor(
+        Fraction(obligation.amount_irr) * prior_qty / Fraction(obligation.quantity)
+        + Fraction(1, 2)
+    )
+    if prior_amount != expected_prior:
+        raise ConflictError("prior delivery relief does not match the invoice allocation")
+    relief = expected - prior_amount
+    total_amount = expected
     if total_quantity > obligation.quantity or total_amount > obligation.amount_irr:
         raise InvalidInputError(
             "delivery exceeds the remaining invoiced obligation", field_name=f"{field}.quantity"
@@ -267,11 +283,12 @@ def _match_fulfillment(
         invoice.id,
         obligation.invoice_line_id,
         match.quantity,
-        amount.numerator,
+        relief,
         revision.journal_id,
         revision.version,
         credit.leg,
         credit.positions,
+        amount.numerator - relief,
     )
 
 

@@ -52,7 +52,9 @@ CATALOG: Final[Mapping[str, frozenset[str]]] = {
     "tax": frozenset({"view", "create", "edit", "approve", "import"}),
     "budgets": frozenset({"view", "create", "edit", "approve"}),
     "purchasing": frozenset({"view", "create", "approve", "import"}),
-    "sales": frozenset({"view", "create", "approve", "import"}),
+    "sales": frozenset({
+        "view", "create", "approve", "approve_discount", "approve_commission", "import",
+    }),
     "inventory": _CRUD | {"approve", "import"},
     "settlements": frozenset({"view", "create", "edit", "import", "export", "approve"}),
     "reconciliation": frozenset({"view", "create", "edit", "import", "export", "approve"}),
