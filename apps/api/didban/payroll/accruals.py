@@ -321,6 +321,7 @@ def prepare(
     access = lock_current_membership(session, access)
     access.require("payroll", "create")
     personnel.lock_employee(session, access, employee_id)
+    remittances.lock_month(session, access.company_id, year, month)
     worker = personnel.employee(session, access, employee_id, write=True)
     period = _month(session, access, year, month)
     if review.payment_due_date is not None and review.payment_due_date < period.end_date:

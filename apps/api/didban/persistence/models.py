@@ -85,6 +85,8 @@ from didban.persistence.payroll_models import (
     EmployeeLoanEvent,
     EmploymentAgreement,
     PayrollAttendance,
+    PayrollDeductionList,
+    PayrollDeductionListApproval,
     PayrollPayment,
     PayrollSlip,
 )
@@ -610,6 +612,8 @@ REGISTRY: tuple[type[Base], ...] = (
     PayrollAttendance,
     PayrollSlip,
     PayrollPayment,
+    PayrollDeductionList,
+    PayrollDeductionListApproval,
     FixedAsset,
     FixedAssetCategory,
     FixedAssetCustody,

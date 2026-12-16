@@ -6164,6 +6164,44 @@ ALTER TABLE ONLY public.payroll_attendance_versions FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: payroll_deduction_list_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_deduction_list_approvals (
+    company_id uuid NOT NULL,
+    list_id uuid NOT NULL,
+    digest character varying(64) NOT NULL,
+    approved_by uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.payroll_deduction_list_approvals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: payroll_deduction_lists; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_deduction_lists (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint NOT NULL,
+    branch_id uuid,
+    kind character varying(10) NOT NULL,
+    digest character varying(64) NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_deduction_lists_digest_check CHECK (((digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT payroll_deduction_lists_kind_check CHECK (((kind)::text = ANY ((ARRAY['insurance'::character varying, 'tax'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.payroll_deduction_lists FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: payroll_payments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9397,6 +9435,38 @@ ALTER TABLE ONLY public.outbox_messages
 
 ALTER TABLE ONLY public.payroll_attendance_versions
     ADD CONSTRAINT payroll_attendance_versions_pkey PRIMARY KEY (company_id, employee_id, work_date, version);
+
+
+--
+-- Name: payroll_deduction_list_approvals payroll_deduction_list_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_list_approvals
+    ADD CONSTRAINT payroll_deduction_list_approvals_pkey PRIMARY KEY (company_id, list_id);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_company_id_digest_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_company_id_digest_key UNIQUE (company_id, digest);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_company_id_id_digest_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_company_id_id_digest_key UNIQUE (company_id, id, digest);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_pkey PRIMARY KEY (company_id, id);
 
 
 --
@@ -14157,6 +14227,62 @@ ALTER TABLE ONLY public.payroll_attendance_versions
 
 
 --
+-- Name: payroll_deduction_list_approvals payroll_deduction_list_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_list_approvals
+    ADD CONSTRAINT payroll_deduction_list_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_deduction_list_approvals payroll_deduction_list_approvals_company_id_list_id_digest_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_list_approvals
+    ADD CONSTRAINT payroll_deduction_list_approvals_company_id_list_id_digest_fkey FOREIGN KEY (company_id, list_id, digest) REFERENCES public.payroll_deduction_lists(company_id, id, digest);
+
+
+--
+-- Name: payroll_deduction_list_approvals payroll_deduction_list_approvals_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_list_approvals
+    ADD CONSTRAINT payroll_deduction_list_approvals_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_company_id_fiscal_year_fiscal_mont_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_company_id_fiscal_year_fiscal_mont_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: payroll_deduction_lists payroll_deduction_lists_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_deduction_lists
+    ADD CONSTRAINT payroll_deduction_lists_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: payroll_payments payroll_payments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16349,6 +16475,20 @@ CREATE POLICY company_scope ON public.messenger_pairings USING ((company_id = pu
 
 
 --
+-- Name: payroll_deduction_list_approvals company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.payroll_deduction_list_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: payroll_deduction_lists company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.payroll_deduction_lists USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: period_close_package_approvals company_scope; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -17168,6 +17308,18 @@ ALTER TABLE public.payroll_attendance_versions ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY payroll_attendance_versions_company ON public.payroll_attendance_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
+
+--
+-- Name: payroll_deduction_list_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_deduction_list_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_deduction_lists; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_deduction_lists ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: payroll_payments; Type: ROW SECURITY; Schema: public; Owner: -

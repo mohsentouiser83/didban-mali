@@ -115,3 +115,29 @@ class PayrollPayment(Base):
     request_digest: Mapped[str] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
+
+
+class PayrollDeductionList(Base):
+    __tablename__ = "payroll_deduction_lists"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(Integer)
+    fiscal_month: Mapped[int] = mapped_column(Integer)
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    kind: Mapped[str] = mapped_column(String(10))
+    digest: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class PayrollDeductionListApproval(Base):
+    __tablename__ = "payroll_deduction_list_approvals"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    list_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[uuid.UUID] = _uuid()
+    membership_id: Mapped[uuid.UUID] = _uuid()
+    approved_at: Mapped[datetime] = _created()

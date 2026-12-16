@@ -9739,6 +9739,21 @@
         "title": "DetailPositionRequest",
         "type": "object"
       },
+      "DigestRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "title": "DigestRequest",
+        "type": "object"
+      },
       "DimensionRowOut": {
         "properties": {
           "credit_irr": {
@@ -14659,6 +14674,70 @@
           "currency_code"
         ],
         "title": "LineOut",
+        "type": "object"
+      },
+      "ListOut": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "title": "Created By",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "title": "Snapshot",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "digest",
+          "snapshot",
+          "created_by",
+          "created_at",
+          "approved_by",
+          "approved_at"
+        ],
+        "title": "ListOut",
         "type": "object"
       },
       "Liveness": {
@@ -23092,53 +23171,6 @@
           "reversed_at"
         ],
         "title": "ReversedMatchOut",
-        "type": "object"
-      },
-      "Review-Output": {
-        "properties": {
-          "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
-          },
-          "export_path": {
-            "title": "Export Path",
-            "type": "string"
-          },
-          "policy_version": {
-            "default": 1,
-            "title": "Policy Version",
-            "type": "integer"
-          },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/didban__reporting__collection_review__Row"
-            },
-            "title": "Rows",
-            "type": "array"
-          },
-          "source_version": {
-            "title": "Source Version",
-            "type": "string"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "total_open_irr": {
-            "title": "Total Open Irr",
-            "type": "string"
-          }
-        },
-        "required": [
-          "as_of",
-          "total_open_irr",
-          "total",
-          "rows",
-          "source_version",
-          "export_path"
-        ],
-        "title": "Review",
         "type": "object"
       },
       "ReviewAction": {
@@ -32146,6 +32178,25 @@
         "title": "ConfirmRequest",
         "type": "object"
       },
+      "didban__payroll__deduction_lists__Review": {
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "snapshot": {
+            "additionalProperties": true,
+            "title": "Snapshot",
+            "type": "object"
+          }
+        },
+        "required": [
+          "digest",
+          "snapshot"
+        ],
+        "title": "Review",
+        "type": "object"
+      },
       "didban__reporting__automation__Definition": {
         "additionalProperties": false,
         "properties": {
@@ -32215,6 +32266,53 @@
           "action"
         ],
         "title": "Definition",
+        "type": "object"
+      },
+      "didban__reporting__collection_review__Review": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "export_path": {
+            "title": "Export Path",
+            "type": "string"
+          },
+          "policy_version": {
+            "default": 1,
+            "title": "Policy Version",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/didban__reporting__collection_review__Row"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "source_version": {
+            "title": "Source Version",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_open_irr": {
+            "title": "Total Open Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "total_open_irr",
+          "total",
+          "rows",
+          "source_version",
+          "export_path"
+        ],
+        "title": "Review",
         "type": "object"
       },
       "didban__reporting__collection_review__Row": {
@@ -40020,7 +40118,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Review-Output"
+                  "$ref": "#/components/schemas/didban__reporting__collection_review__Review"
                 }
               }
             },
@@ -50589,6 +50687,376 @@
         "summary": "Put Series",
         "tags": [
           "company settings"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{fiscal_year}/{fiscal_month}/{kind}": {
+      "post": {
+        "operationId": "save_list_api_companies__company_id__payroll_deduction_lists__fiscal_year___fiscal_month___kind__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Fiscal Month",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "insurance",
+                "tax"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save List",
+        "tags": [
+          "payroll deduction lists"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{fiscal_year}/{fiscal_month}/{kind}/preview": {
+      "get": {
+        "operationId": "preview_list_api_companies__company_id__payroll_deduction_lists__fiscal_year___fiscal_month___kind__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_month",
+            "required": true,
+            "schema": {
+              "maximum": 12,
+              "minimum": 1,
+              "title": "Fiscal Month",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "insurance",
+                "tax"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/didban__payroll__deduction_lists__Review"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview List",
+        "tags": [
+          "payroll deduction lists"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{list_id}": {
+      "get": {
+        "operationId": "get_list_api_companies__company_id__payroll_deduction_lists__list_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get List",
+        "tags": [
+          "payroll deduction lists"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{list_id}/accounting-workbook": {
+      "get": {
+        "operationId": "export_list_api_companies__company_id__payroll_deduction_lists__list_id__accounting_workbook_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Excel workbook"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export List",
+        "tags": [
+          "payroll deduction lists"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{list_id}/approve": {
+      "post": {
+        "operationId": "approve_list_api_companies__company_id__payroll_deduction_lists__list_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "list_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "List Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve List",
+        "tags": [
+          "payroll deduction lists"
         ]
       }
     },

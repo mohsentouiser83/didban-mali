@@ -161,6 +161,21 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
         ("30202", "credit", "50"),
     }
 
+    _check_remittance(books)
+    _check_deduction_lists(books)
+    assert manager.put(attendance, json=_attendance(2)).status_code == 409
+    assert manager.post(f"{path}/agreements", json=_agreement(1, "2026-04-05")).status_code == 409
+    assert books.owner.get(payslip).status_code == 403
+    assert books.owner.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
+    _user(books.admin, "payroll-viewer")
+    _member(books.admin, books.base.rsplit("/", 1)[-1], "payroll-viewer", "viewer")
+    viewer = _login("payroll-viewer@example.com")
+    assert viewer.get(payslip).status_code == 403
+    assert viewer.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
+
+
+def _check_remittance(books: Books) -> None:
+    manager = books.manager
     remittances = f"{books.base}/payroll/remittances"
     remittance = {
         "year": _PERIOD, "month": 1, "kind": "insurance", "paid_on": "2026-04-22",
@@ -179,15 +194,38 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
         remittances, json={**remittance, "amount_irr": "61"},
         headers={"Idempotency-Key": "insurance-over-capacity"},
     ), "amount_irr")
-    assert manager.put(attendance, json=_attendance(2)).status_code == 409
-    assert manager.post(f"{path}/agreements", json=_agreement(1, "2026-04-05")).status_code == 409
-    assert books.owner.get(payslip).status_code == 403
-    assert books.owner.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
-    _user(books.admin, "payroll-viewer")
-    _member(books.admin, books.base.rsplit("/", 1)[-1], "payroll-viewer", "viewer")
-    viewer = _login("payroll-viewer@example.com")
-    assert viewer.get(payslip).status_code == 403
-    assert viewer.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
+
+
+def _check_deduction_lists(books: Books) -> None:
+    manager = books.manager
+    root = f"{books.base}/payroll/deduction-lists"
+    for kind, expected in (("insurance", "170"), ("tax", "50")):
+        target = f"{root}/{_PERIOD}/1/{kind}"
+        basis = _ok(manager.get(f"{target}/preview"))
+        assert basis["snapshot"]["totals"]["liability_irr"] == expected
+        assert basis["snapshot"]["pending_slip_ids"] == []
+        assert books.owner.get(f"{target}/preview").status_code == 403
+        _reject(manager.post(target, json={"digest": "0" * 64}), "digest", status=409)
+        confirmation = {"digest": basis["digest"]}
+        draft = _created(manager.post(target, json=confirmation))
+        assert _created(manager.post(target, json=confirmation)) == draft
+        saved = f"{root}/{draft['id']}"
+        workbook = f"{saved}/accounting-workbook"
+        assert manager.get(workbook).status_code == 409
+        assert books.owner.get(saved).status_code == 403
+        approved = _ok(manager.post(f"{saved}/approve", json=confirmation))
+        assert approved["approved_at"] is not None
+        assert _ok(manager.post(f"{saved}/approve", json=confirmation)) == approved
+        assert _ok(manager.get(saved)) == approved
+        response = manager.get(workbook)
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        book = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            data = list(book.worksheets[0].values)[1:]
+            assert [(row[0], row[-1]) for row in data] == [("EMP", expected)]
+        finally:
+            book.close()
 
 
 def test_final_payslip_applies_the_employees_posted_severance_provision(books: Books) -> None:

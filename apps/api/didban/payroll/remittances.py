@@ -48,7 +48,7 @@ def managed(operation: dict | None) -> bool:
     return operation is not None and operation.get("workflow") == WORKFLOW
 
 
-def _lock(session: Session, company_id: uuid.UUID, year: int, month: int) -> None:
+def lock_month(session: Session, company_id: uuid.UUID, year: int, month: int) -> None:
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {"key": f"didban.payroll.remittances:{company_id}:{year}:{month}"},
@@ -56,7 +56,7 @@ def _lock(session: Session, company_id: uuid.UUID, year: int, month: int) -> Non
 
 
 def lock_accrual(session: Session, slip: PayrollSlip) -> None:
-    _lock(session, slip.company_id, slip.fiscal_year, slip.fiscal_month)
+    lock_month(session, slip.company_id, slip.fiscal_year, slip.fiscal_month)
 
 
 def _releases(
@@ -253,7 +253,7 @@ def create(
     access.require("payroll", "create")
     access.require("treasury", "create")
     key = required_text(request_key, "idempotency_key", maximum=120)
-    _lock(session, access.company_id, values.year, values.month)
+    lock_month(session, access.company_id, values.year, values.month)
     identity = f"system:payroll-remittance:{digest((access.actor.user_id, key))}"
     saved = session.scalar(
         select(Journal.id).where(
@@ -286,7 +286,7 @@ def lock_effect(session: Session, access: CompanyAccess, operation: dict | None)
     access.require("payroll", "approve")
     access.require("payroll", "post")
     access.require("treasury", "approve")
-    _lock(session, access.company_id, operation["year"], operation["month"])
+    lock_month(session, access.company_id, operation["year"], operation["month"])
 
 
 def validate_post(session: Session, access: CompanyAccess, record: JournalRecord) -> None:
