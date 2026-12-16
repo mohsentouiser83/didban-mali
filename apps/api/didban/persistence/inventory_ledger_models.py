@@ -162,6 +162,7 @@ class InventoryAdjustmentConsumption(Base):
     adjustment_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     movement_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     value_irr: Mapped[Decimal] = mapped_column(Numeric)
+    basis_quantity: Mapped[Decimal | None] = mapped_column(Numeric)
 
 
 class InventoryLandedCostConsumption(Base):

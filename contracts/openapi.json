@@ -13099,6 +13099,15 @@
             ],
             "title": "Nonrecoverable Vat Irr"
           },
+          "nonrecoverable_vat_line_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Nonrecoverable Vat Line Ids",
+            "type": "array"
+          },
           "outstanding_irr": {
             "anyOf": [
               {
@@ -18982,6 +18991,15 @@
             "default": false,
             "title": "Nonrecoverable Vat Confirmed",
             "type": "boolean"
+          },
+          "nonrecoverable_vat_line_ids": {
+            "default": [],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Nonrecoverable Vat Line Ids",
+            "type": "array"
           },
           "recoverable_vat_confirmed": {
             "default": false,

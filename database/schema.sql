@@ -1916,40 +1916,6 @@ $$;
 
 
 --
--- Name: didban_guard_purchase_advance_effect(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.didban_guard_purchase_advance_effect() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.adjustment_kind <> 'price_correction' OR NOT EXISTS (
-          SELECT 1 FROM journals AS journal
-          JOIN journal_versions AS revision ON revision.company_id = journal.company_id
-            AND revision.journal_id = journal.id AND revision.version = journal.current_version
-          JOIN advance_applications AS advance ON advance.company_id = journal.company_id
-            AND advance.id = journal.advance_application_id
-          CROSS JOIN LATERAL jsonb_to_recordset(revision.operation -> 'purchase_costs') AS cost(
-              layer_id uuid, amount_irr numeric, remaining_share_irr numeric, remaining_quantity numeric
-          )
-          WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
-            AND journal.posted_at = NEW.posted_at AND journal.advance_application_id = NEW.source_document_id
-            AND advance.purchase_invoice_id IS NOT NULL AND advance.invoice_reduction_irr IS NOT NULL
-            AND revision.document_date = NEW.document_date
-            AND cost.layer_id = NEW.layer_id AND cost.amount_irr = NEW.amount_irr
-            AND NEW.remaining_share_irr = coalesce(cost.remaining_share_irr, cost.amount_irr)
-            AND NEW.capitalized_quantity IS NOT DISTINCT FROM
-                CASE WHEN NEW.remaining_share_irr <> 0 THEN cost.remaining_quantity END
-       ) THEN
-        RAISE EXCEPTION 'the layer correction must match the posted purchase advance'
-            USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
 -- Name: didban_guard_purchase_budget_decision(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1993,22 +1959,29 @@ CREATE FUNCTION public.didban_guard_purchase_cost_issue() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    evidence jsonb;
+    issue_evidence jsonb;
 BEGIN
-    SELECT cost -> 'issues' INTO evidence
+    SELECT cost.issues INTO issue_evidence
     FROM inventory_layer_adjustments AS adjustment
     JOIN journals AS journal ON journal.company_id = adjustment.company_id AND journal.id = adjustment.journal_id
     JOIN journal_versions AS revision ON revision.company_id = journal.company_id
         AND revision.journal_id = journal.id AND revision.version = journal.current_version
-    CROSS JOIN LATERAL jsonb_array_elements(revision.operation -> 'purchase_costs') AS cost
+    CROSS JOIN LATERAL didban_purchase_cost_effect_rows(revision.operation -> 'purchase_costs') AS cost
     WHERE adjustment.company_id = NEW.company_id AND adjustment.id = NEW.adjustment_id
         AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
-        AND cost ->> 'layer_id' = adjustment.layer_id::text;
-    IF FOUND AND NOT EXISTS (
-        SELECT 1 FROM jsonb_to_recordset(evidence) AS issue(movement_id uuid, amount_irr numeric)
-        WHERE issue.movement_id = NEW.movement_id AND issue.amount_irr = NEW.value_irr
-    ) THEN
-        RAISE EXCEPTION 'the stock issue correction must match the reviewed cost' USING ERRCODE = 'check_violation';
+        AND cost.layer_id = adjustment.layer_id;
+    IF FOUND THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM jsonb_to_recordset(issue_evidence) AS issue(
+                movement_id uuid, amount_irr numeric, basis_quantity numeric
+            )
+            WHERE issue.movement_id = NEW.movement_id AND issue.amount_irr = NEW.value_irr
+                AND issue.basis_quantity IS NOT DISTINCT FROM NEW.basis_quantity
+        ) THEN
+            RAISE EXCEPTION 'the stock issue correction must match the reviewed cost' USING ERRCODE = 'check_violation';
+        END IF;
+    ELSIF NEW.basis_quantity IS NOT NULL THEN
+        RAISE EXCEPTION 'an issue basis requires an approved purchase cost' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
 END;
@@ -2385,30 +2358,35 @@ $$;
 
 
 --
--- Name: didban_guard_purchase_vat_layer(); Type: FUNCTION; Schema: public; Owner: -
+-- Name: didban_guard_receipt_cost_effect(); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.didban_guard_purchase_vat_layer() RETURNS trigger
+CREATE FUNCTION public.didban_guard_receipt_cost_effect() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    IF NEW.adjustment_kind <> 'price_correction' OR NEW.amount_irr <= 0 OR NOT EXISTS (
+    IF NEW.adjustment_kind <> 'price_correction' OR NOT EXISTS (
         SELECT 1 FROM journals AS journal
         JOIN journal_versions AS revision ON revision.company_id = journal.company_id
             AND revision.journal_id = journal.id AND revision.version = journal.current_version
-        CROSS JOIN LATERAL jsonb_to_recordset(revision.operation -> 'purchase_costs') AS cost(
-            layer_id uuid, amount_irr numeric, remaining_share_irr numeric, remaining_quantity numeric
-        )
+        LEFT JOIN advance_applications AS advance ON advance.company_id = journal.company_id
+            AND advance.id = journal.advance_application_id
+        CROSS JOIN LATERAL didban_purchase_cost_effect_rows(revision.operation -> 'purchase_costs') AS cost
         WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
-            AND journal.purchase_invoice_id = NEW.source_document_id
             AND journal.posted_at = NEW.posted_at AND revision.document_date = NEW.document_date
-            AND revision.operation #>> '{vat,capitalized}' = 'true'
-            AND cost.layer_id = NEW.layer_id AND cost.amount_irr = NEW.amount_irr
-            AND NEW.remaining_share_irr = coalesce(cost.remaining_share_irr, cost.amount_irr)
-            AND NEW.capitalized_quantity IS NOT DISTINCT FROM
-                CASE WHEN NEW.remaining_share_irr <> 0 THEN cost.remaining_quantity END
+            AND cost.layer_id = NEW.layer_id AND cost.amount = NEW.amount_irr
+            AND cost.remaining = NEW.remaining_share_irr
+            AND cost.basis IS NOT DISTINCT FROM NEW.capitalized_quantity
+            AND (
+                (NEW.source_kind = 'purchase_advance_application'
+                 AND advance.id = NEW.source_document_id
+                 AND advance.purchase_invoice_id IS NOT NULL AND advance.invoice_reduction_irr IS NOT NULL)
+                OR (NEW.source_kind = 'purchase_nonrecoverable_vat'
+                    AND journal.purchase_invoice_id = NEW.source_document_id
+                    AND revision.operation #>> '{vat,capitalized}' = 'true' AND NEW.amount_irr > 0)
+            )
     ) THEN
-        RAISE EXCEPTION 'the layer correction must match the approved nonrecoverable purchase VAT'
+        RAISE EXCEPTION 'the layer correction must match the approved purchase cost'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -2988,13 +2966,6 @@ BEGIN
     ) THEN
         RAISE EXCEPTION 'a sales return cannot precede a later purchase cost' USING ERRCODE = 'check_violation';
     END IF;
-    SELECT original_cost + coalesce(sum(used.value_irr), 0) INTO original_cost
-    FROM inventory_adjustment_consumptions AS used
-    JOIN inventory_layer_adjustments AS adjustment ON adjustment.company_id = used.company_id
-        AND adjustment.id = used.adjustment_id
-    WHERE used.company_id = NEW.company_id AND used.movement_id = NEW.original_movement_id
-        AND adjustment.layer_id = NEW.original_layer_id
-        AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat');
     SELECT coalesce(sum(quantity), 0) INTO returned_quantity FROM sales_return_postings
     WHERE company_id = NEW.company_id AND invoice_line_id = NEW.invoice_line_id
       AND dispatch_line_id = NEW.dispatch_line_id;
@@ -3077,10 +3048,10 @@ BEGIN
         OR returned_cost_quantity + NEW.quantity > original_quantity
         OR NEW.receivable_reduction_irr <> expected_reduction
         OR NEW.customer_credit_irr <> expected_customer_credit
-        OR NEW.restored_cost_irr <>
-            div(2 * original_cost * (returned_cost_quantity + NEW.quantity) + original_quantity,
-                2 * original_quantity)
-            - div(2 * original_cost * returned_cost_quantity + original_quantity, 2 * original_quantity)
+        OR NEW.restored_cost_irr IS DISTINCT FROM didban_sales_return_cost(
+            NEW.company_id, NEW.original_movement_id, NEW.original_layer_id, original_quantity,
+            original_cost, returned_cost_quantity, NEW.quantity
+        )
     THEN
         RAISE EXCEPTION 'sales return exceeds or misstates the remaining invoice or cost evidence'
             USING ERRCODE = 'check_violation';
@@ -3749,6 +3720,24 @@ $$;
 
 
 --
+-- Name: didban_purchase_cost_effect_rows(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_cost_effect_rows(evidence jsonb) RETURNS TABLE(layer_id uuid, amount numeric, remaining numeric, basis numeric, issues jsonb)
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT (effect ->> 'layer_id')::uuid, (effect ->> 'amount_irr')::numeric,
+           coalesce(effect ->> 'remaining_share_irr', effect ->> 'amount_irr')::numeric,
+           CASE WHEN (effect ->> 'remaining_share_irr')::numeric <> 0
+                THEN (effect ->> 'remaining_quantity')::numeric END,
+           effect -> 'issues'
+    FROM jsonb_array_elements(evidence) AS receipt
+    CROSS JOIN LATERAL jsonb_array_elements(coalesce(receipt -> 'route', jsonb_build_array(receipt))) AS effect
+    WHERE (effect ->> 'amount_irr')::numeric <> 0;
+$$;
+
+
+--
 -- Name: didban_purchase_cost_round(numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3758,6 +3747,203 @@ CREATE FUNCTION public.didban_purchase_cost_round(numerator numeric, denominator
     SELECT div(numerator, denominator)
         + CASE WHEN 2 * mod(numerator, denominator) >= denominator THEN 1
                WHEN 2 * mod(numerator, denominator) < -denominator THEN -1 ELSE 0 END;
+$$;
+
+
+--
+-- Name: didban_purchase_cost_route(uuid, uuid, date, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_cost_route(company uuid, root uuid, day date, amount numeric) RETURNS jsonb
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+    route jsonb;
+    original_quantity numeric;
+    terminal_quantity numeric;
+    returned_to_supplier numeric;
+    supported boolean;
+BEGIN
+    WITH layers AS (
+        SELECT layer.*, movement.document_date, movement.movement_kind, movement.counterpart_movement_id,
+               movement.source_document_id
+        FROM inventory_cost_layers AS layer
+        JOIN inventory_movements AS movement
+          ON movement.company_id = layer.company_id AND movement.id = layer.movement_id
+        WHERE layer.company_id = company AND (layer.id = root OR layer.fifo_root_layer_id = root)
+    ), issues AS (
+        SELECT used.layer_id, issue.id AS movement_id, issue.posting_sequence, issue.movement_kind,
+               issue.source_kind, issue.document_date, issue.journal_id, used.quantity, used.value_irr,
+               coalesce(landed.value_irr, 0) AS landed_value
+        FROM layers AS layer
+        JOIN inventory_layer_consumptions AS used ON used.company_id = company AND used.layer_id = layer.id
+        JOIN inventory_movements AS issue ON issue.company_id = used.company_id AND issue.id = used.movement_id
+        LEFT JOIN LATERAL (
+            SELECT sum(cost.value_irr) AS value_irr FROM inventory_landed_cost_consumptions AS cost
+            WHERE cost.company_id = used.company_id AND cost.layer_id = used.layer_id
+              AND cost.movement_id = used.movement_id
+        ) AS landed ON true
+    ), returns AS (
+        SELECT child.id AS layer_id, posting.original_layer_id, posting.original_movement_id,
+               child.quantity, posting.restored_cost_irr
+        FROM layers AS child
+        JOIN sales_return_postings AS posting ON posting.company_id = company
+            AND posting.return_id = child.source_document_id AND posting.original_layer_id = child.origin_layer_id
+            AND posting.quantity = child.quantity
+        WHERE child.movement_kind = 'sales_return'
+    ), supplier_returns AS (
+        SELECT issue.layer_id, issue.movement_id, issue.quantity
+        FROM issues AS issue
+        JOIN inventory_movements AS movement ON movement.company_id = company AND movement.id = issue.movement_id
+        JOIN purchase_return_postings AS posting ON posting.company_id = movement.company_id
+            AND posting.return_id = movement.source_document_id
+            AND posting.original_layer_id = issue.layer_id AND posting.quantity = issue.quantity
+        WHERE issue.movement_kind = 'purchase_return' AND posting.journal_id = issue.journal_id
+    ), balances AS (
+        SELECT layer.id, layer.posting_sequence, layer.movement_position, layer.quantity, layer.branch_id,
+               layer.quantity - coalesce(usage.quantity, 0) AS on_hand,
+               layer.value_irr + coalesce(correction.capitalized, 0) AS prior_cost,
+               layer.value_irr + coalesce(correction.capitalized, 0) - coalesce(usage.value, 0) AS on_hand_cost
+        FROM layers AS layer
+        LEFT JOIN LATERAL (
+            SELECT sum(issue.quantity) AS quantity, sum(issue.value_irr - issue.landed_value) AS value
+            FROM issues AS issue WHERE issue.layer_id = layer.id
+        ) AS usage ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(adjustment.remaining_share_irr) AS capitalized FROM inventory_layer_adjustments AS adjustment
+            WHERE adjustment.company_id = company AND adjustment.layer_id = layer.id
+              AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+        ) AS correction ON true
+    ), outgoing AS (
+        SELECT issue.*, issue.quantity - coalesce(returned.quantity, 0) AS outstanding,
+               issue.value_irr + coalesce(corrected.value, 0) - coalesce(returned.value, 0) AS expense_value
+        FROM issues AS issue
+        LEFT JOIN LATERAL (
+            SELECT sum(quantity) AS quantity, sum(restored_cost_irr) AS value FROM returns
+            WHERE original_layer_id = issue.layer_id AND original_movement_id = issue.movement_id
+        ) AS returned ON true
+        LEFT JOIN LATERAL (
+            SELECT sum(consumed.value_irr) AS value FROM inventory_adjustment_consumptions AS consumed
+            JOIN inventory_layer_adjustments AS correction ON correction.company_id = consumed.company_id
+                AND correction.id = consumed.adjustment_id
+            WHERE consumed.company_id = company AND consumed.movement_id = issue.movement_id
+                AND correction.layer_id = issue.layer_id
+        ) AS corrected ON true
+        WHERE issue.movement_kind = 'sales_issue'
+           OR (issue.movement_kind = 'adjustment_out' AND issue.source_kind = 'stocktake_shortage')
+    ), terminals AS (
+        SELECT outgoing.layer_id, outgoing.movement_id, outgoing.posting_sequence,
+               layer.posting_sequence AS layer_sequence,
+               layer.movement_position, outstanding AS quantity, outgoing.expense_value
+        FROM outgoing JOIN layers AS layer ON layer.id = layer_id
+        WHERE outstanding > 0
+        UNION ALL
+        SELECT id, NULL, posting_sequence, posting_sequence, movement_position, on_hand, NULL
+        FROM balances WHERE on_hand > 0
+    ), cumulative AS (
+        SELECT terminals.*, sum(quantity) OVER (
+            ORDER BY (movement_id IS NULL), posting_sequence, layer_sequence, movement_position, layer_id
+            ROWS UNBOUNDED PRECEDING
+        ) AS quantity_through
+        FROM terminals
+    ), attributable AS (
+        SELECT layer.quantity - coalesce((SELECT sum(quantity) FROM supplier_returns), 0) AS quantity
+        FROM layers AS layer WHERE layer.id = root
+    ), allocated AS (
+        SELECT cumulative.*, didban_purchase_cost_round(amount * quantity_through, attributable.quantity) -
+               didban_purchase_cost_round(
+                   amount * (quantity_through - cumulative.quantity), attributable.quantity
+               ) AS share
+        FROM cumulative CROSS JOIN attributable WHERE attributable.quantity > 0
+    ), evidence AS (
+        SELECT balance.id, balance.posting_sequence, balance.movement_position,
+               jsonb_build_object(
+                   'layer_id', balance.id, 'prior_cost_irr', trim_scale(balance.prior_cost)::text,
+                   'remaining_quantity', trim_scale(balance.on_hand)::text,
+                   'remaining_share_irr', trim_scale(coalesce(sum(allocated.share) FILTER (
+                       WHERE allocated.movement_id IS NULL), 0))::text,
+                   'amount_irr', trim_scale(coalesce(sum(allocated.share), 0))::text,
+                   'issues', coalesce(jsonb_agg(jsonb_build_object(
+                       'movement_id', allocated.movement_id, 'amount_irr', trim_scale(allocated.share)::text,
+                       'basis_quantity', trim_scale(allocated.quantity)::text
+                   ) ORDER BY allocated.posting_sequence) FILTER (WHERE allocated.movement_id IS NOT NULL), '[]'::jsonb)
+               ) AS effect,
+               balance.on_hand >= 0 AND balance.on_hand_cost + coalesce(sum(allocated.share) FILTER (
+                   WHERE allocated.movement_id IS NULL), 0) >= 0 AS valid
+        FROM balances AS balance LEFT JOIN allocated ON allocated.layer_id = balance.id
+        GROUP BY balance.id, balance.posting_sequence, balance.movement_position, balance.prior_cost,
+                 balance.on_hand, balance.on_hand_cost
+    )
+    SELECT jsonb_agg(effect ORDER BY posting_sequence, movement_position, id),
+           (SELECT quantity FROM layers WHERE id = root),
+           (SELECT sum(quantity) FROM terminals),
+           coalesce((SELECT sum(quantity) FROM supplier_returns), 0),
+           coalesce(bool_and(valid), false)
+           AND NOT EXISTS (SELECT 1 FROM allocated WHERE expense_value + share < 0)
+           AND NOT EXISTS (
+               SELECT 1 FROM layers WHERE document_date > day OR branch_id IS DISTINCT FROM
+                   (SELECT branch_id FROM layers WHERE id = root)
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM inventory_layer_adjustments AS adjustment
+               JOIN layers ON layers.id = adjustment.layer_id
+               WHERE adjustment.company_id = company AND adjustment.document_date > day
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM issues AS issue WHERE issue.document_date > day OR NOT (
+                   EXISTS (SELECT 1 FROM outgoing WHERE layer_id = issue.layer_id
+                       AND movement_id = issue.movement_id AND outstanding >= 0)
+                   OR EXISTS (SELECT 1 FROM supplier_returns AS returned WHERE returned.layer_id = issue.layer_id
+                       AND returned.movement_id = issue.movement_id)
+                   OR (issue.movement_kind IN ('transfer_out', 'quarantine', 'release') AND EXISTS (
+                       SELECT 1 FROM layers AS child WHERE child.origin_layer_id = issue.layer_id
+                           AND child.counterpart_movement_id = issue.movement_id AND child.quantity = issue.quantity
+                   ))
+               )
+           )
+           AND NOT EXISTS (
+               SELECT 1 FROM layers AS child WHERE child.id <> root AND NOT (
+                   (child.movement_kind = 'sales_return' AND EXISTS (
+                       SELECT 1 FROM returns WHERE layer_id = child.id
+                   ))
+                   OR (child.movement_kind IN ('transfer_in', 'quarantine', 'release') AND EXISTS (
+                       SELECT 1 FROM issues WHERE issues.layer_id = child.origin_layer_id
+                           AND issues.movement_id = child.counterpart_movement_id
+                   ))
+               )
+           )
+    INTO route, original_quantity, terminal_quantity, returned_to_supplier, supported
+    FROM evidence;
+    IF supported AND terminal_quantity > 0 AND terminal_quantity + returned_to_supplier = original_quantity THEN
+        RETURN route;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_purchase_vat_capitalized_total(jsonb); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_vat_capitalized_total(vat jsonb) RETURNS numeric
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE WHEN vat ->> 'capitalized' = 'true'
+        THEN coalesce((vat ->> 'nonrecoverable_irr')::numeric, (vat ->> 'total_irr')::numeric)
+        ELSE 0 END;
+$$;
+
+
+--
+-- Name: didban_purchase_vat_line_capitalized(jsonb, uuid); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_vat_line_capitalized(vat jsonb, line_id uuid) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT coalesce(vat ->> 'capitalized' = 'true'
+        AND (NOT (vat ? 'nonrecoverable_line_ids') OR (vat -> 'nonrecoverable_line_ids') ? line_id::text), false);
 $$;
 
 
@@ -3772,6 +3958,10 @@ DECLARE
     reviewed journal_versions%ROWTYPE;
     vat jsonb;
     total numeric;
+    capitalized numeric;
+    control numeric;
+    selected integer;
+    selected_tax numeric;
     ledger_tax numeric;
     reported_tax numeric;
     matched integer;
@@ -3787,6 +3977,8 @@ BEGIN
         RETURN 0;
     END IF;
     total := (vat ->> 'total_irr')::numeric;
+    capitalized := didban_purchase_vat_capitalized_total(vat);
+    control := total - capitalized;
     SELECT count(*) INTO source_count FROM trade_document_lines AS line
     WHERE line.company_id = company AND line.document_id = invoice_id;
 
@@ -3814,18 +4006,32 @@ BEGIN
       );
     IF matched <> source_count OR matched <> jsonb_array_length(vat -> 'lines')
        OR total IS DISTINCT FROM reported_tax OR reviewed.operation ->> 'no_vat_confirmed' <> 'false'
-       OR (vat ->> 'capitalized' = 'true' AND (
-            direction <> 'purchase' OR total <= 0 OR vat ->> 'recoverable' IS DISTINCT FROM 'false'
-            OR vat ->> 'account_id' IS NOT NULL OR vat ->> 'account_role_version' IS NOT NULL
+       OR (vat ->> 'capitalized' = 'true' AND (direction <> 'purchase' OR capitalized <= 0))
+       OR control < 0 OR (direction = 'purchase' AND control > 0
+                          AND vat ->> 'recoverable' IS DISTINCT FROM 'true')
+       OR (capitalized > 0 AND control = 0 AND (
+            vat ->> 'account_id' IS NOT NULL OR vat ->> 'account_role_version' IS NOT NULL
        ))
-       OR (direction = 'purchase' AND total > 0
-           AND (vat ->> 'recoverable' = 'true') IS NOT TRUE
-           AND (vat ->> 'capitalized' = 'true') IS NOT TRUE)
+       OR (vat ? 'nonrecoverable_irr') <> (vat ? 'nonrecoverable_line_ids')
     THEN
         RAISE EXCEPTION 'a commercial VAT effect requires approved rules and exact net line evidence'
             USING ERRCODE = 'check_violation';
     END IF;
-    IF total > 0 AND (vat ->> 'capitalized') IS DISTINCT FROM 'true' THEN
+    IF vat ? 'nonrecoverable_line_ids' THEN
+        IF jsonb_typeof(vat -> 'nonrecoverable_line_ids') IS DISTINCT FROM 'array' OR capitalized <= 0
+            OR (vat ->> 'nonrecoverable_irr')::numeric IS DISTINCT FROM capitalized
+        THEN
+            RAISE EXCEPTION 'purchase VAT requires the reviewed nonrecoverable lines' USING ERRCODE = 'check_violation';
+        END IF;
+        SELECT count(*), sum(tax.amount_irr) INTO selected, selected_tax
+        FROM jsonb_to_recordset(vat -> 'lines') AS tax(invoice_line_id uuid, amount_irr numeric)
+        WHERE tax.amount_irr > 0 AND didban_purchase_vat_line_capitalized(vat, tax.invoice_line_id);
+        IF selected <> jsonb_array_length(vat -> 'nonrecoverable_line_ids')
+           OR selected_tax IS DISTINCT FROM capitalized THEN
+            RAISE EXCEPTION 'purchase VAT must reconcile the selected tax lines' USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    IF control > 0 THEN
         SELECT sum(line.amount_irr) INTO ledger_tax
         FROM journal_lines AS line JOIN chart_account_roles AS mapped
           ON mapped.company_id = line.company_id AND mapped.account_id = line.account_id
@@ -3834,7 +4040,7 @@ BEGIN
         WHERE line.company_id = company AND line.journal_id = didban_require_invoice_vat.journal_id
           AND line.version = didban_require_invoice_vat.version AND NOT line.is_replacement
           AND line.side = vat_side AND line.account_id::text = vat ->> 'account_id';
-        IF total IS DISTINCT FROM ledger_tax THEN
+        IF control IS DISTINCT FROM ledger_tax THEN
             RAISE EXCEPTION 'the VAT control account must match the approved invoice amount'
                 USING ERRCODE = 'check_violation';
         END IF;
@@ -3964,7 +4170,7 @@ CREATE FUNCTION public.didban_require_purchase_cost_effects(company uuid, journa
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    IF coalesce(jsonb_array_length(evidence), 0) <> (
+    IF (SELECT count(*) FROM didban_purchase_cost_effect_rows(evidence)) <> (
         SELECT count(*) FROM inventory_layer_adjustments AS adjustment
         WHERE adjustment.company_id = company AND adjustment.journal_id = journal
           AND adjustment.source_kind = source
@@ -4133,6 +4339,15 @@ BEGIN
     PERFORM didban_require_purchase_cost_effects(
         NEW.company_id, NEW.id, 'purchase_nonrecoverable_vat', approved -> 'purchase_costs'
     );
+    IF EXISTS (
+        SELECT 1 FROM purchase_invoice_allocations AS matched
+        WHERE matched.company_id = NEW.company_id AND matched.invoice_id = NEW.purchase_invoice_id
+        GROUP BY matched.receipt_line_id
+        HAVING bool_or(didban_purchase_vat_line_capitalized(approved -> 'vat', matched.invoice_line_id))
+           AND NOT bool_and(didban_purchase_vat_line_capitalized(approved -> 'vat', matched.invoice_line_id))
+    ) THEN
+        RAISE EXCEPTION 'each VAT treatment requires traceable receipt costs' USING ERRCODE = 'check_violation';
+    END IF;
     WITH basis AS (
         SELECT matched.receipt_line_id, matched.cleared_irr, tax.amount_irr, tax.basis_irr,
                sum(matched.cleared_irr) OVER (
@@ -4143,6 +4358,7 @@ BEGIN
             invoice_line_id uuid, amount_irr numeric, basis_irr numeric
         ) ON tax.invoice_line_id = matched.invoice_line_id AND tax.amount_irr > 0
         WHERE matched.company_id = NEW.company_id AND matched.invoice_id = NEW.purchase_invoice_id
+          AND didban_purchase_vat_line_capitalized(approved -> 'vat', matched.invoice_line_id)
     ), allocated AS (
         SELECT receipt_line_id,
             sum(didban_purchase_cost_round(amount_irr * cumulative, basis_irr) -
@@ -4157,7 +4373,7 @@ BEGIN
         )
         WHERE cost.receipt_line_id = allocated.receipt_line_id AND cost.amount_irr = allocated.amount
     );
-    IF actual IS DISTINCT FROM (approved #>> '{vat,total_irr}')::numeric
+    IF actual IS DISTINCT FROM didban_purchase_vat_capitalized_total(approved -> 'vat')
         OR covered <> jsonb_array_length(approved -> 'purchase_costs') THEN
         RAISE EXCEPTION 'capitalized purchase VAT must match the tax on the billed receipts'
             USING ERRCODE = 'check_violation';
@@ -4184,7 +4400,7 @@ BEGIN
         RETURN tax;
     END IF;
     SELECT (revision.operation #>> '{vat,account_id}')::uuid,
-        (revision.operation #>> '{vat,capitalized}')::boolean
+        didban_purchase_vat_line_capitalized(revision.operation -> 'vat', invoice_line)
     INTO vat_account, capitalized
     FROM journals AS journal JOIN journal_versions AS revision ON revision.company_id = journal.company_id
       AND revision.journal_id = journal.id AND revision.version = journal.current_version
@@ -4693,7 +4909,8 @@ CREATE FUNCTION public.didban_returned_capitalized_vat(company uuid, source_jour
             invoice_line_id uuid, amount_irr numeric, basis_irr numeric
         ) ON tax.invoice_line_id = matched.invoice_line_id AND tax.amount_irr > 0
         WHERE journal.company_id = company AND journal.id = source_journal
-            AND journal.posted_at IS NOT NULL AND revision.operation #>> '{vat,capitalized}' = 'true'
+            AND journal.posted_at IS NOT NULL
+            AND didban_purchase_vat_line_capitalized(revision.operation -> 'vat', invoice_line)
     ), billed_tax AS (
         SELECT didban_purchase_cost_round(amount_irr * cumulative, basis_irr) -
                didban_purchase_cost_round(amount_irr * (cumulative - cleared_irr), basis_irr) AS amount
@@ -4796,6 +5013,42 @@ $$;
 
 
 --
+-- Name: didban_sales_return_cost(uuid, uuid, uuid, numeric, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_sales_return_cost(company uuid, original_movement uuid, original_layer uuid, original_quantity numeric, original_cost numeric, earlier numeric, returned_now numeric) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+    WITH corrected AS (
+        SELECT coalesce(min(issue.basis_quantity), original_quantity) AS basis,
+               original_cost + coalesce(sum(issue.value_irr), 0) AS total_cost
+        FROM inventory_adjustment_consumptions AS issue
+        JOIN inventory_layer_adjustments AS adjustment ON adjustment.company_id = issue.company_id
+            AND adjustment.id = issue.adjustment_id
+        WHERE issue.company_id = company AND issue.movement_id = original_movement
+            AND adjustment.layer_id = original_layer
+            AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+    ), returns AS (
+        SELECT posting.restored_cost_irr, sum(posting.quantity) OVER (ORDER BY move.posting_sequence) AS returned
+        FROM sales_return_postings AS posting
+        JOIN inventory_movements AS move ON move.company_id = posting.company_id
+            AND move.source_document_id = posting.return_id AND move.journal_id = posting.journal_id
+            AND move.movement_kind = 'sales_return'
+        WHERE posting.company_id = company AND posting.original_movement_id = original_movement
+            AND posting.original_layer_id = original_layer
+    ), balance AS (
+        SELECT basis, earlier - (original_quantity - basis) AS prior,
+            total_cost - coalesce((
+                SELECT sum(restored_cost_irr) FROM returns WHERE returned <= original_quantity - basis
+            ), 0) AS remaining_cost
+        FROM corrected
+    )
+    SELECT didban_purchase_cost_round(remaining_cost * (prior + returned_now), basis)
+           - didban_purchase_cost_round(remaining_cost * prior, basis) FROM balance;
+$$;
+
+
+--
 -- Name: didban_stocktake_count_line_draft(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4885,11 +5138,12 @@ DECLARE
     cost record;
     inventory record;
     use record;
-    issue jsonb;
-    quantity_used numeric;
-    consumed_amount numeric;
-    previous_amount numeric;
-    issue_count integer;
+    current_route jsonb;
+    effect jsonb;
+    adjustment jsonb;
+    expense_leg jsonb;
+    legacy_issues jsonb;
+    legacy_quantity numeric;
     expected_legs jsonb := '[]'::jsonb;
     line_count integer;
 BEGIN
@@ -4899,7 +5153,7 @@ BEGIN
     FOR cost IN SELECT * FROM jsonb_to_recordset(costs) AS item(
         layer_id uuid, receipt_line_id uuid, receipt_journal_id uuid, receipt_version integer,
         receipt_position integer, amount_irr numeric, prior_cost_irr numeric, remaining_quantity numeric,
-        remaining_share_irr numeric, issues jsonb
+        remaining_share_irr numeric, issues jsonb, route jsonb
     ) LOOP
         SELECT layer.quantity, move.branch_id, to_jsonb(leg) AS leg,
                layer.value_irr + coalesce((
@@ -4925,11 +5179,6 @@ BEGIN
                 = cost.receipt_line_id::text;
         IF NOT FOUND OR inventory.prior_cost IS DISTINCT FROM cost.prior_cost_irr
             OR cost.amount_irr IS NULL OR cost.amount_irr = 0 OR scale(cost.amount_irr) <> 0
-            OR EXISTS (SELECT 1 FROM inventory_layer_adjustments AS adjustment
-                WHERE adjustment.company_id = company AND adjustment.layer_id = cost.layer_id
-                  AND adjustment.document_date > day)
-            OR EXISTS (SELECT 1 FROM inventory_cost_layers AS child
-                WHERE child.company_id = company AND child.fifo_root_layer_id = cost.layer_id)
             OR NOT EXISTS (SELECT 1 FROM journal_versions AS approved
                 WHERE approved.company_id = company AND approved.journal_id = didban_verify_purchase_cost_lines.journal_id
                   AND approved.version = revision AND approved.document_date = day
@@ -4937,55 +5186,59 @@ BEGIN
         THEN
             RAISE EXCEPTION 'purchase cost must use verified receipt evidence' USING ERRCODE = 'check_violation';
         END IF;
-        quantity_used := 0;
-        previous_amount := 0;
-        issue_count := 0;
-        FOR use IN
-            SELECT consumed.quantity, move.id, move.movement_kind, move.document_date,
-                   to_jsonb(leg) AS leg
-            FROM inventory_layer_consumptions AS consumed
-            JOIN inventory_movements AS move ON move.company_id = consumed.company_id AND move.id = consumed.movement_id
-            LEFT JOIN journals AS dispatch ON dispatch.company_id = move.company_id AND dispatch.id = move.journal_id
-                AND dispatch.posted_at IS NOT NULL
-            LEFT JOIN journal_versions AS witness ON witness.company_id = dispatch.company_id
-                AND witness.journal_id = dispatch.id AND witness.version = dispatch.current_version
-            LEFT JOIN LATERAL (
-                SELECT original.* FROM journal_lines AS original
-                WHERE original.company_id = witness.company_id AND original.journal_id = witness.journal_id
-                  AND original.version = witness.version AND original.side = 'debit' AND NOT original.is_replacement
-                  AND original.account_id::text = witness.operation #>> '{account_mappings,sales,cogs,account_id}'
-                ORDER BY original.position LIMIT 1
-            ) AS leg ON true
-            WHERE consumed.company_id = company AND consumed.layer_id = cost.layer_id
-            ORDER BY move.posting_sequence, move.id
-        LOOP
-            issue := cost.issues -> issue_count;
-            issue_count := issue_count + 1;
-            quantity_used := quantity_used + use.quantity;
-            consumed_amount := didban_purchase_cost_round(cost.amount_irr * quantity_used, inventory.quantity);
-            IF use.movement_kind <> 'sales_issue' OR use.document_date > day OR use.leg IS NULL
-                OR issue ->> 'movement_id' IS DISTINCT FROM use.id::text
-                OR issue ->> 'journal_id' IS DISTINCT FROM use.leg ->> 'journal_id'
-                OR issue ->> 'version' IS DISTINCT FROM use.leg ->> 'version'
-                OR issue ->> 'position' IS DISTINCT FROM use.leg ->> 'position'
-                OR (issue ->> 'amount_irr')::numeric IS DISTINCT FROM consumed_amount - previous_amount
-            THEN
-                RAISE EXCEPTION 'purchase cost must follow the original stock issues' USING ERRCODE = 'check_violation';
-            END IF;
-            expected_legs := expected_legs || jsonb_build_array(
-                use.leg || jsonb_build_object('amount_irr', consumed_amount - previous_amount)
-            );
-            previous_amount := consumed_amount;
-        END LOOP;
-        IF quantity_used > inventory.quantity OR issue_count <> coalesce(jsonb_array_length(cost.issues), 0)
-            OR (issue_count > 0 AND cost.remaining_quantity IS DISTINCT FROM inventory.quantity - quantity_used)
-            OR coalesce(cost.remaining_share_irr, cost.amount_irr) IS DISTINCT FROM cost.amount_irr - previous_amount
+        current_route := didban_purchase_cost_route(company, cost.layer_id, day, cost.amount_irr);
+        IF current_route IS NULL OR (cost.route IS NOT NULL AND cost.route <> current_route)
+            OR (cost.route IS NULL AND jsonb_array_length(current_route) <> 1)
         THEN
-            RAISE EXCEPTION 'purchase cost must reconcile stock and issued quantities' USING ERRCODE = 'check_violation';
+            RAISE EXCEPTION 'purchase cost must reconcile its stock and expense destinations'
+                USING ERRCODE = 'check_violation';
         END IF;
-        expected_legs := expected_legs || jsonb_build_array(
-            inventory.leg || jsonb_build_object('amount_irr', cost.amount_irr - previous_amount)
-        );
+        legacy_issues := '[]'::jsonb;
+        legacy_quantity := 0;
+        FOR effect IN SELECT * FROM jsonb_array_elements(current_route) LOOP
+            legacy_quantity := legacy_quantity + (effect ->> 'remaining_quantity')::numeric;
+            expected_legs := expected_legs || jsonb_build_array(
+                inventory.leg || jsonb_build_object('amount_irr', effect ->> 'remaining_share_irr')
+            );
+            FOR adjustment IN SELECT * FROM jsonb_array_elements(effect -> 'issues') LOOP
+                legacy_quantity := legacy_quantity + (adjustment ->> 'basis_quantity')::numeric;
+                SELECT to_jsonb(original) INTO expense_leg
+                FROM inventory_movements AS move
+                JOIN journals AS journal ON journal.company_id = move.company_id AND journal.id = move.journal_id
+                    AND journal.posted_at IS NOT NULL
+                JOIN journal_versions AS witness ON witness.company_id = journal.company_id
+                    AND witness.journal_id = journal.id AND witness.version = journal.current_version
+                JOIN journal_lines AS original ON original.company_id = witness.company_id
+                    AND original.journal_id = witness.journal_id AND original.version = witness.version
+                    AND original.side = 'debit' AND NOT original.is_replacement
+                    AND original.account_id::text = CASE WHEN move.source_kind = 'stocktake_shortage'
+                        THEN witness.operation ->> 'expense_account_id'
+                        ELSE witness.operation #>> '{account_mappings,sales,cogs,account_id}' END
+                WHERE move.company_id = company AND move.id = (adjustment ->> 'movement_id')::uuid
+                    AND (cost.route IS NOT NULL OR move.movement_kind = 'sales_issue')
+                ORDER BY original.position LIMIT 1;
+                IF expense_leg IS NULL THEN
+                    RAISE EXCEPTION 'purchase cost must use the original issue expense' USING ERRCODE = 'check_violation';
+                END IF;
+                expected_legs := expected_legs || jsonb_build_array(
+                    expense_leg || jsonb_build_object('amount_irr', adjustment ->> 'amount_irr')
+                );
+                legacy_issues := legacy_issues || jsonb_build_array(jsonb_build_object(
+                    'movement_id', adjustment ->> 'movement_id', 'amount_irr', adjustment ->> 'amount_irr',
+                    'journal_id', expense_leg ->> 'journal_id', 'position', expense_leg -> 'position',
+                    'version', expense_leg -> 'version'
+                ));
+            END LOOP;
+        END LOOP;
+        IF cost.route IS NULL AND (
+            legacy_quantity <> inventory.quantity
+            OR coalesce(cost.issues, '[]'::jsonb) <> legacy_issues
+            OR coalesce(cost.remaining_share_irr, cost.amount_irr) <> (effect ->> 'remaining_share_irr')::numeric
+            OR (legacy_issues <> '[]'::jsonb
+                AND cost.remaining_quantity IS DISTINCT FROM (effect ->> 'remaining_quantity')::numeric)
+        ) THEN
+            RAISE EXCEPTION 'purchase cost must match the reviewed stock issues' USING ERRCODE = 'check_violation';
+        END IF;
     END LOOP;
 
     WITH expected AS (
@@ -6514,6 +6767,8 @@ CREATE TABLE public.inventory_adjustment_consumptions (
     movement_id uuid NOT NULL,
     direction character varying(3) GENERATED ALWAYS AS ('out'::character varying) STORED,
     value_irr numeric NOT NULL,
+    basis_quantity numeric,
+    CONSTRAINT inventory_adjustment_consumptions_basis_quantity_check CHECK (((basis_quantity > (0)::numeric) AND (basis_quantity < '1000000000000000000'::numeric) AND (scale(basis_quantity) <= 6))),
     CONSTRAINT inventory_adjustment_consumptions_value_irr_check CHECK (((value_irr <> (0)::numeric) AND (abs(value_irr) < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
 );
 
@@ -12158,6 +12413,13 @@ CREATE INDEX inventory_cost_layers_fifo ON public.inventory_cost_layers USING bt
 
 
 --
+-- Name: inventory_cost_layers_fifo_root_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_cost_layers_fifo_root_lookup ON public.inventory_cost_layers USING btree (company_id, fifo_root_layer_id) WHERE (fifo_root_layer_id IS NOT NULL);
+
+
+--
 -- Name: inventory_item_barcodes_item; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12837,13 +13099,6 @@ CREATE CONSTRAINT TRIGGER inventory_paired_layers_guard AFTER INSERT ON public.i
 
 
 --
--- Name: inventory_layer_adjustments inventory_purchase_advance_effect_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER inventory_purchase_advance_effect_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = 'purchase_advance_application'::text)) EXECUTE FUNCTION public.didban_guard_purchase_advance_effect();
-
-
---
 -- Name: inventory_adjustment_consumptions inventory_purchase_cost_issue_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -12851,10 +13106,10 @@ CREATE TRIGGER inventory_purchase_cost_issue_guard BEFORE INSERT ON public.inven
 
 
 --
--- Name: inventory_layer_adjustments inventory_purchase_vat_layer_guard; Type: TRIGGER; Schema: public; Owner: -
+-- Name: inventory_layer_adjustments inventory_receipt_cost_effect_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER inventory_purchase_vat_layer_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = 'purchase_nonrecoverable_vat'::text)) EXECUTE FUNCTION public.didban_guard_purchase_vat_layer();
+CREATE TRIGGER inventory_receipt_cost_effect_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = ANY ((ARRAY['purchase_advance_application'::character varying, 'purchase_nonrecoverable_vat'::character varying])::text[]))) EXECUTE FUNCTION public.didban_guard_receipt_cost_effect();
 
 
 --

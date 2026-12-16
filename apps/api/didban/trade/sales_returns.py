@@ -648,8 +648,10 @@ def _plan(
         )
     if any(entry.document_date > row.document_date for entry, _ in corrections):
         raise ConflictError("return precedes a later purchase cost", field_name="document_date")
-    adjusted_value = allocation.value_irr + sum(share for _, share in corrections)
-    cost = rounded_share(adjusted_value, allocation.quantity, issue_prior, line.quantity)
+    cost = int(session.scalar(select(func.didban_sales_return_cost(
+        access.company_id, issue.id, allocation.layer_id, allocation.quantity,
+        allocation.value_irr, issue_prior, line.quantity,
+    ))))
     invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
     tax = invoice_vat.returned_amount(
         session, invoice_version, billed.invoice_line_id, line.quantity, purchase=False,

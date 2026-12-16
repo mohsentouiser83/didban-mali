@@ -19,7 +19,6 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates.carrying import lock_invoices_book
 from didban.inventory import receipt_costs
 from didban.inventory.costing import PURCHASE_VAT_SOURCE
-from didban.inventory.ledger import lock_stock_items
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import (
     MAX_LINES,
@@ -72,6 +71,7 @@ class PreparationInput:
     expected_vat_irr: Decimal | None = None
     recoverable_vat_confirmed: bool = False
     nonrecoverable_vat_confirmed: bool = False
+    nonrecoverable_vat_line_ids: tuple[uuid.UUID, ...] = ()
 
 
 class _MatchEvidence(TypedDict):
@@ -133,6 +133,7 @@ class PostingRecord:
     entries: tuple[EntryRecord, ...]
     vat_irr: str | None = None
     nonrecoverable_vat_irr: str | None = None
+    nonrecoverable_vat_line_ids: tuple[uuid.UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -532,8 +533,8 @@ def _journal_lines(
            for line in vat.lines):
         raise InvalidInputError("use a separate input VAT account", field_name="account_mapping")
     costs = receipt_costs.journal_lines(purchase_costs)
-    if any(entry.account_id in {key.account_id for key in (*debit_values, supplier_key)}
-           for entry in costs):
+    other_accounts = {key.account_id for key in (*debit_values, supplier_key, *vat.lines)}
+    if any(entry.account_id in other_accounts for entry in costs):
         raise InvalidInputError("use separate purchase cost accounts", field_name="account_mapping")
     result.extend(vat.lines)
     result.extend(costs)
@@ -562,6 +563,8 @@ def _posting_record(
     if posted and payable is None:
         raise RuntimeError("posted invoice is missing its payable")
     due_date = evidence["due_date"]
+    vat = evidence.get("vat", {})
+    capitalized = invoice_vat.capitalized_amount(vat)
     return PostingRecord(
         invoice_id=invoice_id,
         journal_id=record.id,
@@ -575,8 +578,12 @@ def _posting_record(
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         payable_irr=evidence["payable_irr"],
         vat_irr=evidence.get("vat", {}).get("total_irr"),
-        nonrecoverable_vat_irr=evidence["vat"]["total_irr"]
-        if evidence.get("vat", {}).get("capitalized") else None,
+        nonrecoverable_vat_irr=str(capitalized) if capitalized else None,
+        nonrecoverable_vat_line_ids=tuple(
+            uuid.UUID(line["invoice_line_id"]) for line in vat.get("lines", ())
+            if int(line["amount_irr"])
+            and invoice_vat.is_capitalized_line(vat, line["invoice_line_id"])
+        ),
         outstanding_irr=money(outstanding(session, payable)) if payable is not None else None,
         posted_at=record.journal.posted_at,
         lines=evidence["lines"],
@@ -749,12 +756,24 @@ def _capitalized_vat_costs(
     access.require("inventory", "view")
     access.require("inventory", "approve" if approving else "create")
     access.require("tax", "approve" if approving else "view")
-    taxes = {row["invoice_line_id"]: int(row["amount_irr"]) for row in vat["lines"]}
+    taxes = {
+        row["invoice_line_id"]: int(row["amount_irr"]) for row in vat["lines"]
+        if invoice_vat.is_capitalized_line(vat, row["invoice_line_id"])
+    }
+    recoverable_receipts = {
+        match["receipt_line_id"] for line in lines if line["invoice_line_id"] not in taxes
+        for match in line["matches"]
+    } if "nonrecoverable_line_ids" in vat else set()
     shares: dict[uuid.UUID, int] = defaultdict(int)
     for line in lines:
-        tax = taxes[line["invoice_line_id"]]
+        tax = taxes.get(line["invoice_line_id"], 0)
         if tax:
             matches = sorted(line["matches"], key=lambda match: match["receipt_line_id"])
+            if any(match["receipt_line_id"] in recoverable_receipts for match in matches):
+                raise InvalidInputError(
+                    "different tax treatments require separate receipt layers",
+                    field_name="nonrecoverable_vat_line_ids",
+                )
             allocated = receipt_costs.apportioned(
                 tax, [Decimal(match["cleared_irr"]) for match in matches],
             )
@@ -788,10 +807,10 @@ def prepare(
     _require_unique_reference(session, order, invoice.id, reference_key)
     source = _validated_source(session, access, order, invoice)
     lines = _planned_lines(session, order, invoice)
-    if review.nonrecoverable_vat_confirmed:
-        lock_stock_items(
-            session, access.company_id, invoice.warehouse_id,
-            (line.order_line.item_id for line in lines),
+    if review.nonrecoverable_vat_confirmed or review.nonrecoverable_vat_line_ids:
+        receipt_costs.lock_receipt_stock(
+            session, access.company_id,
+            {match.layer.receipt_line_id for line in lines for match in line.matches},
         )
     accounts = _account_mappings(session, access, lines)
     line_evidence = [line.evidence() for line in lines]
@@ -800,6 +819,7 @@ def prepare(
         session, access, invoice, "purchase", net, expected=review.expected_vat_irr,
         no_vat_confirmed=review.no_vat_confirmed, recoverable=review.recoverable_vat_confirmed,
         nonrecoverable=review.nonrecoverable_vat_confirmed,
+        nonrecoverable_line_ids=review.nonrecoverable_vat_line_ids,
     )
     costs = _capitalized_vat_costs(
         session, access, invoice, line_evidence, vat.evidence, approving=False,

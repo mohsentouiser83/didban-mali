@@ -439,7 +439,9 @@ def _plan(
             "return exceeds the remaining billed receipt quantity", field_name="quantity"
         )
     invoice_version = posted_revision(session, access.company_id, payable.journal_id)
-    capitalized = (invoice_version.operation or {}).get("vat", {}).get("capitalized")
+    capitalized = invoice_vat.is_capitalized_line(
+        (invoice_version.operation or {}).get("vat", {}), str(billed.invoice_line_id),
+    )
     position, consumed = _fifo_issue(
         session, row, line, receipt, invoice.id if capitalized else None,
     )

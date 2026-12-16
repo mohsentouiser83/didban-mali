@@ -1,4 +1,4 @@
-"""Allocate reviewed purchase price changes between FIFO stock and prior issues."""
+"""Allocate a reviewed purchase cost to its remaining stock and expense destinations."""
 
 from __future__ import annotations
 
@@ -10,78 +10,79 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
+from typing import TypedDict
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
-from didban.errors import ConflictError, InvalidInputError
-from didban.inventory.costing import base_cost_corrections, update_layer_balance
+from didban.errors import ConflictError
+from didban.inventory.costing import update_layer_balance
 from didban.inventory.ledger import lock_stock_items
-from didban.ledger.journal_inputs import LineInput, money
+from didban.ledger.journal_inputs import LineInput
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.receipt_evidence import posted_inventory_debits
 from didban.persistence.inventory_ledger_models import (
     InventoryAdjustmentConsumption,
     InventoryCostLayer,
     InventoryLayerAdjustment,
-    InventoryLayerConsumption,
     InventoryMovement,
 )
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 
 
-@dataclass(frozen=True, slots=True)
-class IssueCost:
-    movement_id: uuid.UUID
-    journal_id: uuid.UUID
-    version: int
-    position: int
-    leg: LedgerLeg
-    amount: int
+class _Expense(TypedDict):
+    movement_id: str
+    amount_irr: str
+    basis_quantity: str
 
-    def evidence(self) -> dict:
-        return {
-            "movement_id": str(self.movement_id),
-            "journal_id": str(self.journal_id),
-            "version": self.version,
-            "position": self.position,
-            "amount_irr": str(self.amount),
-        }
+
+class _Effect(TypedDict):
+    layer_id: str
+    prior_cost_irr: str
+    remaining_quantity: str
+    remaining_share_irr: str
+    amount_irr: str
+    issues: list[_Expense]
 
 
 @dataclass(frozen=True, slots=True)
 class LayerCost:
-    layer_id: uuid.UUID
     receipt_line_id: uuid.UUID
-    receipt_journal_id: uuid.UUID
-    receipt_version: int
-    receipt_position: int
-    cost: Decimal
-    leg: LedgerLeg
-    amount: int
-    remaining_quantity: Decimal
-    remaining: int
-    issues: tuple[IssueCost, ...]
+    debit: JournalLine
+    effects: list[_Effect]
+    expenses: dict[str, JournalLine]
+    routed: bool
 
     def evidence(self) -> dict:
-        return {
-            "layer_id": str(self.layer_id),
+        root = self.effects[0]
+        record = {
+            "layer_id": root["layer_id"],
             "receipt_line_id": str(self.receipt_line_id),
-            "receipt_journal_id": str(self.receipt_journal_id),
-            "receipt_version": self.receipt_version,
-            "receipt_position": self.receipt_position,
-            "amount_irr": str(self.amount),
-            "prior_cost_irr": money(self.cost),
-            **(
-                {
-                    "remaining_quantity": money(self.remaining_quantity),
-                    "remaining_share_irr": str(self.remaining),
-                    "issues": [issue.evidence() for issue in self.issues],
-                }
-                if self.issues
-                else {}
-            ),
+            "receipt_journal_id": str(self.debit.journal_id),
+            "receipt_version": self.debit.version,
+            "receipt_position": self.debit.position,
+            "amount_irr": str(sum(int(effect["amount_irr"]) for effect in self.effects)),
+            "prior_cost_irr": root["prior_cost_irr"],
+        }
+        if self.routed:
+            return {**record, "route": self.effects}
+        if root["issues"]:
+            record.update(
+                remaining_quantity=root["remaining_quantity"],
+                remaining_share_irr=root["remaining_share_irr"],
+                issues=[self._legacy_issue(issue) for issue in root["issues"]],
+            )
+        return record
+
+    def _legacy_issue(self, issue: _Expense) -> dict:
+        debit = self.expenses[issue["movement_id"]]
+        return {
+            "movement_id": issue["movement_id"],
+            "journal_id": str(debit.journal_id),
+            "version": debit.version,
+            "position": debit.position,
+            "amount_irr": issue["amount_irr"],
         }
 
 
@@ -99,107 +100,118 @@ def apportioned(total: int, weights: list[Decimal]) -> list[int]:
     return shares
 
 
-def _issue_debits(
+def _receipt_layers(
     session: Session,
-    company_id: uuid.UUID,
-    movements: list[InventoryMovement],
-) -> dict[uuid.UUID, JournalLine]:
-    journal_ids = {move.journal_id for move in movements}
-    if not journal_ids:
-        return {}
-    journal, version, line = Journal, JournalVersion, JournalLine
+    company: uuid.UUID,
+    receipt_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, InventoryCostLayer]:
+    layer, move = InventoryCostLayer, InventoryMovement
+    return dict(
+        session.execute(
+            select(move.source_line_id, layer)
+            .join_from(
+                layer, move, and_(move.company_id == layer.company_id, move.id == layer.movement_id)
+            )
+            .where(
+                layer.company_id == company,
+                move.movement_kind == "purchase_receipt",
+                move.source_line_id.in_(receipt_ids),
+            )
+        )
+        .tuples()
+        .all()
+    )
+
+
+def _stock_positions(
+    session: Session,
+    company: uuid.UUID,
+    root_ids: set[uuid.UUID],
+) -> set[tuple[uuid.UUID, uuid.UUID]]:
+    layer = InventoryCostLayer
+    return set(
+        session.execute(
+            select(layer.warehouse_id, layer.item_id).where(
+                layer.company_id == company,
+                or_(layer.id.in_(root_ids), layer.fifo_root_layer_id.in_(root_ids)),
+            )
+        )
+        .tuples()
+        .all()
+    )
+
+
+def lock_receipt_stock(
+    session: Session,
+    company: uuid.UUID,
+    receipt_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, InventoryCostLayer]:
+    roots = _receipt_layers(session, company, receipt_ids)
+    if roots.keys() != receipt_ids:
+        raise ConflictError("a posted purchase receipt layer is unavailable")
+    root_ids = {layer.id for layer in roots.values()}
+    positions = _stock_positions(session, company, root_ids)
+    warehouses = defaultdict(set)
+    for warehouse, item in positions:
+        warehouses[warehouse].add(item)
+    for warehouse, items in sorted(warehouses.items()):
+        lock_stock_items(session, company, warehouse, items)
+    if not _stock_positions(session, company, root_ids) <= positions:
+        raise ConflictError("the purchase receipt stock moved during review", field_name="version")
+    return roots
+
+
+def _expense_debits(
+    session: Session,
+    company: uuid.UUID,
+    movements: set[uuid.UUID],
+) -> dict[str, JournalLine]:
+    move, journal, version, line = InventoryMovement, Journal, JournalVersion, JournalLine
+    original_account = case(
+        (move.source_kind == "stocktake_shortage", version.operation["expense_account_id"].astext),
+        else_=version.operation["account_mappings"]["sales"]["cogs"]["account_id"].astext,
+    )
     query = (
-        select(line)
+        select(move.id, line)
         .join_from(
-            line,
+            move,
             journal,
-            and_(
-                journal.company_id == line.company_id,
-                journal.id == line.journal_id,
-                journal.current_version == line.version,
-            ),
+            and_(journal.company_id == move.company_id, journal.id == move.journal_id),
         )
         .join(
             version,
             and_(
-                version.company_id == line.company_id,
-                version.journal_id == line.journal_id,
-                version.version == line.version,
+                version.company_id == journal.company_id,
+                version.journal_id == journal.id,
+                version.version == journal.current_version,
+            ),
+        )
+        .join(
+            line,
+            and_(
+                line.company_id == version.company_id,
+                line.journal_id == version.journal_id,
+                line.version == version.version,
             ),
         )
         .where(
-            journal.company_id == company_id,
-            journal.id.in_(journal_ids),
+            move.company_id == company,
+            move.id.in_(movements),
             journal.posted_at.is_not(None),
             line.side == "debit",
             line.is_replacement.is_(False),
-            line.account_id
-            == version.operation["account_mappings"]["sales"]["cogs"]["account_id"].astext.cast(
-                line.account_id.type
-            ),
+            line.account_id == original_account.cast(line.account_id.type),
         )
         .order_by(line.position)
     )
-    debits: dict[uuid.UUID, JournalLine] = {}
-    for entry in session.scalars(query):
-        previous = debits.setdefault(entry.journal_id, entry)
+    debits: dict[str, JournalLine] = {}
+    for move_id, entry in session.execute(query):
+        previous = debits.setdefault(str(move_id), entry)
         if LedgerLeg.from_line(previous) != LedgerLeg.from_line(entry):
-            raise ConflictError("the original cost of sales debit is ambiguous")
+            raise ConflictError("the original issue expense debit is ambiguous")
+    if len(debits) != len(movements):
+        raise ConflictError("the original issue expense debit is unavailable")
     return debits
-
-
-def _prior_issues(
-    session: Session, company: uuid.UUID, layer_ids: set[uuid.UUID], day: date,
-) -> dict[uuid.UUID, list[tuple[InventoryLayerConsumption, InventoryMovement]]]:
-    layer, move, use = InventoryCostLayer, InventoryMovement, InventoryLayerConsumption
-    usage: dict[uuid.UUID, list[tuple[InventoryLayerConsumption, InventoryMovement]]] = defaultdict(
-        list
-    )
-    for consumption, issue in session.execute(
-        select(use, move)
-        .join_from(use, move, and_(move.company_id == use.company_id, move.id == use.movement_id))
-        .where(use.company_id == company, use.layer_id.in_(layer_ids))
-        .order_by(move.posting_sequence, move.id)
-    ):
-        if issue.document_date > day:
-            raise ConflictError(
-                "purchase cost precedes a later stock issue", field_name="document_date"
-            )
-        if issue.movement_kind != "sales_issue":
-            raise ConflictError("purchase cost requires a receipt with traceable sales issues")
-        usage[consumption.layer_id].append((consumption, issue))
-    if (
-        session.scalar(
-            select(layer.id)
-            .where(
-                layer.company_id == company,
-                layer.fifo_root_layer_id.in_(layer_ids),
-            )
-            .limit(1)
-        )
-        is not None
-    ):
-        raise ConflictError(
-            "purchase cost cannot be split after the receipt stock has moved or returned"
-        )
-    adjustment = InventoryLayerAdjustment
-    if (
-        session.scalar(
-            select(adjustment.id)
-            .where(
-                adjustment.company_id == company,
-                adjustment.layer_id.in_(layer_ids),
-                adjustment.document_date > day,
-            )
-            .limit(1)
-        )
-        is not None
-    ):
-        raise ConflictError(
-            "purchase cost precedes a later layer adjustment", field_name="document_date"
-        )
-
-    return usage
 
 
 def plan(
@@ -214,98 +226,58 @@ def plan(
     if not shares:
         return ()
     company = access.company_id
-    layer, move = InventoryCostLayer, InventoryMovement
-    sources = session.execute(
-        select(move.source_line_id, layer)
-        .join_from(
-            layer, move, and_(move.company_id == layer.company_id, move.id == layer.movement_id)
-        )
-        .where(
-            layer.company_id == company,
-            move.movement_kind == "purchase_receipt",
-            move.source_line_id.in_(shares),
-            move.document_date <= day,
-            layer.branch_id.is_not_distinct_from(branch_id),
-        )
-    ).all()
-    if len(sources) != len(shares):
-        raise ConflictError("a posted purchase receipt layer is unavailable")
-    warehouses = defaultdict(set)
-    for _, stock in sources:
-        warehouses[stock.warehouse_id].add(stock.item_id)
-    for warehouse, items in sorted(warehouses.items()):
-        lock_stock_items(session, company, warehouse, items)
-    layer_ids = {stock.id for _, stock in sources}
-    usage = _prior_issues(session, company, layer_ids, day)
+    roots = lock_receipt_stock(session, company, set(shares))
     debits = posted_inventory_debits(session, company, set(shares))
-    expenses = _issue_debits(
-        session, company, [issue for used in usage.values() for _, issue in used]
-    )
-    corrections = base_cost_corrections(session, company, layer_ids)
     result = []
-    stocks = dict(sources)
-    for receipt_line_id, amount in shares.items():
-        stock = stocks[receipt_line_id]
-        debit = debits.get(receipt_line_id)
-        if debit is None:
+    for receipt_id, amount in shares.items():
+        debit = debits.get(receipt_id)
+        root = roots[receipt_id]
+        if debit is None or root.branch_id != branch_id or root.received_on > day:
             raise ConflictError("the original inventory debit is unavailable")
-        rows = usage[stock.id]
-        remaining_quantity = stock.quantity - sum(row.quantity for row, _ in rows)
-        *consumed, remaining = apportioned(
-            amount,
-            [row.quantity for row, _ in rows]
-            + [
-                remaining_quantity,
-            ],
+        effects = session.scalar(
+            select(func.didban_purchase_cost_route(company, root.id, day, amount))
         )
-        issues = []
-        for (_, movement), value in zip(rows, consumed, strict=True):
-            issue_debit = expenses.get(movement.journal_id)
-            if issue_debit is None:
-                raise ConflictError("the original cost of sales debit is unavailable")
-            issues.append(
-                IssueCost(
-                    movement.id,
-                    issue_debit.journal_id,
-                    issue_debit.version,
-                    issue_debit.position,
-                    LedgerLeg.from_line(issue_debit),
-                    value,
+        if effects is None:
+            raise ConflictError(
+                "purchase cost cannot reconcile to the dated stock and expense evidence",
+                field_name="document_date",
+            )
+        moves = {
+            uuid.UUID(issue["movement_id"]) for effect in effects for issue in effect["issues"]
+        }
+        expenses = _expense_debits(session, company, moves) if moves else {}
+        only = effects[0]
+        direct_quantity = Decimal(only["remaining_quantity"]) + sum(
+            Decimal(issue["basis_quantity"]) for issue in only["issues"]
+        )
+        routed = len(effects) > 1 or direct_quantity != root.quantity
+        if not routed and moves:
+            routed = (
+                session.scalar(
+                    select(func.count())
+                    .select_from(InventoryMovement)
+                    .where(
+                        InventoryMovement.company_id == company,
+                        InventoryMovement.id.in_(moves),
+                        InventoryMovement.movement_kind != "sales_issue",
+                    )
                 )
+                > 0
             )
-        capitalized, correction_total = corrections.get(stock.id, (Decimal(0), Decimal(0)))
-        cost = stock.value_irr + capitalized
-        if amount < 0 and (
-            stock.value_irr + correction_total + amount <= 0
-            or (remaining_quantity and cost - sum(row.value_irr for row, _ in rows) + remaining < 0)
-        ):
-            raise InvalidInputError(
-                "adjusted layer cost must stay positive", field_name="amount_irr"
-            )
-        result.append(
-            LayerCost(
-                stock.id,
-                receipt_line_id,
-                debit.journal_id,
-                debit.version,
-                debit.position,
-                cost,
-                LedgerLeg.from_line(debit),
-                amount,
-                remaining_quantity,
-                remaining,
-                tuple(issues),
-            )
-        )
+        result.append(LayerCost(receipt_id, debit, effects, expenses, routed))
     return tuple(result)
 
 
 def journal_lines(costs: tuple[LayerCost, ...]) -> tuple[LineInput, ...]:
     by_leg = defaultdict(int)
     for cost in costs:
-        by_leg[cost.leg] += cost.remaining
-        for issue in cost.issues:
-            by_leg[issue.leg] += issue.amount
+        stock_leg = LedgerLeg.from_line(cost.debit)
+        for effect in cost.effects:
+            by_leg[stock_leg] += int(effect["remaining_share_irr"])
+            for issue in effect["issues"]:
+                by_leg[LedgerLeg.from_line(cost.expenses[issue["movement_id"]])] += int(
+                    issue["amount_irr"]
+                )
     return tuple(
         line
         for leg, amount in by_leg.items()
@@ -326,44 +298,48 @@ def apply(
     if posted_at is None:
         raise ConflictError("post the journal before applying its purchase costs")
     for cost in costs:
-        adjustment_id = uuid.uuid4()
-        session.add(
-            InventoryLayerAdjustment(
-                id=adjustment_id,
-                company_id=access.company_id,
-                layer_id=cost.layer_id,
-                adjustment_kind="price_correction",
-                document_date=day,
-                amount_irr=Decimal(cost.amount),
-                remaining_share_irr=Decimal(cost.remaining),
-                consumed_share_irr=Decimal(cost.amount - cost.remaining),
-                capitalized_quantity=cost.remaining_quantity
-                if cost.issues and cost.remaining
-                else None,
-                journal_id=journal.id,
-                source_kind=source_kind,
-                source_document_id=source_id,
-                posted_by=access.actor.user_id,
-                posted_at=posted_at,
+        for effect in cost.effects:
+            amount = Decimal(effect["amount_irr"])
+            if not amount:
+                continue
+            remaining = Decimal(effect["remaining_share_irr"])
+            layer_id = uuid.UUID(effect["layer_id"])
+            adjustment_id = uuid.uuid4()
+            capitalized_quantity = (
+                Decimal(effect["remaining_quantity"])
+                if remaining and (cost.routed or effect["issues"])
+                else None
             )
-        )
-        session.flush()
-        session.add_all(
-            InventoryAdjustmentConsumption(
-                company_id=access.company_id,
-                adjustment_id=adjustment_id,
-                movement_id=issue.movement_id,
-                value_irr=Decimal(issue.amount),
+            session.add(
+                InventoryLayerAdjustment(
+                    id=adjustment_id,
+                    company_id=access.company_id,
+                    layer_id=layer_id,
+                    adjustment_kind="price_correction",
+                    document_date=day,
+                    amount_irr=amount,
+                    remaining_share_irr=remaining,
+                    consumed_share_irr=amount - remaining,
+                    capitalized_quantity=capitalized_quantity,
+                    journal_id=journal.id,
+                    source_kind=source_kind,
+                    source_document_id=source_id,
+                    posted_by=access.actor.user_id,
+                    posted_at=posted_at,
+                )
             )
-            for issue in cost.issues
-            if issue.amount
-        )
-        if cost.remaining:
-            update_layer_balance(
-                session,
-                access.company_id,
-                cost.layer_id,
-                Decimal(cost.remaining),
-                posted_at,
+            session.flush()
+            session.add_all(
+                InventoryAdjustmentConsumption(
+                    company_id=access.company_id,
+                    adjustment_id=adjustment_id,
+                    movement_id=uuid.UUID(issue["movement_id"]),
+                    value_irr=Decimal(issue["amount_irr"]),
+                    basis_quantity=Decimal(issue["basis_quantity"]) if cost.routed else None,
+                )
+                for issue in effect["issues"]
+                if int(issue["amount_irr"])
             )
+            if remaining:
+                update_layer_balance(session, access.company_id, layer_id, remaining, posted_at)
     session.flush()

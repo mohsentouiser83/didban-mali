@@ -17,6 +17,7 @@ from didban.ledger.journals import allowed_revisions, current_revision_join
 from didban.ledger.ledger_reports import posted_lines_query
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import ChartAccountRole
+from didban.tax.invoice_vat import capitalized_amount
 
 ROLES = ("input_vat", "output_vat")
 Status = Literal["matched", "differences", "no_activity", "incomplete"]
@@ -71,7 +72,8 @@ def report(
         identity = vat.get("account_id") or evidence.get("vat_account_id")
         if identity:
             accounts[area].add(uuid.UUID(identity))
-            expected[area] += int(vat.get("total_irr", 0)) - int(evidence.get("vat_irr", 0))
+            reported = int(vat.get("total_irr", 0)) - capitalized_amount(vat)
+            expected[area] += reported - int(evidence.get("vat_irr", 0))
     line = JournalLine
     signed_debit = func.sum(case((line.side == "debit", line.amount_irr), else_=-line.amount_irr))
     ledger = posted_lines_query(

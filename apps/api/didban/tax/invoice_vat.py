@@ -30,6 +30,17 @@ class Vat:
     lines: tuple[LineInput, ...]
 
 
+def capitalized_amount(evidence: dict) -> int:
+    if evidence.get("capitalized"):
+        return int(evidence.get("nonrecoverable_irr", evidence["total_irr"]))
+    return 0
+
+
+def is_capitalized_line(evidence: dict, line_id: str) -> bool:
+    selected = evidence.get("nonrecoverable_line_ids")
+    return bool(evidence.get("capitalized")) and (selected is None or line_id in selected)
+
+
 def plan(
     session: Session,
     access: CompanyAccess,
@@ -41,9 +52,10 @@ def plan(
     no_vat_confirmed: bool,
     recoverable: bool = False,
     nonrecoverable: bool = False,
+    nonrecoverable_line_ids: tuple[uuid.UUID, ...] = (),
 ) -> Vat:
     if no_vat_confirmed:
-        if expected is not None or recoverable or nonrecoverable:
+        if expected is not None or recoverable or nonrecoverable or nonrecoverable_line_ids:
             raise InvalidInputError("select one VAT treatment", field_name="expected_vat_irr")
         return Vat(0, {}, ())
     if expected is None:
@@ -87,27 +99,41 @@ def plan(
         raise InvalidInputError(
             "reviewed VAT must equal the approved per-line basis", field_name="expected_vat_irr",
         )
-    if nonrecoverable and (recoverable or direction != "purchase" or not total):
+    if nonrecoverable and (recoverable or direction != "purchase" or not total
+                           or nonrecoverable_line_ids):
         raise InvalidInputError(
             "confirm one treatment for the assessed purchase VAT",
             field_name="nonrecoverable_vat_confirmed",
         )
-    if direction == "purchase" and total and not (recoverable or nonrecoverable):
+    selected = {str(line_id) for line_id in nonrecoverable_line_ids}
+    assessed = {entry["invoice_line_id"]: int(entry["amount_irr"])
+                for entry in entries if int(entry["amount_irr"])}
+    if selected and (direction != "purchase" or len(selected) != len(nonrecoverable_line_ids)
+                     or not selected <= assessed.keys()):
         raise InvalidInputError(
-            "confirm whether the assessed VAT is recoverable",
+            "select each nonrecoverable taxable invoice line once",
+            field_name="nonrecoverable_vat_line_ids",
+        )
+    capitalized = total if nonrecoverable else sum(assessed[line_id] for line_id in selected)
+    control = total - capitalized
+    if direction == "purchase" and control and not recoverable:
+        raise InvalidInputError(
+            "confirm recoverable input VAT for the remaining assessed tax",
             field_name="recoverable_vat_confirmed",
         )
-    mapping = _tax_mapping(session, access, direction) if total and not nonrecoverable else None
+    mapping = _tax_mapping(session, access, direction) if control else None
     side = "debit" if direction == "purchase" else "credit"
     tax_lines = (
-        LedgerLeg(mapping.account_id, None, None).whole_rial_lines(total, side) if mapping else ()
+        LedgerLeg(mapping.account_id, None, None).whole_rial_lines(control, side) if mapping else ()
     )
     return Vat(total, {
         "total_irr": str(total), "lines": entries,
         "account_id": str(mapping.account_id) if mapping else None,
         "account_role_version": mapping.version if mapping else None,
         **({"recoverable": recoverable} if direction == "purchase" else {}),
-        **({"capitalized": True} if nonrecoverable else {}),
+        **({"capitalized": True} if capitalized else {}),
+        **({"nonrecoverable_line_ids": sorted(selected), "nonrecoverable_irr": str(capitalized)}
+           if selected else {}),
     }, tuple(tax_lines))
 
 
@@ -138,7 +164,11 @@ def verify(
         session, access, invoice, direction, net,
         expected=Decimal(approved["total_irr"]), no_vat_confirmed=False,
         recoverable=approved.get("recoverable", False),
-        nonrecoverable=approved.get("capitalized", False),
+        nonrecoverable=approved.get("capitalized", False) and
+        "nonrecoverable_line_ids" not in approved,
+        nonrecoverable_line_ids=tuple(
+            uuid.UUID(line_id) for line_id in approved.get("nonrecoverable_line_ids", ())
+        ),
     )
     if current.evidence != approved:
         raise ConflictError("approved invoice VAT evidence has changed", field_name="version")
