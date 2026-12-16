@@ -16,7 +16,7 @@ from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, digest, money, required_text
-from didban.payroll import accruals, personnel
+from didban.payroll import accruals, loan_evidence, personnel
 from didban.persistence.journal_models import Journal
 from didban.persistence.models import ChartAccount
 from didban.persistence.payroll_models import PayrollPayment
@@ -92,7 +92,8 @@ def _require_capacity(
         )
     )
     net = Decimal(current.evidence["amounts"]["net_irr"])
-    if amount > net - already_paid:
+    offsets = loan_evidence.salary_offsets(session, slip.company_id, slip_id=slip.id)
+    if amount > net - already_paid - offsets:
         raise InvalidInputError(
             "the payment exceeds the unpaid net salary", field_name="amount_irr"
         )

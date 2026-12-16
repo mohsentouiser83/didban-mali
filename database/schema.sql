@@ -4617,6 +4617,60 @@ CREATE VIEW public.effective_treasury_payout_allocations WITH (security_invoker=
 
 
 --
+-- Name: employee_loan_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_loan_events (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    loan_id uuid NOT NULL,
+    kind character varying(20) NOT NULL,
+    document_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    installment_position integer,
+    payroll_slip_id uuid,
+    principal_account_id uuid NOT NULL,
+    CONSTRAINT employee_loan_events_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT employee_loan_events_check CHECK ((((kind)::text = 'salary_offset'::text) = (payroll_slip_id IS NOT NULL))),
+    CONSTRAINT employee_loan_events_check1 CHECK ((((kind)::text = 'disbursement'::text) = (installment_position IS NULL))),
+    CONSTRAINT employee_loan_events_installment_position_check CHECK (((installment_position >= 1) AND (installment_position <= 120))),
+    CONSTRAINT employee_loan_events_kind_check CHECK (((kind)::text = ANY ((ARRAY['disbursement'::character varying, 'cash_repayment'::character varying, 'salary_offset'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.employee_loan_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: employee_loans; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employee_loans (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    employee_kind character varying(20) GENERATED ALWAYS AS ('employee'::character varying) STORED,
+    branch_id uuid,
+    kind character varying(10) NOT NULL,
+    agreed_on date NOT NULL,
+    principal_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    schedule jsonb NOT NULL,
+    request_key character varying(160) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employee_loans_kind_check CHECK (((kind)::text = ANY ((ARRAY['advance'::character varying, 'loan'::character varying])::text[]))),
+    CONSTRAINT employee_loans_principal_irr_check CHECK (((principal_irr > (0)::numeric) AND (principal_irr < '1000000000000000000000000'::numeric) AND (scale(principal_irr) = 0))),
+    CONSTRAINT employee_loans_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT employee_loans_schedule_check CHECK (((jsonb_typeof(schedule) = 'array'::text) AND ((jsonb_array_length(schedule) >= 1) AND (jsonb_array_length(schedule) <= 120))))
+);
+
+ALTER TABLE ONLY public.employee_loans FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: employment_agreement_versions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8089,6 +8143,46 @@ ALTER TABLE ONLY public.document_templates
 
 
 --
+-- Name: employee_loan_events employee_loan_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loan_events
+    ADD CONSTRAINT employee_loan_events_pkey PRIMARY KEY (company_id, journal_id);
+
+
+--
+-- Name: employee_loans employee_loans_company_id_employee_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_company_id_employee_id_reference_key UNIQUE (company_id, employee_id, reference);
+
+
+--
+-- Name: employee_loans employee_loans_company_id_employee_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_company_id_employee_id_request_key_key UNIQUE (company_id, employee_id, request_key);
+
+
+--
+-- Name: employee_loans employee_loans_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: employee_loans employee_loans_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: employment_agreement_versions employment_agreement_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10560,6 +10654,27 @@ CREATE INDEX currency_rates_lookup ON public.currency_rates USING btree (company
 
 
 --
+-- Name: employee_loan_disbursement; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX employee_loan_disbursement ON public.employee_loan_events USING btree (company_id, loan_id) WHERE ((kind)::text = 'disbursement'::text);
+
+
+--
+-- Name: employee_loan_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employee_loan_history ON public.employee_loan_events USING btree (company_id, loan_id, document_date);
+
+
+--
+-- Name: employee_loan_offsets; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX employee_loan_offsets ON public.employee_loan_events USING btree (company_id, payroll_slip_id) WHERE (payroll_slip_id IS NOT NULL);
+
+
+--
 -- Name: fiscal_carryforwards_source; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12216,6 +12331,62 @@ ALTER TABLE ONLY public.document_templates
 
 ALTER TABLE ONLY public.document_templates
     ADD CONSTRAINT document_templates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: employee_loan_events employee_loan_events_company_id_journal_id_journal_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loan_events
+    ADD CONSTRAINT employee_loan_events_company_id_journal_id_journal_version_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: employee_loan_events employee_loan_events_company_id_loan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loan_events
+    ADD CONSTRAINT employee_loan_events_company_id_loan_id_fkey FOREIGN KEY (company_id, loan_id) REFERENCES public.employee_loans(company_id, id);
+
+
+--
+-- Name: employee_loan_events employee_loan_events_company_id_payroll_slip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loan_events
+    ADD CONSTRAINT employee_loan_events_company_id_payroll_slip_id_fkey FOREIGN KEY (company_id, payroll_slip_id) REFERENCES public.payroll_slips(company_id, id);
+
+
+--
+-- Name: employee_loan_events employee_loan_events_company_id_principal_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loan_events
+    ADD CONSTRAINT employee_loan_events_company_id_principal_account_id_fkey FOREIGN KEY (company_id, principal_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: employee_loans employee_loans_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: employee_loans employee_loans_company_id_employee_id_employee_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_company_id_employee_id_employee_kind_fkey FOREIGN KEY (company_id, employee_id, employee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: employee_loans employee_loans_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employee_loans
+    ADD CONSTRAINT employee_loans_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -16048,6 +16219,32 @@ ALTER TABLE public.document_templates ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY document_templates_company_isolation ON public.document_templates USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: employee_loan_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_loan_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_loan_events employee_loan_events_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY employee_loan_events_company_scope ON public.employee_loan_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: employee_loans; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employee_loans ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employee_loans employee_loans_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY employee_loans_company_scope ON public.employee_loans USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

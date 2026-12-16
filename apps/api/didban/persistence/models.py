@@ -80,6 +80,8 @@ from didban.persistence.liquidity_models import (
 from didban.persistence.master_data_models import CompanyCurrency, MasterDataRecord
 from didban.persistence.messenger_models import MessengerPairing
 from didban.persistence.payroll_models import (
+    EmployeeLoan,
+    EmployeeLoanEvent,
     EmploymentAgreement,
     PayrollAttendance,
     PayrollPayment,
@@ -599,6 +601,8 @@ REGISTRY: tuple[type[Base], ...] = (
     CashBalanceVerification,
     CashForecastSnapshot,
     OperatingCashFloor,
+    EmployeeLoan,
+    EmployeeLoanEvent,
     EmploymentAgreement,
     PayrollAttendance,
     PayrollSlip,

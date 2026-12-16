@@ -16,7 +16,7 @@ from didban.ledger.journals import allowed_revisions, current_revision_join
 from didban.persistence.check_models import TreasuryCheck
 from didban.persistence.commitment_models import LoanInstallment, TreasuryCommitment
 from didban.persistence.journal_models import Journal, JournalVersion
-from didban.persistence.payroll_models import PayrollPayment
+from didban.persistence.payroll_models import EmployeeLoanEvent, PayrollPayment
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
 from didban.persistence.settlement_models import Settlement, SettlementAllocation
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
@@ -97,13 +97,24 @@ def wage_payments(session: Session, access: CompanyAccess, posted: CTE) -> list[
         .group_by(payment.slip_id)
         .subquery()
     )
-    remaining = cast(posted.c.operation["amounts"]["net_irr"].as_string(), Numeric) - func.coalesce(
-        settled.c.paid_irr, 0
+    event = EmployeeLoanEvent
+    withheld = (
+        select(event.payroll_slip_id, func.sum(event.amount_irr).label("amount"))
+        .join(posted, posted.c.id == event.journal_id)
+        .where(event.company_id == access.company_id, event.payroll_slip_id.is_not(None))
+        .group_by(event.payroll_slip_id)
+        .subquery()
+    )
+    remaining = (
+        cast(posted.c.operation["amounts"]["net_irr"].as_string(), Numeric)
+        - func.coalesce(settled.c.paid_irr, 0)
+        - func.coalesce(withheld.c.amount, 0)
     )
     due_date = cast(posted.c.operation["payment_due_date"].as_string(), Date)
     query = (
         select(posted.c.payroll_slip_id, due_date, remaining)
         .outerjoin(settled, settled.c.slip_id == posted.c.payroll_slip_id)
+        .outerjoin(withheld, withheld.c.payroll_slip_id == posted.c.payroll_slip_id)
         .where(posted.c.payroll_slip_id.is_not(None), remaining > 0)
         .order_by(due_date, posted.c.payroll_slip_id)
     )

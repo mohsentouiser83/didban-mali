@@ -13,6 +13,7 @@ from didban.access.service import CompanyAccess
 from didban.ledger.journal_inputs import Side
 from didban.ledger.journals import current_revision_join
 from didban.ledger.ledger_reports import posted_lines_query
+from didban.payroll import loan_evidence
 from didban.persistence.check_models import TreasuryCheck
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
@@ -226,7 +227,9 @@ def payroll_payable(session: Session, access: CompanyAccess, cutoff: date) -> De
             Journal.payroll_slip_id.is_not(None) | Journal.payroll_payment_id.is_not(None),
         )
     ).one()
-    return Decimal(int(accrued) - int(paid))
+    return Decimal(int(accrued) - int(paid)) - loan_evidence.salary_offsets(
+        session, access.company_id, through=cutoff,
+    )
 
 
 def _not_reversed(company, original, cutoff: date):

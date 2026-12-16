@@ -14314,6 +14314,344 @@
         "title": "Loan",
         "type": "object"
       },
+      "LoanEventOut": {
+        "properties": {
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "installment_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Position"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "instrument_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cash_box",
+                  "bank_account"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Kind"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "kind": {
+            "enum": [
+              "disbursement",
+              "cash_repayment",
+              "salary_offset"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "payroll_slip_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payroll Slip Id"
+          }
+        },
+        "required": [
+          "kind",
+          "document_date",
+          "amount_irr",
+          "evidence",
+          "installment_position",
+          "journal"
+        ],
+        "title": "LoanEventOut",
+        "type": "object"
+      },
+      "LoanEventRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "fiscal_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Month"
+          },
+          "fiscal_year": {
+            "anyOf": [
+              {
+                "maximum": 9999.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year"
+          },
+          "installment_position": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Position"
+          },
+          "instrument_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Id"
+          },
+          "instrument_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cash_box",
+                  "bank_account"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument Kind"
+          },
+          "kind": {
+            "enum": [
+              "disbursement",
+              "cash_repayment",
+              "salary_offset"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "document_date",
+          "amount_irr",
+          "evidence"
+        ],
+        "title": "LoanEventRequest",
+        "type": "object"
+      },
+      "LoanInstallmentOut": {
+        "properties": {
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "principal_irr": {
+            "title": "Principal Irr",
+            "type": "string"
+          },
+          "remaining_irr": {
+            "title": "Remaining Irr",
+            "type": "string"
+          },
+          "repaid_irr": {
+            "title": "Repaid Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "due_on",
+          "principal_irr",
+          "repaid_irr",
+          "remaining_irr"
+        ],
+        "title": "LoanInstallmentOut",
+        "type": "object"
+      },
+      "LoanInstallmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "principal_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Principal Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "due_on",
+          "principal_irr"
+        ],
+        "title": "LoanInstallmentRequest",
+        "type": "object"
+      },
+      "LoanOut": {
+        "properties": {
+          "agreed_on": {
+            "format": "date",
+            "title": "Agreed On",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "disbursed": {
+            "title": "Disbursed",
+            "type": "boolean"
+          },
+          "employee_id": {
+            "format": "uuid",
+            "title": "Employee Id",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "installments": {
+            "items": {
+              "$ref": "#/components/schemas/LoanInstallmentOut"
+            },
+            "title": "Installments",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "advance",
+              "loan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "outstanding_irr": {
+            "title": "Outstanding Irr",
+            "type": "string"
+          },
+          "posted_journal_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Posted Journal Ids",
+            "type": "array"
+          },
+          "principal_irr": {
+            "title": "Principal Irr",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "employee_id",
+          "branch_id",
+          "kind",
+          "agreed_on",
+          "principal_irr",
+          "reference",
+          "evidence",
+          "disbursed",
+          "outstanding_irr",
+          "installments",
+          "posted_journal_ids"
+        ],
+        "title": "LoanOut",
+        "type": "object"
+      },
       "LoanPayment": {
         "additionalProperties": false,
         "properties": {
@@ -17445,6 +17783,27 @@
         "title": "PostJournalRequest",
         "type": "object"
       },
+      "PostLoanEventRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "PostLoanEventRequest",
+        "type": "object"
+      },
       "PostPurchaseReturnRequest": {
         "additionalProperties": false,
         "properties": {
@@ -20226,6 +20585,60 @@
           "amount_irr"
         ],
         "title": "RegisterCheck",
+        "type": "object"
+      },
+      "RegisterLoanRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "agreed_on": {
+            "format": "date",
+            "title": "Agreed On",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "installments": {
+            "items": {
+              "$ref": "#/components/schemas/LoanInstallmentRequest"
+            },
+            "maxItems": 120,
+            "minItems": 1,
+            "title": "Installments",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "advance",
+              "loan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "principal_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Principal Irr",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "agreed_on",
+          "principal_irr",
+          "reference",
+          "evidence",
+          "installments"
+        ],
+        "title": "RegisterLoanRequest",
         "type": "object"
       },
       "RegisterReceipt": {
@@ -49392,6 +49805,461 @@
         "summary": "Save Attendance",
         "tags": [
           "payroll"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/loans": {
+      "get": {
+        "operationId": "list_employee_loans_api_companies__company_id__payroll_employees__employee_id__loans_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LoanOut"
+                  },
+                  "title": "Response List Employee Loans Api Companies  Company Id  Payroll Employees  Employee Id  Loans Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Employee Loans",
+        "tags": [
+          "employee loans"
+        ]
+      },
+      "post": {
+        "operationId": "register_loan_api_companies__company_id__payroll_employees__employee_id__loans_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterLoanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Loan",
+        "tags": [
+          "employee loans"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/loans/{loan_id}": {
+      "get": {
+        "operationId": "get_employee_loan_api_companies__company_id__payroll_employees__employee_id__loans__loan_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Employee Loan",
+        "tags": [
+          "employee loans"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/loans/{loan_id}/events": {
+      "post": {
+        "operationId": "prepare_loan_event_api_companies__company_id__payroll_employees__employee_id__loans__loan_id__events_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoanEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanEventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Loan Event",
+        "tags": [
+          "employee loans"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/loans/{loan_id}/events/{journal_id}": {
+      "get": {
+        "operationId": "get_loan_event_api_companies__company_id__payroll_employees__employee_id__loans__loan_id__events__journal_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanEventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Loan Event",
+        "tags": [
+          "employee loans"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/employees/{employee_id}/loans/{loan_id}/events/{journal_id}/post": {
+      "post": {
+        "operationId": "post_loan_event_api_companies__company_id__payroll_employees__employee_id__loans__loan_id__events__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "loan_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Loan Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostLoanEventRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoanEventOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Loan Event",
+        "tags": [
+          "employee loans"
         ]
       }
     },

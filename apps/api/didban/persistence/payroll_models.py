@@ -7,9 +7,44 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
+
+
+class EmployeeLoan(Base):
+    __tablename__ = "employee_loans"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    employee_id: Mapped[uuid.UUID] = _uuid()
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    kind: Mapped[str] = mapped_column(String(10))
+    agreed_on: Mapped[date] = mapped_column(Date)
+    principal_irr: Mapped[Decimal] = mapped_column(Numeric)
+    reference: Mapped[str] = mapped_column(String(120))
+    evidence: Mapped[str] = mapped_column(String(240))
+    schedule: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    request_key: Mapped[str] = mapped_column(String(160))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class EmployeeLoanEvent(Base):
+    __tablename__ = "employee_loan_events"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    journal_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    journal_version: Mapped[int] = mapped_column(Integer)
+    loan_id: Mapped[uuid.UUID] = _uuid()
+    kind: Mapped[str] = mapped_column(String(20))
+    document_date: Mapped[date] = mapped_column(Date)
+    amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    installment_position: Mapped[int | None] = mapped_column(Integer)
+    payroll_slip_id: Mapped[uuid.UUID | None] = _uuid()
+    principal_account_id: Mapped[uuid.UUID] = _uuid()
 
 
 class EmploymentAgreement(Base):

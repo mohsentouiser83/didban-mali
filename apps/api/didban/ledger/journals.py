@@ -49,7 +49,7 @@ from didban.ledger.journal_references import (
     resolve_lines,
     resolved_from_line,
 )
-from didban.payroll import remittances
+from didban.payroll import loan_evidence, remittances
 from didban.persistence.check_models import TreasuryCheck
 from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.fiscal_close_models import FiscalCarryforward
@@ -1607,6 +1607,7 @@ def copy_as_template(
         or adjustments.managed(source.revision.operation)
         or revaluation.managed(source.revision.operation)
         or impairment_basis.managed(source.revision.operation)
+        or loan_evidence.managed(source.revision.operation)
         or remittances.managed(source.revision.operation)
         or opening_inventory.rows(source.revision.operation)
     ):
@@ -1743,6 +1744,7 @@ def update_draft(
         or adjustments.managed(current.operation)
         or revaluation.managed(current.operation)
         or impairment_basis.managed(current.operation)
+        or loan_evidence.managed(current.operation)
         or remittances.managed(current.operation)
         or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
     ):
@@ -1942,6 +1944,7 @@ def _correction_original(
     if (
         original_journal.payroll_slip_id is not None
         or original_journal.payroll_payment_id is not None
+        or loan_evidence.managed(original.revision.operation)
     ):
         raise ConflictError("payroll correction requires a dedicated payroll adjustment")
     if (
@@ -2436,6 +2439,7 @@ def post(
     fixed_asset_depreciation_id: uuid.UUID | None = None,
     fixed_asset_retirement_id: uuid.UUID | None = None,
     impairment_asset_id: uuid.UUID | None = None,
+    employee_loan_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -2470,6 +2474,12 @@ def post(
             uuid.UUID(revision.operation["asset_id"])
             if impairment_basis.managed(revision.operation) else None,
             impairment_asset_id,
+        ),
+        (
+            "employee loan",
+            uuid.UUID(revision.operation["loan_id"])
+            if loan_evidence.managed(revision.operation) else None,
+            employee_loan_id,
         ),
     ):
         if recorded != requested:
