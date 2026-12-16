@@ -12215,6 +12215,31 @@
         "title": "InstrumentActivity",
         "type": "object"
       },
+      "InstrumentRevaluationDraftOut": {
+        "properties": {
+          "basis_digest": {
+            "title": "Basis Digest",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "title": "Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "journal",
+          "basis_digest",
+          "positions"
+        ],
+        "title": "InstrumentRevaluationDraftOut",
+        "type": "object"
+      },
       "Intake": {
         "properties": {
           "digest": {
@@ -13902,6 +13927,82 @@
             "type": "string"
           }
         ]
+      },
+      "LedgerLeg": {
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
+          "detail1_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail1 Id"
+          },
+          "detail2_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail2 Id"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "sales_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Channel Id"
+          }
+        },
+        "required": [
+          "account_id",
+          "detail1_id",
+          "detail2_id"
+        ],
+        "title": "LedgerLeg",
+        "type": "object"
       },
       "LedgerOut_ActivityRowOut_": {
         "properties": {
@@ -18159,6 +18260,59 @@
         "title": "Placement",
         "type": "object"
       },
+      "Position": {
+        "properties": {
+          "after_irr": {
+            "title": "After Irr",
+            "type": "string"
+          },
+          "before_irr": {
+            "title": "Before Irr",
+            "type": "string"
+          },
+          "currency_code": {
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "instrument_id": {
+            "format": "uuid",
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "leg": {
+            "$ref": "#/components/schemas/LedgerLeg"
+          },
+          "original_balance": {
+            "title": "Original Balance",
+            "type": "string"
+          },
+          "rate_irr": {
+            "title": "Rate Irr",
+            "type": "string"
+          },
+          "rate_source": {
+            "title": "Rate Source",
+            "type": "string"
+          },
+          "rate_version": {
+            "title": "Rate Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "currency_code",
+          "leg",
+          "original_balance",
+          "before_irr",
+          "after_irr",
+          "rate_irr",
+          "rate_version",
+          "rate_source"
+        ],
+        "title": "Position",
+        "type": "object"
+      },
       "PostJournalRequest": {
         "additionalProperties": false,
         "properties": {
@@ -18991,63 +19145,6 @@
           "evidence"
         ],
         "title": "PrepareStageRequest",
-        "type": "object"
-      },
-      "Preview": {
-        "properties": {
-          "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "digest": {
-            "title": "Digest",
-            "type": "string"
-          },
-          "limitations": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Limitations",
-            "type": "array"
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/RevaluationLine"
-            },
-            "title": "Lines",
-            "type": "array"
-          },
-          "scope": {
-            "default": "trade_invoices",
-            "enum": [
-              "trade_invoices",
-              "trade_and_opening_invoices"
-            ],
-            "title": "Scope",
-            "type": "string"
-          }
-        },
-        "required": [
-          "as_of",
-          "branch_id",
-          "digest",
-          "lines",
-          "limitations"
-        ],
-        "title": "Preview",
         "type": "object"
       },
       "PriceRequest": {
@@ -30655,6 +30752,111 @@
           "transcript"
         ],
         "title": "Confirm",
+        "type": "object"
+      },
+      "didban__fx_rates__instrument_revaluation__Preview": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "positions": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "title": "Positions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "branch_id",
+          "digest",
+          "positions",
+          "limitations"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
+      "didban__fx_rates__revaluation__Preview": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RevaluationLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "scope": {
+            "default": "trade_invoices",
+            "enum": [
+              "trade_invoices",
+              "trade_and_opening_invoices"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "as_of",
+          "branch_id",
+          "digest",
+          "lines",
+          "limitations"
+        ],
+        "title": "Preview",
         "type": "object"
       },
       "didban__http__assistant_routes__Approval": {
@@ -43209,6 +43411,127 @@
         ]
       }
     },
+    "/api/companies/{company_id}/fx-rates/revaluation/instruments": {
+      "get": {
+        "operationId": "preview_instrument_revaluation_api_companies__company_id__fx_rates_revaluation_instruments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/didban__fx_rates__instrument_revaluation__Preview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Instrument Revaluation",
+        "tags": [
+          "foreign currency"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_instrument_revaluation_api_companies__company_id__fx_rates_revaluation_instruments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrepareRevaluationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstrumentRevaluationDraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Instrument Revaluation",
+        "tags": [
+          "foreign currency"
+        ]
+      }
+    },
     "/api/companies/{company_id}/fx-rates/revaluation/invoices": {
       "get": {
         "operationId": "preview_invoice_revaluation_api_companies__company_id__fx_rates_revaluation_invoices_get",
@@ -43256,7 +43579,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Preview"
+                  "$ref": "#/components/schemas/didban__fx_rates__revaluation__Preview"
                 }
               }
             },

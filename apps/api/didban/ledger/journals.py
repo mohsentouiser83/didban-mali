@@ -16,7 +16,7 @@ from didban.access.service import CompanyAccess, load_access
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.fixed_assets import impairment_basis
-from didban.fx_rates import carrying, revaluation
+from didban.fx_rates import carrying, instrument_revaluation, revaluation
 from didban.inventory import allowances
 from didban.inventory import opening as opening_inventory
 from didban.ledger import (
@@ -1607,6 +1607,7 @@ def copy_as_template(
         allowances.managed(source.revision.operation)
         or adjustments.managed(source.revision.operation)
         or revaluation.managed(source.revision.operation)
+        or instrument_revaluation.managed(source.revision.operation)
         or impairment_basis.managed(source.revision.operation)
         or loan_evidence.managed(source.revision.operation)
         or sales_commissions.managed(source.revision.operation)
@@ -1745,6 +1746,7 @@ def update_draft(
         or allowances.managed(current.operation)
         or adjustments.managed(current.operation)
         or revaluation.managed(current.operation)
+        or instrument_revaluation.managed(current.operation)
         or impairment_basis.managed(current.operation)
         or loan_evidence.managed(current.operation)
         or sales_commissions.managed(current.operation)
@@ -1766,6 +1768,7 @@ def _check_controlled_correction(
     if replacement is not None and (
         opening_inventory.rows(operation) or adjustments.managed(operation)
         or revaluation.managed(operation) or remittances.managed(operation)
+        or instrument_revaluation.managed(operation)
     ):
         raise ConflictError(
             "reverse the journal and prepare a new draft in its originating workflow"
@@ -2414,11 +2417,13 @@ def _lock_dependent_posting(
         session, access.company_id, revision.branch_id, revision.operation,
         original.revision.operation if original is not None else None,
     )
-    return (
+    effects = (
         allowances.before_post(session, access, record.id, revision.operation),
         adjustments.before_post(session, access, record),
         revaluation.verify_posting(session, access, record),
     )
+    instrument_revaluation.lock_posting(session, access, record, original)
+    return effects
 
 
 def post(
@@ -2526,6 +2531,7 @@ def post(
     fiscal_kind = fiscal_carryforward.workflow(revision)
     period, month = _year_end_posting_context(session, access, journal, revision, fiscal_kind)
     chart.lock_chart(session, access.company_id, for_posting=True)
+    instrument_revaluation.verify_revaluation(session, access, record)
     opening = (
         _prepare_carryforward_opening(session, access, record, period)
         if fiscal_kind == fiscal_carryforward.CLOSE else None

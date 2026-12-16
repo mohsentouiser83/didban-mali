@@ -7,7 +7,7 @@ import pytest
 
 from tests import test_settlements_api
 from tests.test_purchase_invoice_posting_api import _invoice_evidence, _post_receipt
-from tests.test_purchase_receipt_posting_api import _approval, _ok
+from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_sales_dispatch_posting_api import _DISPATCH_DATE, _sale_order
 from tests.test_sales_invoice_posting_api import _post_delivery, _review, _stock
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
@@ -166,6 +166,51 @@ def test_closing_revaluation_becomes_the_carrying_rate_for_partials_and_next_clo
     [previous] = _ok(client.get(f"{path}/open-items", params={"as_of": _TARGET_DATE}))
     assert (previous["open_irr"], previous["carrying_rate_irr"]) == ("500", "500")
 
+    _verify_cash_revaluation(books, box["id"], next_day)
+
+
+def _verify_cash_revaluation(books: TradeDrafts, box_id: str, next_day: str) -> None:
+    client = books.manager
+    instruments = f"{books.base}/fx-rates/revaluation/instruments"
+
+    def close_cash(day: str, original: str, carried: str, target: str) -> dict:
+        params = {"as_of": day, "branch_id": books.north}
+        basis = _ok(client.get(instruments, params=params))
+        assert basis["limitations"] == []
+        [position] = basis["positions"]
+        assert position["instrument_id"] == box_id
+        assert (
+            position["original_balance"], position["before_irr"], position["after_irr"],
+        ) == (original, carried, target)
+        body = {**params, "digest": basis["digest"]}
+        review = _created(client.post(instruments, json=body))
+        assert _created(client.post(instruments, json=body)) == review
+        journal = review["journal"]
+        posting = f"{books.base}/journals/{journal['id']}/post"
+        posted = _ok(client.post(posting, json=_approval(journal)))
+        assert _ok(client.post(posting, json=_approval(journal))) == posted
+        return posted
+
+    _rate(books, next_day, "600")
+    first_cash = close_cash(next_day, "1", "550", "580")
+    assert first_cash["total_debit_irr"] == "30"
+    assert _trial(books)["10101"] == ("580", "0")
+
+    later_day = "2026-12-22"
+    _rate(books, later_day, "560")
+    second_cash = close_cash(later_day, "1", "580", "560")
+    assert second_cash["total_credit_irr"] == "20"
+    assert _trial(books)["10101"] == ("560", "0")
+
+    reversal = _created(client.post(
+        f"{books.base}/journals/{second_cash['id']}/corrections",
+        json={
+            **_approval(second_cash), "request_key": "undo-cash-revaluation",
+            "document_date": later_day, "reason": "Recheck the closing-rate source",
+        },
+    ))
+    _ok(client.post(f"{books.base}/journals/{reversal['id']}/post", json=_approval(reversal)))
+    assert _trial(books)["10101"] == ("580", "0")
 
 @pytest.mark.parametrize(
     ("direction", "cash_side", "invoice_side", "difference", "exchange_leg"),

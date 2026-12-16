@@ -11,7 +11,7 @@ from fastapi import APIRouter, Path
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.errors import NotFoundError
-from didban.fx_rates import revaluation, service
+from didban.fx_rates import instrument_revaluation, revaluation, service
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
@@ -122,6 +122,34 @@ def get_invoice_revaluation(
         access.require("treasury", "view")
         access.require("settlements", "view")
         return _revaluation_out(journals.journal_detail(session, access, journal_id))
+
+
+class InstrumentRevaluationDraftOut(BaseModel):
+    journal: JournalOut
+    basis_digest: str
+    positions: list[instrument_revaluation.Position]
+
+
+@router.get("/revaluation/instruments")
+def preview_instrument_revaluation(
+    company_id: uuid.UUID, as_of: date, actor: CurrentActor, branch_id: uuid.UUID | None = None,
+) -> instrument_revaluation.Preview:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return instrument_revaluation.preview(session, access, as_of, branch_id)
+
+
+@router.post("/revaluation/instruments", status_code=201)
+def prepare_instrument_revaluation(
+    company_id: uuid.UUID, body: PrepareRevaluationRequest, actor: CurrentActor,
+) -> InstrumentRevaluationDraftOut:
+    with company_scope(actor, company_id) as (session, access):
+        record = instrument_revaluation.prepare(
+            session, access, body.as_of, body.branch_id, body.digest,
+        )
+        return InstrumentRevaluationDraftOut(
+            journal=journal_out(record), basis_digest=record.revision.operation["basis_digest"],
+            positions=record.revision.operation["positions"],
+        )
 
 
 @router.get("/{currency_code}/proposal", response_model=ProposalOut)

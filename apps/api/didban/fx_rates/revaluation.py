@@ -9,7 +9,7 @@ from decimal import Decimal, localcontext
 from typing import TYPE_CHECKING, Literal, cast
 
 from sqlalchemy import and_, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError
@@ -17,7 +17,7 @@ from didban.fx_rates import carrying
 from didban.ledger.journal_inputs import DraftInput, digest, money
 from didban.ledger.journal_references import require_branch
 from didban.persistence.currency_rate_models import CurrencyRate, FxInvoiceRevaluation
-from didban.persistence.journal_models import JournalLine
+from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.master_data_models import CompanyCurrency
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
@@ -132,7 +132,7 @@ def _sources(
     return sorted(sources, key=lambda source: source.invoice_id)
 
 
-def _closing_rate(
+def closing_rate(
     session: Session,
     company_id: uuid.UUID,
     currency: str,
@@ -153,7 +153,10 @@ def _closing_rate(
     )
     if config is None:
         return None
-    return session.scalar(
+    pinned = _posted_rate_versions(session, company_id, currency, day)
+    if len(pinned) > 1:
+        raise ConflictError("active revaluations use different rates for the same closing date")
+    query = (
         select(CurrencyRate)
         .where(
             CurrencyRate.company_id == company_id,
@@ -165,6 +168,42 @@ def _closing_rate(
         .order_by(CurrencyRate.version.desc())
         .limit(1)
     )
+    if pinned:
+        query = query.where(CurrencyRate.version == next(iter(pinned)))
+    return session.scalar(query)
+
+
+def _posted_rate_versions(
+    session: Session, company_id: uuid.UUID, currency: str, day: date,
+) -> set[int]:
+    from didban.fx_rates import instrument_revaluation  # noqa: PLC0415
+
+    reversal = aliased(Journal)
+    query = (
+        select(JournalVersion.operation)
+        .join(Journal, and_(
+            Journal.company_id == JournalVersion.company_id,
+            Journal.id == JournalVersion.journal_id,
+            Journal.current_version == JournalVersion.version,
+        ))
+        .where(
+            Journal.company_id == company_id, Journal.posted_at.is_not(None),
+            JournalVersion.document_date == day,
+            JournalVersion.operation["workflow"].astext.in_(
+                (WORKFLOW, instrument_revaluation.WORKFLOW)
+            ),
+            ~select(reversal.id).where(
+                reversal.company_id == company_id, reversal.reverses_id == Journal.id,
+                reversal.posted_at.is_not(None),
+            ).exists(),
+        )
+    )
+    return {
+        row["rate_version"]
+        for operation in session.scalars(query)
+        for row in operation.get("positions", operation.get("lines", ()))
+        if row["currency_code"] == currency
+    }
 
 
 def _plan(
@@ -189,7 +228,7 @@ def _plan(
         session, access.company_id, {source.invoice_id for source in sources}, None
     )
     rates = {
-        currency: _closing_rate(session, access.company_id, currency, day, lock=lock)
+        currency: closing_rate(session, access.company_id, currency, day, lock=lock)
         for currency in sorted({source.currency_code for source in sources})
     }
     captures = [
