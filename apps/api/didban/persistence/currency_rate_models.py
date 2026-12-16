@@ -21,6 +21,7 @@ class FxInvoiceRevaluation(Base):
     sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     opening_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    customer_return_id: Mapped[uuid.UUID | None] = _uuid()
     revalued_on: Mapped[date] = mapped_column(Date)
     currency_code: Mapped[str] = mapped_column(String(3))
     rate_effective_date: Mapped[date] = mapped_column(Date)

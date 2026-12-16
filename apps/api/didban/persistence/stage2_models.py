@@ -205,6 +205,7 @@ class SettlementAdjustment(Base):
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     journal_id: Mapped[uuid.UUID | None] = _uuid()
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     reference: Mapped[str] = mapped_column(String(120))
     status: Mapped[str] = mapped_column(String(12))
     version: Mapped[int] = mapped_column(Integer)

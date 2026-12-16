@@ -215,6 +215,27 @@ def create(
     return _record(row)
 
 
+def default_rate_on(
+    session: Session, access: CompanyAccess, currency_code: str, day: date,
+) -> CurrencyRate:
+    code, config = _currency(session, access, currency_code)
+    key = f"didban.fx.rate:{access.company_id}:{code}:{day}"
+    session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+    rate = session.scalar(select(CurrencyRate).where(
+        CurrencyRate.company_id == access.company_id,
+        CurrencyRate.currency_code == code,
+        CurrencyRate.effective_date == day,
+        CurrencyRate.source == config.default_rate_source,
+        CurrencyRate.is_manual.is_(False),
+    ).order_by(CurrencyRate.version.desc()).limit(1))
+    if rate is None:
+        raise InvalidInputError(
+            "record the configured exchange rate for this transaction date",
+            field_name="document_date",
+        )
+    return rate
+
+
 def list_rates(session: Session, access: CompanyAccess, *, currency_code: str) -> list[RateRecord]:
     access.require("company_settings", "view")
     code, _ = _currency(session, access, currency_code)

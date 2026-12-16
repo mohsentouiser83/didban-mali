@@ -153,6 +153,128 @@ def test_foreign_sales_discount_reduces_the_original_receivable_and_its_revaluat
     assert (line["original_open"], line["before_irr"], line["after_irr"]) == ("1.5", "600", "750")
 
 
+@pytest.mark.parametrize("kind", ("refund", "offset"))
+def test_excess_foreign_return_credit_revalues_and_can_be_settled(
+    sales_books: TradeDrafts, kind: str,
+) -> None:
+    books = sales_books
+    client, base = books.manager, books.base
+    _ok(client.put(f"{base}/master-data/currencies/USD", json={
+        "name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0,
+    }))
+    invoice, party, _ = _posted_foreign_invoice(books, "receipt")
+    receipts = f"{base}/settlements/receipt"
+    [original] = _ok(client.get(f"{receipts}/open-items", params={"as_of": _TARGET_DATE}))
+    source = _ok(client.get(
+        f"{base}/trade/sale/orders/{original['order_id']}/documents/invoice/{invoice}",
+    ))
+    [line] = source["lines"]
+    [match] = line["matches"]
+    box = _created(client.post(f"{base}/master-data/cash_box", json={
+        "code": "FX-CREDIT", "name": "USD cash", "currency_code": "USD",
+    }))
+    _collect_foreign_return_payment(books, invoice, party, box["id"])
+    _rate(books, _TARGET_DATE, "600")
+    root = f"{base}/stage2/sales-returns"
+    returned = _created(_submit(client, root, {
+        "invoice_id": invoice, "invoice_line_id": line["id"],
+        "dispatch_line_id": match["document_line_id"], "document_date": _TARGET_DATE,
+        "quantity": "1", "stock_state": "available", "reference": "Foreign return",
+        "inspection_evidence": "Matched to the original dispatch",
+    }, "foreign-excess-return"))
+    accounts = _ok(client.get(f"{base}/chart-of-accounts/accounts"))
+    liability = next(row["id"] for row in accounts if row["code"] == "30207")
+    posting = f"{root}/{returned['id']}/posting"
+    prepared = _ok(client.put(posting, json={"customer_credit_account_id": liability}))
+    assert (prepared["receivable_reduction_irr"], prepared["customer_credit_irr"]) == ("200", "300")
+    assert prepared["credit_original_amount"] == "0.5"
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+    assert _ok(client.get(f"{receipts}/open-items", params={"as_of": _TARGET_DATE})) == []
+    credit_path = f"{root}/{returned['id']}/foreign-credit"
+    assert _ok(client.get(credit_path, params={"as_of": _TARGET_DATE}))["open_irr"] == "300"
+
+    closing, paid = "2026-12-21", "2026-12-22"
+    _revalue_return_credit(books, closing)
+    _rate(books, paid, "800")
+    review = {"version": 1, "document_date": paid, "evidence": "Reviewed source credit",
+              "source_return_id": returned["id"]}
+    if kind == "refund":
+        review.update(instrument_kind="cash_box", instrument_id=box["id"])
+    else:
+        review["target_invoice_id"] = _post_foreign_offset_invoice(books, party, paid)
+    adjustments = f"{base}/stage2/settlement-adjustments"
+    action = _ok(client.post(adjustments, json={
+        "direction": kind, "counterparty_id": party, "source_invoice_id": invoice,
+        "amount_irr": "400", "original_amount": "0.5", "reference": "Settle USD return credit",
+    }))
+    path = f"{adjustments}/{action['id']}/posting"
+    draft = _ok(client.put(path, json=review))
+    assert draft["adjustment_basis"]["foreign_credit"]["carrying_reduction_irr"] == "350"
+    result = _ok(client.post(f"{path}/post", json=_approval(draft["journal"])))
+    assert result["journal"]["status"] == "posted"
+    closed = _ok(client.get(credit_path, params={"as_of": paid}))
+    assert (closed["open_irr"], closed["open_original_amount"]) == ("0", "0")
+    assert _ok(client.get(f"{receipts}/open-items", params={"as_of": paid})) == []
+    instrument = _ok(client.get(f"{base}/fx-rates/revaluation/instruments", params={
+        "as_of": paid, "branch_id": books.north,
+    }))
+    assert instrument["limitations"] == []
+    [balance] = instrument["positions"]
+    assert balance["original_balance"] == ("1" if kind == "refund" else "1.5")
+
+
+def _revalue_return_credit(books: TradeDrafts, closing: str) -> None:
+    client, base = books.manager, books.base
+    _rate(books, closing, "700")
+    revaluation = f"{base}/fx-rates/revaluation/invoices"
+    filters = {"as_of": closing, "branch_id": books.north}
+    preview = _ok(client.get(revaluation, params=filters))
+    [position] = preview["lines"]
+    assert position["customer_credit"]
+    assert (position["original_open"], position["before_irr"], position["after_irr"]) == (
+        "0.5", "300", "350",
+    )
+    draft = _created(client.post(revaluation, json={**filters, "digest": preview["digest"]}))
+    journal = draft["journal"]
+    _ok(client.post(f"{base}/journals/{journal['id']}/post", json=_approval(journal)))
+
+
+def _collect_foreign_return_payment(books: TradeDrafts, invoice: str, party: str, box: str) -> None:
+    client = books.manager
+    receipts = f"{books.base}/settlements/receipt"
+    _rate(books, _PRIOR_DATE, "500")
+    receipt = _created(_submit(client, receipts, {
+        "settlement_date": _PRIOR_DATE, "branch_id": books.north, "counterparty_id": party,
+        "instrument_kind": "cash_box", "instrument_id": box, "amount_irr": "750",
+        "currency_code": "USD", "original_amount": "1.5", "reference": "Collection before return",
+        "settlement_rate_effective_date": _PRIOR_DATE, "settlement_rate_irr": "500",
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "fx-collection-before-return"))
+    posting = f"{receipts}/{receipt['id']}/posting"
+    prepared = _ok(client.put(posting, json={
+        "version": None, "evidence": "Actual USD collection",
+        "allocations": [{"invoice_id": invoice, "amount_irr": "600", "original_amount": "1.5"}],
+    }))
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+
+
+def _post_foreign_offset_invoice(books: TradeDrafts, party: str, paid: str) -> str:
+    client = books.manager
+    docs, line_id, _ = _sale_order(books, "credit-offset-target", "1", customer_id=party)
+    _, moved = _post_delivery(books, docs, line_id, "1", "offset-target-delivery", day=paid)
+    invoices = f"{docs.removesuffix('/movement')}/invoice"
+    target_line = _line(line_id, "1", (moved["lines"][0]["id"], "1"))
+    target = _created(_submit(client, invoices, {
+        **_document(books.warehouse, {**target_line, "unit_price_currency": "0.5"}),
+        "document_date": paid, "currency_code": "USD", "rate_effective_date": paid,
+        "rate_irr": "800", "rate_version": 1, "rate_source": _RATE_SOURCE,
+    }, "credit-offset-target"))
+    target_posting = f"{invoices}/{target['id']}/posting"
+    draft = _ok(client.put(target_posting, json=_review("OFFSET-TARGET")))
+    _ok(client.post(f"{target_posting}/post", json=_approval(draft)))
+    return target["id"]
+
+
 def test_foreign_receivable_carries_its_unsettled_amount_through_fiscal_opening(
     sales_books: TradeDrafts,
 ) -> None:

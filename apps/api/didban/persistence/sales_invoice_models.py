@@ -80,6 +80,11 @@ class SalesReturnPosting(Base):
     restored_cost_irr: Mapped[Decimal] = mapped_column(Numeric)
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     original_sale_value_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+    credit_original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
+    credit_currency_code: Mapped[str | None] = mapped_column(String(3))
+    credit_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+    credit_rate_date: Mapped[date | None] = mapped_column(Date)
+    credit_rate_version: Mapped[int | None] = mapped_column(Integer)
 
     @property
     def sale_value_irr(self) -> Decimal:

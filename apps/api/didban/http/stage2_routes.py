@@ -162,6 +162,7 @@ class AdjustmentRequest(BaseModel):
     amount_irr: Decimal = Field(gt=0)
     reference: str = Field(min_length=1, max_length=120)
     source_invoice_id: uuid.UUID | None = None
+    original_amount: Decimal | None = Field(default=None, gt=0)
 
 
 class AdjustmentPrepare(BaseModel):

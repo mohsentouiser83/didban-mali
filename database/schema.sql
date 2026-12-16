@@ -1098,6 +1098,133 @@ $$;
 
 
 --
+-- Name: didban_guard_foreign_credit_adjustment(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_foreign_credit_adjustment() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    reviewed journal_versions%ROWTYPE;
+    credit sales_return_postings%ROWTYPE;
+    source_return uuid;
+    spent_original numeric;
+    carried numeric;
+    revaluation_date date;
+    paying_rate numeric;
+    target uuid;
+    target_amount numeric;
+    target_rate numeric;
+    target_original numeric;
+    target_spent numeric;
+BEGIN
+    SELECT revision.* INTO reviewed
+    FROM journals AS journal JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+      AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+      AND journal.posted_at IS NOT NULL AND revision.branch_id IS NOT DISTINCT FROM NEW.branch_id
+      AND revision.operation ->> 'workflow' = 'settlement_adjustment'
+      AND revision.operation ->> 'action_id' = NEW.id::text
+      AND revision.operation ->> 'kind' = NEW.direction;
+    source_return := (reviewed.operation ->> 'source_return_id')::uuid;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement.invoice:' || NEW.company_id::text || ':' || source_return::text, 0
+    ));
+    SELECT posting.* INTO credit FROM sales_return_postings AS posting
+    JOIN trade_returns AS returned ON returned.company_id = posting.company_id AND returned.id = posting.return_id
+    WHERE posting.company_id = NEW.company_id AND posting.return_id = source_return
+      AND posting.invoice_id = NEW.source_invoice_id AND returned.status = 'posted'
+      AND returned.counterparty_id = NEW.counterparty_id AND returned.document_date <= reviewed.document_date
+      AND returned.branch_id IS NOT DISTINCT FROM NEW.branch_id;
+    SELECT rate_irr, revalued_on INTO carried, revaluation_date
+    FROM fx_invoice_carrying_timeline
+    WHERE company_id = NEW.company_id AND invoice_id = source_return AND reversal_date IS NULL
+    ORDER BY revalued_on DESC, journal_id DESC LIMIT 1;
+    SELECT coalesce(sum(original_amount), 0) INTO spent_original FROM foreign_return_credit_timeline
+    WHERE company_id = NEW.company_id AND return_id = source_return AND reversal_date IS NULL;
+    IF credit.credit_original_amount IS NULL OR revaluation_date >= reviewed.document_date
+       OR spent_original + NEW.original_amount > credit.credit_original_amount
+       OR reviewed.operation -> 'foreign_credit' ->> 'currency_code' IS DISTINCT FROM credit.credit_currency_code
+       OR (reviewed.operation -> 'foreign_credit' ->> 'original_amount')::numeric IS DISTINCT FROM NEW.original_amount
+       OR (reviewed.operation -> 'foreign_credit' ->> 'carrying_reduction_irr')::numeric IS DISTINCT FROM
+           NEW.original_amount * coalesce(carried, credit.credit_rate_irr)
+       OR EXISTS (
+           SELECT 1 FROM foreign_return_credit_timeline WHERE company_id = NEW.company_id
+             AND return_id = source_return
+             AND (document_date > reviewed.document_date OR reversal_date > reviewed.document_date)
+       ) THEN
+        RAISE EXCEPTION 'a foreign customer credit adjustment requires the current original and carrying amounts'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.direction = 'refund' THEN
+        SELECT rate.rate_irr INTO paying_rate FROM currency_rates AS rate
+        WHERE rate.company_id = NEW.company_id AND rate.currency_code = credit.credit_currency_code
+          AND rate.effective_date = reviewed.document_date
+          AND rate.version::text = reviewed.operation -> 'foreign_credit' ->> 'refund_rate_version'
+          AND rate.source = reviewed.operation -> 'foreign_credit' ->> 'refund_rate_source'
+          AND NOT rate.is_manual;
+        IF NEW.amount_irr IS DISTINCT FROM NEW.original_amount * paying_rate THEN
+            RAISE EXCEPTION 'the foreign refund amount must match its documented rate'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSE
+        target := (reviewed.operation ->> 'target_invoice_id')::uuid;
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            'didban.settlement.invoice:' || NEW.company_id::text || ':' || target::text, 0
+        ));
+        SELECT obligation.original_amount, obligation.initial_rate
+        INTO target_original, target_rate
+        FROM (
+            SELECT invoice.original_amount, invoice.carrying_rate_irr AS initial_rate,
+                   invoice.customer_id AS party, doc.branch_id, doc.document_date AS opened_on
+            FROM sales_invoice_receivables AS invoice
+            JOIN trade_documents AS doc ON doc.company_id = invoice.company_id AND doc.id = invoice.invoice_id
+            WHERE invoice.company_id = NEW.company_id AND invoice.invoice_id = target
+              AND invoice.currency_code = credit.credit_currency_code
+            UNION ALL
+            SELECT invoice.original_amount, invoice.carrying_rate_irr, invoice.counterparty_id,
+                   invoice.branch_id, invoice.recognized_on
+            FROM opening_invoices AS invoice
+            WHERE invoice.company_id = NEW.company_id AND invoice.id = target
+              AND invoice.currency_code = credit.credit_currency_code AND invoice.direction = 'receipt'
+              AND NOT EXISTS (
+                  SELECT 1 FROM journals AS reversal WHERE reversal.company_id = invoice.company_id
+                    AND reversal.reverses_id = invoice.source_journal_id AND reversal.posted_at IS NOT NULL
+              )
+        ) AS obligation
+        WHERE obligation.party = NEW.counterparty_id AND obligation.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND obligation.opened_on <= reviewed.document_date;
+        SELECT rate_irr, revalued_on INTO paying_rate, revaluation_date
+        FROM fx_invoice_carrying_timeline
+        WHERE company_id = NEW.company_id AND invoice_id = target AND reversal_date IS NULL
+        ORDER BY revalued_on DESC, journal_id DESC LIMIT 1;
+        SELECT coalesce(sum(effect.original), 0) INTO target_spent
+        FROM (
+            SELECT original_amount AS original FROM settlement_allocation_timeline
+            WHERE company_id = NEW.company_id AND sales_invoice_id = target AND reversal_date IS NULL
+            UNION ALL
+            SELECT original_amount - coalesce(credit_original_amount, 0) FROM sales_return_postings
+            WHERE company_id = NEW.company_id AND invoice_id = target
+            UNION ALL
+            SELECT original_amount FROM foreign_return_credit_timeline
+            WHERE company_id = NEW.company_id AND target_invoice_id = target AND reversal_date IS NULL
+        ) AS effect;
+        target_amount := NEW.original_amount * coalesce(paying_rate, target_rate);
+        IF target = NEW.source_invoice_id OR target_original IS NULL
+           OR target_spent + NEW.original_amount > target_original
+           OR revaluation_date >= reviewed.document_date
+           OR didban_has_later_settlement_effect(NEW.company_id, target, reviewed.document_date)
+           OR NEW.amount_irr IS DISTINCT FROM target_amount THEN
+            RAISE EXCEPTION 'a foreign customer credit offset requires eligible original receivable capacity'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_fx_settlement_allocation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1166,10 +1293,15 @@ BEGIN
         RAISE EXCEPTION 'a foreign settlement must follow the latest posted revaluation'
             USING ERRCODE = 'check_violation';
     END IF;
-    SELECT coalesce(sum(posting.original_amount), 0), coalesce(sum(posting.receivable_reduction_irr), 0)
+    SELECT coalesce(sum(posting.original_amount - coalesce(posting.credit_original_amount, 0)), 0), coalesce(sum(posting.receivable_reduction_irr), 0)
     INTO returned_original, returned_irr
     FROM sales_return_postings AS posting
     WHERE posting.company_id = NEW.company_id AND posting.invoice_id = NEW.sales_invoice_id;
+    SELECT returned_original + coalesce(sum(original_amount), 0),
+           returned_irr + coalesce(sum(target_amount_irr), 0)
+    INTO returned_original, returned_irr
+    FROM foreign_return_credit_timeline
+    WHERE company_id = NEW.company_id AND target_invoice_id = target AND reversal_date IS NULL;
     IF didban_has_later_settlement_effect(NEW.company_id, target, source.settlement_date) THEN
         RAISE EXCEPTION 'a foreign settlement cannot predate later settlement or return effects'
             USING ERRCODE = 'check_violation';
@@ -2640,6 +2772,9 @@ DECLARE
     return_date date;
     expected_reduction numeric;
     expected_customer_credit numeric;
+    expected_credit_original numeric;
+    return_currency text;
+    credit_rate numeric;
 BEGIN
     SELECT order_id INTO source_order FROM sales_invoice_receivables
     WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
@@ -2650,9 +2785,9 @@ BEGIN
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
     SELECT sale.quantity, sale.value_irr, billed.quantity, billed.net_irr, invoice.amount_irr,
-           invoice.carrying_rate_irr, returned.document_date
+           invoice.carrying_rate_irr, returned.document_date, invoice.currency_code
     INTO original_quantity, original_cost, billed_quantity, billed_value, receivable,
-         invoice_rate, return_date
+         invoice_rate, return_date, return_currency
     FROM inventory_layer_consumptions AS sale
     JOIN inventory_movements AS issue ON issue.company_id = sale.company_id AND issue.id = sale.movement_id
     JOIN sales_billed_deliveries AS billed
@@ -2691,6 +2826,8 @@ BEGIN
     END IF;
     SELECT coalesce(sum(amount_irr), 0) INTO paid FROM settlement_allocation_timeline
     WHERE company_id = NEW.company_id AND sales_invoice_id = NEW.invoice_id AND reversal_date IS NULL;
+    SELECT paid + coalesce(sum(target_amount_irr), 0) INTO paid FROM foreign_return_credit_timeline
+    WHERE company_id = NEW.company_id AND target_invoice_id = NEW.invoice_id AND reversal_date IS NULL;
     credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
                   2 * billed_quantity)
               - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
@@ -2712,14 +2849,36 @@ BEGIN
             OR NEW.original_amount * invoice_rate IS DISTINCT FROM credit
             OR NEW.original_sale_value_irr IS DISTINCT FROM credit
             OR NEW.original_amount IS NULL
-            OR NEW.original_amount * active_rate > receivable
-                + coalesce(revaluation_delta, 0) - paid - already_applied
         THEN
-            RAISE EXCEPTION 'a foreign return requires the matching open original and carrying amounts'
+            RAISE EXCEPTION 'a foreign return requires the matching original invoice amount'
                 USING ERRCODE = 'check_violation';
         END IF;
-        expected_reduction := NEW.original_amount * active_rate;
+        expected_reduction := least(NEW.original_amount * active_rate, greatest(0,
+            receivable + coalesce(revaluation_delta, 0) - paid - already_applied
+        ));
+        expected_credit_original := coalesce(NEW.credit_original_amount, 0);
+        IF (NEW.original_amount - expected_credit_original) * active_rate <> expected_reduction
+        THEN
+            RAISE EXCEPTION 'a foreign return must first reduce the open receivable'
+                USING ERRCODE = 'check_violation';
+        END IF;
         expected_customer_credit := 0;
+        IF expected_credit_original > 0 THEN
+            SELECT rate.rate_irr INTO credit_rate
+            FROM currency_rates AS rate JOIN company_currencies AS config
+              ON config.company_id = rate.company_id AND config.code = rate.currency_code
+              AND config.default_rate_source = rate.source
+            WHERE rate.company_id = NEW.company_id AND rate.currency_code = return_currency
+              AND rate.effective_date = return_date AND rate.version = NEW.credit_rate_version
+              AND NOT rate.is_manual;
+            IF credit_rate IS NULL OR NEW.credit_rate_irr IS DISTINCT FROM credit_rate
+               OR NEW.credit_currency_code IS DISTINCT FROM return_currency
+               OR NEW.credit_rate_date IS DISTINCT FROM return_date THEN
+                RAISE EXCEPTION 'foreign return credit requires an evidenced transaction-date rate'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            expected_customer_credit := expected_credit_original * credit_rate;
+        END IF;
     END IF;
     IF returned_quantity + NEW.quantity > billed_quantity
         OR returned_cost_quantity + NEW.quantity > original_quantity
@@ -3292,6 +3451,10 @@ CREATE FUNCTION public.didban_has_later_settlement_effect(company uuid, invoice 
           ON returned.company_id = posting.company_id AND returned.id = posting.return_id
         WHERE posting.company_id = company AND posting.invoice_id = invoice
           AND posting.original_amount IS NOT NULL AND returned.document_date > event_date
+    ) OR EXISTS (
+        SELECT 1 FROM foreign_return_credit_timeline
+        WHERE company_id = company AND target_invoice_id = invoice
+          AND (document_date > event_date OR reversal_date > event_date)
     );
 $$;
 
@@ -5630,38 +5793,6 @@ ALTER TABLE ONLY public.fixed_assets FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: fx_invoice_revaluations; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.fx_invoice_revaluations (
-    company_id uuid NOT NULL,
-    journal_id uuid NOT NULL,
-    invoice_id uuid NOT NULL,
-    sales_invoice_id uuid,
-    purchase_invoice_id uuid,
-    revalued_on date NOT NULL,
-    currency_code character varying(3) NOT NULL,
-    rate_effective_date date NOT NULL,
-    rate_version integer NOT NULL,
-    rate_irr numeric NOT NULL,
-    original_open numeric NOT NULL,
-    before_irr numeric NOT NULL,
-    after_irr numeric NOT NULL,
-    opening_invoice_id uuid,
-    CONSTRAINT fx_invoice_revaluation_matching_id CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id, opening_invoice_id))),
-    CONSTRAINT fx_invoice_revaluation_single_source CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id, opening_invoice_id) = 1)),
-    CONSTRAINT fx_invoice_revaluations_after_irr_check CHECK (((after_irr > (0)::numeric) AND (scale(after_irr) = 0))),
-    CONSTRAINT fx_invoice_revaluations_before_irr_check CHECK (((before_irr > (0)::numeric) AND (scale(before_irr) = 0))),
-    CONSTRAINT fx_invoice_revaluations_check CHECK ((rate_effective_date = revalued_on)),
-    CONSTRAINT fx_invoice_revaluations_check3 CHECK (((after_irr = (original_open * rate_irr)) AND (before_irr <> after_irr))),
-    CONSTRAINT fx_invoice_revaluations_original_open_check CHECK ((original_open > (0)::numeric)),
-    CONSTRAINT fx_invoice_revaluations_rate_irr_check CHECK ((rate_irr > (0)::numeric))
-);
-
-ALTER TABLE ONLY public.fx_invoice_revaluations FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: journal_versions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -5707,6 +5838,85 @@ CREATE TABLE public.journal_versions (
 );
 
 ALTER TABLE ONLY public.journal_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: settlement_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settlement_adjustments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    direction character varying(12) NOT NULL,
+    counterparty_id uuid NOT NULL,
+    source_invoice_id uuid,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    branch_id uuid,
+    journal_id uuid,
+    original_amount numeric,
+    CONSTRAINT settlement_adjustments_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
+    CONSTRAINT settlement_adjustments_check CHECK (((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND ((direction)::text = ANY ((ARRAY['refund'::character varying, 'offset'::character varying])::text[]))))
+);
+
+
+--
+-- Name: foreign_return_credit_timeline; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.foreign_return_credit_timeline WITH (security_invoker='true') AS
+ SELECT action.company_id,
+    ((revision.operation ->> 'source_return_id'::text))::uuid AS return_id,
+    journal.id AS journal_id,
+    revision.document_date,
+    reversed_version.document_date AS reversal_date,
+    action.original_amount,
+    (((revision.operation -> 'foreign_credit'::text) ->> 'carrying_reduction_irr'::text))::numeric AS carrying_reduction_irr,
+    ((revision.operation ->> 'target_invoice_id'::text))::uuid AS target_invoice_id,
+    action.amount_irr AS target_amount_irr
+   FROM ((((public.settlement_adjustments action
+     JOIN public.journals journal ON (((journal.company_id = action.company_id) AND (journal.id = action.journal_id) AND (journal.posted_at IS NOT NULL))))
+     JOIN public.journal_versions revision ON (((revision.company_id = journal.company_id) AND (revision.journal_id = journal.id) AND (revision.version = journal.current_version))))
+     LEFT JOIN public.journals reversal ON (((reversal.company_id = journal.company_id) AND (reversal.reverses_id = journal.id) AND (reversal.posted_at IS NOT NULL))))
+     LEFT JOIN public.journal_versions reversed_version ON (((reversed_version.company_id = reversal.company_id) AND (reversed_version.journal_id = reversal.id) AND (reversed_version.version = reversal.current_version))))
+  WHERE (((action.status)::text = 'posted'::text) AND (action.original_amount IS NOT NULL) AND ((revision.operation ->> 'workflow'::text) = 'settlement_adjustment'::text));
+
+
+--
+-- Name: fx_invoice_revaluations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fx_invoice_revaluations (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    sales_invoice_id uuid,
+    purchase_invoice_id uuid,
+    revalued_on date NOT NULL,
+    currency_code character varying(3) NOT NULL,
+    rate_effective_date date NOT NULL,
+    rate_version integer NOT NULL,
+    rate_irr numeric NOT NULL,
+    original_open numeric NOT NULL,
+    before_irr numeric NOT NULL,
+    after_irr numeric NOT NULL,
+    opening_invoice_id uuid,
+    customer_return_id uuid,
+    CONSTRAINT fx_invoice_revaluation_matching_id CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id))),
+    CONSTRAINT fx_invoice_revaluation_single_source CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id) = 1)),
+    CONSTRAINT fx_invoice_revaluations_after_irr_check CHECK (((after_irr > (0)::numeric) AND (scale(after_irr) = 0))),
+    CONSTRAINT fx_invoice_revaluations_before_irr_check CHECK (((before_irr > (0)::numeric) AND (scale(before_irr) = 0))),
+    CONSTRAINT fx_invoice_revaluations_check CHECK ((rate_effective_date = revalued_on)),
+    CONSTRAINT fx_invoice_revaluations_check3 CHECK (((after_irr = (original_open * rate_irr)) AND (before_irr <> after_irr))),
+    CONSTRAINT fx_invoice_revaluations_original_open_check CHECK ((original_open > (0)::numeric)),
+    CONSTRAINT fx_invoice_revaluations_rate_irr_check CHECK ((rate_irr > (0)::numeric))
+);
+
+ALTER TABLE ONLY public.fx_invoice_revaluations FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -7572,7 +7782,13 @@ CREATE TABLE public.sales_return_postings (
     restored_cost_irr numeric NOT NULL,
     original_amount numeric,
     original_sale_value_irr numeric,
-    CONSTRAINT sales_return_original_currency CHECK (((num_nonnulls(original_amount, original_sale_value_irr) = 0) OR ((num_nonnulls(original_amount, original_sale_value_irr) = 2) AND (original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (original_sale_value_irr > (0)::numeric) AND (scale(original_sale_value_irr) = 0) AND (customer_credit_irr = (0)::numeric)))),
+    credit_original_amount numeric,
+    credit_currency_code character varying(3),
+    credit_rate_irr numeric,
+    credit_rate_date date,
+    credit_rate_version integer,
+    CONSTRAINT sales_return_foreign_credit CHECK ((((num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 0) AND ((original_amount IS NULL) OR (customer_credit_irr = (0)::numeric))) OR ((num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 5) AND (original_amount IS NOT NULL) AND (credit_original_amount > (0)::numeric) AND (credit_original_amount <= original_amount) AND (scale(credit_original_amount) <= 10) AND ((credit_currency_code)::text <> 'IRR'::text) AND (credit_rate_irr > (0)::numeric) AND ((credit_original_amount * credit_rate_irr) = customer_credit_irr)))),
+    CONSTRAINT sales_return_original_currency CHECK (((num_nonnulls(original_amount, original_sale_value_irr) = 0) OR ((num_nonnulls(original_amount, original_sale_value_irr) = 2) AND (original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (original_sale_value_irr > (0)::numeric) AND (scale(original_sale_value_irr) = 0)))),
     CONSTRAINT sales_return_postings_check CHECK (((scale(receivable_reduction_irr) = 0) AND (scale(customer_credit_irr) = 0) AND (scale(restored_cost_irr) = 0))),
     CONSTRAINT sales_return_postings_customer_credit_irr_check CHECK ((customer_credit_irr >= (0)::numeric)),
     CONSTRAINT sales_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
@@ -7592,28 +7808,6 @@ CREATE TABLE public.schema_migrations (
     name text NOT NULL,
     checksum character(64) NOT NULL,
     applied_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: settlement_adjustments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.settlement_adjustments (
-    id uuid NOT NULL,
-    company_id uuid NOT NULL,
-    direction character varying(12) NOT NULL,
-    counterparty_id uuid NOT NULL,
-    source_invoice_id uuid,
-    amount_irr numeric NOT NULL,
-    reference character varying(120) NOT NULL,
-    status character varying(12) NOT NULL,
-    version integer NOT NULL,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    branch_id uuid,
-    journal_id uuid,
-    CONSTRAINT settlement_adjustments_amount_irr_check CHECK ((amount_irr > (0)::numeric))
 );
 
 
@@ -12478,6 +12672,13 @@ CREATE TRIGGER sales_return_postings_guard BEFORE INSERT ON public.sales_return_
 
 
 --
+-- Name: settlement_adjustments settlement_adjustments_guard_foreign_credit; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_adjustments_guard_foreign_credit BEFORE INSERT OR UPDATE ON public.settlement_adjustments FOR EACH ROW WHEN ((((new.status)::text = 'posted'::text) AND (new.original_amount IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_foreign_credit_adjustment();
+
+
+--
 -- Name: settlement_allocations settlement_allocations_order_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13556,6 +13757,14 @@ ALTER TABLE ONLY public.fixed_assets
 
 ALTER TABLE ONLY public.fx_invoice_revaluations
     ADD CONSTRAINT fx_invoice_revaluations_company_id_currency_code_rate_effe_fkey FOREIGN KEY (company_id, currency_code, rate_effective_date, rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version);
+
+
+--
+-- Name: fx_invoice_revaluations fx_invoice_revaluations_company_id_customer_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fx_invoice_revaluations
+    ADD CONSTRAINT fx_invoice_revaluations_company_id_customer_return_id_fkey FOREIGN KEY (company_id, customer_return_id) REFERENCES public.sales_return_postings(company_id, return_id);
 
 
 --
@@ -15732,6 +15941,14 @@ ALTER TABLE ONLY public.sales_quotes
 
 ALTER TABLE ONLY public.sales_quotes
     ADD CONSTRAINT sales_quotes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_credit_currency_code_cred_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_credit_currency_code_cred_fkey FOREIGN KEY (company_id, credit_currency_code, credit_rate_date, credit_rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version);
 
 
 --

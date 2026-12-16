@@ -1301,6 +1301,21 @@
             "title": "Direction",
             "type": "string"
           },
+          "original_amount": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
           "reference": {
             "maxLength": 120,
             "minLength": 1,
@@ -9087,6 +9102,34 @@
           "passphrase"
         ],
         "title": "CreateUserRequest",
+        "type": "object"
+      },
+      "CreditBalance": {
+        "properties": {
+          "carrying_rate_irr": {
+            "title": "Carrying Rate Irr",
+            "type": "string"
+          },
+          "currency_code": {
+            "title": "Currency Code",
+            "type": "string"
+          },
+          "open_irr": {
+            "title": "Open Irr",
+            "type": "string"
+          },
+          "open_original_amount": {
+            "title": "Open Original Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency_code",
+          "open_original_amount",
+          "open_irr",
+          "carrying_rate_irr"
+        ],
+        "title": "CreditBalance",
         "type": "object"
       },
       "CreditRequest": {
@@ -23146,6 +23189,11 @@
             "title": "Currency Code",
             "type": "string"
           },
+          "customer_credit": {
+            "default": false,
+            "title": "Customer Credit",
+            "type": "boolean"
+          },
           "delta_irr": {
             "title": "Delta Irr",
             "type": "string"
@@ -24752,6 +24800,50 @@
               }
             ],
             "title": "Carrying Rate Irr"
+          },
+          "credit_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Original Amount"
+          },
+          "credit_rate_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Irr"
+          },
+          "credit_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Source"
+          },
+          "credit_rate_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Version"
           },
           "currency_code": {
             "anyOf": [
@@ -31126,7 +31218,8 @@
             "default": "trade_invoices",
             "enum": [
               "trade_invoices",
-              "trade_and_opening_invoices"
+              "trade_and_opening_invoices",
+              "invoices_and_customer_credits"
             ],
             "title": "Scope",
             "type": "string"
@@ -59621,6 +59714,69 @@
           }
         },
         "summary": "Read Sales Return",
+        "tags": [
+          "sales returns"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/stage2/sales-returns/{return_id}/foreign-credit": {
+      "get": {
+        "operationId": "read_foreign_credit_api_companies__company_id__stage2_sales_returns__return_id__foreign_credit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditBalance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Foreign Credit",
         "tags": [
           "sales returns"
         ]

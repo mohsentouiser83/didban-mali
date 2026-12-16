@@ -153,6 +153,8 @@ def _money_movements(
             instrument_id = identifiers.pop()
             currency = instruments[instrument_id]
             evidence = original_line or movement
+            operation = origin or version.operation or {}
+            refund = operation.get("foreign_credit") if operation.get("kind") == "refund" else None
             if evidence.amount_currency is not None and evidence.currency_code == currency:
                 original_amount = evidence.amount_currency
             elif (
@@ -162,6 +164,12 @@ def _money_movements(
                 and settlement.original_amount is not None
             ):
                 original_amount = settlement.original_amount
+            elif (
+                refund and refund["currency_code"] == currency
+                and operation["review"]["instrument_id"] == str(instrument_id)
+                and Decimal(operation["amount_irr"]) == movement.amount_irr
+            ):
+                original_amount = Decimal(refund["original_amount"])
             elif managed(version.operation) or managed(origin):
                 original_amount = Decimal(0)
             else:

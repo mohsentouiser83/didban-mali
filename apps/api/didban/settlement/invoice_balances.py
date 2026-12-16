@@ -315,7 +315,8 @@ def credited_amounts(
     if direction == "receipt":
         posting = SalesReturnPosting
         reduction = (
-            posting.original_amount if original_currency else posting.receivable_reduction_irr
+            posting.original_amount - func.coalesce(posting.credit_original_amount, 0)
+            if original_currency else posting.receivable_reduction_irr
         )
     else:
         if original_currency:
@@ -335,8 +336,6 @@ def credited_amounts(
             ),
         ).where(TradeReturn.document_date <= as_of)
     result = dict(session.execute(query).tuples().all())
-    if original_currency:
-        return result
     operation = JournalVersion.operation
     requested = {str(invoice_id): invoice_id for invoice_id in invoice_ids}
     for row in session.scalars(effective_adjustments(company_id, as_of).where(
@@ -344,7 +343,11 @@ def credited_amounts(
         operation["target_invoice_id"].as_string().in_(requested),
     )):
         target = requested[row["target_invoice_id"]]
-        result[target] = result.get(target, Decimal(0)) + Decimal(row["amount_irr"])
+        amount = (
+            (row.get("foreign_credit") or {}).get("original_amount", "0")
+            if original_currency else row["amount_irr"]
+        )
+        result[target] = result.get(target, Decimal(0)) + Decimal(amount)
     return result
 
 

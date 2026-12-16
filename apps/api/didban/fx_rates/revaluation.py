@@ -21,10 +21,11 @@ from didban.persistence.journal_models import Journal, JournalLine, JournalVersi
 from didban.persistence.master_data_models import CompanyCurrency
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
-from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
+from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.settlement_models import OpeningInvoice
+from didban.persistence.stage2_models import TradeReturn
 from didban.persistence.trade_document_models import TradeDocument
-from didban.settlement import opening_invoices
+from didban.settlement import foreign_credits, opening_invoices
 from didban.settlement.invoice_balances import has_later_settlement_effect
 from didban.trade import orders
 from didban.trade.return_evidence import LedgerLeg, original_leg, posted_revision
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
 WORKFLOW = "fx_invoice_revaluation"
 Direction = Literal["receipt", "payment"]
+Scope = Literal["trade_invoices", "trade_and_opening_invoices", "invoices_and_customer_credits"]
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class InvoiceSource:
     counterparty_id: uuid.UUID
     direction: Direction
     opening_position: int | None = None
+    customer_credit: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,7 @@ class RevaluationLine:
     after_irr: str
     delta_irr: str
     opening_position: int | None = None
+    customer_credit: bool = False
 
 
 @dataclass(frozen=True)
@@ -69,7 +73,7 @@ class Preview:
     digest: str
     lines: tuple[RevaluationLine, ...]
     limitations: tuple[str, ...]
-    scope: Literal["trade_invoices", "trade_and_opening_invoices"] = "trade_invoices"
+    scope: Scope = "trade_invoices"
     closing_positions: tuple[RevaluationLine, ...] = ()
 
 
@@ -77,6 +81,8 @@ def _material(line: RevaluationLine) -> dict:
     result = asdict(line)
     if line.opening_position is None:
         del result["opening_position"]
+    if not line.customer_credit:
+        del result["customer_credit"]
     return result
 
 
@@ -129,6 +135,21 @@ def _sources(
             cast(Direction, row.direction), row.source_position,
         )
         for row in session.scalars(opening)
+    )
+    credit = SalesReturnPosting
+    credit_query = select(
+        credit.return_id, credit.journal_id, credit.credit_currency_code,
+        TradeReturn.counterparty_id,
+    ).join(TradeReturn, and_(
+        TradeReturn.company_id == credit.company_id, TradeReturn.id == credit.return_id,
+    )).where(
+        credit.company_id == access.company_id, credit.credit_original_amount.is_not(None),
+        TradeReturn.document_date <= day, TradeReturn.branch_id.is_not_distinct_from(branch_id),
+        TradeReturn.status == "posted",
+    )
+    sources.extend(
+        InvoiceSource(*entry, "payment", customer_credit=True)
+        for entry in session.execute(credit_query)
     )
     return sorted(sources, key=lambda source: source.invoice_id)
 
@@ -207,6 +228,31 @@ def _posted_rate_versions(
     }
 
 
+def _capture_balance(
+    session: Session, access: CompanyAccess, source: InvoiceSource, day: date,
+) -> tuple[str | None, str, bool]:
+    from didban.settlement.service import invoice_balance  # noqa: PLC0415
+
+    if source.customer_credit:
+        posting = session.get(SalesReturnPosting, (access.company_id, source.invoice_id))
+        balance = foreign_credits.balance(session, posting, day)
+        later = foreign_credits.has_later_activity(
+            session, access.company_id, source.invoice_id, day,
+        )
+    else:
+        balance = invoice_balance(session, access, source.direction, source.invoice_id, as_of=day)
+        later = has_later_settlement_effect(session, access.company_id, source.invoice_id, day)
+    return balance.open_original_amount, balance.open_irr, later
+
+
+def _scope(sources: list[InvoiceSource]) -> Scope:
+    if any(source.customer_credit for source in sources):
+        return "invoices_and_customer_credits"
+    if any(source.opening_position for source in sources):
+        return "trade_and_opening_invoices"
+    return "trade_invoices"
+
+
 def _plan(
     session: Session,
     access: CompanyAccess,
@@ -215,7 +261,7 @@ def _plan(
     *,
     lock: bool,
 ) -> tuple[Preview, DraftInput | None]:
-    from didban.settlement.service import invoice_balance, lock_invoice  # noqa: PLC0415
+    from didban.settlement.service import lock_invoice  # noqa: PLC0415
 
     _require_view(access)
     require_branch(session, access, branch_id)
@@ -232,41 +278,34 @@ def _plan(
         currency: closing_rate(session, access.company_id, currency, day, lock=lock)
         for currency in sorted({source.currency_code for source in sources})
     }
-    captures = [
-        (source, invoice_balance(session, access, source.direction, source.invoice_id, as_of=day))
-        for source in sources
-    ]
     lines, positions, problems = [], [], set()
-    for source, balance in captures:
+    for source in sources:
+        original_open, open_irr, later = _capture_balance(session, access, source, day)
         prior_change = latest.get(source.invoice_id)
-        if (prior_change is not None and prior_change.day > day) or has_later_settlement_effect(
-            session,
-            access.company_id,
-            source.invoice_id,
-            day,
-        ):
+        if (prior_change is not None and prior_change.day > day) or later:
             problems.add("later_fx_activity")
             continue
-        if not int(balance.open_irr):
+        if not int(open_irr):
             continue
         rate = rates[source.currency_code]
         if rate is None:
             problems.add(f"missing_closing_rate:{source.currency_code}")
             continue
-        if balance.open_original_amount is None:
+        if original_open is None:
             problems.add("original_currency_balance_unverified")
             continue
         with localcontext(prec=65):
-            remaining = Decimal(balance.open_original_amount)
+            remaining = Decimal(original_open)
             new = remaining * rate.rate_irr
-            delta = new - Decimal(balance.open_irr)
+            delta = new - Decimal(open_irr)
         if new != new.to_integral_value():
             problems.add("fractional_rial_conversion")
             continue
         line = RevaluationLine(
             str(source.invoice_id), str(source.journal_id), source.direction, source.currency_code,
-            money(rate.rate_irr), rate.source, rate.version, money(remaining), balance.open_irr,
+            money(rate.rate_irr), rate.source, rate.version, money(remaining), open_irr,
             money(new), money(delta), source.opening_position,
+            source.customer_credit,
         )
         positions.append(line)
         if delta:
@@ -280,8 +319,7 @@ def _plan(
         digest((day, branch_id, [_material(line) for line in lines])),
         tuple(lines),
         tuple(sorted(problems)),
-        scope="trade_and_opening_invoices"
-        if any(source.opening_position for source in sources) else "trade_invoices",
+        scope=_scope(sources),
         closing_positions=tuple(positions),
     )
     if not lines or problems:
@@ -320,6 +358,10 @@ def _journal(session: Session, company_id: uuid.UUID, preview: Preview) -> Draft
 def _original_leg(session: Session, company_id: uuid.UUID, line: RevaluationLine) -> LedgerLeg:
     origin = posted_revision(session, company_id, uuid.UUID(line.invoice_journal_id))
     debit = line.direction == "receipt"
+    if line.customer_credit:
+        return original_leg(
+            session, origin, origin.operation.get("customer_credit_account_id"), "credit",
+        )
     if line.opening_position is not None:
         source = session.get(JournalLine, (
             company_id, origin.journal_id, origin.version, False, line.opening_position,
@@ -420,18 +462,20 @@ def apply_post(
     for line in lines:
         invoice_id = uuid.UUID(line.invoice_id)
         opening = line.opening_position is not None
+        trade = not opening and not line.customer_credit
         session.add(
             FxInvoiceRevaluation(
                 company_id=access.company_id,
                 journal_id=record.id,
                 invoice_id=invoice_id,
                 sales_invoice_id=(
-                    invoice_id if not opening and line.direction == "receipt" else None
+                    invoice_id if trade and line.direction == "receipt" else None
                 ),
                 purchase_invoice_id=(
-                    invoice_id if not opening and line.direction == "payment" else None
+                    invoice_id if trade and line.direction == "payment" else None
                 ),
                 opening_invoice_id=invoice_id if opening else None,
+                customer_return_id=invoice_id if line.customer_credit else None,
                 revalued_on=day,
                 currency_code=line.currency_code,
                 rate_effective_date=day,
@@ -468,7 +512,9 @@ def require_reversible(
     cutoff = record.revision.document_date
     for invoice in invoice_ids:
         lock_invoice(session, access.company_id, invoice)
-        if has_later_settlement_effect(session, access.company_id, invoice, cutoff):
+        if has_later_settlement_effect(
+            session, access.company_id, invoice, cutoff,
+        ) or foreign_credits.has_later_activity(session, access.company_id, invoice, cutoff):
             raise ConflictError("reverse later settlement effects before reversing the revaluation")
     if (
         session.scalar(

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
+from didban.fx_rates.service import default_rate_on
 from didban.inventory.ledger import (
     StockPosition,
     StockSource,
@@ -27,6 +28,7 @@ from didban.ledger.journal_inputs import DraftInput, LineInput, digest, money, r
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import get_accounts, require_branch
 from didban.ledger.receipt_evidence import posted_inventory_debits
+from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.inventory_ledger_models import (
     InventoryAdjustmentConsumption,
     InventoryCostLayer,
@@ -40,6 +42,7 @@ from didban.persistence.sales_dispatch_models import SalesDispatchLine, SalesDis
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn, TradeReturnLine
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
+from didban.settlement import foreign_credits
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
 from didban.settlement.service import invoice_balance, lock_invoice
 from didban.trade import documents, orders
@@ -173,6 +176,18 @@ def get(session: Session, access: CompanyAccess, return_id: uuid.UUID) -> Return
     _require_view(access)
     row, line = _scoped(session, access, return_id)
     return ReturnRecord(row, line, journals.sales_return_detail(session, access, row.id))
+
+
+def foreign_credit_balance(
+    session: Session, access: CompanyAccess, return_id: uuid.UUID, day: date,
+) -> foreign_credits.CreditBalance:
+    _require_view(access)
+    access.require("settlements", "view")
+    row, _ = _scoped(session, access, return_id)
+    posting = session.get(SalesReturnPosting, (access.company_id, row.id))
+    if posting is None or posting.credit_original_amount is None or row.document_date > day:
+        raise NotFoundError("foreign customer credit not found for this date")
+    return foreign_credits.balance(session, posting, day)
 
 
 def create(
@@ -508,7 +523,7 @@ def _exchange_entries(
 def _foreign_credit(
     session: Session, access: CompanyAccess, receivable: SalesInvoiceReceivable,
     document_date: date, historical_amount: int,
-) -> tuple[Decimal, Decimal, dict[str, str]]:
+) -> tuple[Decimal, Decimal, Decimal, CurrencyRate | None, dict[str, str]]:
     invoice_id = receivable.invoice_id
     latest = carrying.changes(session, access.company_id, {invoice_id}, None).get(invoice_id)
     if latest is not None and latest.day >= document_date:
@@ -525,18 +540,34 @@ def _foreign_credit(
         )
     with localcontext(prec=65):
         original = Decimal(scaled.numerator).scaleb(-10)
-        reduction = original * carrying_rate
-    if balance.open_original_amount is None or original > Decimal(balance.open_original_amount):
+        if balance.open_original_amount is None:
+            raise InvalidInputError(
+                "the return requires a verified original-currency balance", field_name="quantity",
+            )
+        applied_original = min(original, Decimal(balance.open_original_amount))
+        excess = original - applied_original
+        reduction = applied_original * carrying_rate
+    rate = None
+    if excess:
+        rate = default_rate_on(session, access, receivable.currency_code, document_date)
+    with localcontext(prec=65):
+        credit = excess * rate.rate_irr if rate is not None else Decimal(0)
+    if reduction != reduction.to_integral_value() or credit != credit.to_integral_value():
         raise InvalidInputError(
-            "return exceeds the open foreign receivable", field_name="quantity",
+            "return must convert the invoice reduction and credit to whole rials",
+            field_name="quantity",
         )
-    if reduction != reduction.to_integral_value():
-        raise InvalidInputError("return must reduce a whole rial amount", field_name="quantity")
-    return Decimal(int(reduction)), original, {
+    return Decimal(int(reduction)), Decimal(int(credit)), original, rate, {
         "currency_code": receivable.currency_code,
         "original_amount": money(original),
         "original_sale_value_irr": str(historical_amount),
         "carrying_rate_irr": money(carrying_rate),
+        **({
+            "credit_original_amount": money(excess),
+            "credit_rate_irr": money(rate.rate_irr),
+            "credit_rate_source": rate.source,
+            "credit_rate_version": rate.version,
+        } if rate is not None else {}),
     }
 
 
@@ -592,13 +623,12 @@ def _plan(
         )
     amount = rounded_share(billed.net_irr, billed.quantity, billed_prior, line.quantity)
     cost = rounded_share(allocation.value_irr, allocation.quantity, issue_prior, line.quantity)
-    original_amount, original_sale_value, currency_evidence = None, None, {}
+    original_amount, original_sale_value, currency_evidence, credit_rate = None, None, {}, None
     if receivable.currency_code is not None:
-        applied, original_amount, currency_evidence = _foreign_credit(
+        applied, customer_credit, original_amount, credit_rate, currency_evidence = _foreign_credit(
             session, access, receivable, row.document_date, amount,
         )
         original_sale_value = Decimal(amount)
-        customer_credit = Decimal(0)
     else:
         applied = min(Decimal(amount), max(Decimal(0), outstanding(session, receivable)))
         customer_credit = Decimal(amount) - applied
@@ -616,6 +646,12 @@ def _plan(
         restored_cost_irr=Decimal(cost),
         original_amount=original_amount,
         original_sale_value_irr=original_sale_value,
+        credit_original_amount=Decimal(currency_evidence["credit_original_amount"])
+        if credit_rate is not None else None,
+        credit_currency_code=credit_rate.currency_code if credit_rate is not None else None,
+        credit_rate_irr=credit_rate.rate_irr if credit_rate is not None else None,
+        credit_rate_date=credit_rate.effective_date if credit_rate is not None else None,
+        credit_rate_version=credit_rate.version if credit_rate is not None else None,
     )
     invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
     dispatch_version = posted_revision(session, access.company_id, delivery.journal_id)

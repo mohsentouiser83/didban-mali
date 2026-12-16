@@ -209,6 +209,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"settlement_allocations, opening_invoices TO {quoted}",
         f"GRANT SELECT ON settlement_allocation_timeline TO {quoted}",
         f"GRANT SELECT ON fx_invoice_carrying_timeline, sales_billed_deliveries TO {quoted}",
+        f"GRANT SELECT ON foreign_return_credit_timeline TO {quoted}",
         f"GRANT SELECT, INSERT ON sales_commission_terms, sales_commission_postings TO {quoted}",
         f"GRANT SELECT, INSERT ON fx_invoice_revaluations TO {quoted}",
         f"GRANT SELECT, INSERT ON advance_applications TO {quoted}",

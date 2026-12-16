@@ -14,6 +14,7 @@ from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import DecimalInput, ISODate, RequestKey
+from didban.settlement.foreign_credits import CreditBalance
 from didban.trade import sales_returns
 
 router = APIRouter(
@@ -75,6 +76,10 @@ class SalesReturnOut(BaseModel):
     original_amount: str | None = None
     original_sale_value_irr: str | None = None
     carrying_rate_irr: str | None = None
+    credit_original_amount: str | None = None
+    credit_rate_irr: str | None = None
+    credit_rate_source: str | None = None
+    credit_rate_version: int | None = None
     posted_at: datetime | None = None
 
     @classmethod
@@ -107,6 +112,10 @@ class SalesReturnOut(BaseModel):
             original_amount=operation.get("original_amount"),
             original_sale_value_irr=operation.get("original_sale_value_irr"),
             carrying_rate_irr=operation.get("carrying_rate_irr"),
+            credit_original_amount=operation.get("credit_original_amount"),
+            credit_rate_irr=operation.get("credit_rate_irr"),
+            credit_rate_source=operation.get("credit_rate_source"),
+            credit_rate_version=operation.get("credit_rate_version"),
             posted_at=source.posted_at,
         )
 
@@ -137,6 +146,14 @@ def read_sales_return(
 ) -> SalesReturnOut:
     with company_scope(actor, company_id) as (session, access):
         return SalesReturnOut.from_record(sales_returns.get(session, access, return_id))
+
+
+@router.get("/{return_id}/foreign-credit")
+def read_foreign_credit(
+    company_id: uuid.UUID, return_id: uuid.UUID, as_of: ISODate, actor: CurrentActor,
+) -> CreditBalance:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return sales_returns.foreign_credit_balance(session, access, return_id, as_of)
 
 
 @router.put("/{return_id}/posting")
