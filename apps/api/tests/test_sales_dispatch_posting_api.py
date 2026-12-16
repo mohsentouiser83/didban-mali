@@ -76,10 +76,15 @@ def _receipt(
     return path, receipt, draft
 
 
-def _sale_order(books: TradeDrafts, key: str, quantity: str) -> tuple[str, str, str]:
+def _sale_order(
+    books: TradeDrafts, key: str, quantity: str, *,
+    customer_id: str | None = None, contract_id: str | None = None,
+) -> tuple[str, str, str]:
     purchase = _ok(books.manager.get(books.documents.removesuffix("/documents")))
     item = purchase["lines"][0]["item_id"]
-    customer = _register(books.manager, books.base, "counterparty", f"customer-{key}")
+    customer = customer_id or _register(
+        books.manager, books.base, "counterparty", f"customer-{key}",
+    )
     orders = f"{books.base}/trade/sale/orders"
     order = _created(
         _submit(
@@ -89,6 +94,7 @@ def _sale_order(books: TradeDrafts, key: str, quantity: str) -> tuple[str, str, 
                 "order_date": _ORDER_DATE,
                 "branch_id": books.north,
                 "counterparty_id": customer,
+                "contract_id": contract_id,
                 "lines": [{"item_id": item, "quantity": quantity, "unit_price_irr": "400"}],
             },
             f"sale-{key}",

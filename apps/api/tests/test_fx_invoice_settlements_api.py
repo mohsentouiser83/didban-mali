@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from tests import test_settlements_api
+from tests.test_periods_api import _close_months
 from tests.test_purchase_invoice_posting_api import _invoice_evidence, _post_receipt
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_sales_dispatch_posting_api import _DISPATCH_DATE, _sale_order
@@ -61,11 +62,11 @@ def _assert_reconciled_carrying_balance(
 
 def _posted_foreign_invoice(
     books: TradeDrafts, direction: str, *, invoice_day: str | None = None,
-    discount: bool = False,
+    discount: bool = False, sale_order: tuple[str, str, str] | None = None,
 ) -> tuple[str, str, str]:
     if direction == "receipt":
         _stock(books, "4", "800")
-        documents, source_line, party = _sale_order(books, "fx-sale", "2")
+        documents, source_line, party = sale_order or _sale_order(books, "fx-sale", "2")
         _, movement = _post_delivery(
             books, documents, source_line, "2", "fx-dispatch", day=_DISPATCH_DATE
         )
@@ -135,6 +136,56 @@ def test_foreign_sales_discount_reduces_the_original_receivable_and_its_revaluat
     }))
     [line] = revaluation["lines"]
     assert (line["original_open"], line["before_irr"], line["after_irr"]) == ("1.5", "600", "750")
+
+
+def test_foreign_receivable_carries_its_unsettled_amount_through_fiscal_opening(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    client, base = books.manager, books.base
+    _created(client.post(f"{base}/periods", json={"fiscal_year": 1406}))
+    _ok(client.put(f"{base}/master-data/currencies/USD", json={
+        "name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0,
+    }))
+    invoice, party, _ = _posted_foreign_invoice(books, "receipt", discount=True)
+    year_end, next_year = "2027-03-20", "2027-03-21"
+    _rate(books, year_end, "600")
+    revaluations = f"{base}/fx-rates/revaluation/invoices"
+    filters = {"as_of": year_end, "branch_id": books.north}
+    preview = _ok(client.get(revaluations, params=filters))
+    [line] = preview["lines"]
+    assert (line["invoice_id"], line["original_open"], line["after_irr"]) == (invoice, "1.5", "900")
+    closing = f"{base}/periods/1405/closing-draft"
+    body = {"request_key": "review-fx-year", "reason": "Reconciled year-end foreign receivable"}
+    assert client.post(closing, json=body).status_code == 409
+
+    def post_journal(journal: dict) -> dict:
+        return _ok(client.post(f"{base}/journals/{journal['id']}/post", json=_approval(journal)))
+
+    draft = _created(client.post(revaluations, json={**filters, "digest": preview["digest"]}))
+    post_journal(draft["journal"])
+    close = post_journal(_created(client.post(closing, json=body)))
+    [carry] = _ok(client.get(f"{base}/periods/1405/carryforwards"))
+    assert carry["closing_journal_id"] == close["id"]
+    _close_months(client, f"{base}/periods", 1405)
+    _ok(client.put(f"{base}/periods/1405/lock", json={
+        "version": 1, "is_closed": True, "reason": "Reconciled currency closing balance",
+    }))
+    opening = _ok(client.get(f"{base}/journals/{carry['opening_journal_id']}"))
+    post_journal(opening)
+    params = {"fiscal_year": 1406, "branch_id": books.north}
+    report = _ok(client.get(f"{base}/ledger/trial-balance", params=params))
+    [receivable] = [row for row in report["rows"] if row["account_code"] == "10301"]
+    assert receivable["opening_debit_irr"] == "900"
+    [item] = _ok(client.get(f"{base}/settlements/receipt/open-items", params={
+        "as_of": next_year, "counterparty_id": party,
+    }))
+    assert (item["invoice_id"], item["open_original_amount"], item["open_irr"]) == (
+        invoice, "1.5", "900",
+    )
+    _rate(books, next_year, "700")
+    [line] = _ok(client.get(revaluations, params={**filters, "as_of": next_year}))["lines"]
+    assert (line["before_irr"], line["after_irr"], line["delta_irr"]) == ("900", "1050", "150")
 
 
 def test_closing_revaluation_becomes_the_carrying_rate_for_partials_and_next_close(
@@ -374,7 +425,26 @@ def test_differing_foreign_sales_advance_rates_adjust_delivered_revenue(
         f"{books.base}/master-data/currencies/USD",
         json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
     ))
-    invoice, party, _ = _posted_foreign_invoice(books, "receipt", invoice_day=_DISPATCH_DATE)
+    buyer, agent = [
+        _created(client.post(f"{books.base}/master-data/counterparty", json={
+            "code": code, "name": code,
+        }))["id"]
+        for code in ("FX-ADVANCE-BUYER", "FX-ADVANCE-AGENT")
+    ]
+    contract = _ok(client.post(f"{books.base}/stage2/contracts", json={
+        "counterparty_id": buyer, "contract_kind": "sale", "valid_from": "2026-12-01",
+        "terms": {"reference": "Reviewed agreement"},
+    }))
+    accounts = _ok(client.get(f"{books.base}/chart-of-accounts/accounts"))
+    liability = next(row["id"] for row in accounts if row["code"] == "30207")
+    _ok(client.put(f"{books.base}/stage2/contracts/{contract['id']}/commission-terms", json={
+        "contract_version": contract["version"], "payee_id": agent,
+        "liability_account_id": liability, "rate_percent": "5", "evidence": "Agency fee schedule",
+    }))
+    order = _sale_order(books, "fx-sale", "2", customer_id=buyer, contract_id=contract["id"])
+    invoice, party, _ = _posted_foreign_invoice(
+        books, "receipt", invoice_day=_DISPATCH_DATE, sale_order=order,
+    )
     root = f"{books.base}/settlements/receipt"
     [original] = _ok(client.get(f"{root}/open-items", params={"as_of": _DISPATCH_DATE}))
     prior = "2026-12-13"
@@ -424,6 +494,9 @@ def test_differing_foreign_sales_advance_rates_adjust_delivered_revenue(
     [effect] = delivery["advance_rate_adjustments"]
     assert effect["revenue_irr"] == str(int(revenue) - 800)
     _ok(client.get(effect["evidence_path"]))
+    invoice_path = order[0].removesuffix("/movement") + f"/invoice/{invoice}"
+    commission = _ok(client.get(f"{invoice_path}/commission", params={"as_of": _DISPATCH_DATE}))
+    assert commission["change_irr"] == str(int(revenue) // 20)
 
 
 @pytest.mark.parametrize(
