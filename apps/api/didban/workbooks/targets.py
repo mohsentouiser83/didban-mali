@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
+from didban.budgets import purchases as purchase_budgets
 from didban.company import jalali
 from didban.errors import (
     AccessError,
@@ -53,6 +54,7 @@ Kind = Literal[
     "opening-foreign-invoices",
     "bank-statements",
     "purchase-orders",
+    "purchase-budgets",
     "sales-orders",
     "fiscal-invoice-observations",
     "employees",
@@ -149,6 +151,16 @@ _ORDER_FIELDS = (
 _ORDER_HEADER_FIELDS = ("date", "calendar", "counterparty_id", "contract_id", "sales_channel_id")
 
 TARGETS: dict[Kind, Target] = {
+    "purchase-budgets": Target("budgets", (
+        Field("fiscal_year", "سال مالی", cell_type="amount"),
+        _BRANCH,
+        Field("project_id", "شناسهٔ پروژه", required=False),
+        Field("cost_center_id", "شناسهٔ مرکز هزینه", required=False),
+        Field("previous_version", "نسخهٔ فعلی", cell_type="amount"),
+        Field("limit_irr", "سقف خرید (ریال)", cell_type="amount"),
+        Field("overrun_policy", "رویه عبور از سقف"),
+        Field("evidence", "مرجع مدرک"),
+    )),
     "employees": Target("payroll", (_CODE, _NAME, _ACTIVE), "employee"),
     "employment-agreements": Target("payroll", (
         *_PAYROLL_EVIDENCE_FIELDS,
@@ -732,6 +744,56 @@ def _nonnegative_integer(value: str, field: str, *, digits: int = 9) -> int:
     return int(normalized)
 
 
+def _budget_rows(
+    session: Session, access: CompanyAccess, rows: list[Row], *, preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    scopes, checked = {}, []
+    for parsed in rows:
+        row = parsed
+        if not row.errors:
+            values = row.values
+            try:
+                scopes[row.row] = purchase_budgets.Scope(
+                    _positive_integer(values["fiscal_year"], "fiscal_year", digits=4),
+                    _branch(session, access, values["branch_code"]),
+                    _identifier(values["project_id"], "project_id"),
+                    _identifier(values["cost_center_id"], "cost_center_id"),
+                )
+            except AccessError as exc:
+                row = _row_error(row, exc)
+        checked.append(row)
+    duplicates = Counter(scopes.values())
+    checked = [
+        replace(row, errors=[*row.errors, RowError("fiscal_year", "duplicate")], duplicate=True)
+        if duplicates[scopes.get(row.row)] > 1 else row
+        for row in checked
+    ]
+
+    def write(row: Row) -> Effect:
+        values = row.values
+        policy = _choice(values["overrun_policy"], {
+            "block": "block", "allow_exception": "allow_exception",
+            "مسدود": "block", "مجاز با تأیید": "allow_exception",
+        }, "overrun_policy")
+        revision, _ = purchase_budgets.revise(
+            session, access, scopes[row.row], purchase_budgets.RevisionInput(
+                _nonnegative_integer(values["previous_version"], "previous_version"),
+                Decimal(_nonnegative_integer(values["limit_irr"], "limit_irr", digits=24)),
+                cast(purchase_budgets.OverrunPolicy, policy), values["evidence"],
+            ), importing=True,
+        )
+        return {
+            "row": row.row, "resource": "purchase_budget", "id": str(revision.budget_id),
+            "version": revision.version,
+        }
+
+    def lock_order(row: Row) -> tuple[int, str]:
+        scope = scopes.get(row.row)
+        return (scope.fiscal_year, str(scope.branch_id)) if scope else (0, "")
+
+    return _write_rows(session, checked, sorted(checked, key=lock_order), write, preview=preview)
+
+
 def _employment_agreement(session: Session, access: CompanyAccess, row: Row) -> Effect:
     values = row.values
     employee = _required_id(values, "employee_id")
@@ -1242,6 +1304,7 @@ def apply_rows(
     if kind == "opening-checks":
         return _opening_checks(session, access, rows, import_id, preview=preview)
     row_adapters = {
+        "purchase-budgets": _budget_rows,
         "opening-assets": _opening_assets,
         "opening-invoices": _opening_invoices,
         "opening-foreign-invoices": _opening_invoices,

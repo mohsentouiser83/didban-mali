@@ -113,6 +113,75 @@ def _confirm(client: TestClient, path: str, preview: dict) -> dict:
     return result.json()
 
 
+@pytest.mark.parametrize("mode", ("standard", "external"))
+def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
+    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+) -> None:
+    base, _, manager, viewer, other = companies
+    assert manager.post(f"{base}/periods", json={"fiscal_year": 1403}).status_code == 201
+    project = manager.post(f"{base}/master-data/project", json={
+        "code": "PROJECT", "name": "Equipment renewal",
+    })
+    assert project.status_code == 201
+    identifier = project.json()["id"]
+    row = {
+        "fiscal_year": "1403", "project_id": identifier, "previous_version": "0",
+        "limit_irr": "٣٥٠٠", "overrun_policy": "allow_exception", "evidence": "Approved plan basis",
+    }
+    admin = _login("admin")
+    member = next(
+        entry for entry in admin.get(f"{base}/members").json()
+        if entry["email"] == "manager@example.com"
+    )
+    override = admin.put(
+        f"{base}/members/{member['membership_id']}/permissions/budgets/create",
+        json={"effect": "deny", "version": member["version"]},
+    )
+    assert override.status_code == 200
+    path = f"{base}/imports/purchase-budgets"
+    if mode == "standard":
+        content = _standard(manager, path, row)
+    else:
+        book = Workbook()
+        book.active.title = "Budget input"
+        book.active.append(list(row))
+        book.active.append(list(row.values()))
+        content = _bytes(book)
+    preview = _upload(manager, path, content, mode)
+    if mode == "external":
+        source = f"{path}/{preview['id']}"
+        mapping = {"sheet": "Budget input", "columns": {key: i for i, key in enumerate(row, 1)}}
+        assert manager.put(
+            f"{source}/mapping", json={"version": preview["version"], **mapping},
+        ).status_code == 202
+        assert run_once(10) == 1
+        preview = manager.get(source).json()
+    assert preview["status"] == "ready" and preview["rows"][0]["errors"] == []
+    budget = f"{base}/budgets/purchases/1403"
+    params = {"project_id": identifier}
+    assert manager.get(f"{budget}/versions", params=params).status_code == 404
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    effect, = confirmed["effects"]
+    response = manager.get(f"{budget}/versions", params=params)
+    assert response.status_code == 200
+    revision, = response.json()
+    assert revision["budget_id"] == effect["id"] and revision["limit_irr"] == "3500"
+    assert revision["approval"] is None
+    approved = manager.post(
+        f"{budget}/approve", params=params,
+        json={key: revision[key] for key in ("version", "digest")},
+    )
+    assert approved.status_code == 200 and approved.json()["approval"] is not None
+    evidence = f"{path}/{preview['id']}/source"
+    assert manager.get(evidence).content == content
+    assert other.get(evidence).status_code == 404
+    assert viewer.get(evidence).content == content
+    assert viewer.post(f"{path}/{preview['id']}/confirm", json={
+        "version": preview["version"],
+    }).status_code == 403
+
+
 @pytest.mark.parametrize(
     ("target", "kind", "module", "mode"),
     [

@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from didban import storage
 from didban.access import service as access_service
 from didban.access.service import CompanyAccess
+from didban.budgets import purchases as purchase_budgets
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fixed_assets import register as assets
 from didban.jobs.authority import REQUESTED_BY, require_job_authority
@@ -148,22 +149,24 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         for effect in _version(session, item).snapshot["effects"]:
             reader(session, access, uuid.UUID(effect["id"]))
         return
-    if item.kind in ORDER_KINDS:
+    if item.kind == "purchase-budgets":
+        for effect in _version(session, item).snapshot["effects"]:
+            purchase_budgets.require_version_access(
+                session, access, uuid.UUID(effect["id"]), effect["version"],
+            )
+    elif item.kind in ORDER_KINDS:
         kind = ORDER_KINDS[item.kind]
         for effect in _version(session, item).snapshot["effects"]:
             orders.get_order(session, access, kind=kind, order_id=uuid.UUID(effect["id"]))
-        return
-    if item.kind not in {"opening-balances", "opening-inventory"}:
-        return
-    linked_id = session.scalar(
-        select(Journal.id).where(
-            Journal.company_id == access.company_id, Journal.source_id == item.id
+    elif item.kind in {"opening-balances", "opening-inventory"}:
+        linked_id = session.scalar(
+            select(Journal.id).where(
+                Journal.company_id == access.company_id, Journal.source_id == item.id
+            )
         )
-    )
-    if linked_id is None:
-        raise NotFoundError("workbook import not found")
-    # Apply the linked journal's current branch and payroll permissions.
-    journals.journal_detail(session, access, linked_id)
+        if linked_id is None:
+            raise NotFoundError("workbook import not found")
+        journals.journal_detail(session, access, linked_id)
 
 
 def _require_payroll_source_access(
@@ -250,8 +253,8 @@ def _view(session: Session, item: WorkbookImport, version: WorkbookImportVersion
 def _require_import(access: CompanyAccess, kind: Kind) -> None:
     module = TARGETS[kind].module
     access.require(module, "import")
-    if module == "payroll":
-        access.require("payroll", "view")
+    if module in {"payroll", "budgets"}:
+        access.require(module, "view")
 
 
 def template_for(access: CompanyAccess, kind: Kind) -> bytes:

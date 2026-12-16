@@ -16,7 +16,7 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, required_text
-from didban.ledger.journal_references import require_branch
+from didban.ledger.journal_references import branch_visible, require_branch
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.models import FiscalPeriod, PermissionOverride
@@ -199,9 +199,12 @@ def revise(
     access: CompanyAccess,
     scope: Scope,
     value: RevisionInput,
+    *,
+    importing: bool = False,
 ) -> VersionRecord:
     access = lock_current_membership(session, access)
-    access.require("budgets", "create" if value.previous_version == 0 else "edit")
+    action = "import" if importing else ("create" if value.previous_version == 0 else "edit")
+    access.require("budgets", action)
     _require_scope(session, access, scope)
     _period(session, access.company_id, scope.fiscal_year)
     _lock(session, access.company_id, scope)
@@ -272,6 +275,22 @@ def revise(
     )
     session.flush()
     return row, None
+
+
+def require_version_access(
+    session: Session, access: CompanyAccess, budget_id: uuid.UUID, version: int,
+) -> None:
+    access.require("budgets", "view")
+    budget = session.get(PurchaseBudget, (access.company_id, budget_id))
+    if budget is None or not branch_visible(access, budget.branch_id) or session.get(
+        PurchaseBudgetVersion, (access.company_id, budget_id, version),
+    ) is None:
+        raise NotFoundError("purchase budget revision not found")
+    _require_scope(
+        session, access, Scope(
+            budget.fiscal_year, budget.branch_id, budget.project_id, budget.cost_center_id,
+        ), allow_inactive=True,
+    )
 
 
 def approve(
