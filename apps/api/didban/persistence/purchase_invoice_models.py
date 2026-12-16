@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy import Date, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -58,3 +58,4 @@ class PurchaseReturnPosting(Base):
     payable_reduction_irr: Mapped[Decimal] = mapped_column(Numeric)
     supplier_claim_irr: Mapped[Decimal] = mapped_column(Numeric)
     inventory_cost_irr: Mapped[Decimal] = mapped_column(Numeric)
+    vat_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))

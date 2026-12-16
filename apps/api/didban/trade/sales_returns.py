@@ -45,6 +45,7 @@ from didban.persistence.trade_document_models import TradeDocument, TradeDocumen
 from didban.settlement import foreign_credits
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
 from didban.settlement.service import invoice_balance, lock_invoice
+from didban.tax import invoice_vat
 from didban.trade import documents, orders
 from didban.trade.delivery_obligations import billed_deliveries
 from didban.trade.return_evidence import (
@@ -459,7 +460,7 @@ def _entries(
     credit_total = posting.receivable_reduction_irr + posting.customer_credit_irr
     sale_value = posting.original_sale_value_irr
     entries = counterparty_leg(debit, row.counterparty_id).whole_rial_lines(
-        int(sale_value if sale_value is not None else credit_total), "debit"
+        int(posting.sale_value_irr), "debit"
     )
     entries.extend(
         outstanding_leg.whole_rial_lines(int(posting.receivable_reduction_irr), "credit")
@@ -485,6 +486,9 @@ def _entries(
     if cogs_leg is not None:
         entries.extend(stock_leg.whole_rial_lines(int(posting.restored_cost_irr), "debit"))
         entries.extend(cogs_leg.whole_rial_lines(int(posting.restored_cost_irr), "credit"))
+    entries.extend(invoice_vat.reversal_lines(
+        session, invoices, posting.vat_irr, purchase=False, other_accounts=ids,
+    ))
     exchange_evidence = {}
     if sale_value is not None and credit_total != sale_value:
         lines, exchange, exchange_role_version = _exchange_entries(
@@ -623,6 +627,10 @@ def _plan(
         )
     amount = rounded_share(billed.net_irr, billed.quantity, billed_prior, line.quantity)
     cost = rounded_share(allocation.value_irr, allocation.quantity, issue_prior, line.quantity)
+    invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
+    tax = invoice_vat.returned_amount(
+        session, invoice_version, billed.invoice_line_id, line.quantity, purchase=False,
+    )
     original_amount, original_sale_value, currency_evidence, credit_rate = None, None, {}, None
     if receivable.currency_code is not None:
         applied, customer_credit, original_amount, credit_rate, currency_evidence = _foreign_credit(
@@ -630,8 +638,8 @@ def _plan(
         )
         original_sale_value = Decimal(amount)
     else:
-        applied = min(Decimal(amount), max(Decimal(0), outstanding(session, receivable)))
-        customer_credit = Decimal(amount) - applied
+        applied = min(Decimal(amount + tax), max(Decimal(0), outstanding(session, receivable)))
+        customer_credit = Decimal(amount + tax) - applied
     posting = SalesReturnPosting(
         company_id=access.company_id,
         return_id=row.id,
@@ -652,8 +660,8 @@ def _plan(
         credit_rate_irr=credit_rate.rate_irr if credit_rate is not None else None,
         credit_rate_date=credit_rate.effective_date if credit_rate is not None else None,
         credit_rate_version=credit_rate.version if credit_rate is not None else None,
+        vat_irr=Decimal(tax),
     )
-    invoice_version = posted_revision(session, access.company_id, receivable.journal_id)
     dispatch_version = posted_revision(session, access.company_id, delivery.journal_id)
     entries, accounts = _entries(
         session,
@@ -681,6 +689,9 @@ def _plan(
         "receivable_reduction_irr": money(applied),
         "customer_credit_irr": money(posting.customer_credit_irr),
         "restored_cost_irr": str(cost),
+        **({
+            "vat_irr": str(tax), "vat_account_id": invoice_version.operation["vat"]["account_id"],
+        } if tax else {}),
         "customer_credit_account_id": str(customer_credit_account_id)
         if customer_credit_account_id
         else None,

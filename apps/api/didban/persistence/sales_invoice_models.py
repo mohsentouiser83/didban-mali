@@ -85,12 +85,13 @@ class SalesReturnPosting(Base):
     credit_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric)
     credit_rate_date: Mapped[date | None] = mapped_column(Date)
     credit_rate_version: Mapped[int | None] = mapped_column(Integer)
+    vat_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
 
     @property
     def sale_value_irr(self) -> Decimal:
         if self.original_sale_value_irr is not None:
             return self.original_sale_value_irr
-        return self.receivable_reduction_irr + self.customer_credit_irr
+        return self.receivable_reduction_irr + self.customer_credit_irr - self.vat_irr
 
 
 class SalesInvoiceDeliveryObligation(Base):

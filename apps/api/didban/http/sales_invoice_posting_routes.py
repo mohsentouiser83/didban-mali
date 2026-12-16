@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator
 
 from didban.http.access_routes import company_scope
 from didban.http.receipt_posting_routes import PostReceiptPostingRequest, Version
 from didban.http.security import CurrentActor
-from didban.http.trade_order_routes import ISODate
+from didban.http.trade_order_routes import DecimalInput, ISODate
 from didban.ledger.journal_inputs import Side
 from didban.trade import documents, sales_discounts, sales_invoice_posting
 
@@ -72,14 +73,15 @@ class PrepareSalesInvoicePostingRequest(BaseModel):
     invoice_reference: InvoiceReference
     entitlement_confirmed: Literal[True]
     entitlement_evidence: Evidence
-    no_vat_confirmed: Literal[True]
+    no_vat_confirmed: StrictBool
     vat_basis: Evidence
     due_date: ISODate | None = None
     billing_timing: sales_invoice_posting.BillingTiming = "after_delivery"
     delivery_obligation_evidence: Evidence | None = None
     discount: DiscountRequest | None = None
+    expected_vat_irr: DecimalInput | None = None
 
-    @field_validator("entitlement_confirmed", "no_vat_confirmed", mode="before")
+    @field_validator("entitlement_confirmed", mode="before")
     @classmethod
     def require_confirmation(cls, value: object) -> bool:
         if value is not True:
@@ -87,9 +89,11 @@ class PrepareSalesInvoicePostingRequest(BaseModel):
         return value
 
     def review(self) -> sales_invoice_posting.PreparationInput:
+        amount = self.expected_vat_irr
         return sales_invoice_posting.PreparationInput(
-            **self.model_dump(exclude={"discount"}),
+            **self.model_dump(exclude={"discount", "expected_vat_irr"}),
             discount=self.discount.review() if self.discount is not None else None,
+            expected_vat_irr=Decimal(amount) if amount is not None else None,
         )
 
 
@@ -143,6 +147,7 @@ class SalesInvoicePostingOut(BaseModel):
     delivery_obligation_evidence: str | None
     undelivered_irr: str | None
     receivable_irr: str
+    vat_irr: str | None
     outstanding_irr: str | None
     posted_at: datetime | None
     lines: list[SalesInvoicePostingLineOut]

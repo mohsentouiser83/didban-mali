@@ -87,6 +87,15 @@ def applicable(
     return {rule.item_id: rule for rule in rows}
 
 
+def applicable_for_posting(
+    session: Session, company_id: uuid.UUID, item_ids: set[uuid.UUID],
+    direction: OrderKind, day: date,
+) -> dict[uuid.UUID, VatRuleVersion]:
+    for item in sorted(item_ids):
+        _lock(session, company_id, item, direction)
+    return applicable(session, company_id, item_ids, direction, day)
+
+
 def _item(session: Session, access: CompanyAccess, item_id: uuid.UUID, *, write: bool) -> None:
     master_data.require_reference(
         session,

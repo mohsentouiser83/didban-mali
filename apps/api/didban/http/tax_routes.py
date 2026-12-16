@@ -14,7 +14,7 @@ from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
 from didban.ledger.journal_inputs import money
-from didban.tax import fiscal_comparisons, invoices, rates
+from didban.tax import fiscal_comparisons, invoices, rates, vat_reconciliation
 from didban.trade.orders import OrderKind
 
 router = APIRouter(prefix="/api/companies/{company_id}/tax", tags=["tax"])
@@ -262,6 +262,15 @@ def approve_vat_rule(
 def vat_rule_detail(company_id: uuid.UUID, rule_id: uuid.UUID, actor: CurrentActor) -> RuleOut:
     with company_scope(actor, company_id) as (session, access):
         return RuleOut.from_record(rates.get(session, access, rule_id))
+
+
+@router.get("/vat/reconciliation")
+def reconcile_vat(
+    company_id: uuid.UUID, through_date: date, actor: CurrentActor,
+    branch_id: uuid.UUID | None = None,
+) -> vat_reconciliation.Reconciliation:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return vat_reconciliation.report(session, access, through_date, branch_id)
 
 
 @router.get("/vat/invoices/{direction}/{order_id}/{invoice_id}/preview")

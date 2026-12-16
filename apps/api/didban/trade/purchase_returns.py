@@ -38,6 +38,7 @@ from didban.persistence.stage2_models import TradeReturn, TradeReturnLine
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
 from didban.settlement.service import lock_invoice
+from didban.tax import invoice_vat
 from didban.trade import documents, orders
 from didban.trade.return_evidence import (
     counterparty_leg,
@@ -387,6 +388,9 @@ def _entries(
             )
         )
     entries.extend(inventory.whole_rial_lines(int(posting.inventory_cost_irr), "credit"))
+    entries.extend(invoice_vat.reversal_lines(
+        session, invoice_version, posting.vat_irr, purchase=True, other_accounts=ids,
+    ))
     return tuple(entries), {
         "invoice_digest": invoice_version.digest,
         "receipt_journal_id": str(receipt_entry.journal_id),
@@ -436,7 +440,12 @@ def _plan(
         raise InvalidInputError(
             "the invoice credit differs from the returnable FIFO cost", field_name="quantity"
         )
-    applied = min(credit, max(Decimal(0), outstanding(session, payable)))
+    invoice_version = posted_revision(session, access.company_id, payable.journal_id)
+    tax = invoice_vat.returned_amount(
+        session, invoice_version, billed.invoice_line_id, line.quantity, purchase=True,
+    )
+    gross = credit + tax
+    applied = min(gross, max(Decimal(0), outstanding(session, payable)))
     posting = PurchaseReturnPosting(
         company_id=access.company_id,
         return_id=row.id,
@@ -446,8 +455,9 @@ def _plan(
         original_layer_id=consumed.layer_id,
         quantity=line.quantity,
         payable_reduction_irr=applied,
-        supplier_claim_irr=credit - applied,
+        supplier_claim_irr=gross - applied,
         inventory_cost_irr=credit,
+        vat_irr=Decimal(tax),
     )
     entries, evidence = _entries(
         session, access, payable, receipt, posting, supplier_claim_account_id
@@ -464,6 +474,9 @@ def _plan(
         "payable_reduction_irr": money(applied),
         "supplier_claim_irr": money(posting.supplier_claim_irr),
         "inventory_cost_irr": money(credit),
+        **({
+            "vat_irr": str(tax), "vat_account_id": invoice_version.operation["vat"]["account_id"],
+        } if tax else {}),
         "supplier_claim_account_id": str(supplier_claim_account_id)
         if supplier_claim_account_id
         else None,

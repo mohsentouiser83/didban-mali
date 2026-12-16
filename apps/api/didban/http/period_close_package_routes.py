@@ -6,9 +6,11 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Path, Query, Response, status
+from fastapi import APIRouter, Path, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
+from didban.access.service import Actor
 from didban.fx_rates import instrument_revaluation, revaluation
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import (
@@ -22,8 +24,9 @@ from didban.http.journal_routes import (
 from didban.http.period_routes import CloseEvidenceOut as ReconciliationOut
 from didban.http.period_routes import YearPath
 from didban.http.security import CurrentActor
-from didban.http.workbook_routes import XLSX_RESPONSE, workbook_file
+from didban.http.workbook_routes import XLSX_BODY, XLSX_RESPONSE, read_xlsx_payload, workbook_file
 from didban.ledger import adjustment_evidence, fiscal_close_cases, period_close_packages
+from didban.ledger.fiscal_carryforward import branch_at
 from didban.workbooks import commercial_books, exports
 
 router = APIRouter(
@@ -86,10 +89,18 @@ class JournalReferenceOut(BaseModel):
     approval: dict | None
 
 
-class FiscalCurrencyBasisOut(BaseModel):
+class BranchCurrencyBasisOut(BaseModel):
+    branch_id: uuid.UUID | None
     as_of: date
     invoices: list[revaluation.RevaluationLine]
     instruments: list[instrument_revaluation.Position]
+
+
+class FiscalCurrencyBasisOut(BaseModel):
+    as_of: date
+    invoices: list[revaluation.RevaluationLine] = Field(default_factory=list)
+    instruments: list[instrument_revaluation.Position] = Field(default_factory=list)
+    branches: list[BranchCurrencyBasisOut] = Field(default_factory=list)
 
 
 class CloseEvidenceOut(BaseModel):
@@ -346,6 +357,36 @@ def export_commercial_books(
         return workbook_file(f"commercial-books-{year}-v{version}.xlsx", exports.xlsx(table))
 
 
+def _filing_workbook(
+    actor: Actor, company_id: uuid.UUID, year: int, version: int,
+    template: bytes, start: date | None, end: date | None,
+) -> Response:
+    with company_scope(actor, company_id) as (session, access):
+        data = commercial_books.filing_workbook(
+            session, access, year, version, template, start, end,
+        )
+        return workbook_file(f"commercial-books-filing-{year}-v{version}.xlsx", data)
+
+
+@router.post(
+    "/{version}/commercial-books/filing-workbook",
+    response_class=Response, responses=XLSX_RESPONSE, openapi_extra=XLSX_BODY,
+)
+async def fill_commercial_books_template(
+    request: Request,
+    company_id: uuid.UUID,
+    year: YearPath,
+    version: Version,
+    actor: CurrentActor,
+    start_date: date | None = None,
+    end_date: date | None = None,
+) -> Response:
+    template = await read_xlsx_payload(request)
+    return await run_in_threadpool(
+        _filing_workbook, actor, company_id, year, version, template, start_date, end_date,
+    )
+
+
 @router.get("/{version}/journals")
 def list_close_package_journals(
     company_id: uuid.UUID,
@@ -388,7 +429,7 @@ def get_close_package_journal(
         adjustment = adjustment_evidence.from_operation(evidence.revision.operation)
         return JournalEvidenceDetailOut(
             **JournalEvidenceOut.from_evidence(evidence).model_dump(),
-            lines=[_line_out(line) for line in lines],
+            lines=[_line_out(line, branch_at(evidence.revision, line.position)) for line in lines],
             adjustment=AdjustmentEvidenceOut.model_validate(adjustment) if adjustment else None,
             correction_reason=evidence.revision.correction_reason,
         )

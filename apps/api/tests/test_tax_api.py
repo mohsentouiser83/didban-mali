@@ -13,7 +13,7 @@ from tests import test_settlements_api as settlements
 from tests.test_access_api import _company
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
-from tests.test_trade_documents_api import TradeDrafts, _created, _reject
+from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 from tests.test_trade_orders_api import _branch
 
 admin = purchases.admin
@@ -146,6 +146,111 @@ def test_vat_preview_uses_the_discount_in_the_current_invoice_journal_draft(
     )
     _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
     assert _ok(manager.get(path)) == {**reviewed, "basis": "posted_invoice_lines"}
+
+
+def test_posted_sales_vat_and_partial_return_use_the_discounted_line_basis(
+    sales_books: TradeDrafts,
+) -> None:
+    books, manager = sales_books, sales_books.manager
+    _ok(_approve_rule(books, _rule(books, direction="sale")))
+    sales._stock(books, "2", "400")
+    docs, source, _ = sales._sale_order(books, "taxable-sale", "2")
+    _, movement = sales._post_delivery(
+        books, docs, source, "2", "vat-dispatch", day=sales._DISPATCH_DATE,
+    )
+    posting, invoice = sales._invoice(books, docs, source, "vat-invoice", "2", (movement, "2"))
+    evidence = {
+        **sales._review("TAXABLE-SALE"), "no_vat_confirmed": False, "expected_vat_irr": "70",
+        "vat_basis": "Reviewed taxable invoice with recorded discount",
+        "discount": {"invoice_irr": "100", "evidence": "Reviewed agreement"},
+    }
+    _reject(manager.put(posting, json={**evidence, "expected_vat_irr": "80"}), "expected_vat_irr")
+    prepared = _ok(manager.put(posting, json=evidence))
+    assert (prepared["receivable_irr"], prepared["vat_irr"]) == ("770", "70")
+    assert "30201" not in _trial(books)
+    _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
+    assert _trial(books)["30201"] == ("0", "70")
+    root = f"{books.base}/stage2/sales-returns"
+    returned = _created(_submit(manager, root, {
+        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
+        "dispatch_line_id": movement["lines"][0]["id"], "document_date": "2026-12-21",
+        "quantity": "1", "stock_state": "available", "reference": "Returned taxed sale",
+        "inspection_evidence": "Checked original invoice and returned item",
+    }, "taxable-sales-return"))
+    correction = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(correction, json={}))
+    assert (draft["receivable_reduction_irr"], draft["vat_irr"]) == ("385", "35")
+    _ok(manager.post(f"{correction}/post", json=_approval(draft)))
+    assert _trial(books)["30201"] == ("0", "35")
+    assert _ok(manager.get(posting))["outstanding_irr"] == "385"
+    reconciliation = _ok(manager.get(
+        f"{books.base}/tax/vat/reconciliation",
+        params={"through_date": "2026-12-21", "branch_id": books.north},
+    ))
+    assert reconciliation["status"] == "matched"
+    _, sales_vat = reconciliation["controls"]
+    assert (sales_vat["source_irr"], sales_vat["ledger_irr"]) == ("35", "35")
+
+
+def test_vat_on_billing_before_delivery_does_not_inflate_the_delivery_obligation(
+    sales_books: TradeDrafts,
+) -> None:
+    books, manager = sales_books, sales_books.manager
+    _ok(_approve_rule(books, _rule(books, direction="sale")))
+    sales._stock(books, "2", "400")
+    docs, source, _ = sales._sale_order(books, "taxable-before-delivery", "2")
+    sales._map_delivery_obligation(books, sales._OBLIGATION_ACCOUNT, 0)
+    posting, invoice = sales._invoice(
+        books, docs, source, "vat-before-delivery", "2", day="2026-12-14",
+    )
+    reviewed = _ok(manager.put(posting, json={
+        **sales._review("TAXABLE-PREBILL"), "billing_timing": "before_delivery",
+        "delivery_obligation_evidence": "Reviewed advance billing right",
+        "no_vat_confirmed": False, "expected_vat_irr": "80",
+    }))
+    posted = _ok(manager.post(f"{posting}/post", json=_approval(reviewed)))
+    assert (posted["undelivered_irr"], posted["receivable_irr"]) == ("800", "880")
+    dispatch, _ = sales._matched_dispatch(
+        books, docs, source, invoice, "taxable-matched-delivery", "2", "2",
+    )
+    draft = _ok(manager.put(dispatch, json=sales._evidence()))
+    _ok(manager.post(f"{dispatch}/post", json=_approval(draft)))
+    assert _ok(manager.get(posting))["undelivered_irr"] == "0"
+    assert _trial(books)["30201"] == ("0", "80")
+
+
+def test_posted_purchase_vat_and_partial_return_preserve_net_inventory_cost(
+    books: TradeDrafts,
+) -> None:
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    movement = purchases._post_receipt(books, "vat-receipt", "1.25", "250")
+    posting, invoice = purchases._invoice(books, "vat-bill", "1.25", (movement, "1.25"))
+    evidence = {
+        **purchases._invoice_evidence("VAT-BILL"), "no_vat_confirmed": False,
+        "expected_vat_irr": "25", "vat_basis": "Reviewed recoverable tax evidence",
+    }
+    _reject(manager.put(posting, json=evidence), "recoverable_vat_confirmed")
+    prepared = _ok(manager.put(posting, json={**evidence, "recoverable_vat_confirmed": True}))
+    assert (prepared["payable_irr"], prepared["vat_irr"]) == ("275", "25")
+    _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
+    assert _trial(books)["10401"] == ("25", "0")
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(_submit(manager, root, {
+        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
+        "receipt_line_id": movement["lines"][0]["id"], "document_date": "2026-12-21",
+        "quantity": "0.5", "reference": "Returned taxed purchase",
+        "return_evidence": "Checked supplier claim and original invoice",
+    }, "taxable-purchase-return"))
+    correction = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(correction, json={}))
+    assert (draft["payable_reduction_irr"], draft["inventory_cost_irr"], draft["vat_irr"]) == (
+        "110", "100", "10",
+    )
+    _ok(manager.post(f"{correction}/post", json=_approval(draft)))
+    trial = _trial(books)
+    assert (trial["10401"], trial["10501"]) == (("15", "0"), ("150", "0"))
+    assert _ok(manager.get(posting))["outstanding_irr"] == "165"
 
 
 def _observation(books: TradeDrafts) -> dict:

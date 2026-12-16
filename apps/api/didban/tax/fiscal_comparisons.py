@@ -219,7 +219,8 @@ def _snapshot(
         "document_date": source.invoice.document_date.isoformat(),
         "company_economic_code": company_identity,
         "net_irr": money(net),
-        "vat_irr": "0" if operation.get("no_vat_confirmed") is True else None,
+        "vat_irr": "0" if operation.get("no_vat_confirmed") is True
+        else (operation.get("vat") or {}).get("total_irr"),
         "other_levies_irr": None,
         "gross_irr": money(ledger_gross),
     }

@@ -8,11 +8,12 @@ from io import BytesIO
 from uuid import UUID
 
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from sqlalchemy.exc import IntegrityError
 
 from didban.persistence.database import transaction
 from didban.persistence.period_close_package_models import PeriodClosePackageJournal
+from didban.workbooks.workbook import MEDIA_TYPE
 from tests import test_fiscal_carryforward_api as closes
 from tests import test_journals_api as journals
 from tests.test_periods_api import _close_months
@@ -250,6 +251,49 @@ def test_commercial_books_accounting_workbook_uses_the_approved_manifest(
     assert basis["اثر انگشت بسته"] == package["digest"]
     _annual_lock(books, 2, closed=False)
     assert workbook_values() == (lines, basis)
+
+
+def test_filing_workbook_fills_the_supplied_nine_column_template_from_approved_journals(
+    books: journals.Books,
+) -> None:
+    _setup_closed_books(books)
+    package = _create_package(books, "filing-workbook", 2)
+    root = f"{books.base}/periods/1405/close-packages/1"
+    path = f"{root}/commercial-books/filing-workbook"
+    headings = (
+        "ردیف", "تاریخ", "کد حساب کل", "عنوان حساب کل", "کد حساب معین",
+        "عنوان حساب معین", "شرح", "مبلغ بدهکار (ریال)", "مبلغ بستانکار (ریال)",
+    )
+    template = Workbook()
+    template.active.title = "قالب"
+    template.active.append(headings)
+    stream = BytesIO()
+    template.save(stream)
+    params = {"content": stream.getvalue(), "headers": {"Content-Type": MEDIA_TYPE}}
+    assert books.manager.post(path, **params).status_code == 409
+    _ok(books.manager.post(f"{root}/approve", json={"digest": package["digest"]}))
+    response = books.manager.post(path, **params)
+    assert response.status_code == 200 and response.headers["content-type"] == MEDIA_TYPE
+    formatted = load_workbook(BytesIO(response.content), read_only=True)
+    try:
+        assert formatted.sheetnames == ["قالب"]
+        first, *rows = list(formatted.active.values)
+        assert first == headings
+        assert sum(row[7] for row in rows) == sum(row[8] for row in rows) == 2300
+        assert all(row[2] == row[4][:3] for row in rows)
+        assert rows[0][1] == "1405/01/01"
+        assert rows[0][0:2] == rows[1][0:2]
+    finally:
+        formatted.close()
+    invalid = books.manager.post(path, params={"start_date": "2025-01-01"}, **params)
+    assert invalid.status_code == 422
+    assert books.owner.post(path, **params).status_code == 403
+    template.active.append(("old data",))
+    revised = BytesIO()
+    template.save(revised)
+    assert books.manager.post(
+        path, content=revised.getvalue(), headers={"Content-Type": MEDIA_TYPE},
+    ).status_code == 422
 
 
 def test_fiscal_reopen_and_reclose_preserve_old_packages_and_comparative_reference(

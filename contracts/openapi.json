@@ -2987,6 +2987,49 @@
         "title": "Batch",
         "type": "object"
       },
+      "BranchCurrencyBasisOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "instruments": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "title": "Instruments",
+            "type": "array"
+          },
+          "invoices": {
+            "items": {
+              "$ref": "#/components/schemas/RevaluationLine"
+            },
+            "title": "Invoices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "branch_id",
+          "as_of",
+          "invoices",
+          "instruments"
+        ],
+        "title": "BranchCurrencyBasisOut",
+        "type": "object"
+      },
       "BranchOut": {
         "properties": {
           "code": {
@@ -6832,6 +6875,43 @@
           "terms"
         ],
         "title": "ContractRequest",
+        "type": "object"
+      },
+      "Control": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Account Ids",
+            "type": "array"
+          },
+          "difference_irr": {
+            "title": "Difference Irr",
+            "type": "string"
+          },
+          "ledger_irr": {
+            "title": "Ledger Irr",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "source_irr": {
+            "title": "Source Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "account_ids",
+          "source_irr",
+          "ledger_irr",
+          "difference_irr"
+        ],
+        "title": "Control",
         "type": "object"
       },
       "ConvertQuoteRequest": {
@@ -11517,6 +11597,13 @@
             "title": "As Of",
             "type": "string"
           },
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/BranchCurrencyBasisOut"
+            },
+            "title": "Branches",
+            "type": "array"
+          },
           "instruments": {
             "items": {
               "$ref": "#/components/schemas/Position"
@@ -11533,9 +11620,7 @@
           }
         },
         "required": [
-          "as_of",
-          "invoices",
-          "instruments"
+          "as_of"
         ],
         "title": "FiscalCurrencyBasisOut",
         "type": "object"
@@ -13047,6 +13132,17 @@
             "title": "Vat Basis",
             "type": "string"
           },
+          "vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Irr"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -13064,6 +13160,7 @@
           "vat_basis",
           "due_date",
           "payable_irr",
+          "vat_irr",
           "outstanding_irr",
           "posted_at",
           "lines",
@@ -18848,6 +18945,18 @@
             ],
             "title": "Due Date"
           },
+          "expected_vat_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Vat Irr"
+          },
           "invoice_reference": {
             "maxLength": 120,
             "minLength": 1,
@@ -18855,8 +18964,12 @@
             "type": "string"
           },
           "no_vat_confirmed": {
-            "const": true,
             "title": "No Vat Confirmed",
+            "type": "boolean"
+          },
+          "recoverable_vat_confirmed": {
+            "default": false,
+            "title": "Recoverable Vat Confirmed",
             "type": "boolean"
           },
           "vat_basis": {
@@ -19172,6 +19285,18 @@
             "title": "Entitlement Evidence",
             "type": "string"
           },
+          "expected_vat_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Vat Irr"
+          },
           "invoice_reference": {
             "maxLength": 120,
             "minLength": 1,
@@ -19179,7 +19304,6 @@
             "type": "string"
           },
           "no_vat_confirmed": {
-            "const": true,
             "title": "No Vat Confirmed",
             "type": "boolean"
           },
@@ -20277,6 +20401,17 @@
             "title": "Supplier Id",
             "type": "string"
           },
+          "vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Irr"
+          },
           "version": {
             "anyOf": [
               {
@@ -21097,6 +21232,52 @@
           "value_irr"
         ],
         "title": "ReceiptValueRequest",
+        "type": "object"
+      },
+      "Reconciliation": {
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "controls": {
+            "items": {
+              "$ref": "#/components/schemas/Control"
+            },
+            "title": "Controls",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "matched",
+              "differences",
+              "no_activity",
+              "incomplete"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "through_date": {
+            "format": "date",
+            "title": "Through Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "through_date",
+          "branch_id",
+          "status",
+          "controls"
+        ],
+        "title": "Reconciliation",
         "type": "object"
       },
       "RecordCreateRequest": {
@@ -24637,6 +24818,17 @@
             "title": "Vat Basis",
             "type": "string"
           },
+          "vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Irr"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -24658,6 +24850,7 @@
           "delivery_obligation_evidence",
           "undelivered_irr",
           "receivable_irr",
+          "vat_irr",
           "outstanding_irr",
           "posted_at",
           "lines",
@@ -25027,6 +25220,17 @@
             ],
             "title": "Stock State",
             "type": "string"
+          },
+          "vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Irr"
           },
           "version": {
             "anyOf": [
@@ -53855,6 +54059,116 @@
         ]
       }
     },
+    "/api/companies/{company_id}/periods/{year}/close-packages/{version}/commercial-books/filing-workbook": {
+      "post": {
+        "operationId": "fill_commercial_books_template_api_companies__company_id__periods__year__close_packages__version__commercial_books_filing_workbook_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 1633,
+              "minimum": 1178,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Excel workbook"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Fill Commercial Books Template",
+        "tags": [
+          "period close packages"
+        ]
+      }
+    },
     "/api/companies/{company_id}/periods/{year}/close-packages/{version}/journals": {
       "get": {
         "operationId": "list_close_package_journals_api_companies__company_id__periods__year__close_packages__version__journals_get",
@@ -62314,6 +62628,76 @@
           }
         },
         "summary": "Create Vat Rule",
+        "tags": [
+          "tax"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/tax/vat/reconciliation": {
+      "get": {
+        "operationId": "reconcile_vat_api_companies__company_id__tax_vat_reconciliation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "through_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Through Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reconciliation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reconcile Vat",
         "tags": [
           "tax"
         ]

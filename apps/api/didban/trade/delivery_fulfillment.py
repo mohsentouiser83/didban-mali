@@ -127,10 +127,13 @@ def _historical_credits(
         if (
             receivable.customer_id == order.counterparty_id
             and operation.get("billing_timing") == "before_delivery"
-            and operation.get("no_vat_confirmed") is True
+            and (operation.get("no_vat_confirmed") is True or operation.get("vat") is not None)
             and mapping.get("account_id") == str(obligation.account_id)
         ):
-            sources[(revision.journal_id, revision.version, obligation.account_id)] = receivable
+            vat = int((operation.get("vat") or {}).get("total_irr", 0))
+            sources[(revision.journal_id, revision.version, obligation.account_id)] = (
+                receivable, receivable.amount_irr - vat,
+            )
     query = (
         select(JournalLine)
         .where(
@@ -147,10 +150,10 @@ def _historical_credits(
     for line in session.scalars(query):
         credits[line.journal_id, line.version, line.account_id].append(line)
     result = {}
-    for key, receivable in sources.items():
+    for key, (receivable, net) in sources.items():
         lines = credits[key]
         legs = {LedgerLeg.from_line(line) for line in lines}
-        if len(legs) != 1 or sum(int(line.amount_irr) for line in lines) != receivable.amount_irr:
+        if len(legs) != 1 or sum(int(line.amount_irr) for line in lines) != net:
             continue
         leg = legs.pop()
         details = (leg.detail1_id, leg.detail2_id)

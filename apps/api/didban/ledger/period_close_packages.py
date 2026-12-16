@@ -18,6 +18,7 @@ from didban.ledger import chart, close_statements, fiscal_carryforward, fiscal_c
 from didban.ledger.journal_inputs import digest, required_text
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import (
+    ChartAccount,
     FiscalMonth,
     FiscalMonthEvent,
     FiscalPeriod,
@@ -290,6 +291,11 @@ def _snapshot(
         }
         if source_chart
         else None,
+        "general_account_titles": dict(session.execute(
+            select(ChartAccount.code, ChartAccount.title).where(
+                ChartAccount.company_id == access.company_id, ChartAccount.level == "general",
+            ).order_by(ChartAccount.code)
+        ).tuples().all()),
         "closing_locks": _locks(session, period),
         "close_evidence": recorded_close,
         "discrepancies": _discrepancies(session, access, year),

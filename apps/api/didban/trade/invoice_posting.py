@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Final, Literal, TypedDict, cast
+from typing import Final, Literal, NotRequired, TypedDict, cast
 
 from sqlalchemy import and_, func, select, text, tuple_
 from sqlalchemy.orm import Session
@@ -43,6 +43,7 @@ from didban.persistence.trade_document_models import (
 )
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
 from didban.settlement.invoice_balances import outstanding
+from didban.tax import invoice_vat
 from didban.trade import documents, orders
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
@@ -65,6 +66,8 @@ class PreparationInput:
     no_vat_confirmed: bool
     vat_basis: str
     due_date: date | None
+    expected_vat_irr: Decimal | None = None
+    recoverable_vat_confirmed: bool = False
 
 
 class _MatchEvidence(TypedDict):
@@ -95,6 +98,7 @@ class _Operation(TypedDict):
     due_date: str | None
     payable_irr: str
     lines: list[_LineEvidence]
+    vat: NotRequired[dict]
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,7 @@ class PostingRecord:
     posted_at: datetime | None
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
+    vat_irr: str | None = None
 
 
 @dataclass(frozen=True)
@@ -499,7 +504,7 @@ def _account_mappings(
 
 
 def _journal_lines(
-    order: TradeOrder, lines: Sequence[_InvoiceLine], accounts: _Accounts
+    order: TradeOrder, lines: Sequence[_InvoiceLine], accounts: _Accounts, vat: invoice_vat.Vat,
 ) -> tuple[LineInput, ...]:
     debit_values: dict[LedgerLeg, int] = defaultdict(int)
     for line in lines:
@@ -516,7 +521,11 @@ def _journal_lines(
         for key, value in debit_values.items()
         for entry in key.whole_rial_lines(value, "debit")
     ]
-    result.extend(supplier_key.whole_rial_lines(sum(debit_values.values()), "credit"))
+    if any(line.account_id in {key.account_id for key in (*debit_values, supplier_key)}
+           for line in vat.lines):
+        raise InvalidInputError("use a separate input VAT account", field_name="account_mapping")
+    result.extend(vat.lines)
+    result.extend(supplier_key.whole_rial_lines(sum(debit_values.values()) + vat.total, "credit"))
     if len(result) > MAX_LINES:
         raise InvalidInputError("invoice requires too many journal lines", field_name="lines")
     return tuple(result)
@@ -553,6 +562,7 @@ def _posting_record(
         vat_basis=evidence["vat_basis"],
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         payable_irr=evidence["payable_irr"],
+        vat_irr=evidence.get("vat", {}).get("total_irr"),
         outstanding_irr=money(outstanding(session, payable)) if payable is not None else None,
         posted_at=record.journal.posted_at,
         lines=evidence["lines"],
@@ -728,10 +738,6 @@ def prepare(
     current = journals.purchase_invoice_detail(session, access, invoice.id)
     if current is not None and current.journal.posted_at is not None:
         raise ConflictError("purchase invoice is already posted", field_name="version")
-    if review.no_vat_confirmed is not True:
-        raise InvalidInputError(
-            "confirm the documented no-VAT basis", field_name="no_vat_confirmed"
-        )
     reference = required_text(review.invoice_reference, "invoice_reference", maximum=MAX_REFERENCE)
     basis = required_text(review.vat_basis, "vat_basis", maximum=MAX_VAT_BASIS)
     reference_key = invoice_reference_key(reference)
@@ -740,7 +746,12 @@ def prepare(
     lines = _planned_lines(session, order, invoice)
     accounts = _account_mappings(session, access, lines)
     line_evidence = [line.evidence() for line in lines]
-    payable = sum(int(line["net_irr"]) for line in line_evidence)
+    net = {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence}
+    vat = invoice_vat.plan(
+        session, access, invoice, "purchase", net, expected=review.expected_vat_irr,
+        no_vat_confirmed=review.no_vat_confirmed, recoverable=review.recoverable_vat_confirmed,
+    )
+    payable = sum(net.values()) + vat.total
     if payable > _MAX_PAYABLE_RIAL:
         raise InvalidInputError("invoice exceeds the payable amount limit", field_name="lines")
     record = journals.prepare_purchase_invoice(
@@ -752,12 +763,15 @@ def prepare(
             invoice.document_date,
             invoice.branch_id,
             f"فاکتور خرید {reference}",
-            _journal_lines(order, lines, accounts),
+            _journal_lines(order, lines, accounts, vat),
         ),
         operation={
-            "policy": _POLICY,
+            "policy": {
+                **_POLICY, "scope": "domestic_irr_reviewed_vat",
+            } if vat.evidence else _POLICY,
             "source": source,
-            "no_vat_confirmed": True,
+            "no_vat_confirmed": review.no_vat_confirmed,
+            **({"vat": vat.evidence} if vat.evidence else {}),
             "invoice_reference": reference,
             "reference_key": reference_key,
             "vat_basis": basis,
@@ -843,7 +857,8 @@ def post(
     _require_unique_reference(session, order, invoice.id, evidence["reference_key"])
     source = _validated_source(session, access, order, invoice)
     lines = _planned_lines(session, order, invoice)
-    if evidence["source"] != source or evidence["lines"] != [line.evidence() for line in lines]:
+    line_evidence = [line.evidence() for line in lines]
+    if evidence["source"] != source or evidence["lines"] != line_evidence:
         raise ConflictError("invoice review evidence changed", field_name="version")
     posted = journals.post(
         session,
@@ -863,5 +878,9 @@ def post(
         ) from None
     if evidence["account_mappings"] != accounts.evidence():
         raise ConflictError("invoice posting account mapping changed", field_name="version")
+    invoice_vat.verify(
+        session, access, invoice, "purchase", evidence.get("vat"),
+        {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence},
+    )
     _record_payable(session, order, invoice, posted.id, evidence)
     return _posting_record(session, invoice.id, posted)

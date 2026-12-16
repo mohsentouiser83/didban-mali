@@ -2226,6 +2226,8 @@ DECLARE
     already_applied numeric;
     paid numeric;
     credit numeric;
+    invoice_journal uuid;
+    vat_reversal numeric;
 BEGIN
     SELECT order_id INTO source_order FROM purchase_invoice_payables
     WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
@@ -2235,8 +2237,8 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
-    SELECT billed.quantity, billed.cleared_irr, invoice.amount_irr
-    INTO billed_quantity, billed_value, payable
+    SELECT billed.quantity, billed.cleared_irr, invoice.amount_irr, invoice.journal_id
+    INTO billed_quantity, billed_value, payable, invoice_journal
     FROM purchase_invoice_allocations AS billed
     JOIN purchase_invoice_payables AS invoice
       ON invoice.company_id = billed.company_id AND invoice.invoice_id = billed.invoice_id
@@ -2281,10 +2283,14 @@ BEGIN
     credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
                   2 * billed_quantity)
               - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
+    vat_reversal := didban_require_return_vat(
+        NEW.company_id, invoice_journal, NEW.journal_id, NEW.invoice_line_id, NEW.quantity, true
+    );
     IF returned_quantity + NEW.quantity > billed_quantity
-        OR NEW.payable_reduction_irr <> least(credit, greatest(0, payable - paid - already_applied))
-        OR NEW.supplier_claim_irr <> credit - NEW.payable_reduction_irr
+        OR NEW.payable_reduction_irr <> least(credit + vat_reversal, greatest(0, payable - paid - already_applied))
+        OR NEW.supplier_claim_irr <> credit + vat_reversal - NEW.payable_reduction_irr
         OR NEW.inventory_cost_irr <> credit
+        OR NEW.vat_irr <> vat_reversal
     THEN
         RAISE EXCEPTION 'purchase return exceeds or misstates the remaining invoice or its stock cost'
             USING ERRCODE = 'check_violation';
@@ -2840,6 +2846,8 @@ DECLARE
     expected_reduction numeric;
     expected_customer_credit numeric;
     expected_credit_original numeric;
+    invoice_journal uuid;
+    vat_reversal numeric;
     return_currency text;
     credit_rate numeric;
 BEGIN
@@ -2852,9 +2860,9 @@ BEGIN
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
     SELECT sale.quantity, sale.value_irr, billed.quantity, billed.net_irr, invoice.amount_irr,
-           invoice.carrying_rate_irr, returned.document_date, invoice.currency_code
+           invoice.carrying_rate_irr, returned.document_date, invoice.currency_code, invoice.journal_id
     INTO original_quantity, original_cost, billed_quantity, billed_value, receivable,
-         invoice_rate, return_date, return_currency
+         invoice_rate, return_date, return_currency, invoice_journal
     FROM inventory_layer_consumptions AS sale
     JOIN inventory_movements AS issue ON issue.company_id = sale.company_id AND issue.id = sale.movement_id
     JOIN sales_billed_deliveries AS billed
@@ -2898,7 +2906,15 @@ BEGIN
     credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
                   2 * billed_quantity)
               - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
+    vat_reversal := didban_require_return_vat(
+        NEW.company_id, invoice_journal, NEW.journal_id, NEW.invoice_line_id, NEW.quantity, false
+    );
+    IF NEW.vat_irr <> vat_reversal THEN
+        RAISE EXCEPTION 'a sales return must reverse its original VAT share'
+            USING ERRCODE = 'check_violation';
+    END IF;
     IF invoice_rate IS NULL THEN
+        credit := credit + vat_reversal;
         IF NEW.original_amount IS NOT NULL THEN
             RAISE EXCEPTION 'a rial return does not carry an original currency amount'
                 USING ERRCODE = 'check_violation';
@@ -3683,6 +3699,83 @@ $$;
 
 
 --
+-- Name: didban_require_invoice_vat(uuid, uuid, integer, uuid, text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_invoice_vat(company uuid, journal_id uuid, version integer, invoice_id uuid, direction text) RETURNS numeric
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    reviewed journal_versions%ROWTYPE;
+    vat jsonb;
+    total numeric;
+    ledger_tax numeric;
+    reported_tax numeric;
+    matched integer;
+    source_count integer;
+    vat_side text := CASE direction WHEN 'purchase' THEN 'debit' ELSE 'credit' END;
+    vat_role text := CASE direction WHEN 'purchase' THEN 'input_vat' ELSE 'output_vat' END;
+BEGIN
+    SELECT revision.* INTO STRICT reviewed FROM journal_versions AS revision
+    WHERE revision.company_id = company AND revision.journal_id = didban_require_invoice_vat.journal_id
+      AND revision.version = didban_require_invoice_vat.version;
+    vat := reviewed.operation -> 'vat';
+    IF vat IS NULL THEN
+        RETURN 0;
+    END IF;
+    total := (vat ->> 'total_irr')::numeric;
+    SELECT count(*) INTO source_count FROM trade_document_lines AS line
+    WHERE line.company_id = company AND line.document_id = invoice_id;
+
+    SELECT count(DISTINCT amount.invoice_line_id), sum(amount.amount_irr)
+    INTO matched, reported_tax
+    FROM jsonb_to_recordset(vat -> 'lines') AS amount(
+        invoice_line_id uuid, rule_id uuid, rule_version integer, rate_percent numeric,
+        treatment text, basis_irr numeric, amount_irr numeric
+    )
+    JOIN trade_document_lines AS line ON line.company_id = company AND line.id = amount.invoice_line_id
+      AND line.document_id = invoice_id
+    JOIN trade_order_lines AS ordered ON ordered.company_id = line.company_id AND ordered.id = line.order_line_id
+    JOIN vat_rule_versions AS rule ON rule.company_id = line.company_id AND rule.id = amount.rule_id
+      AND rule.item_id = ordered.item_id AND rule.version = amount.rule_version
+      AND rule.direction = didban_require_invoice_vat.direction
+      AND rule.rate_percent = amount.rate_percent AND rule.treatment = amount.treatment
+      AND reviewed.document_date BETWEEN rule.effective_from AND rule.effective_through
+    JOIN vat_rule_approvals AS approval ON approval.company_id = rule.company_id AND approval.rule_id = rule.id
+    WHERE amount.amount_irr * 100 = amount.basis_irr * rule.rate_percent
+      AND amount.amount_irr >= 0 AND scale(amount.amount_irr) = 0
+      AND EXISTS (
+          SELECT 1 FROM jsonb_array_elements(reviewed.operation -> 'lines') AS net
+          WHERE net ->> 'invoice_line_id' = line.id::text
+            AND (net ->> 'net_irr')::numeric = amount.basis_irr
+      );
+    IF matched <> source_count OR matched <> jsonb_array_length(vat -> 'lines')
+       OR total IS DISTINCT FROM reported_tax OR reviewed.operation ->> 'no_vat_confirmed' <> 'false'
+       OR (direction = 'purchase' AND total > 0 AND vat ->> 'recoverable' IS DISTINCT FROM 'true')
+    THEN
+        RAISE EXCEPTION 'a commercial VAT effect requires approved rules and exact net line evidence'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF total > 0 THEN
+        SELECT sum(line.amount_irr) INTO ledger_tax
+        FROM journal_lines AS line JOIN chart_account_roles AS mapped
+          ON mapped.company_id = line.company_id AND mapped.account_id = line.account_id
+            AND mapped.role = vat_role
+          AND mapped.version = (vat ->> 'account_role_version')::integer
+        WHERE line.company_id = company AND line.journal_id = didban_require_invoice_vat.journal_id
+          AND line.version = didban_require_invoice_vat.version AND NOT line.is_replacement
+          AND line.side = vat_side AND line.account_id::text = vat ->> 'account_id';
+        IF total IS DISTINCT FROM ledger_tax THEN
+            RAISE EXCEPTION 'the VAT control account must match the approved invoice amount'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN total;
+END;
+$$;
+
+
+--
 -- Name: didban_require_landed_cost_destination(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3811,6 +3904,7 @@ CREATE FUNCTION public.didban_require_purchase_invoice_effects() RETURNS trigger
     AS $$
 DECLARE
     payable_amount numeric;
+    vat_amount numeric;
 BEGIN
     IF NEW.purchase_invoice_id IS NULL THEN
         RETURN NULL;
@@ -3818,7 +3912,10 @@ BEGIN
     SELECT amount_irr INTO payable_amount FROM purchase_invoice_payables
     WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id AND journal_id = NEW.id;
 
-    IF payable_amount IS NULL OR payable_amount IS DISTINCT FROM (
+    vat_amount := didban_require_invoice_vat(
+        NEW.company_id, NEW.id, NEW.current_version, NEW.purchase_invoice_id, 'purchase'
+    );
+    IF payable_amount IS NULL OR payable_amount - vat_amount IS DISTINCT FROM (
         SELECT sum(cleared_irr) FROM purchase_invoice_allocations
         WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id
     ) OR payable_amount IS DISTINCT FROM (
@@ -3924,6 +4021,39 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_return_vat(uuid, uuid, uuid, uuid, numeric, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_return_vat(company uuid, source_journal uuid, return_journal uuid, invoice_line uuid, returned_now numeric, purchase boolean) RETURNS numeric
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    tax numeric := didban_returned_vat(company, source_journal, invoice_line, returned_now, purchase);
+    vat_account uuid;
+    posted_tax numeric;
+BEGIN
+    IF tax = 0 THEN
+        RETURN tax;
+    END IF;
+    SELECT (revision.operation -> 'vat' ->> 'account_id')::uuid INTO vat_account
+    FROM journals AS journal JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+      AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = company AND journal.id = source_journal;
+    SELECT sum(line.amount_irr) INTO posted_tax FROM journals AS journal
+    JOIN journal_lines AS line ON line.company_id = journal.company_id AND line.journal_id = journal.id
+      AND line.version = journal.current_version AND NOT line.is_replacement
+    WHERE journal.company_id = company AND journal.id = return_journal AND journal.posted_at IS NOT NULL
+      AND line.account_id = vat_account AND line.side = CASE WHEN purchase THEN 'credit' ELSE 'debit' END;
+    IF posted_tax IS DISTINCT FROM tax THEN
+        RAISE EXCEPTION 'the return journal must reverse the VAT on its original control account'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN tax;
 END;
 $$;
 
@@ -4042,6 +4172,7 @@ DECLARE
     discount_amount numeric;
     discount_account uuid;
     ledger_discount numeric;
+    vat_amount numeric;
 BEGIN
     SELECT billing_timing, amount_irr INTO invoice_timing, receivable_amount
     FROM sales_invoice_receivables
@@ -4078,8 +4209,11 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
+    vat_amount := didban_require_invoice_vat(
+        NEW.company_id, NEW.id, NEW.current_version, NEW.sales_invoice_id, 'sale'
+    );
     IF invoice_timing = 'before_delivery' THEN
-        IF receivable_amount IS DISTINCT FROM (
+        IF receivable_amount - vat_amount IS DISTINCT FROM (
             SELECT sum(amount_irr) FROM sales_invoice_delivery_obligations
             WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id
         ) OR EXISTS (
@@ -4102,7 +4236,7 @@ BEGIN
             RAISE EXCEPTION 'an invoice before delivery requires its complete billed delivery obligations'
                 USING ERRCODE = 'check_violation';
         END IF;
-    ELSIF receivable_amount IS DISTINCT FROM (
+    ELSIF receivable_amount - vat_amount IS DISTINCT FROM (
         SELECT sum(cleared_irr - discount_irr) FROM sales_invoice_allocations
         WHERE company_id = NEW.company_id AND invoice_id = NEW.sales_invoice_id
     ) OR EXISTS (
@@ -4388,6 +4522,48 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_returned_vat(uuid, uuid, uuid, numeric, boolean); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_returned_vat(company uuid, source_journal uuid, invoice_line uuid, returned_now numeric, purchase boolean) RETURNS numeric
+    LANGUAGE plpgsql STABLE
+    AS $$
+DECLARE
+    full_tax numeric;
+    full_quantity numeric;
+    earlier numeric;
+BEGIN
+    SELECT (vat_line ->> 'amount_irr')::numeric, invoice.quantity
+    INTO full_tax, full_quantity
+    FROM journals AS journal
+    JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+      AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    JOIN trade_document_lines AS invoice ON invoice.company_id = journal.company_id
+      AND invoice.document_id = coalesce(journal.purchase_invoice_id, journal.sales_invoice_id)
+    CROSS JOIN LATERAL jsonb_array_elements(revision.operation -> 'vat' -> 'lines') AS vat_line
+    WHERE journal.company_id = company AND journal.id = source_journal AND journal.posted_at IS NOT NULL
+      AND invoice.id = invoice_line AND vat_line ->> 'invoice_line_id' = invoice_line::text;
+    IF full_tax IS NULL OR full_tax = 0 THEN
+        RETURN 0;
+    END IF;
+    IF purchase THEN
+        SELECT coalesce(sum(quantity), 0) INTO earlier FROM purchase_return_postings
+        WHERE company_id = company AND invoice_line_id = invoice_line;
+    ELSE
+        SELECT coalesce(sum(quantity), 0) INTO earlier FROM sales_return_postings
+        WHERE company_id = company AND invoice_line_id = invoice_line;
+    END IF;
+    IF earlier + returned_now > full_quantity THEN
+        RAISE EXCEPTION 'returned VAT exceeds the original invoice quantity'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN div(2 * full_tax * (earlier + returned_now) + full_quantity, 2 * full_quantity)
+         - div(2 * full_tax * earlier + full_quantity, 2 * full_quantity);
 END;
 $$;
 
@@ -5927,7 +6103,7 @@ CREATE TABLE public.settlement_adjustments (
     journal_id uuid,
     original_amount numeric,
     CONSTRAINT settlement_adjustments_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
-    CONSTRAINT settlement_adjustments_check CHECK (((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND ((direction)::text = ANY ((ARRAY['refund'::character varying, 'offset'::character varying])::text[]))))
+    CONSTRAINT settlement_adjustments_original_currency CHECK (((original_amount IS NULL) OR ((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND ((direction)::text = ANY ((ARRAY['refund'::character varying, 'offset'::character varying])::text[])))))
 );
 
 
@@ -7379,11 +7555,13 @@ CREATE TABLE public.purchase_return_postings (
     payable_reduction_irr numeric NOT NULL,
     supplier_claim_irr numeric NOT NULL,
     inventory_cost_irr numeric NOT NULL,
-    CONSTRAINT purchase_return_postings_check CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND (inventory_cost_irr = (payable_reduction_irr + supplier_claim_irr)))),
+    vat_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT purchase_return_postings_amount_matches CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND ((inventory_cost_irr + vat_irr) = (payable_reduction_irr + supplier_claim_irr)))),
     CONSTRAINT purchase_return_postings_inventory_cost_irr_check CHECK ((inventory_cost_irr > (0)::numeric)),
     CONSTRAINT purchase_return_postings_payable_reduction_irr_check CHECK ((payable_reduction_irr >= (0)::numeric)),
     CONSTRAINT purchase_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
-    CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric))
+    CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric)),
+    CONSTRAINT purchase_return_postings_vat_irr_check CHECK (((vat_irr >= (0)::numeric) AND (scale(vat_irr) = 0)))
 );
 
 ALTER TABLE ONLY public.purchase_return_postings FORCE ROW LEVEL SECURITY;
@@ -7854,9 +8032,11 @@ CREATE TABLE public.sales_return_postings (
     credit_rate_irr numeric,
     credit_rate_date date,
     credit_rate_version integer,
+    vat_irr numeric DEFAULT 0 NOT NULL,
     CONSTRAINT sales_return_foreign_credit CHECK ((((num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 0) AND ((original_amount IS NULL) OR (customer_credit_irr = (0)::numeric))) OR ((num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 5) AND (original_amount IS NOT NULL) AND (credit_original_amount > (0)::numeric) AND (credit_original_amount <= original_amount) AND (scale(credit_original_amount) <= 10) AND ((credit_currency_code)::text <> 'IRR'::text) AND (credit_rate_irr > (0)::numeric) AND ((credit_original_amount * credit_rate_irr) = customer_credit_irr)))),
     CONSTRAINT sales_return_original_currency CHECK (((num_nonnulls(original_amount, original_sale_value_irr) = 0) OR ((num_nonnulls(original_amount, original_sale_value_irr) = 2) AND (original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (original_sale_value_irr > (0)::numeric) AND (scale(original_sale_value_irr) = 0)))),
     CONSTRAINT sales_return_postings_check CHECK (((scale(receivable_reduction_irr) = 0) AND (scale(customer_credit_irr) = 0) AND (scale(restored_cost_irr) = 0))),
+    CONSTRAINT sales_return_postings_check1 CHECK (((vat_irr >= (0)::numeric) AND (scale(vat_irr) = 0) AND ((vat_irr = (0)::numeric) OR (original_amount IS NULL)))),
     CONSTRAINT sales_return_postings_customer_credit_irr_check CHECK ((customer_credit_irr >= (0)::numeric)),
     CONSTRAINT sales_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
     CONSTRAINT sales_return_postings_receivable_reduction_irr_check CHECK ((receivable_reduction_irr >= (0)::numeric)),

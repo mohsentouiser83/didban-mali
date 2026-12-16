@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from tests import test_journals_api as journals
 from tests.test_access_api import _login, _user
 from tests.test_periods_api import _close_months
@@ -145,11 +147,26 @@ def test_approved_close_generates_one_opening_and_preserves_audited_reopen(
     assert _ok(manager.get(f"{base}/journals/{posted['id']}"))["digest"] == posted["digest"]
 
 
+def _foreign_branch(books: journals.Books, mixed: bool) -> str | None:
+    if not mixed:
+        return None
+    branch_id = _created(books.admin.post(f"{books.base}/branches", json={
+        "name": "FX branch", "code": "FX",
+    }))["id"]
+    expense = _created(books.manager.post(
+        f"{books.base}/journals", json=books.draft("general expense", "45"),
+    ))
+    _ok(_post(books, expense))
+    return branch_id
+
+
+@pytest.mark.parametrize("mixed", (False, True))
 def test_foreign_cash_carryforward_keeps_original_position_through_the_next_revaluation(
-    books: journals.Books,
+    books: journals.Books, mixed: bool,
 ) -> None:
     manager, base = books.manager, books.base
     _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
+    branch_id = _foreign_branch(books, mixed)
     source = "Reviewed treasury rates"
     _ok(manager.put(f"{base}/master-data/currencies/USD", json={
         "name": "US dollar", "default_rate_source": source, "version": 0,
@@ -167,7 +184,7 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
     }))
     day, year_end, next_year = "2026-04-04", "2027-03-20", "2027-03-21"
     rate(day, "400")
-    receipt = books.draft("Foreign cash sale", "800")
+    receipt = books.draft("Foreign cash sale", "800", branch_id=branch_id)
     receipt.update(
         currency_code="USD", rate_effective_date=day, rate_version=1,
         rate_irr="400", rate_source=source,
@@ -186,12 +203,15 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
     path = f"{base}/fx-rates/revaluation/instruments"
 
     def review(day: str) -> dict:
-        return _ok(manager.get(path, params={"as_of": day}))
+        params = {"as_of": day, **({"branch_id": branch_id} if branch_id else {})}
+        return _ok(manager.get(path, params=params))
 
     def revalue(day: str) -> None:
         evidence = review(day)
         assert evidence["limitations"] == []
-        draft = _created(manager.post(path, json={"as_of": day, "digest": evidence["digest"]}))
+        draft = _created(manager.post(path, json={
+            "as_of": day, "digest": evidence["digest"], "branch_id": branch_id,
+        }))
         _ok(_post(books, draft["journal"]))
 
     revalue(year_end)
@@ -207,13 +227,17 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
         "request_key": "fx-close-package", "period_version": 2,
     }))
     fx_basis = package["snapshot"]["close_evidence"]["foreign_currency_basis"]
+    if mixed:
+        [fx_basis] = fx_basis["branches"]
+        assert fx_basis["branch_id"] == branch_id
     assert fx_basis["as_of"] == year_end
     [snapshot] = fx_basis["instruments"]
     assert (snapshot["original_balance"], snapshot["after_irr"], snapshot["rate_version"]) == (
         "2", "1200", 1,
     )
     _ok(_post(books, opening))
-    assert _trial(books, fiscal_year=1406)["10101"]["opening_debit_irr"] == "1200"
+    branch = {"branch_id": branch_id} if branch_id else {}
+    assert _trial(books, fiscal_year=1406, **branch)["10101"]["opening_debit_irr"] == "1200"
 
     rate(next_year, "700")
     [position] = review(next_year)["positions"]
@@ -221,7 +245,7 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
         "2", "1200", "1400",
     )
     revalue(next_year)
-    assert _trial(books, fiscal_year=1406)["10101"]["closing_debit_irr"] == "1400"
+    assert _trial(books, fiscal_year=1406, **branch)["10101"]["closing_debit_irr"] == "1400"
 
 
 def test_one_fiscal_opening_preserves_the_branch_of_each_balance(books: journals.Books) -> None:

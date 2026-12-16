@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Literal
+from decimal import Decimal
+from typing import Annotated
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
 
 from didban.http.access_routes import company_scope
 from didban.http.receipt_posting_routes import PostReceiptPostingRequest, Version
 from didban.http.security import CurrentActor
-from didban.http.trade_order_routes import ISODate
+from didban.http.trade_order_routes import DecimalInput, ISODate
 from didban.ledger.journal_inputs import Side
 from didban.trade import documents, invoice_posting
 
@@ -41,19 +42,19 @@ class PrepareInvoicePostingRequest(BaseModel):
 
     version: Version | None
     invoice_reference: InvoiceReference
-    no_vat_confirmed: Literal[True]
+    no_vat_confirmed: StrictBool
     vat_basis: VatBasis
     due_date: ISODate | None = None
 
-    @field_validator("no_vat_confirmed", mode="before")
-    @classmethod
-    def require_confirmation(cls, value: object) -> bool:
-        if value is not True:
-            raise ValueError("confirm the documented no-VAT basis")
-        return value
+    expected_vat_irr: DecimalInput | None = None
+    recoverable_vat_confirmed: StrictBool = False
 
     def review(self) -> invoice_posting.PreparationInput:
-        return invoice_posting.PreparationInput(**self.model_dump())
+        amount = self.expected_vat_irr
+        return invoice_posting.PreparationInput(
+            **self.model_dump(exclude={"expected_vat_irr"}),
+            expected_vat_irr=Decimal(amount) if amount is not None else None,
+        )
 
 
 class InvoicePostingMatchOut(BaseModel):
@@ -95,6 +96,7 @@ class InvoicePostingOut(BaseModel):
     vat_basis: str
     due_date: date | None
     payable_irr: str
+    vat_irr: str | None
     outstanding_irr: str | None
     posted_at: datetime | None
     lines: list[InvoicePostingLineOut]

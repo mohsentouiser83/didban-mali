@@ -96,6 +96,30 @@ XLSX_RESPONSE: dict[int | str, dict[str, Any]] = {
         "content": {workbook.MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
     }
 }
+XLSX_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {workbook.MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+    },
+}
+
+
+async def read_xlsx_payload(request: Request) -> bytes:
+    content_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if content_type not in {workbook.MEDIA_TYPE, "application/octet-stream"}:
+        raise ApiError(
+            status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "unsupported_workbook",
+            "select an XLSX workbook", field="file",
+        )
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > workbook.MAX_FILE_BYTES:
+            raise ApiError(
+                status.HTTP_413_CONTENT_TOO_LARGE, "workbook_too_large",
+                "workbook exceeds 5 MiB", field="file",
+            )
+        content.extend(chunk)
+    return bytes(content)
 
 
 @router.get("/template", response_class=Response, responses=XLSX_RESPONSE)
@@ -120,12 +144,7 @@ def _start(
     "",
     response_model=WorkbookOut,
     status_code=status.HTTP_202_ACCEPTED,
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {workbook.MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
-        },
-    },
+    openapi_extra=XLSX_BODY,
 )
 async def upload(
     request: Request,
@@ -160,18 +179,9 @@ async def upload(
             "workbook filename is required",
             field="file",
         )
-    content = bytearray()
-    async for chunk in request.stream():
-        if len(content) + len(chunk) > workbook.MAX_FILE_BYTES:
-            raise ApiError(
-                status.HTTP_413_CONTENT_TOO_LARGE,
-                "workbook_too_large",
-                "workbook exceeds 5 MiB",
-                field="file",
-            )
-        content.extend(chunk)
+    content = await read_xlsx_payload(request)
     return await run_in_threadpool(
-        _start, actor, company_id, kind, mode, original_name, bytes(content)
+        _start, actor, company_id, kind, mode, original_name, content
     )
 
 

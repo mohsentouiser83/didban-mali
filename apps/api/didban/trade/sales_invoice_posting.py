@@ -33,6 +33,7 @@ from didban.persistence.sales_invoice_models import (
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentMatch
 from didban.persistence.trade_models import TradeOrder
 from didban.settlement.invoice_balances import outstanding
+from didban.tax import invoice_vat
 from didban.trade import delivery_obligations, documents, orders, sales_credit, sales_discounts
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
@@ -77,6 +78,7 @@ class PreparationInput:
     billing_timing: BillingTiming = "after_delivery"
     delivery_obligation_evidence: str | None = None
     discount: sales_discounts.DiscountInput | None = None
+    expected_vat_irr: Decimal | None = None
 
 
 class _MatchEvidence(TypedDict):
@@ -121,6 +123,7 @@ class _Operation(TypedDict):
     delivery_obligation_evidence: NotRequired[str]
     discount_evidence: NotRequired[str]
     receivable_original_amount: NotRequired[str]
+    vat: NotRequired[dict]
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,7 @@ class PostingRecord:
     entries: tuple[EntryRecord, ...]
     discount_evidence: str | None = None
     receivable_original_amount: str | None = None
+    vat_irr: str | None = None
 
 
 @dataclass(frozen=True)
@@ -785,10 +789,10 @@ def _customer_leg(account: ChartAccount, customer_id: uuid.UUID) -> LedgerLeg:
 
 
 def _journal_lines(
-    order: TradeOrder, plan: _InvoicePlan, accounts: _Accounts
+    order: TradeOrder, plan: _InvoicePlan, accounts: _Accounts, vat: invoice_vat.Vat,
 ) -> tuple[LineInput, ...]:
     customer = _customer_leg(accounts.receivable, order.counterparty_id)
-    result = customer.whole_rial_lines(plan.receivable_irr, "debit")
+    result = customer.whole_rial_lines(plan.receivable_irr + vat.total, "debit")
     if accounts.discount is not None:
         discount = _customer_leg(accounts.discount[0], order.counterparty_id)
         result.extend(discount.whole_rial_lines(plan.discount_irr, "debit"))
@@ -798,6 +802,9 @@ def _journal_lines(
     else:
         for leg, amount in plan.credits.items():
             result.extend(leg.whole_rial_lines(amount, "credit"))
+    if {line.account_id for line in vat.lines}.intersection(line.account_id for line in result):
+        raise InvalidInputError("use a separate output VAT account", field_name="account_mapping")
+    result.extend(vat.lines)
     if len(result) > MAX_LINES:
         raise InvalidInputError("invoice requires too many journal lines", field_name="lines")
     return tuple(result)
@@ -823,11 +830,13 @@ def _posting_record(
         raise RuntimeError("posted sales invoice is missing its receivable")
     due_date = evidence["due_date"]
     timing = evidence.get("billing_timing", "after_delivery")
+    vat = evidence.get("vat", {}).get("total_irr")
     undelivered_irr = None
     if receivable is not None and timing == "before_delivery":
+        obligation = receivable.amount_irr - Decimal(vat or "0")
         undelivered_irr = money(
             delivery_obligations.remaining_amount(
-                session, record.journal.company_id, invoice_id, receivable.amount_irr
+                session, record.journal.company_id, invoice_id, obligation,
             )
         )
     return PostingRecord(
@@ -841,6 +850,7 @@ def _posting_record(
         invoice_reference=evidence["invoice_reference"],
         entitlement_evidence=evidence["entitlement_evidence"],
         vat_basis=evidence["vat_basis"],
+        vat_irr=vat,
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         billing_timing=timing,
         delivery_obligation_evidence=evidence.get("delivery_obligation_evidence"),
@@ -889,10 +899,6 @@ def prepare(
         raise InvalidInputError(
             "confirm the unconditional right to payment", field_name="entitlement_confirmed"
         )
-    if review.no_vat_confirmed is not True:
-        raise InvalidInputError(
-            "confirm the documented no-VAT basis", field_name="no_vat_confirmed"
-        )
     reference = required_text(review.invoice_reference, "invoice_reference", maximum=MAX_REFERENCE)
     entitlement = required_text(
         review.entitlement_evidence, "entitlement_evidence", maximum=MAX_EVIDENCE
@@ -923,11 +929,21 @@ def prepare(
     _require_unique_reference(session, invoice, reference_key)
     source = _validated_source(session, access, order, invoice)
     plan = _plan_invoice(session, access, order, invoice, review.billing_timing, review.discount)
+    vat = invoice_vat.plan(
+        session, access, invoice, "sale",
+        {line["invoice_line_id"]: int(line["net_irr"]) for line in plan.lines},
+        expected=review.expected_vat_irr, no_vat_confirmed=review.no_vat_confirmed,
+    )
+    if plan.receivable_irr + vat.total > _MAX_RECEIVABLE_RIAL:
+        raise InvalidInputError("invoice exceeds the receivable amount limit", field_name="lines")
     if plan.discount_evidence is not None:
         billing_evidence["discount_evidence"] = plan.discount_evidence
     if plan.receivable_original_amount is not None:
         billing_evidence["receivable_original_amount"] = plan.receivable_original_amount
     accounts = _account_mappings(session, access, plan, review.billing_timing)
+    policy = _BEFORE_DELIVERY_POLICY if before_delivery else _POLICY
+    if vat.evidence:
+        policy = {**policy, "scope": "domestic_irr_reviewed_vat"}
     record = journals.prepare_sales_invoice(
         session,
         access,
@@ -937,21 +953,22 @@ def prepare(
             invoice.document_date,
             invoice.branch_id,
             f"فاکتور فروش {reference}",
-            _journal_lines(order, plan, accounts),
+            _journal_lines(order, plan, accounts, vat),
         ),
         operation={
-            "policy": _BEFORE_DELIVERY_POLICY if before_delivery else _POLICY,
+            "policy": policy,
             **billing_evidence,
             "source": source,
             "invoice_reference": reference,
             "reference_key": reference_key,
             "entitlement_confirmed": True,
             "entitlement_evidence": entitlement,
-            "no_vat_confirmed": True,
+            "no_vat_confirmed": review.no_vat_confirmed,
+            **({"vat": vat.evidence} if vat.evidence else {}),
             "vat_basis": basis,
             "due_date": review.due_date.isoformat() if review.due_date is not None else None,
             "account_mappings": accounts.evidence(),
-            "receivable_irr": str(plan.receivable_irr),
+            "receivable_irr": str(plan.receivable_irr + vat.total),
             "lines": plan.lines,
         },
     )
@@ -1087,6 +1104,10 @@ def post(
         ) from None
     if evidence["account_mappings"] != accounts.evidence():
         raise ConflictError("invoice posting account mapping changed", field_name="version")
+    invoice_vat.verify(
+        session, access, invoice, "sale", evidence.get("vat"),
+        {line["invoice_line_id"]: int(line["net_irr"]) for line in plan.lines},
+    )
     _record_receivable(session, order, invoice, posted.id, evidence, accounts)
     sales_credit.verify_posted(session, access, order, invoice.document_date, credit)
     return _posting_record(session, invoice.id, posted)

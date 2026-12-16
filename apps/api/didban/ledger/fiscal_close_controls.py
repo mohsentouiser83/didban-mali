@@ -20,6 +20,7 @@ from didban.ledger.journal_inputs import Side, digest, money
 from didban.ledger.journals import current_revision_join
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.reconciliation import counterparties, inventory
+from didban.tax import vat_reconciliation
 from didban.treasury import liquidity
 
 State = Literal["matched", "differences", "no_activity", "attention", "incomplete"]
@@ -76,6 +77,20 @@ def _asset_check(session: Session, access: CompanyAccess, cutoff: date) -> Check
         report.differences,
         coverage_limits=report.coverage_limits,
         evidence_ids=tuple(str(account.account_id) for account in report.accounts),
+    )
+
+
+def _tax_check(session: Session, access: CompanyAccess, cutoff: date) -> Check:
+    report = vat_reconciliation.report(session, access, cutoff)
+    input_vat, output_vat = report.controls
+    ledger = int(output_vat.ledger_irr) - int(input_vat.ledger_irr)
+    source = int(output_vat.source_irr) - int(input_vat.source_irr)
+    evidence = (*input_vat.account_ids, *output_vat.account_ids)
+    return Check(
+        "tax", report.status, ledger_irr=str(ledger), subledger_irr=str(source),
+        difference_irr=str(ledger - source),
+        coverage_limits=("vat_only", "statutory_filing_evidence"),
+        evidence_ids=tuple(map(str, evidence)),
     )
 
 
@@ -285,7 +300,7 @@ def readiness(session: Session, access: CompanyAccess, year: int) -> Readiness:
             _corrections(session, access, period.start_date, day),
             *checks,
             salary,
-            Check("tax", "incomplete", coverage_limits=("no_year_end_subledger_comparison",)),
+            _visible(lambda: _tax_check(session, access, day), "tax"),
         ),
     )
 

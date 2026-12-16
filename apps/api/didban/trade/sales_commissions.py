@@ -190,7 +190,7 @@ def _basis(session: Session, company: uuid.UUID, invoice_id: uuid.UUID, cutoff: 
         session.execute(
             select(effect.journal_id, func.coalesce(
                 effect.original_sale_value_irr,
-                effect.receivable_reduction_irr + effect.customer_credit_irr,
+                effect.receivable_reduction_irr + effect.customer_credit_irr - effect.vat_irr,
             ))
             .join(
                 returned,
