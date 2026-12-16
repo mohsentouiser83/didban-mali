@@ -51,6 +51,8 @@ class OrderDraftInput:
     lines: tuple[OrderLineInput, ...]
     sales_channel_id: uuid.UUID | None = None
     contract_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    cost_center_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,8 @@ class OrderSummary:
     workbook_import_id: uuid.UUID | None = None
     workbook_import_version: int | None = None
     workbook_reference: str | None = None
+    project_id: uuid.UUID | None = None
+    cost_center_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +134,8 @@ def _summary(
         workbook_import_id=order.workbook_import_id,
         workbook_import_version=order.workbook_import_version,
         workbook_reference=order.workbook_reference,
+        project_id=order.project_id if show_channel else None,
+        cost_center_id=order.cost_center_id if show_channel else None,
     )
 
 
@@ -386,6 +392,13 @@ def create_draft(
                 "sales channel applies to sale orders", field_name="sales_channel_id"
             )
         access.require("dimensions", "view")
+    dimensions = {
+        field: identifier
+        for field, identifier in (
+            ("project_id", draft.project_id), ("cost_center_id", draft.cost_center_id)
+        )
+        if identifier is not None
+    }
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
     reference = None
     if source is not None:
@@ -416,6 +429,7 @@ def create_draft(
         )
         + ((draft.sales_channel_id,) if draft.sales_channel_id is not None else ())
         + (({"contract_id": draft.contract_id},) if draft.contract_id is not None else ())
+        + ((dimensions,) if dimensions else ())
     )
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)
     if saved is not None:
@@ -424,6 +438,11 @@ def create_draft(
         return _record(session, access, saved)
     if draft.branch_id is not None:
         _require_active_branch(session, access, draft.branch_id)
+    for field, identifier in dimensions.items():
+        master_data.require_reference(
+            session, access, record_id=identifier, kind=field.removesuffix("_id"),
+            field_name=field, branch_id=draft.branch_id,
+        )
     counterparty = master_data.require_reference(
         session,
         access,
@@ -458,6 +477,7 @@ def create_draft(
         workbook_import_id=source.id if source else None,
         workbook_import_version=source.version if source else None,
         workbook_reference=reference,
+        **dimensions,
         request_key=key,
         request_digest=request_digest,
         version=1,

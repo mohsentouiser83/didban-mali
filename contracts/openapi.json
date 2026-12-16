@@ -8351,6 +8351,18 @@
             ],
             "title": "Contract Id"
           },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
           "counterparty_id": {
             "format": "uuid",
             "title": "Counterparty Id",
@@ -8369,6 +8381,18 @@
             "format": "date",
             "title": "Order Date",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "sales_channel_id": {
             "anyOf": [
@@ -16797,6 +16821,18 @@
             ],
             "title": "Contract Version"
           },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
           "counterparty_id": {
             "format": "uuid",
             "title": "Counterparty Id",
@@ -16835,6 +16871,18 @@
             "format": "date",
             "title": "Order Date",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "sales_channel_id": {
             "anyOf": [
@@ -16963,6 +17011,18 @@
             ],
             "title": "Contract Version"
           },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
           "counterparty_id": {
             "format": "uuid",
             "title": "Counterparty Id",
@@ -16994,6 +17054,18 @@
             "format": "date",
             "title": "Order Date",
             "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "sales_channel_id": {
             "anyOf": [
@@ -19397,6 +19469,81 @@
         "title": "Propose",
         "type": "object"
       },
+      "PurchaseBudgetAssessmentOut": {
+        "properties": {
+          "actual_irr": {
+            "title": "Actual Irr",
+            "type": "string"
+          },
+          "available_after_irr": {
+            "title": "Available After Irr",
+            "type": "string"
+          },
+          "budget_id": {
+            "format": "uuid",
+            "title": "Budget Id",
+            "type": "string"
+          },
+          "budget_version": {
+            "title": "Budget Version",
+            "type": "integer"
+          },
+          "committed_irr": {
+            "title": "Committed Irr",
+            "type": "string"
+          },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
+          "exceeds_limit": {
+            "title": "Exceeds Limit",
+            "type": "boolean"
+          },
+          "order_commitment_irr": {
+            "title": "Order Commitment Irr",
+            "type": "string"
+          },
+          "overrun_policy": {
+            "title": "Overrun Policy",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "required": [
+          "budget_id",
+          "project_id",
+          "cost_center_id",
+          "budget_version",
+          "overrun_policy",
+          "actual_irr",
+          "committed_irr",
+          "order_commitment_irr",
+          "available_after_irr",
+          "exceeds_limit"
+        ],
+        "title": "PurchaseBudgetAssessmentOut",
+        "type": "object"
+      },
       "PurchaseBudgetDecisionOut": {
         "properties": {
           "actual_irr": {
@@ -19500,6 +19647,13 @@
               }
             ]
           },
+          "budget_assessments": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseBudgetAssessmentOut"
+            },
+            "title": "Budget Assessments",
+            "type": "array"
+          },
           "budget_decision": {
             "anyOf": [
               {
@@ -19510,9 +19664,28 @@
               }
             ]
           },
+          "budget_decisions": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseBudgetDecisionOut"
+            },
+            "title": "Budget Decisions",
+            "type": "array"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
+          },
+          "exception_budget_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exception Budget Digest"
           },
           "lines": {
             "items": {
@@ -19542,7 +19715,10 @@
           "approval",
           "lines",
           "remaining_value_irr",
-          "budget_decision"
+          "budget_decision",
+          "budget_decisions",
+          "budget_assessments",
+          "exception_budget_digest"
         ],
         "title": "PurchaseOrderApprovalOut",
         "type": "object"
@@ -31282,6 +31458,18 @@
             "title": "Committed Irr",
             "type": "string"
           },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
           "fiscal_year": {
             "title": "Fiscal Year",
             "type": "integer"
@@ -31306,6 +31494,18 @@
               }
             ],
             "title": "Original Available Irr"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
           },
           "receipts_irr": {
             "title": "Receipts Irr",
@@ -31340,6 +31540,8 @@
         "required": [
           "fiscal_year",
           "branch_id",
+          "project_id",
+          "cost_center_id",
           "original",
           "approved",
           "scenario",
@@ -35121,6 +35323,40 @@
               ],
               "title": "Branch Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cost_center_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cost Center Id"
+            }
           }
         ],
         "requestBody": {
@@ -35201,6 +35437,40 @@
                 }
               ],
               "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cost_center_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cost Center Id"
             }
           },
           {
@@ -35310,6 +35580,40 @@
           },
           {
             "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cost_center_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cost Center Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "before_version",
             "required": false,
             "schema": {
@@ -35408,6 +35712,40 @@
                 }
               ],
               "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cost_center_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cost Center Id"
             }
           }
         ],

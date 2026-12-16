@@ -28,7 +28,7 @@ def _reject(response: Response, field: str, *, status: int = 422) -> None:
 
 
 def _order(
-    client: TestClient, base: str, kind: str, branch: str, code: str
+    client: TestClient, base: str, kind: str, branch: str, code: str, **dimensions: str,
 ) -> tuple[str, tuple[str, str]]:
     party = _register(client, base, "counterparty", f"party-{code}")
     item = _register(client, base, "item", f"item-{code}", unit="kg")
@@ -40,6 +40,7 @@ def _order(
                 "branch_id": branch,
                 "counterparty_id": party,
                 "order_date": _DATE,
+                **dimensions,
                 "lines": [
                     {"item_id": item, "quantity": "5", "unit_price_irr": "200"},
                     {"item_id": item, "quantity": "2", "unit_price_irr": "180"},

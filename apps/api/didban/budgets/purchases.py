@@ -1,4 +1,4 @@
-"""Version and enforce annual purchase budgets for individual order branches."""
+"""Version and enforce annual purchase budgets by branch, project and cost center."""
 
 from __future__ import annotations
 
@@ -9,10 +9,11 @@ from decimal import Decimal, localcontext
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
+from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, required_text
 from didban.ledger.journal_references import require_branch
@@ -37,6 +38,8 @@ VersionRecord = tuple[PurchaseBudgetVersion, PurchaseBudgetApproval | None]
 class Scope:
     fiscal_year: int
     branch_id: uuid.UUID | None
+    project_id: uuid.UUID | None = None
+    cost_center_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +74,24 @@ class Variance:
     usage: Usage
 
 
+@dataclass(frozen=True, slots=True)
+class Assessment:
+    budget_id: uuid.UUID
+    project_id: uuid.UUID | None
+    cost_center_id: uuid.UUID | None
+    budget_version: int
+    version_digest: str
+    overrun_policy: str
+    actual_irr: Decimal
+    committed_irr: Decimal
+    order_commitment_irr: Decimal
+    available_after_irr: Decimal
+
+    @property
+    def exceeds_limit(self) -> bool:
+        return self.available_after_irr < 0 and self.order_commitment_irr > 0
+
+
 @dataclass(frozen=True)
 class BudgetCutoff:
     document_date: date
@@ -92,16 +113,20 @@ def _lock(session: Session, company_id: uuid.UUID, scope: Scope, *, shared: bool
 
 def lock_order_scope(session: Session, order: TradeOrder) -> FiscalPeriod | None:
     """Serialize order approval and posted actuals with policy changes for the cohort."""
-    period = session.scalar(
+    period = order_period(session, order)
+    if period is not None:
+        _lock(session, order.company_id, Scope(period.fiscal_year, order.branch_id))
+    return period
+
+
+def order_period(session: Session, order: TradeOrder) -> FiscalPeriod | None:
+    return session.scalar(
         select(FiscalPeriod).where(
             FiscalPeriod.company_id == order.company_id,
             FiscalPeriod.start_date <= order.order_date,
             FiscalPeriod.end_date >= order.order_date,
         )
     )
-    if period is not None:
-        _lock(session, order.company_id, Scope(period.fiscal_year, order.branch_id))
-    return period
 
 
 def _period(session: Session, company_id: uuid.UUID, year: int) -> FiscalPeriod:
@@ -117,8 +142,24 @@ def _budget(session: Session, company_id: uuid.UUID, scope: Scope) -> PurchaseBu
             PurchaseBudget.company_id == company_id,
             PurchaseBudget.fiscal_year == scope.fiscal_year,
             PurchaseBudget.branch_id == scope.branch_id,
+            PurchaseBudget.project_id == scope.project_id,
+            PurchaseBudget.cost_center_id == scope.cost_center_id,
         )
     )
+
+
+def _require_scope(
+    session: Session, access: CompanyAccess, scope: Scope, *, allow_inactive: bool = False,
+) -> None:
+    require_branch(
+        session, access, scope.branch_id, lock=not allow_inactive, allow_inactive=allow_inactive,
+    )
+    for kind, identifier in (("project", scope.project_id), ("cost_center", scope.cost_center_id)):
+        if identifier is not None:
+            master_data.require_reference(
+                session, access, record_id=identifier, kind=kind, field_name=f"{kind}_id",
+                branch_id=scope.branch_id, allow_inactive=allow_inactive,
+            )
 
 
 def _versions(budget: PurchaseBudget):
@@ -161,7 +202,7 @@ def revise(
 ) -> VersionRecord:
     access = lock_current_membership(session, access)
     access.require("budgets", "create" if value.previous_version == 0 else "edit")
-    require_branch(session, access, scope.branch_id, lock=True)
+    _require_scope(session, access, scope)
     _period(session, access.company_id, scope.fiscal_year)
     _lock(session, access.company_id, scope)
     budget = _budget(session, access.company_id, scope)
@@ -173,6 +214,8 @@ def revise(
             id=uuid.uuid4(),
             fiscal_year=scope.fiscal_year,
             branch_id=scope.branch_id,
+            project_id=scope.project_id,
+            cost_center_id=scope.cost_center_id,
         )
         session.add(budget)
         session.flush()
@@ -184,6 +227,7 @@ def revise(
     )
     number = value.previous_version + 1
     evidence = required_text(value.evidence, "evidence")
+    dimensions = (scope.project_id, scope.cost_center_id)
     checksum = digest(
         (
             budget.id,
@@ -193,7 +237,7 @@ def revise(
             value.limit_irr,
             value.overrun_policy,
             evidence,
-        )
+        ) + (dimensions if any(dimensions) else ())
     )
     latest = last[0].version if last else 0
     if (
@@ -239,7 +283,7 @@ def approve(
 ) -> VersionRecord:
     access = lock_current_membership(session, access)
     access.require("budgets", "approve")
-    require_branch(session, access, scope.branch_id, lock=True)
+    _require_scope(session, access, scope)
     _lock(session, access.company_id, scope)
     budget = _budget(session, access.company_id, scope)
     if budget is None:
@@ -288,7 +332,7 @@ def versions(
     limit: int,
 ) -> list[VersionRecord]:
     access.require("budgets", "view")
-    require_branch(session, access, scope.branch_id, allow_inactive=True)
+    _require_scope(session, access, scope, allow_inactive=True)
     budget = _budget(session, access.company_id, scope)
     if budget is None:
         raise NotFoundError("purchase budget not found")
@@ -301,7 +345,7 @@ def versions(
 def _usage(
     session: Session,
     period: FiscalPeriod,
-    branch_id: uuid.UUID | None,
+    scope: Scope,
     cutoff: BudgetCutoff | None = None,
 ) -> Usage:
     order, line, receipt = TradeOrder, TradeOrderLine, PurchaseReceiptLayer
@@ -311,10 +355,14 @@ def _usage(
         .where(
             order.company_id == period.company_id,
             order.kind == "purchase",
-            order.branch_id == branch_id,
+            order.branch_id == scope.branch_id,
             order.order_date.between(period.start_date, period.end_date),
         )
     )
+    if scope.project_id is not None:
+        order_query = order_query.where(order.project_id == scope.project_id)
+    if scope.cost_center_id is not None:
+        order_query = order_query.where(order.cost_center_id == scope.cost_center_id)
     if cutoff is not None:
         order_query = order_query.where(order.order_date <= cutoff.document_date)
     scoped_orders = order_query.cte("budget_orders")
@@ -397,11 +445,11 @@ def variance_at(
     cutoff: BudgetCutoff,
 ) -> Variance:
     access.require("budgets", "view")
-    require_branch(session, access, scope.branch_id, allow_inactive=True)
+    _require_scope(session, access, scope, allow_inactive=True)
     period = _period(session, access.company_id, scope.fiscal_year)
     if not period.start_date <= cutoff.document_date <= period.end_date:
         raise InvalidInputError("budget cutoff is outside its fiscal year", field_name="as_of")
-    usage = _usage(session, period, scope.branch_id, cutoff)
+    usage = _usage(session, period, scope, cutoff)
     budget = _budget(session, access.company_id, scope)
     if budget is None:
         return Variance(None, None, None, usage)
@@ -423,7 +471,7 @@ def variance(
     scenario_version: int | None,
 ) -> Variance:
     access.require("budgets", "view")
-    require_branch(session, access, scope.branch_id, allow_inactive=True)
+    _require_scope(session, access, scope, allow_inactive=True)
     period = _period(session, access.company_id, scope.fiscal_year)
     _lock(session, access.company_id, scope, shared=True)
     budget = _budget(session, access.company_id, scope)
@@ -451,8 +499,52 @@ def variance(
         if scenario is None:
             raise NotFoundError("purchase budget scenario not found", field_name="scenario_version")
     return Variance(
-        original, _active(session, budget), scenario, _usage(session, period, scope.branch_id)
+        original, _active(session, budget), scenario, _usage(session, period, scope)
     )
+
+
+def assess_order(
+    session: Session,
+    order: TradeOrder,
+    period: FiscalPeriod | None,
+    commitment_irr: Decimal,
+    *,
+    include_dimensions: bool = True,
+) -> tuple[Assessment, ...]:
+    if period is None:
+        return ()
+    budget = PurchaseBudget
+    query = select(budget).where(
+        budget.company_id == order.company_id,
+        budget.fiscal_year == period.fiscal_year,
+        budget.branch_id == order.branch_id,
+        or_(budget.project_id.is_(None), budget.project_id == order.project_id),
+        or_(budget.cost_center_id.is_(None), budget.cost_center_id == order.cost_center_id),
+    )
+    if not include_dimensions:
+        query = query.where(budget.project_id.is_(None), budget.cost_center_id.is_(None))
+    assessments = []
+    for row in session.scalars(query.order_by(
+        budget.project_id.nulls_first(), budget.cost_center_id.nulls_first(), budget.id,
+    )):
+        active = _active(session, row)
+        if active is None:
+            continue
+        version, _ = active
+        scope = Scope(period.fiscal_year, order.branch_id, row.project_id, row.cost_center_id)
+        usage = _usage(session, period, scope)
+        assessments.append(Assessment(
+            row.id, row.project_id, row.cost_center_id, version.version, version.digest,
+            version.overrun_policy, usage.actual_irr, usage.committed_irr, commitment_irr,
+            usage.available(version.limit_irr, commitment_irr),
+        ))
+    return tuple(assessments)
+
+
+def exception_digest(versions: list[tuple[uuid.UUID, str]]) -> str | None:
+    if len(versions) == 1:
+        return versions[0][1]
+    return digest(sorted(versions)) if versions else None
 
 
 def decide_order(
@@ -464,63 +556,57 @@ def decide_order(
     commitment_irr: Decimal,
     exception_reason: str | None,
     exception_budget_digest: str | None,
-) -> PurchaseBudgetOrderDecision | None:
-    budget = (
-        None
-        if period is None
-        else _budget(session, access.company_id, Scope(period.fiscal_year, order.branch_id))
-    )
-    active = _active(session, budget) if budget else None
-    if active is None:
-        if exception_reason is not None:
-            raise InvalidInputError(
-                "no approved purchase budget applies", field_name="exception_reason"
-            )
-        return None
-
-    version, _ = active
-    usage = _usage(session, period, order.branch_id)
-    available = usage.available(version.limit_irr, commitment_irr)
-    if available < 0 and commitment_irr > 0:
-        if version.overrun_policy != "allow_exception" or exception_reason is None:
+) -> tuple[PurchaseBudgetOrderDecision, ...]:
+    assessments = assess_order(session, order, period, commitment_irr)
+    overruns = [review for review in assessments if review.exceeds_limit]
+    if overruns:
+        if exception_reason is None or any(review.overrun_policy == "block" for review in overruns):
             raise ConflictError(
                 "purchase approval exceeds the approved budget", field_name="exception_reason"
             )
         access.require("budgets", "approve")
-        if exception_budget_digest != version.digest:
+        if any(review.project_id or review.cost_center_id for review in overruns):
+            access.require("dimensions", "view")
+        expected = exception_digest([
+            (review.budget_id, review.version_digest) for review in overruns
+        ])
+        if exception_budget_digest != expected:
             raise ConflictError(
                 "approved purchase budget changed", field_name="exception_budget_digest"
             )
     elif exception_reason is not None:
         raise InvalidInputError(
-            "this order does not require an exception", field_name="exception_reason"
+            "this order does not require an exception" if assessments
+            else "no approved purchase budget applies",
+            field_name="exception_reason",
         )
 
-    if exception_reason is not None:
+    if overruns:
         override = session.get(PermissionOverride, (access.membership_id, "budgets", "approve"))
-        record_audit(
-            session,
-            access,
-            event="purchase_budget.exception_approved",
-            detail={
-                "order_id": str(order.id),
-                "budget_id": str(budget.id),
-                "budget_version": version.version,
-                "budget_digest": version.digest,
-                "membership_id": str(access.membership_id),
-                "role": access.role,
-                "permission_source": "member_override" if override is not None else "role_default",
-            },
-        )
+        for review in overruns:
+            record_audit(
+                session,
+                access,
+                event="purchase_budget.exception_approved",
+                detail={
+                    "order_id": str(order.id),
+                    "budget_id": str(review.budget_id),
+                    "budget_version": review.budget_version,
+                    "budget_digest": review.version_digest,
+                    "membership_id": str(access.membership_id),
+                    "role": access.role,
+                    "permission_source": "member_override" if override else "role_default",
+                },
+            )
 
-    return PurchaseBudgetOrderDecision(
+    return tuple(PurchaseBudgetOrderDecision(
         company_id=access.company_id,
         order_id=order.id,
-        budget_id=budget.id,
-        budget_version=version.version,
-        actual_irr=usage.actual_irr,
-        committed_irr=usage.committed_irr,
+        budget_id=review.budget_id,
+        budget_version=review.budget_version,
+        actual_irr=review.actual_irr,
+        committed_irr=review.committed_irr,
         order_commitment_irr=commitment_irr,
-        available_after_irr=available,
-        exception_reason=exception_reason,
-    )
+        available_after_irr=review.available_after_irr,
+        exception_reason=exception_reason if review.exceeds_limit else None,
+    ) for review in assessments)

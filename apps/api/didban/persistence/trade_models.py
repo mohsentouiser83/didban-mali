@@ -22,6 +22,8 @@ class TradeOrder(Base):
     kind: Mapped[str] = mapped_column(String(8))
     order_date: Mapped[date] = mapped_column(Date)
     branch_id: Mapped[uuid.UUID | None] = _uuid()
+    project_id: Mapped[uuid.UUID | None] = _uuid()
+    cost_center_id: Mapped[uuid.UUID | None] = _uuid()
     counterparty_id: Mapped[uuid.UUID] = _uuid()
     counterparty_name: Mapped[str] = mapped_column(String(200))
     sales_channel_id: Mapped[uuid.UUID | None] = _uuid()

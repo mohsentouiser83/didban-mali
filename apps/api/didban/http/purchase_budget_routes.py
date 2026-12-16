@@ -74,6 +74,8 @@ class VersionOut(BaseModel):
 class VarianceOut(BaseModel):
     fiscal_year: int
     branch_id: uuid.UUID | None
+    project_id: uuid.UUID | None
+    cost_center_id: uuid.UUID | None
     as_of: date | None = None
     basis: Literal["order_year_net_receipt_cost"] = "order_year_net_receipt_cost"
     original: VersionOut | None
@@ -95,6 +97,8 @@ def revise_budget(
     body: RevisionRequest,
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    cost_center_id: uuid.UUID | None = None,
 ) -> VersionOut:
     with company_scope(actor, company_id) as (session, access):
         draft = purchases.RevisionInput(
@@ -107,7 +111,7 @@ def revise_budget(
             purchases.revise(
                 session,
                 access,
-                purchases.Scope(fiscal_year, branch_id),
+                purchases.Scope(fiscal_year, branch_id, project_id, cost_center_id),
                 draft,
             )
         )
@@ -119,6 +123,8 @@ def budget_versions(
     fiscal_year: Year,
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    cost_center_id: uuid.UUID | None = None,
     before_version: Scenario | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
 ) -> list[VersionOut]:
@@ -128,7 +134,7 @@ def budget_versions(
             for record in purchases.versions(
                 session,
                 access,
-                purchases.Scope(fiscal_year, branch_id),
+                purchases.Scope(fiscal_year, branch_id, project_id, cost_center_id),
                 before=before_version,
                 limit=limit,
             )
@@ -142,13 +148,15 @@ def approve_budget(
     body: ApproveRequest,
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    cost_center_id: uuid.UUID | None = None,
 ) -> VersionOut:
     with company_scope(actor, company_id) as (session, access):
         return VersionOut.from_record(
             purchases.approve(
                 session,
                 access,
-                purchases.Scope(fiscal_year, branch_id),
+                purchases.Scope(fiscal_year, branch_id, project_id, cost_center_id),
                 body.version,
                 body.digest,
             )
@@ -161,6 +169,8 @@ def budget_variance(
     fiscal_year: Year,
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
+    project_id: uuid.UUID | None = None,
+    cost_center_id: uuid.UUID | None = None,
     scenario_version: Scenario | None = None,
     as_of: date | None = None,
 ) -> VarianceOut:
@@ -171,7 +181,7 @@ def budget_variance(
     with company_scope(
         actor, company_id, consistent_snapshot=as_of is not None
     ) as (session, access):
-        scope = purchases.Scope(fiscal_year, branch_id)
+        scope = purchases.Scope(fiscal_year, branch_id, project_id, cost_center_id)
         report = (
             purchases.variance_at(session, access, scope, purchases.BudgetCutoff.through(as_of))
             if as_of is not None
@@ -185,6 +195,8 @@ def budget_variance(
         return VarianceOut(
             fiscal_year=fiscal_year,
             branch_id=branch_id,
+            project_id=project_id,
+            cost_center_id=cost_center_id,
             as_of=as_of,
             original=original,
             approved=approved,

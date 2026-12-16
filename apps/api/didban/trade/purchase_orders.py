@@ -19,6 +19,7 @@ from didban.ledger.journal_inputs import digest, required_text
 from didban.ledger.journal_references import require_branch
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.purchase_budget_models import (
+    PurchaseBudget,
     PurchaseBudgetOrderDecision,
     PurchaseBudgetVersion,
 )
@@ -55,13 +56,32 @@ class ApprovalRecord:
     lines: tuple[CommitmentLine, ...]
     remaining_value_irr: Decimal
     budget_decision: PurchaseBudgetOrderDecision | None = None
+    budget_decisions: tuple[PurchaseBudgetOrderDecision, ...] = ()
+    budget_assessments: tuple[purchases.Assessment, ...] = ()
+    exception_budget_digest: str | None = None
 
 
 def _review_digest(order: TradeOrder) -> str:
     return digest((order.id, order.version, order.request_digest))
 
 
-def _view(session: Session, access: CompanyAccess, order: TradeOrder) -> ApprovalRecord:
+def _saved_decisions(
+    session: Session, company_id: uuid.UUID, order_id: uuid.UUID,
+) -> list[tuple[PurchaseBudgetOrderDecision, PurchaseBudget]]:
+    decision, budget = PurchaseBudgetOrderDecision, PurchaseBudget
+    return list(session.execute(
+        select(decision, budget)
+        .join(budget, and_(
+            budget.company_id == decision.company_id, budget.id == decision.budget_id,
+        ))
+        .where(decision.company_id == company_id, decision.order_id == order_id)
+        .order_by(budget.project_id.nulls_first(), budget.cost_center_id.nulls_first(), budget.id)
+    ).tuples())
+
+
+def _view(
+    session: Session, access: CompanyAccess, order: TradeOrder, *, preview: bool = False,
+) -> ApprovalRecord:
     line, approval = TradeOrderLine, PurchaseOrderApproval
     received = received_quantities_query(order.company_id).where(
         PurchaseReceiptLayer.order_id == order.id,
@@ -85,18 +105,40 @@ def _view(session: Session, access: CompanyAccess, order: TradeOrder) -> Approva
                 remaining, remaining * line_item.unit_price_irr,
             ))
         total = sum((line.remaining_value_irr for line in lines), Decimal(0))
-    decision = None
+    saved = rows[0][2] if rows else None
+    decisions = ()
+    assessments = ()
+    exception_digest = None
     if access.can("budgets", "view"):
-        decision = session.get(PurchaseBudgetOrderDecision, (order.company_id, order.id))
+        can_view_dimensions = access.can("dimensions", "view")
+        if saved is not None:
+            recorded = _saved_decisions(session, order.company_id, order.id)
+            decisions = tuple(
+                decision for decision, budget in recorded
+                if can_view_dimensions or not (budget.project_id or budget.cost_center_id)
+            )
+        elif preview:
+            assessments = purchases.assess_order(
+                session, order, purchases.order_period(session, order), total,
+                include_dimensions=can_view_dimensions,
+            )
+            overruns = [review for review in assessments if review.exceeds_limit]
+            if access.can("budgets", "approve") and all(
+                review.overrun_policy == "allow_exception" for review in overruns
+            ):
+                exception_digest = purchases.exception_digest([
+                    (review.budget_id, review.version_digest) for review in overruns
+                ])
     return ApprovalRecord(
-        order.id, order.version, _review_digest(order), rows[0][2] if rows else None,
-        tuple(lines), total, decision,
+        order.id, order.version, _review_digest(order), saved,
+        tuple(lines), total, decisions[0] if decisions else None, decisions,
+        assessments, exception_digest,
     )
 
 
 def get(session: Session, access: CompanyAccess, order_id: uuid.UUID) -> ApprovalRecord:
     order = orders.get_order(session, access, kind="purchase", order_id=order_id)
-    return _view(session, access, order)
+    return _view(session, access, order, preview=True)
 
 
 def _check_approval_retry(
@@ -110,16 +152,25 @@ def _check_approval_retry(
         value.warehouse_id, value.expected_receipt_date,
     ):
         raise ConflictError("purchase order already has an approved delivery schedule")
-    decision = session.get(PurchaseBudgetOrderDecision, (access.company_id, saved.order_id))
-    saved_reason = decision.exception_reason if decision else None
-    if saved_reason != exception_reason:
+    exceptions = [
+        (decision, budget)
+        for decision, budget in _saved_decisions(session, access.company_id, saved.order_id)
+        if decision.exception_reason is not None
+    ]
+    reasons = {decision.exception_reason for decision, _ in exceptions}
+    if reasons != ({exception_reason} if exception_reason is not None else set()):
         raise ConflictError("purchase order already has an approved budget decision")
-    if saved_reason is not None:
+    if exceptions:
         access.require("budgets", "approve")
-        version = session.get(PurchaseBudgetVersion, (
-            access.company_id, decision.budget_id, decision.budget_version,
-        ))
-        if version.digest != value.exception_budget_digest:
+        if any(budget.project_id or budget.cost_center_id for _, budget in exceptions):
+            access.require("dimensions", "view")
+        versions = []
+        for decision, _ in exceptions:
+            version = session.get(PurchaseBudgetVersion, (
+                access.company_id, decision.budget_id, decision.budget_version,
+            ))
+            versions.append((decision.budget_id, version.digest))
+        if purchases.exception_digest(versions) != value.exception_budget_digest:
             raise ConflictError(
                 "approved purchase budget changed", field_name="exception_budget_digest",
             )
@@ -167,7 +218,7 @@ def approve(
                 "remaining quantity exceeds the item's current unit precision",
                 field_name=f"lines.{index}.quantity",
             )
-    decision = purchases.decide_order(
+    decisions = purchases.decide_order(
         session, access, order, period, commitment_irr=review.remaining_value_irr,
         exception_reason=exception_reason,
         exception_budget_digest=value.exception_budget_digest,
@@ -183,8 +234,8 @@ def approve(
         "expected_receipt_date": value.expected_receipt_date.isoformat(),
     })
     session.flush()
-    if decision is not None:
-        session.add(decision)
+    if decisions:
+        session.add_all(decisions)
         session.flush()
     return _view(session, access, order)
 

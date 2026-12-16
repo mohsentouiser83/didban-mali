@@ -66,6 +66,8 @@ class CreateOrderRequest(BaseModel):
     lines: list[OrderLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
     sales_channel_id: uuid.UUID | None = None
     contract_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = None
+    cost_center_id: uuid.UUID | None = None
 
     def draft(self) -> orders.OrderDraftInput:
         return orders.OrderDraftInput(
@@ -75,6 +77,8 @@ class CreateOrderRequest(BaseModel):
             lines=tuple(orders.OrderLineInput(**line.model_dump()) for line in self.lines),
             sales_channel_id=self.sales_channel_id,
             contract_id=self.contract_id,
+            project_id=self.project_id,
+            cost_center_id=self.cost_center_id,
         )
 
 
@@ -98,6 +102,8 @@ class OrderSummaryOut(BaseModel):
     workbook_import_id: uuid.UUID | None = None
     workbook_import_version: int | None = None
     workbook_reference: str | None = None
+    project_id: uuid.UUID | None = None
+    cost_center_id: uuid.UUID | None = None
 
 
 class OrderLineOut(BaseModel):
@@ -169,6 +175,21 @@ class PurchaseBudgetDecisionOut(BaseModel):
     exception_reason: str | None
 
 
+class PurchaseBudgetAssessmentOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    budget_id: uuid.UUID
+    project_id: uuid.UUID | None
+    cost_center_id: uuid.UUID | None
+    budget_version: int
+    overrun_policy: str
+    actual_irr: Decimal
+    committed_irr: Decimal
+    order_commitment_irr: Decimal
+    available_after_irr: Decimal
+    exceeds_limit: bool
+
+
 class PurchaseOrderApprovalOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -179,6 +200,9 @@ class PurchaseOrderApprovalOut(BaseModel):
     lines: list[PurchaseCommitmentLineOut]
     remaining_value_irr: Decimal
     budget_decision: PurchaseBudgetDecisionOut | None
+    budget_decisions: list[PurchaseBudgetDecisionOut]
+    budget_assessments: list[PurchaseBudgetAssessmentOut]
+    exception_budget_digest: Digest | None
 
 
 class SalesOrderApproveRequest(BaseModel):
@@ -279,7 +303,7 @@ def purchase_order_approval(
     order_id: uuid.UUID,
     actor: CurrentActor,
 ) -> PurchaseOrderApprovalOut:
-    with company_scope(actor, company_id) as (session, access):
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         record = purchase_orders.get(session, access, order_id)
         return PurchaseOrderApprovalOut.model_validate(record)
 

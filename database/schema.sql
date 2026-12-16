@@ -1560,6 +1560,8 @@ BEGIN
         JOIN purchase_budgets AS budget
           ON budget.company_id = purchase.company_id
          AND budget.branch_id IS NOT DISTINCT FROM purchase.branch_id
+         AND (budget.project_id IS NULL OR budget.project_id = purchase.project_id)
+         AND (budget.cost_center_id IS NULL OR budget.cost_center_id = purchase.cost_center_id)
         JOIN fiscal_periods AS period
           ON period.company_id = budget.company_id AND period.fiscal_year = budget.fiscal_year
         JOIN purchase_budget_versions AS revision
@@ -6417,7 +6419,11 @@ CREATE TABLE public.purchase_budgets (
     company_id uuid NOT NULL,
     id uuid NOT NULL,
     fiscal_year smallint NOT NULL,
-    branch_id uuid
+    branch_id uuid,
+    project_id uuid,
+    cost_center_id uuid,
+    project_kind character varying(20) GENERATED ALWAYS AS ('project'::character varying) STORED,
+    cost_center_kind character varying(20) GENERATED ALWAYS AS ('cost_center'::character varying) STORED
 );
 
 ALTER TABLE ONLY public.purchase_budgets FORCE ROW LEVEL SECURITY;
@@ -7490,6 +7496,10 @@ CREATE TABLE public.trade_orders (
     workbook_import_id uuid,
     workbook_import_version integer,
     workbook_reference character varying(120),
+    project_id uuid,
+    cost_center_id uuid,
+    project_kind character varying(20) GENERATED ALWAYS AS ('project'::character varying) STORED,
+    cost_center_kind character varying(20) GENERATED ALWAYS AS ('cost_center'::character varying) STORED,
     CONSTRAINT trade_orders_check CHECK ((num_nonnulls(contract_id, contract_version) = ANY (ARRAY[0, 2]))),
     CONSTRAINT trade_orders_check1 CHECK ((num_nonnulls(workbook_import_id, workbook_import_version, workbook_reference) = ANY (ARRAY[0, 3]))),
     CONSTRAINT trade_orders_counterparty_name_check CHECK ((length(btrim((counterparty_name)::text)) > 0)),
@@ -9526,11 +9536,19 @@ ALTER TABLE ONLY public.purchase_budget_approvals
 
 
 --
+-- Name: purchase_budgets purchase_budget_dimension_scope; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budget_dimension_scope UNIQUE NULLS NOT DISTINCT (company_id, fiscal_year, branch_id, project_id, cost_center_id);
+
+
+--
 -- Name: purchase_budget_order_decisions purchase_budget_order_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.purchase_budget_order_decisions
-    ADD CONSTRAINT purchase_budget_order_decisions_pkey PRIMARY KEY (company_id, order_id);
+    ADD CONSTRAINT purchase_budget_order_decisions_pkey PRIMARY KEY (company_id, order_id, budget_id);
 
 
 --
@@ -9539,14 +9557,6 @@ ALTER TABLE ONLY public.purchase_budget_order_decisions
 
 ALTER TABLE ONLY public.purchase_budget_versions
     ADD CONSTRAINT purchase_budget_versions_pkey PRIMARY KEY (company_id, budget_id, version);
-
-
---
--- Name: purchase_budgets purchase_budgets_company_id_fiscal_year_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.purchase_budgets
-    ADD CONSTRAINT purchase_budgets_company_id_fiscal_year_branch_id_key UNIQUE NULLS NOT DISTINCT (company_id, fiscal_year, branch_id);
 
 
 --
@@ -14379,11 +14389,27 @@ ALTER TABLE ONLY public.purchase_budgets
 
 
 --
+-- Name: purchase_budgets purchase_budgets_company_id_cost_center_id_cost_center_kin_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_company_id_cost_center_id_cost_center_kin_fkey FOREIGN KEY (company_id, cost_center_id, cost_center_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
 -- Name: purchase_budgets purchase_budgets_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.purchase_budgets
     ADD CONSTRAINT purchase_budgets_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: purchase_budgets purchase_budgets_company_id_project_id_project_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_company_id_project_id_project_kind_fkey FOREIGN KEY (company_id, project_id, project_kind) REFERENCES public.master_data_records(company_id, id, kind);
 
 
 --
@@ -15531,6 +15557,14 @@ ALTER TABLE ONLY public.trade_orders
 
 
 --
+-- Name: trade_orders trade_orders_company_id_cost_center_id_cost_center_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_cost_center_id_cost_center_kind_fkey FOREIGN KEY (company_id, cost_center_id, cost_center_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
 -- Name: trade_orders trade_orders_company_id_counterparty_id_counterparty_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15544,6 +15578,14 @@ ALTER TABLE ONLY public.trade_orders
 
 ALTER TABLE ONLY public.trade_orders
     ADD CONSTRAINT trade_orders_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: trade_orders trade_orders_company_id_project_id_project_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_orders
+    ADD CONSTRAINT trade_orders_company_id_project_id_project_kind_fkey FOREIGN KEY (company_id, project_id, project_kind) REFERENCES public.master_data_records(company_id, id, kind);
 
 
 --

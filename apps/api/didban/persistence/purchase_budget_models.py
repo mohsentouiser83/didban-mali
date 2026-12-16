@@ -19,6 +19,8 @@ class PurchaseBudget(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     fiscal_year: Mapped[int] = mapped_column(SmallInteger)
     branch_id: Mapped[uuid.UUID | None] = _uuid()
+    project_id: Mapped[uuid.UUID | None] = _uuid()
+    cost_center_id: Mapped[uuid.UUID | None] = _uuid()
 
 
 class PurchaseBudgetVersion(Base):
@@ -50,7 +52,7 @@ class PurchaseBudgetOrderDecision(Base):
 
     company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     order_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
-    budget_id: Mapped[uuid.UUID] = _uuid()
+    budget_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     budget_version: Mapped[int] = mapped_column(Integer)
     actual_irr: Mapped[Decimal] = mapped_column(Numeric)
     committed_irr: Mapped[Decimal] = mapped_column(Numeric)

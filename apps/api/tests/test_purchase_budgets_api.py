@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -16,7 +17,7 @@ from tests.test_access_api import _company, _login, _member, _user
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _order, _reject, _submit
-from tests.test_trade_orders_api import _branch
+from tests.test_trade_orders_api import _branch, _register
 
 admin = receipt_api.admin
 drafts = receipt_api.drafts
@@ -27,11 +28,13 @@ def _budget(books: TradeDrafts) -> str:
     return f"{books.base}/budgets/purchases/1405"
 
 
-def _revision(books: TradeDrafts, amount: str, *, prior: int = 0, policy: str = "block") -> dict:
+def _revision(
+    books: TradeDrafts, amount: str, *, prior: int = 0, policy: str = "block", **dimensions: str,
+) -> dict:
     return _ok(
         books.manager.post(
             f"{_budget(books)}/versions",
-            params={"branch_id": books.north},
+            params={"branch_id": books.north, **dimensions},
             json={
                 "previous_version": prior,
                 "limit_irr": amount,
@@ -42,11 +45,11 @@ def _revision(books: TradeDrafts, amount: str, *, prior: int = 0, policy: str = 
     )
 
 
-def _activate(books: TradeDrafts, revision: dict) -> dict:
+def _activate(books: TradeDrafts, revision: dict, **dimensions: str) -> dict:
     return _ok(
         books.manager.post(
             f"{_budget(books)}/approve",
-            params={"branch_id": books.north},
+            params={"branch_id": books.north, **dimensions},
             json=_approval(revision),
         )
     )
@@ -61,7 +64,7 @@ def _order_review(books: TradeDrafts, path: str) -> dict:
     }
 
 
-def _variance(books: TradeDrafts, **params: int) -> dict:
+def _variance(books: TradeDrafts, **params: int | str) -> dict:
     return _ok(
         books.manager.get(
             f"{_budget(books)}/variance",
@@ -72,6 +75,63 @@ def _variance(books: TradeDrafts, **params: int) -> dict:
 
 def _amounts(row: dict, *keys: str) -> tuple[Decimal, ...]:
     return tuple(Decimal(row[key]) for key in keys)
+
+
+def test_overlapping_budget_dimensions_pin_each_policy_and_track_the_same_receipt(
+    books: TradeDrafts,
+) -> None:
+    manager = books.manager
+    project = {"project_id": _register(manager, books.base, "project", "expansion")}
+    center = {"cost_center_id": _register(manager, books.base, "cost_center", "operations")}
+    both = {**project, **center}
+    branch_budget = _activate(books, _revision(books, "6000"))
+    project_budget = _activate(
+        books, _revision(books, "1000", policy="allow_exception", **project), **project,
+    )
+    center_budget = _activate(
+        books, _revision(books, "1000", policy="allow_exception", **center), **center,
+    )
+    narrow_budget = _activate(books, _revision(books, "1400", **both), **both)
+    docs, lines = _order(manager, books.base, "purchase", books.north, "dimensional", **both)
+    path = docs.removesuffix("/documents")
+    order = _ok(manager.get(path))
+    assert {field: order[field] for field in both} == both
+    review = _ok(manager.get(f"{path}/approval"))
+    assert {item["budget_id"] for item in review["budget_assessments"]} == {
+        row["budget_id"] for row in (branch_budget, project_budget, center_budget, narrow_budget)
+    }
+    request = {
+        **_order_review(books, path),
+        "exception_reason": "Approved project equipment replacement",
+        "exception_budget_digest": project_budget["digest"],
+    }
+    _reject(manager.post(f"{path}/approve", json=request), "exception_budget_digest", status=409)
+    request["exception_budget_digest"] = review["exception_budget_digest"]
+    new_center = _activate(
+        books, _revision(books, "1100", prior=1, policy="allow_exception", **center), **center,
+    )
+    _reject(manager.post(f"{path}/approve", json=request), "exception_budget_digest", status=409)
+    review = _ok(manager.get(f"{path}/approval"))
+    request["exception_budget_digest"] = review["exception_budget_digest"]
+    result = _ok(manager.post(f"{path}/approve", json=request))
+    decisions = {row["budget_id"]: row for row in result["budget_decisions"]}
+    assert result["budget_decision"] == decisions[branch_budget["budget_id"]]
+    assert decisions[new_center["budget_id"]]["budget_version"] == 2
+    assert decisions[new_center["budget_id"]]["exception_reason"] == request["exception_reason"]
+    assert decisions[narrow_budget["budget_id"]]["exception_reason"] is None
+    assert _ok(manager.post(f"{path}/approve", json=request)) == result
+
+    plain = books.documents.removesuffix("/documents")
+    _ok(manager.post(f"{plain}/approve", json=_order_review(books, plain)))
+    receipt, _, receipt_review = dispatch_api._receipt(
+        replace(books, documents=docs), "dimensional-budget", "2026-12-20",
+        (lines[0], "1.25", "300"),
+    )
+    _ok(manager.post(f"{receipt}/post", json=_approval(receipt_review)))
+    for dimensions in (project, center, both):
+        variance = _variance(books, **dimensions)
+        assert _amounts(variance, "actual_irr", "committed_irr") == (300, 1110)
+    assert _amounts(_variance(books), "actual_irr", "committed_irr") == (300, 2470)
 
 
 def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
