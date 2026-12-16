@@ -212,6 +212,66 @@ def _verify_cash_revaluation(books: TradeDrafts, box_id: str, next_day: str) -> 
     _ok(client.post(f"{books.base}/journals/{reversal['id']}/post", json=_approval(reversal)))
     assert _trial(books)["10101"] == ("580", "0")
 
+
+@pytest.mark.parametrize(("direction", "advance_account"), (
+    ("receipt", "30301"), ("payment", "10601"),
+))
+def test_foreign_order_advance_keeps_its_historical_rate(
+    sales_books: TradeDrafts, direction: str, advance_account: str,
+) -> None:
+    books = sales_books
+    client = books.manager
+    _ok(client.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    _rate(books, _TARGET_DATE, "600")
+    cash = _created(client.post(f"{books.base}/master-data/cash_box", json={
+        "code": "FX-ADVANCE", "name": "USD cash", "currency_code": "USD",
+    }))
+    root = f"{books.base}/settlements/{direction}"
+    if direction == "receipt":
+        invoice, party, _ = _posted_foreign_invoice(books, "receipt")
+        open_item, = _ok(client.get(f"{root}/open-items", params={"as_of": _TARGET_DATE}))
+        order_link = {"sales_order_id": open_item["order_id"]}
+        allocations = [{"invoice_id": invoice, "amount_irr": "400", "original_amount": "1"}]
+    else:
+        order = _ok(client.get(books.documents.removesuffix("/documents")))
+        party = order["counterparty_id"]
+        order_link = {"purchase_order_id": order["id"]}
+        allocations = []
+    settlement = _created(_submit(client, root, {
+        **order_link,
+        "settlement_date": _TARGET_DATE, "branch_id": books.north, "counterparty_id": party,
+        "instrument_kind": "cash_box", "instrument_id": cash["id"], "amount_irr": "900",
+        "currency_code": "USD", "original_amount": "1.5", "reference": "Reviewed advance",
+        "settlement_rate_effective_date": _TARGET_DATE, "settlement_rate_irr": "600",
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "historical-order-advance"))
+    path = f"{root}/{settlement['id']}"
+    posting = f"{path}/posting"
+    draft = _ok(client.put(posting, json={
+        "version": None, "evidence": "Payment evidence", "allocations": allocations,
+    }))
+    amounts = ("300", "0.5") if allocations else ("900", "1.5")
+    assert (draft["advance_irr"], draft["advance_original_amount"]) == amounts
+    posted = _ok(client.post(f"{posting}/post", json=_approval(draft)))
+    assert _ok(client.post(f"{posting}/post", json=_approval(draft))) == posted
+    assert (posted["remaining_advance_irr"], posted["remaining_advance_original_amount"]) == amounts
+    expected = ("0", amounts[0]) if allocations else (amounts[0], "0")
+    assert _trial(books)[advance_account] == expected
+
+    day = "2026-12-21"
+    reversal = _created(client.post(
+        f"{path}/reversals", headers={"Idempotency-Key": "reversed-order-advance"},
+        json={"document_date": day, "reason": "Instrument payment reversed"},
+    ))
+    _ok(client.post(f"{path}/reversals/{reversal['id']}/post", json=_approval(reversal)))
+    assert _ok(client.get(path))["remaining_advance_original_amount"] == "0"
+    assert _trial(books).get(advance_account, ("0", "0")) == ("0", "0")
+
+
+
 @pytest.mark.parametrize(
     ("direction", "cash_side", "invoice_side", "difference", "exchange_leg"),
     [

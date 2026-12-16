@@ -2018,6 +2018,27 @@ $$;
 
 
 --
+-- Name: didban_guard_rial_advance_application(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_rial_advance_application() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM settlements
+        WHERE company_id = NEW.company_id AND id = NEW.settlement_id
+          AND currency_code IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a foreign advance requires historical-rate recognition at fulfillment'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_sales_delivery_allocation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2644,7 +2665,12 @@ BEGIN
           AND (
             (settlement.currency_code IS NULL
                 AND NEW.allocated_irr + NEW.advance_irr = settlement.amount_irr)
-            OR (settlement.currency_code IS NOT NULL AND NEW.advance_irr = 0 AND EXISTS (
+            OR (settlement.currency_code IS NOT NULL
+                AND (NEW.advance_irr = 0
+                    OR num_nonnulls(settlement.purchase_order_id, settlement.sales_order_id) = 1)
+                AND NEW.advance_irr = settlement.settlement_rate_irr *
+                    coalesce((revision.operation->>'advance_original_amount')::numeric, 0)
+                AND EXISTS (
                 SELECT 1 FROM currency_rates AS rate
                 JOIN master_data_records AS instrument
                   ON instrument.company_id = settlement.company_id
@@ -3564,6 +3590,8 @@ CREATE FUNCTION public.didban_require_settlement_effects() RETURNS trigger
 DECLARE
     source settlements%ROWTYPE;
     allocated numeric;
+    advance numeric;
+    advance_original numeric;
     allocation_total numeric;
     original_total numeric;
     gains numeric;
@@ -3574,7 +3602,7 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT source FROM settlements
     WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
-    SELECT allocated_irr INTO allocated FROM settlement_postings
+    SELECT allocated_irr, advance_irr INTO allocated, advance FROM settlement_postings
     WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id AND journal_id = NEW.id;
 
     SELECT coalesce(sum(amount_irr), 0), coalesce(sum(original_amount), 0),
@@ -3585,12 +3613,14 @@ BEGIN
 
     expected_total := source.amount_irr;
     IF source.currency_code IS NOT NULL THEN
-        IF original_total IS DISTINCT FROM source.original_amount
+        advance_original := source.original_amount - original_total;
+        IF advance_original < 0
+            OR advance IS DISTINCT FROM advance_original * source.settlement_rate_irr
             OR gains - losses <> (CASE source.direction
-                WHEN 'receipt' THEN source.amount_irr - allocated
-                ELSE allocated - source.amount_irr END)
+                WHEN 'receipt' THEN source.amount_irr - advance - allocated
+                ELSE allocated + advance - source.amount_irr END)
         THEN
-            RAISE EXCEPTION 'a foreign settlement must allocate its exact original amount and exchange difference'
+            RAISE EXCEPTION 'a foreign settlement requires its exact allocations, historical advance and exchange difference'
                 USING ERRCODE = 'check_violation';
         END IF;
         expected_total := expected_total + CASE source.direction
@@ -7288,11 +7318,11 @@ END) STORED,
     purchase_order_id uuid,
     sales_order_id uuid,
     CONSTRAINT settlements_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
-    CONSTRAINT settlements_check CHECK (((purchase_order_id IS NULL) OR (((direction)::text = 'payment'::text) AND (currency_code IS NULL) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))))),
-    CONSTRAINT settlements_check1 CHECK (((sales_order_id IS NULL) OR (((direction)::text = 'receipt'::text) AND (currency_code IS NULL) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[])) AND (purchase_order_id IS NULL)))),
     CONSTRAINT settlements_currency_evidence_check CHECK ((((currency_code IS NULL) AND (original_amount IS NULL) AND (settlement_rate_irr IS NULL) AND (settlement_rate_effective_date IS NULL) AND (settlement_rate_version IS NULL) AND (settlement_rate_source IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (settlement_rate_irr > (0)::numeric) AND (settlement_rate_effective_date IS NOT NULL) AND (settlement_rate_version >= 1) AND (settlement_rate_source IS NOT NULL)))),
     CONSTRAINT settlements_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
     CONSTRAINT settlements_instrument_kind_check CHECK ((((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying, 'check'::character varying])::text[])) OR (((instrument_kind)::text = 'payment_channel'::text) AND ((direction)::text = 'receipt'::text)))),
+    CONSTRAINT settlements_order_payment CHECK (((purchase_order_id IS NULL) OR (((direction)::text = 'payment'::text) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))))),
+    CONSTRAINT settlements_order_receipt CHECK (((sales_order_id IS NULL) OR (((direction)::text = 'receipt'::text) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[])) AND (purchase_order_id IS NULL)))),
     CONSTRAINT settlements_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
     CONSTRAINT settlements_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT settlements_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
@@ -11520,6 +11550,13 @@ CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
 --
 
 CREATE UNIQUE INDEX workbook_imports_confirmed_source ON public.workbook_imports USING btree (company_id, kind, sha256) WHERE (confirmed_at IS NOT NULL);
+
+
+--
+-- Name: advance_applications advance_application_requires_rial_settlement; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER advance_application_requires_rial_settlement BEFORE INSERT ON public.advance_applications FOR EACH ROW EXECUTE FUNCTION public.didban_guard_rial_advance_application();
 
 
 --

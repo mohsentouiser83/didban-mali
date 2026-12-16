@@ -25530,6 +25530,17 @@
             ],
             "title": "Advance Irr"
           },
+          "advance_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Advance Original Amount"
+          },
           "allocated_irr": {
             "anyOf": [
               {
@@ -25748,6 +25759,17 @@
             ],
             "title": "Remaining Advance Irr"
           },
+          "remaining_advance_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Advance Original Amount"
+          },
           "reversal_id": {
             "anyOf": [
               {
@@ -25876,6 +25898,8 @@
           "allocated_irr",
           "advance_irr",
           "remaining_advance_irr",
+          "advance_original_amount",
+          "remaining_advance_original_amount",
           "allocations",
           "entries",
           "posted_at",

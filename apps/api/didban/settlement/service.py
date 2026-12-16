@@ -102,6 +102,10 @@ _FX_POLICY: Final = {
     "reference": "docs/financial-rules.md#foreign-currency-and-revaluation",
     "summary": "Recognize the exchange difference on each allocation at settlement.",
 }
+_FX_ADVANCE_POLICY: Final = {
+    **_FX_POLICY,
+    "summary": "Keep the order advance at its payment or receipt rate.",
+}
 _AGING_BUCKETS: Final = ((0, "current"), (30, "1_30"), (60, "31_60"), (90, "61_90"))
 
 
@@ -162,6 +166,7 @@ class _Operation(TypedDict):
     allocations: list[_AllocationEvidence]
     allocated_irr: str
     advance_irr: str
+    advance_original_amount: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -205,6 +210,8 @@ class SettlementRecord:
     allocated_irr: str | None
     advance_irr: str | None
     remaining_advance_irr: str | None
+    advance_original_amount: str | None
+    remaining_advance_original_amount: str | None
     allocations: list[_AllocationEvidence]
     entries: tuple[EntryRecord, ...]
     posted_at: datetime | None
@@ -746,7 +753,7 @@ def create(
     order_id = values.purchase_order_id or values.sales_order_id
     scope = (order_id,) if order_id is not None else ()
     if order_id is not None:
-        _validate_linked_order(session, access, values, order_id, currency)
+        _validate_linked_order(session, access, values, order_id)
     request_digest = digest(identity + scope + fx_identity)
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
@@ -802,18 +809,16 @@ def _validate_linked_order(
     access: CompanyAccess,
     values: SettlementInput,
     order_id: uuid.UUID,
-    currency: str | None,
 ) -> None:
     is_receipt = values.direction == "receipt"
     field = "sales_order_id" if is_receipt else "purchase_order_id"
     wrong_order = values.purchase_order_id if is_receipt else values.sales_order_id
     if (
         wrong_order is not None
-        or currency is not None
         or values.instrument_kind not in {"cash_box", "bank_account"}
     ):
         raise InvalidInputError(
-            "link a rial cash or bank settlement to its order", field_name=field
+            "link a cash or bank settlement to its order", field_name=field
         )
     order = orders.get_order(
         session,
@@ -925,7 +930,7 @@ def _planned_allocations(
     access: CompanyAccess,
     settlement: Settlement,
     requested: Sequence[AllocationInput],
-) -> tuple[list[_AllocationEvidence], Decimal]:
+) -> tuple[list[_AllocationEvidence], Decimal, Decimal, Decimal | None]:
     direction = cast(Direction, settlement.direction)
     if len(requested) > MAX_ALLOCATIONS:
         raise InvalidInputError(
@@ -1004,22 +1009,40 @@ def _planned_allocations(
                 field_name=f"{field}.original_amount",
             )
         evidence.append(item)
-    if is_fx:
+    advance, advance_original = _planned_advance(settlement, evidence, total)
+    return evidence, total, advance, advance_original
+
+
+def _planned_advance(
+    settlement: Settlement, evidence: list[_AllocationEvidence], total: Decimal,
+) -> tuple[Decimal, Decimal | None]:
+    if settlement.currency_code is not None:
         with localcontext() as context:
             context.prec = 65
             original_total = sum(
                 (Decimal(item["original_amount"]) for item in evidence), Decimal(0)
             )
-        if original_total != settlement.original_amount or total >= Decimal("1e24"):
+            advance_original = settlement.original_amount - original_total
+        if (
+            advance_original < 0 or total >= Decimal("1e24")
+            or (advance_original and settlement.linked_order_id is None)
+        ):
             raise InvalidInputError(
-                "allocate the full original amount within the supported rial range",
+                "allocate the original amount or link the advance to its order",
                 field_name="allocations",
             )
-    elif total > settlement.amount_irr:
+        advance = _convert(advance_original, settlement.settlement_rate_irr)
+        if advance != advance.to_integral_value():
+            raise InvalidInputError(
+                "the advance at the historical rate must be a whole rial amount",
+                field_name="allocations",
+            )
+        return Decimal(int(advance)), advance_original
+    if total > settlement.amount_irr:
         raise InvalidInputError(
             "allocations exceed the settlement amount", field_name="allocations"
         )
-    return evidence, total
+    return settlement.amount_irr - total, None
 
 
 def _draft(
@@ -1114,8 +1137,9 @@ def prepare(
     confirmation = _validate_rate(session, settlement, require_confirmation=True)
     if settlement.branch_id is not None:
         require_branch(session, access, settlement.branch_id, lock=True)
-    allocations, allocated = _planned_allocations(session, access, settlement, review.allocations)
-    advance = settlement.amount_irr - allocated if settlement.currency_code is None else Decimal(0)
+    allocations, allocated, advance, advance_original = _planned_allocations(
+        session, access, settlement, review.allocations,
+    )
     bank_id = None
     if settlement.instrument_kind in {"payment_channel", "check"}:
         access.require("treasury", "create")
@@ -1131,13 +1155,16 @@ def prepare(
         expected_version=review.version,
         draft=_draft(settlement, mappings, allocated, advance, bank_id, allocations=allocations),
         operation={
-            "policy": _POLICY if settlement.currency_code is None else _FX_POLICY,
+            "policy": _FX_ADVANCE_POLICY if advance_original else (
+                _POLICY if settlement.currency_code is None else _FX_POLICY
+            ),
             "source": _source(settlement, confirmation),
             "evidence": evidence_text,
             "account_mappings": _mapping_evidence(mappings),
             "allocations": allocations,
             "allocated_irr": money(allocated),
             "advance_irr": money(advance),
+            **({"advance_original_amount": money(advance_original)} if advance_original else {}),
         },
     )
     return _record(session, access, settlement)
@@ -1193,11 +1220,16 @@ def post(
     )
     # Recheck each open balance under the invoice lock; a concurrent settlement
     # may have consumed it since the draft was prepared.
-    allocations, allocated = _planned_allocations(session, access, settlement, requested)
+    allocations, allocated, advance, advance_original = _planned_allocations(
+        session, access, settlement, requested,
+    )
     if settlement.currency_code is not None and allocations != evidence["allocations"]:
         raise ConflictError("settlement allocations changed", field_name="version")
-    advance = settlement.amount_irr - allocated if settlement.currency_code is None else Decimal(0)
-    if money(allocated) != evidence["allocated_irr"] or money(advance) != evidence["advance_irr"]:
+    if (
+        money(allocated) != evidence["allocated_irr"] or money(advance) != evidence["advance_irr"]
+        or (money(advance_original) if advance_original else None)
+        != evidence.get("advance_original_amount")
+    ):
         raise ConflictError("settlement allocations changed", field_name="version")
 
     posted = journals.post(
@@ -1477,6 +1509,7 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
     posting = session.get(SettlementPosting, (access.company_id, settlement.id))
     reversal_id = None
     remaining_advance = None
+    original_advance = operation.get("advance_original_amount") if operation else None
     if posting is not None:
         reversal_id = session.scalar(
             select(Journal.id).where(
@@ -1535,6 +1568,11 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
         allocated_irr=operation["allocated_irr"] if operation is not None else None,
         advance_irr=operation["advance_irr"] if operation is not None else None,
         remaining_advance_irr=remaining_advance,
+        advance_original_amount=original_advance,
+        remaining_advance_original_amount=(
+            ("0" if reversal_id is not None else original_advance)
+            if posting is not None and original_advance is not None else None
+        ),
         allocations=operation["allocations"] if operation is not None else [],
         entries=tuple(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))

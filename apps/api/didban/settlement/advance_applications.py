@@ -71,7 +71,8 @@ def _invoice(
     model = PurchaseInvoicePayable if buying else SalesInvoiceReceivable
     balance = session.get(model, (access.company_id, invoice_id))
     if (
-        balance is None
+        source.currency_code not in (None, "IRR")
+        or balance is None
         or balance.order_id != source.linked_order_id
         or balance.currency_code not in (None, "IRR")
     ):

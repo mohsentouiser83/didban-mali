@@ -143,6 +143,8 @@ class SettlementOut(BaseModel):
     allocated_irr: str | None = Field(description="Total carrying amount cleared in IRR.")
     advance_irr: str | None
     remaining_advance_irr: str | None
+    advance_original_amount: str | None
+    remaining_advance_original_amount: str | None
     allocations: list[AllocationOut]
     entries: list[EntryOut]
     posted_at: datetime | None
