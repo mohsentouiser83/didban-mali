@@ -269,7 +269,19 @@ def _additional_subledger_events(access: CompanyAccess, posted: CTE, is_receipt:
             model.company_id == revaluation.company_id, model.invoice_id == revaluation.invoice_id,
         ),
     ).where(revaluation.company_id == access.company_id)
-    changes = union_all(imported, adjusted, revalued).cte("opening_adjustment_and_fx_events")
+    revalued_opening = select(
+        journal.journal_id, journal.document_date, journal.branch_id,
+        opening.counterparty_id, opening.id.label("source_document_id"),
+        (revaluation.after_irr - revaluation.before_irr).label("amount_irr"),
+    ).join_from(posted, revaluation, revaluation.journal_id == journal.journal_id).join(
+        opening, and_(
+            opening.company_id == revaluation.company_id,
+            opening.id == revaluation.opening_invoice_id,
+        ),
+    ).where(revaluation.company_id == access.company_id, opening.direction == direction)
+    changes = union_all(
+        imported, adjusted, revalued, revalued_opening,
+    ).cte("opening_adjustment_and_fx_events")
     reversed_journal = posted.alias("subledger_change_reversals")
     reversal = reversed_journal.c
     reversed_changes = select(

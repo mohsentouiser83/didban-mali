@@ -6,7 +6,7 @@ import uuid
 from dataclasses import asdict, dataclass, replace
 from datetime import date
 from decimal import Decimal, localcontext
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from sqlalchemy import and_, select, text
 from sqlalchemy.orm import Session
@@ -17,11 +17,14 @@ from didban.fx_rates import carrying
 from didban.ledger.journal_inputs import DraftInput, digest, money
 from didban.ledger.journal_references import require_branch
 from didban.persistence.currency_rate_models import CurrencyRate, FxInvoiceRevaluation
+from didban.persistence.journal_models import JournalLine
 from didban.persistence.master_data_models import CompanyCurrency
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
+from didban.persistence.settlement_models import OpeningInvoice
 from didban.persistence.trade_document_models import TradeDocument
+from didban.settlement import opening_invoices
 from didban.settlement.invoice_balances import has_later_settlement_effect
 from didban.trade import orders
 from didban.trade.return_evidence import LedgerLeg, original_leg, posted_revision
@@ -40,6 +43,7 @@ class InvoiceSource:
     currency_code: str
     counterparty_id: uuid.UUID
     direction: Direction
+    opening_position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +59,7 @@ class RevaluationLine:
     before_irr: str
     after_irr: str
     delta_irr: str
+    opening_position: int | None = None
 
 
 @dataclass(frozen=True)
@@ -64,7 +69,14 @@ class Preview:
     digest: str
     lines: tuple[RevaluationLine, ...]
     limitations: tuple[str, ...]
-    scope: Literal["trade_invoices"] = "trade_invoices"
+    scope: Literal["trade_invoices", "trade_and_opening_invoices"] = "trade_invoices"
+
+
+def _material(line: RevaluationLine) -> dict:
+    result = asdict(line)
+    if line.opening_position is None:
+        del result["opening_position"]
+    return result
 
 
 def managed(operation: dict | None) -> bool:
@@ -105,6 +117,18 @@ def _sources(
             )
         )
         sources.extend(InvoiceSource(*entry, direction) for entry in session.execute(query))
+    opening = select(OpeningInvoice).where(
+        OpeningInvoice.company_id == access.company_id, OpeningInvoice.currency_code.is_not(None),
+        OpeningInvoice.recognized_on <= day,
+        OpeningInvoice.branch_id.is_not_distinct_from(branch_id), opening_invoices.active(),
+    )
+    sources.extend(
+        InvoiceSource(
+            row.id, row.source_journal_id, row.currency_code, row.counterparty_id,
+            cast(Direction, row.direction), row.source_position,
+        )
+        for row in session.scalars(opening)
+    )
     return sorted(sources, key=lambda source: source.invoice_id)
 
 
@@ -215,14 +239,17 @@ def _plan(
                     balance.open_irr,
                     money(new),
                     money(delta),
+                    source.opening_position,
                 )
             )
     prepared = Preview(
         day,
         branch_id,
-        digest((day, branch_id, [asdict(line) for line in lines])),
+        digest((day, branch_id, [_material(line) for line in lines])),
         tuple(lines),
         tuple(sorted(problems)),
+        scope="trade_and_opening_invoices"
+        if any(source.opening_position for source in sources) else "trade_invoices",
     )
     if not lines or problems:
         return prepared, None
@@ -234,14 +261,7 @@ def _journal(session: Session, company_id: uuid.UUID, preview: Preview) -> Draft
     legs: dict[LedgerLeg, int] = {}
     for line in preview.lines:
         debit_balance = line.direction == "receipt"
-        origin = posted_revision(session, company_id, uuid.UUID(line.invoice_journal_id))
-        account_role = "receivable" if debit_balance else "payable"
-        leg = original_leg(
-            session,
-            origin,
-            origin.operation.get("account_mappings", {}).get(account_role, {}).get("account_id"),
-            "debit" if debit_balance else "credit",
-        )
+        leg = _original_leg(session, company_id, line)
         signed = int(line.delta_irr) * (1 if debit_balance else -1)
         legs[leg] = legs.get(leg, 0) + signed
         role = "fx_gain" if signed > 0 else "fx_loss"
@@ -261,6 +281,24 @@ def _journal(session: Session, company_id: uuid.UUID, preview: Preview) -> Draft
             for leg, amount in legs.items()
             for line in leg.whole_rial_lines(abs(amount), "debit" if amount > 0 else "credit")
         ),
+    )
+
+
+def _original_leg(session: Session, company_id: uuid.UUID, line: RevaluationLine) -> LedgerLeg:
+    origin = posted_revision(session, company_id, uuid.UUID(line.invoice_journal_id))
+    debit = line.direction == "receipt"
+    if line.opening_position is not None:
+        source = session.get(JournalLine, (
+            company_id, origin.journal_id, origin.version, False, line.opening_position,
+        ))
+        if source is None or source.side != ("debit" if debit else "credit"):
+            raise ConflictError("the opening invoice source line is unavailable")
+        return LedgerLeg.from_line(source)
+    account_role = "receivable" if debit else "payable"
+    return original_leg(
+        session, origin,
+        origin.operation.get("account_mappings", {}).get(account_role, {}).get("account_id"),
+        "debit" if debit else "credit",
     )
 
 
@@ -293,7 +331,7 @@ def prepare(
     operation = {
         "workflow": WORKFLOW,
         "basis_digest": result.digest,
-        "lines": [asdict(line) for line in result.lines],
+        "lines": [_material(line) for line in result.lines],
     }
     return journals.create_controlled_draft(
         session,
@@ -348,13 +386,19 @@ def apply_post(
     day = record.revision.document_date
     for line in lines:
         invoice_id = uuid.UUID(line.invoice_id)
+        opening = line.opening_position is not None
         session.add(
             FxInvoiceRevaluation(
                 company_id=access.company_id,
                 journal_id=record.id,
                 invoice_id=invoice_id,
-                sales_invoice_id=invoice_id if line.direction == "receipt" else None,
-                purchase_invoice_id=invoice_id if line.direction == "payment" else None,
+                sales_invoice_id=(
+                    invoice_id if not opening and line.direction == "receipt" else None
+                ),
+                purchase_invoice_id=(
+                    invoice_id if not opening and line.direction == "payment" else None
+                ),
+                opening_invoice_id=invoice_id if opening else None,
                 revalued_on=day,
                 currency_code=line.currency_code,
                 rate_effective_date=day,

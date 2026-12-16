@@ -373,7 +373,7 @@ def _invoices(
     ]
     opening_query = select(OpeningInvoice).where(
         OpeningInvoice.company_id == access.company_id, OpeningInvoice.direction == direction,
-        opening_invoices.active(),
+        opening_invoices.active(as_of),
     )
     if counterparty_id is not None:
         opening_query = opening_query.where(OpeningInvoice.counterparty_id == counterparty_id)
@@ -386,22 +386,24 @@ def _invoices(
             invoice_id=row.id, order_id=None, counterparty_id=row.counterparty_id,
             reference=row.invoice_reference, invoice_date=row.invoice_date,
             branch_id=row.branch_id, due_date=row.due_date, amount=row.amount_irr,
-            currency_code=None, original_amount=None, carrying_rate_irr=None,
+            currency_code=row.currency_code, original_amount=row.original_amount,
+            carrying_rate_irr=row.carrying_rate_irr,
             opening_on=row.recognized_on,
         )
         for row in session.scalars(opening_query) if _branch_visible(access, row.branch_id)
     ]
+    sources = [*trading, *migrated]
     revalued = carrying.changes(
-        session, access.company_id, {row.invoice_id for row in trading if row.currency_code}, as_of,
+        session, access.company_id, {row.invoice_id for row in sources if row.currency_code}, as_of,
     )
     with localcontext(prec=65):
-        trading = [
+        sources = [
             replace(row, amount=row.amount + change.delta_irr, carrying_rate_irr=change.rate_irr,
                     revalued_on=change.day)
             if (change := revalued.get(row.invoice_id)) is not None else row
-            for row in trading
+            for row in sources
         ]
-    return sorted([*trading, *migrated], key=lambda row: (row.invoice_date, row.invoice_id))
+    return sorted(sources, key=lambda row: (row.invoice_date, row.invoice_id))
 
 
 def _account_mappings(

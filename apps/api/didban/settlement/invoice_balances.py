@@ -193,12 +193,17 @@ def customer_posted_exposure(
         adjustment["direction"].as_string() == "receipt",
         adjustment["target_invoice_id"].as_string() == cast(OpeningInvoice.id, String),
     ).correlate(OpeningInvoice).scalar_subquery()
+    opening_revaluation = select(func.coalesce(func.sum(carrying.timeline.delta_irr), 0)).where(
+        carrying.timeline.company_id == OpeningInvoice.company_id,
+        carrying.timeline.invoice_id == OpeningInvoice.id,
+        carrying.effective(as_of),
+    ).correlate(OpeningInvoice).scalar_subquery()
     opening = select(func.coalesce(func.sum(func.greatest(
-        OpeningInvoice.amount_irr - opening_paid - opening_reduction, 0,
+        OpeningInvoice.amount_irr + opening_revaluation - opening_paid - opening_reduction, 0,
     )), 0)).where(
         OpeningInvoice.company_id == access.company_id, OpeningInvoice.direction == "receipt",
         OpeningInvoice.counterparty_id == customer_id, OpeningInvoice.recognized_on <= as_of,
-        opening_invoice_active(),
+        opening_invoice_active(as_of),
     )
     line, delivery = SalesDispatchLine, SalesDispatchPosted
     unbilled = (

@@ -328,6 +328,52 @@ def test_fiscal_workbook_records_source_observations_without_posting(
     assert manager.get(f"{base}/journals").json() == []
 
 
+def test_payroll_workbooks_preserve_confidentiality_and_versioned_evidence(companies):
+    base, _, manager, viewer, other = companies
+    employees = f"{base}/imports/employees"
+    payload = _standard(manager, employees, {"code": "PAY-1", "name": "Payroll fixture"})
+    assert viewer.get(f"{employees}/template").status_code == 403
+    employee_import = _confirm(manager, employees, _upload(manager, employees, payload))
+    [worker] = employee_import["effects"]
+    employee = f"{base}/payroll/employees/{worker['id']}"
+    assert viewer.get(f"{employees}/{employee_import['id']}/source").status_code == 403
+    assert other.get(f"{employees}/{employee_import['id']}/source").status_code == 404
+
+    agreements = f"{base}/imports/employment-agreements"
+    row = {
+        "employee_id": worker["id"], "previous_version": "0", "reference": "AG-01",
+        "signed_on": "2026-04-04", "effective_from": "2026-04-04", "job_title": "Fixture",
+        "workplace": "Test office", "wage_basis": "monthly", "base_wage_irr": "5000",
+        "working_terms": "Reviewed agreement", "evidence": "Sample archive",
+    }
+    agreement = _upload(manager, agreements, _standard(manager, agreements, row))
+    assert agreement["rows"][0]["errors"] == []
+    assert manager.get(f"{employee}/agreements").json() == []
+    assert _confirm(manager, agreements, agreement)["effects"][0]["version"] == 1
+    assert manager.get(f"{employee}/agreements").json()[0]["reference"] == "AG-01"
+    stale = _upload(manager, agreements, _standard(
+        manager, agreements, {**row, "reference": "AG-02"},
+    ))
+    assert stale["rows"][0]["errors"] == [{"field": "version", "code": "conflict"}]
+
+    attendance = f"{base}/imports/payroll-attendance"
+    external = _standard(manager, attendance, {
+        "employee_id": worker["id"], "previous_version": "0", "work_date": "2026-04-05",
+        "regular_minutes": "420", "overtime_minutes": "15", "evidence": "Signed time record",
+    })
+    proposal = _upload(manager, attendance, external, mode="external")
+    assert proposal["status"] == "needs_mapping"
+    path = f"{attendance}/{proposal['id']}"
+    assert manager.put(
+        f"{path}/mapping", json={"version": proposal["version"], **proposal["mapping"]},
+    ).status_code == 202
+    assert run_once(10) == 1
+    ready = manager.get(path).json()
+    assert ready["rows"][0]["errors"] == []
+    assert _confirm(manager, attendance, ready)["effects"][0]["work_date"] == "2026-04-05"
+    assert manager.get(f"{path}/source").content == external
+
+
 def _bank_statement_fields(
     manager: TestClient, base: str, *, branch_id: str | None = None
 ) -> dict[str, str]:

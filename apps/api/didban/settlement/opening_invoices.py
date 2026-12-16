@@ -5,6 +5,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from fractions import Fraction
 from typing import Literal
 from unicodedata import normalize
 
@@ -12,12 +14,14 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
-from didban.company import master_data
+from didban.company import currencies, master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates import service as rates
 from didban.ledger import journals
 from didban.ledger.journal_inputs import LineInput, digest, line_amount, required_text
 from didban.ledger.journal_references import branch_visible
-from didban.persistence.journal_models import Journal
+from didban.persistence.currency_rate_models import CurrencyRate
+from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.models import ChartAccountRole
 from didban.persistence.settlement_models import OpeningInvoice
 from didban.trade.orders import lock_current_membership
@@ -37,23 +41,62 @@ class InvoiceInput:
     reference: str
     amount_irr: str
     evidence: str
+    foreign: ForeignBalance | None = None
+
+
+@dataclass(frozen=True)
+class ForeignBalance:
+    currency_code: str
+    original_amount: Decimal
+    rate_effective_date: date
+    rate_version: int
 
 
 def _require_direction(access: CompanyAccess, direction: str) -> None:
     access.require("sales" if direction == "receipt" else "purchasing", "view")
 
 
-def active():
+def active(as_of: date | None = None):
     reversal = aliased(Journal)
-    return (
-        ~select(reversal.id)
-        .where(
-            reversal.company_id == OpeningInvoice.company_id,
-            reversal.reverses_id == OpeningInvoice.source_journal_id,
-            reversal.posted_at.is_not(None),
-        )
-        .exists()
+    query = select(reversal.id).where(
+        reversal.company_id == OpeningInvoice.company_id,
+        reversal.reverses_id == OpeningInvoice.source_journal_id,
+        reversal.posted_at.is_not(None),
     )
+    if as_of is not None:
+        query = query.join(JournalVersion, (
+            (JournalVersion.company_id == reversal.company_id)
+            & (JournalVersion.journal_id == reversal.id)
+            & (JournalVersion.version == reversal.current_version)
+        )).where(JournalVersion.document_date <= as_of)
+    return ~query.exists()
+
+
+def _foreign_evidence(
+    session: Session, access: CompanyAccess, material: ForeignBalance, day: date, amount: Decimal,
+) -> dict:
+    access.require("treasury", "view")
+    code = currencies.currency_code(material.currency_code)
+    original = material.original_amount
+    if code == "IRR" or not original.is_finite() or not 0 < original < Decimal("1e20"):
+        raise InvalidInputError("select a positive foreign balance", field_name="original_amount")
+    rate = session.get(CurrencyRate, (
+        access.company_id, code, material.rate_effective_date, material.rate_version,
+    ))
+    if rate is None or rate.effective_date > day:
+        raise InvalidInputError(
+            "select a stored rate applicable at opening", field_name="rate_version",
+        )
+    confirmed = rates.rate_confirmation(session, rate, day, field_name="rate_version")
+    if Fraction(material.original_amount) * Fraction(rate.rate_irr) != amount:
+        raise InvalidInputError("the carrying rate must reproduce the opening rial amount",
+                                field_name="amount_irr")
+    return {
+        "currency_code": code, "original_amount": material.original_amount,
+        "carrying_rate_irr": rate.rate_irr, "rate_effective_date": rate.effective_date,
+        "rate_version": rate.version, "rate_source": rate.source,
+        "rate_confirmation_id": confirmed.id if confirmed is not None else None,
+    }
 
 
 def get(session: Session, access: CompanyAccess, invoice_id: uuid.UUID) -> OpeningInvoice:
@@ -101,6 +144,10 @@ def register(session: Session, access: CompanyAccess, values: InvoiceInput) -> O
             field_name="source_position",
         )
     amount = line_amount(LineInput(line.account_id, side, values.amount_irr, "rial"), "amount_irr")
+    foreign = (
+        _foreign_evidence(session, access, values.foreign, recognized_on, amount)
+        if values.foreign is not None else {}
+    )
     claimed = session.scalar(
         select(func.coalesce(func.sum(OpeningInvoice.amount_irr), 0)).where(
             OpeningInvoice.company_id == access.company_id,
@@ -154,6 +201,7 @@ def register(session: Session, access: CompanyAccess, values: InvoiceInput) -> O
         amount_irr=amount,
         evidence=required_text(values.evidence, "evidence", maximum=240),
         created_by=access.actor.user_id,
+        **foreign,
     )
     session.add(row)
     session.flush()

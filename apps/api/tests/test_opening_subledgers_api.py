@@ -9,6 +9,70 @@ from tests.test_workbook_import_api import _confirm, _standard, _upload
 __all__ = ["books"]
 
 
+def test_foreign_opening_invoice_revalues_and_settles_against_the_stored_balance(books: Books):
+    client, base = books.manager, books.base
+    party = _created(client.post(f"{base}/master-data/counterparty", json={
+        "code": "FX-LEGACY", "name": "Opening foreign customer",
+    }))
+    currency = {"name": "US dollar", "default_rate_source": "Cutover rates", "version": 0}
+    _ok(client.put(f"{base}/master-data/currencies/USD", json=currency))
+    for day, rate in ((_OPENING_DATE, "400"), ("2026-04-04", "500"), ("2026-04-05", "550")):
+        _created(client.post(f"{base}/fx-rates/USD", json={
+            "effective_date": day, "rate_irr": rate, "source": "Cutover rates",
+            "source_evidence": "Synthetic approved rates",
+        }))
+    box = _created(client.post(f"{base}/master-data/cash_box", json={
+        "code": "FX-LEGACY-CASH", "name": "Foreign cash", "currency_code": "USD",
+    }))
+    body = books.draft("mixed-currency opening", "80", opening=True)
+    body["lines"][0] = {
+        "account_id": books.chart["10301"], "side": "debit", "amount": "800",
+        "unit": "rial", "detail1_id": party["id"],
+    }
+    source = _ok(_post(books, _created(client.post(f"{base}/journals", json=body))))
+    path = f"{base}/imports/opening-foreign-invoices"
+    row = {
+        "reference": "FOREIGN-OPEN", "direction": "receipt", "counterparty_id": party["id"],
+        "invoice_date": "2026-03-15", "amount_irr": "800", "source_journal_id": source["id"],
+        "source_position": "1", "evidence": "Reviewed legacy statement", "currency_code": "USD",
+        "original_amount": "2", "rate_date": _OPENING_DATE, "rate_version": "1",
+    }
+    invalid = _upload(client, path, _standard(client, path, {**row, "original_amount": "3"}))
+    assert invalid["rows"][0]["errors"] == [{"field": "amount_irr", "code": "invalid_value"}]
+    ready = _upload(client, path, _standard(client, path, row))
+    [effect] = _confirm(client, path, ready)["effects"]
+    invoice = effect["id"]
+    root = f"{base}/fx-rates/revaluation/invoices"
+    closing = {"as_of": "2026-04-04"}
+    preview = _ok(client.get(root, params=closing))
+    [line] = preview["lines"]
+    assert (line["invoice_id"], line["before_irr"], line["after_irr"]) == (invoice, "800", "1000")
+    journal = _created(client.post(root, json={**closing, "digest": preview["digest"]}))["journal"]
+    _ok(_post(books, journal))
+    receipts = f"{base}/settlements/receipt"
+    receipt = _created(client.post(receipts, json={
+        "settlement_date": "2026-04-05", "counterparty_id": party["id"],
+        "instrument_kind": "cash_box", "instrument_id": box["id"], "amount_irr": "550",
+        "currency_code": "USD", "original_amount": "1", "reference": "Partial cutover receipt",
+        "settlement_rate_effective_date": "2026-04-05", "settlement_rate_irr": "550",
+        "settlement_rate_version": 1, "settlement_rate_source": "Cutover rates",
+    }, headers={"Idempotency-Key": "legacy-fx-settlement"}))
+    posting = f"{receipts}/{receipt['id']}/posting"
+    draft = _ok(client.put(posting, json={
+        "version": None, "evidence": "Synthetic receipt",
+        "allocations": [{"invoice_id": invoice, "amount_irr": "500", "original_amount": "1"}],
+    }))
+    assert draft["allocations"][0]["exchange_difference_irr"] == "50"
+    _ok(client.post(f"{posting}/post", json={key: draft[key] for key in ("version", "digest")}))
+    [balance] = _ok(client.get(f"{receipts}/open-items", params={"as_of": "2026-04-05"}))
+    assert (balance["open_irr"], balance["open_original_amount"]) == ("500", "1")
+    report = _ok(client.get(
+        f"{base}/reconciliation/counterparty-ledger/receipt",
+        params={"through_date": "2026-04-05", "counterparty_id": party["id"]},
+    ))
+    assert report["subledger_irr"] == report["ledger_irr"] == "500"
+
+
 def test_opening_inventory_posts_and_reverses_the_exact_layer(books: Books) -> None:
     client, base = books.manager, books.base
     item = _created(

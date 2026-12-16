@@ -10370,6 +10370,10 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "work_date": {
+            "title": "Work Date",
+            "type": "string"
           }
         },
         "required": [
@@ -18624,8 +18628,11 @@
             "type": "array"
           },
           "scope": {
-            "const": "trade_invoices",
             "default": "trade_invoices",
+            "enum": [
+              "trade_invoices",
+              "trade_and_opening_invoices"
+            ],
             "title": "Scope",
             "type": "string"
           }
@@ -22354,6 +22361,17 @@
           "invoice_journal_id": {
             "title": "Invoice Journal Id",
             "type": "string"
+          },
+          "opening_position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Position"
           },
           "original_open": {
             "title": "Original Open",
@@ -29566,10 +29584,14 @@
               "opening-checks",
               "opening-inventory",
               "opening-invoices",
+              "opening-foreign-invoices",
               "bank-statements",
               "purchase-orders",
               "sales-orders",
-              "fiscal-invoice-observations"
+              "fiscal-invoice-observations",
+              "employees",
+              "employment-agreements",
+              "payroll-attendance"
             ],
             "title": "Kind",
             "type": "string"
@@ -29690,10 +29712,14 @@
               "opening-checks",
               "opening-inventory",
               "opening-invoices",
+              "opening-foreign-invoices",
               "bank-statements",
               "purchase-orders",
               "sales-orders",
-              "fiscal-invoice-observations"
+              "fiscal-invoice-observations",
+              "employees",
+              "employment-agreements",
+              "payroll-attendance"
             ],
             "title": "Kind",
             "type": "string"
@@ -35970,10 +35996,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -42917,10 +42947,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -43047,10 +43081,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -43118,10 +43156,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -43215,10 +43257,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -43305,10 +43351,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"
@@ -43395,10 +43445,14 @@
                 "opening-checks",
                 "opening-inventory",
                 "opening-invoices",
+                "opening-foreign-invoices",
                 "bank-statements",
                 "purchase-orders",
                 "sales-orders",
-                "fiscal-invoice-observations"
+                "fiscal-invoice-observations",
+                "employees",
+                "employment-agreements",
+                "payroll-attendance"
               ],
               "title": "Kind",
               "type": "string"

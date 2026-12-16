@@ -1049,7 +1049,7 @@ DECLARE
     carrying_rate numeric;
     allocated_original numeric;
     allocated_irr numeric;
-    target uuid := coalesce(NEW.sales_invoice_id, NEW.purchase_invoice_id);
+    target uuid := coalesce(NEW.sales_invoice_id, NEW.purchase_invoice_id, NEW.opening_invoice_id);
     direction_sign integer;
     latest_rate numeric;
     latest_date date;
@@ -1057,7 +1057,11 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT source FROM settlements
     WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
-    IF NEW.sales_invoice_id IS NOT NULL THEN
+    IF NEW.opening_invoice_id IS NOT NULL THEN
+        SELECT currency_code, original_amount, amount_irr, carrying_rate_irr
+        INTO invoice_currency, invoice_original, invoice_value, carrying_rate
+        FROM opening_invoices WHERE company_id = NEW.company_id AND id = target;
+    ELSIF NEW.sales_invoice_id IS NOT NULL THEN
         SELECT currency_code, original_amount, amount_irr, carrying_rate_irr
         INTO invoice_currency, invoice_original, invoice_value, carrying_rate
         FROM sales_invoice_receivables WHERE company_id = NEW.company_id AND invoice_id = target;
@@ -2496,7 +2500,7 @@ BEGIN
         WHERE invoice.company_id = NEW.company_id AND invoice.id = target
             AND invoice.direction = settled_direction
             AND invoice.branch_id IS NOT DISTINCT FROM settlement.branch_id
-            AND settlement.currency_code IS NULL
+            AND settlement.currency_code IS NOT DISTINCT FROM invoice.currency_code
             AND settlement.purchase_order_id IS NULL AND settlement.sales_order_id IS NULL
             AND NOT EXISTS (
                 SELECT 1 FROM journals AS reversal
@@ -5173,11 +5177,12 @@ CREATE TABLE public.fx_invoice_revaluations (
     original_open numeric NOT NULL,
     before_irr numeric NOT NULL,
     after_irr numeric NOT NULL,
+    opening_invoice_id uuid,
+    CONSTRAINT fx_invoice_revaluation_matching_id CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id, opening_invoice_id))),
+    CONSTRAINT fx_invoice_revaluation_single_source CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id, opening_invoice_id) = 1)),
     CONSTRAINT fx_invoice_revaluations_after_irr_check CHECK (((after_irr > (0)::numeric) AND (scale(after_irr) = 0))),
     CONSTRAINT fx_invoice_revaluations_before_irr_check CHECK (((before_irr > (0)::numeric) AND (scale(before_irr) = 0))),
     CONSTRAINT fx_invoice_revaluations_check CHECK ((rate_effective_date = revalued_on)),
-    CONSTRAINT fx_invoice_revaluations_check1 CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id) = 1)),
-    CONSTRAINT fx_invoice_revaluations_check2 CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id))),
     CONSTRAINT fx_invoice_revaluations_check3 CHECK (((after_irr = (original_open * rate_irr)) AND (before_irr <> after_irr))),
     CONSTRAINT fx_invoice_revaluations_original_open_check CHECK ((original_open > (0)::numeric)),
     CONSTRAINT fx_invoice_revaluations_rate_irr_check CHECK ((rate_irr > (0)::numeric))
@@ -5996,9 +6001,18 @@ CREATE TABLE public.opening_invoices (
     evidence character varying(240) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency_code character varying(3),
+    original_amount numeric,
+    carrying_rate_irr numeric,
+    rate_effective_date date,
+    rate_version integer,
+    rate_source character varying(120),
+    rate_confirmation_id uuid,
     CONSTRAINT opening_invoices_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT opening_invoices_check CHECK ((invoice_date <= recognized_on)),
     CONSTRAINT opening_invoices_check1 CHECK ((due_date >= invoice_date)),
+    CONSTRAINT opening_invoices_check2 CHECK ((num_nonnulls(currency_code, original_amount, carrying_rate_irr, rate_effective_date, rate_version, rate_source) = ANY (ARRAY[0, 6]))),
+    CONSTRAINT opening_invoices_check3 CHECK ((((currency_code IS NULL) AND (rate_confirmation_id IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (carrying_rate_irr > (0)::numeric) AND ((original_amount * carrying_rate_irr) = amount_irr) AND (rate_effective_date <= recognized_on) AND ((rate_effective_date < recognized_on) = (rate_confirmation_id IS NOT NULL))))),
     CONSTRAINT opening_invoices_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
     CONSTRAINT opening_invoices_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
     CONSTRAINT opening_invoices_invoice_reference_check CHECK ((length(btrim((invoice_reference)::text)) > 0)),
@@ -12862,6 +12876,14 @@ ALTER TABLE ONLY public.fx_invoice_revaluations
 
 
 --
+-- Name: fx_invoice_revaluations fx_invoice_revaluations_company_id_opening_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fx_invoice_revaluations
+    ADD CONSTRAINT fx_invoice_revaluations_company_id_opening_invoice_id_fkey FOREIGN KEY (company_id, opening_invoice_id) REFERENCES public.opening_invoices(company_id, id);
+
+
+--
 -- Name: fx_invoice_revaluations fx_invoice_revaluations_company_id_purchase_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -13894,11 +13916,27 @@ ALTER TABLE ONLY public.opening_invoices
 
 
 --
+-- Name: opening_invoices opening_invoices_company_id_currency_code_rate_effective_d_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_invoices
+    ADD CONSTRAINT opening_invoices_company_id_currency_code_rate_effective_d_fkey FOREIGN KEY (company_id, currency_code, rate_effective_date, rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version);
+
+
+--
 -- Name: opening_invoices opening_invoices_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.opening_invoices
     ADD CONSTRAINT opening_invoices_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: opening_invoices opening_invoices_company_id_rate_confirmation_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_invoices
+    ADD CONSTRAINT opening_invoices_company_id_rate_confirmation_id_fkey FOREIGN KEY (company_id, rate_confirmation_id) REFERENCES public.currency_rate_confirmations(company_id, id);
 
 
 --

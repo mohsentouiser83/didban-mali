@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Protocol, cast
 from unicodedata import category
 
@@ -22,8 +22,11 @@ from didban.jobs.authority import REQUESTED_BY, require_job_authority
 from didban.jobs.outbox import enqueue
 from didban.jobs.registry import PermanentJobError
 from didban.ledger import journals
+from didban.ledger.journal_references import branch_visible
+from didban.payroll import personnel
 from didban.persistence.journal_models import Journal
 from didban.persistence.models import OutboxMessage
+from didban.persistence.payroll_models import EmploymentAgreement, PayrollAttendance
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
 from didban.tax import fiscal_comparisons
@@ -131,10 +134,14 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
     if item.kind == "bank-statements":
         reconciliation.require_workbook_access(session, access, item.id)
         return
+    if TARGETS[item.kind].module == "payroll":
+        _require_payroll_source_access(session, access, item)
+        return
     reader = {
         "opening-assets": assets.asset,
         "opening-checks": checks.get,
         "opening-invoices": opening_invoices.get,
+        "opening-foreign-invoices": opening_invoices.get,
         "fiscal-invoice-observations": fiscal_comparisons.get,
     }.get(item.kind)
     if reader is not None:
@@ -157,6 +164,27 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         raise NotFoundError("workbook import not found")
     # Apply the linked journal's current branch and payroll permissions.
     journals.journal_detail(session, access, linked_id)
+
+
+def _require_payroll_source_access(
+    session: Session, access: CompanyAccess, item: WorkbookImport,
+) -> None:
+    for effect in _version(session, item).snapshot["effects"]:
+        employee_id = uuid.UUID(effect["id"])
+        personnel.employee(session, access, employee_id)
+        if item.kind == "employees":
+            continue
+        version = effect["version"]
+        if item.kind == "payroll-attendance":
+            entry = session.get(PayrollAttendance, (
+                access.company_id, employee_id, date.fromisoformat(effect["work_date"]), version,
+            ))
+            if entry is None:
+                raise NotFoundError("workbook import not found")
+            version = entry.agreement_version
+        agreement = session.get(EmploymentAgreement, (access.company_id, employee_id, version))
+        if agreement is None or not branch_visible(access, agreement.branch_id):
+            raise NotFoundError("workbook import not found")
 
 
 def _version(session: Session, item: WorkbookImport) -> WorkbookImportVersion:
@@ -219,16 +247,22 @@ def _view(session: Session, item: WorkbookImport, version: WorkbookImportVersion
     )
 
 
+def _require_import(access: CompanyAccess, kind: Kind) -> None:
+    module = TARGETS[kind].module
+    access.require(module, "import")
+    if module == "payroll":
+        access.require("payroll", "view")
+
+
 def template_for(access: CompanyAccess, kind: Kind) -> bytes:
-    target = TARGETS[kind]
-    access.require(target.module, "import")
-    return workbook.template(target.fields)
+    _require_import(access, kind)
+    return workbook.template(TARGETS[kind].fields)
 
 
 def start(
     session: Session, access: CompanyAccess, kind: Kind, mode: Mode, filename: str, content: bytes
 ) -> ImportView:
-    access.require(TARGETS[kind].module, "import")
+    _require_import(access, kind)
     filename = _validate_upload(filename, content)
     source = storage.put(access.company_id, "workbook-imports", content)
     id_, actor_id = uuid.uuid4(), access.actor.user_id
@@ -301,7 +335,7 @@ def get(
     *,
     version: int | None = None,
 ) -> ImportView:
-    access.require(TARGETS[kind].module, "import")
+    _require_import(access, kind)
     item = _find(session, access, kind, id_)
     snapshot = _version(session, item)
     if version is not None and version != snapshot.version:
@@ -323,13 +357,15 @@ def download(
 
 
 def _reauthorize(session: Session, access: CompanyAccess, kind: Kind) -> CompanyAccess:
-    return access_service.authorize_user(
+    current = access_service.authorize_user(
         session,
         user_id=access.actor.user_id,
         company_id=access.company_id,
         module=TARGETS[kind].module,
         action="import",
     )
+    _require_import(current, kind)
+    return current
 
 
 def revise(
@@ -341,7 +377,7 @@ def revise(
     expected_version: int,
     mapping: Mapping,
 ) -> ImportView:
-    access.require(TARGETS[kind].module, "import")
+    _require_import(access, kind)
     item = _find(session, access, kind, id_, lock=True)
     access = _reauthorize(session, access, kind)
     _find(session, access, kind, id_)
@@ -471,6 +507,8 @@ def job_target(session: Session, payload: dict[str, Any]) -> Preparation | None:
     except (KeyError, TypeError, ValueError) as exc:
         raise PermanentJobError("invalid_workbook_request") from exc
     access = require_job_authority(session, payload, module=module, action="import")
+    if module == "payroll" and not access.can("payroll", "view"):
+        raise PermanentJobError("access_revoked")
     try:
         item = _find(session, access, kind, id_, lock=True)
     except NotFoundError as exc:
@@ -519,7 +557,7 @@ def _stored_rows(snapshot: dict[str, Any]) -> list[Row]:
 def confirm(
     session: Session, access: CompanyAccess, kind: Kind, id_: uuid.UUID, *, expected_version: int
 ) -> ImportView:
-    access.require(TARGETS[kind].module, "import")
+    _require_import(access, kind)
     item = _find(session, access, kind, id_, lock=True)
     access = _reauthorize(session, access, kind)
     _find(session, access, kind, id_)

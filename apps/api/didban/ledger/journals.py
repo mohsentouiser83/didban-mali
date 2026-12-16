@@ -16,7 +16,7 @@ from didban.access.service import CompanyAccess, load_access
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.fixed_assets import impairment_basis
-from didban.fx_rates import revaluation
+from didban.fx_rates import carrying, revaluation
 from didban.inventory import allowances
 from didban.inventory import opening as opening_inventory
 from didban.ledger import (
@@ -2027,6 +2027,11 @@ def _require_opening_invoices_released(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
             {"key": f"didban.settlement.invoice:{access.company_id}:{invoice}"},
         )
+    if session.scalar(select(carrying.timeline.invoice_id).where(
+        carrying.timeline.company_id == access.company_id, carrying.timeline.invoice_id.in_(ids),
+        carrying.timeline.reversal_date.is_(None),
+    ).limit(1)) is not None:
+        raise ConflictError("reverse active revaluations before reversing the opening balance")
     if session.scalar(select(SettlementAllocation.position).join(
         SettlementPosting, and_(
             SettlementPosting.company_id == SettlementAllocation.company_id,

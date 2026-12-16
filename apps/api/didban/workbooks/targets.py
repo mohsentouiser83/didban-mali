@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from functools import partial
-from typing import Literal, TypedDict, cast, get_args
+from typing import Literal, NotRequired, TypedDict, cast, get_args
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -28,6 +28,7 @@ from didban.fixed_assets import register as assets
 from didban.inventory import opening as opening_inventory
 from didban.ledger import chart
 from didban.ledger.journal_inputs import LineInput, line_amount, required_text
+from didban.payroll import personnel
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
@@ -49,10 +50,14 @@ Kind = Literal[
     "opening-checks",
     "opening-inventory",
     "opening-invoices",
+    "opening-foreign-invoices",
     "bank-statements",
     "purchase-orders",
     "sales-orders",
     "fiscal-invoice-observations",
+    "employees",
+    "employment-agreements",
+    "payroll-attendance",
 ]
 
 ORDER_KINDS: dict[Kind, orders.OrderKind] = {"purchase-orders": "purchase", "sales-orders": "sale"}
@@ -82,6 +87,7 @@ class Effect(TypedDict):
     resource: str
     id: str
     version: int
+    work_date: NotRequired[str]
 
 
 _CODE = Field("code", "کد")
@@ -89,6 +95,24 @@ _NAME = Field("name", "نام", aliases=("عنوان", "title"))
 _BRANCH = Field("branch_code", "کد شعبه", required=False)
 _CURRENCY = Field("currency_code", "کد ارز", required=False)
 _ACTIVE = Field("is_active", "فعال", required=False, cell_type="boolean")
+_PAYROLL_EVIDENCE_FIELDS = (
+    Field("employee_id", "شناسهٔ کارمند"),
+    Field("previous_version", "نسخهٔ فعلی", cell_type="amount"),
+    Field("calendar", "تقویم تاریخ", required=False),
+    Field("evidence", "مرجع مدرک"),
+)
+_OPENING_INVOICE_FIELDS = (
+    Field("reference", "شماره فاکتور مبدأ"),
+    Field("direction", "دریافتنی یا پرداختنی"),
+    Field("counterparty_id", "شناسهٔ طرف حساب"),
+    Field("invoice_date", "تاریخ فاکتور", cell_type="date"),
+    Field("due_date", "تاریخ سررسید", required=False, cell_type="date"),
+    Field("calendar", "تقویم تاریخ", required=False),
+    Field("amount_irr", "ماندهٔ باز (ریال)", cell_type="amount"),
+    Field("source_journal_id", "شناسهٔ سند افتتاحیه"),
+    Field("source_position", "شماره ردیف سند افتتاحیه", cell_type="amount"),
+    Field("evidence", "مرجع مدرک"),
+)
 _OPENING_FIELDS = (
     Field("date", "تاریخ سند", cell_type="date"),
     Field("calendar", "تقویم تاریخ", required=False),
@@ -125,6 +149,29 @@ _ORDER_FIELDS = (
 _ORDER_HEADER_FIELDS = ("date", "calendar", "counterparty_id", "contract_id", "sales_channel_id")
 
 TARGETS: dict[Kind, Target] = {
+    "employees": Target("payroll", (_CODE, _NAME, _ACTIVE), "employee"),
+    "employment-agreements": Target("payroll", (
+        *_PAYROLL_EVIDENCE_FIELDS,
+        Field("reference", "شماره قرارداد"),
+        Field("signed_on", "تاریخ امضا", cell_type="date"),
+        Field("effective_from", "آغاز اعتبار", cell_type="date"),
+        Field("effective_through", "پایان اعتبار", required=False, cell_type="date"),
+        Field("job_title", "عنوان شغل"),
+        Field("workplace", "محل کار"),
+        Field("wage_basis", "مبنای مزد"),
+        Field("base_wage_irr", "مزد پایه (ریال)", cell_type="amount"),
+        Field("working_terms", "شرایط کار"),
+        Field("additional_terms", "شرایط تکمیلی", required=False),
+    )),
+    "payroll-attendance": Target("payroll", (
+        *_PAYROLL_EVIDENCE_FIELDS,
+        Field("work_date", "تاریخ کار", cell_type="date"),
+        Field("regular_minutes", "کارکرد عادی (دقیقه)", cell_type="amount"),
+        Field("overtime_minutes", "اضافه‌کار (دقیقه)", required=False, cell_type="amount"),
+        Field("paid_leave_minutes", "مرخصی با حقوق (دقیقه)", required=False, cell_type="amount"),
+        Field("unpaid_leave_minutes", "مرخصی بدون حقوق (دقیقه)", required=False,
+              cell_type="amount"),
+    )),
     "chart": Target(
         "chart_of_accounts",
         (
@@ -191,19 +238,15 @@ TARGETS: dict[Kind, Target] = {
             Field("evidence", "مرجع مدرک"),
         ),
     ),
-    "opening-invoices": Target(
+    "opening-invoices": Target("settlements", _OPENING_INVOICE_FIELDS),
+    "opening-foreign-invoices": Target(
         "settlements",
         (
-            Field("reference", "شماره فاکتور مبدأ"),
-            Field("direction", "دریافتنی یا پرداختنی"),
-            Field("counterparty_id", "شناسهٔ طرف حساب"),
-            Field("invoice_date", "تاریخ فاکتور", cell_type="date"),
-            Field("due_date", "تاریخ سررسید", required=False, cell_type="date"),
-            Field("calendar", "تقویم تاریخ", required=False),
-            Field("amount_irr", "ماندهٔ باز (ریال)", cell_type="amount"),
-            Field("source_journal_id", "شناسهٔ سند افتتاحیه"),
-            Field("source_position", "شماره ردیف سند افتتاحیه", cell_type="amount"),
-            Field("evidence", "مرجع مدرک"),
+            *_OPENING_INVOICE_FIELDS,
+            Field("currency_code", "کد ارز"),
+            Field("original_amount", "مانده به ارز مبدأ", cell_type="amount"),
+            Field("rate_date", "تاریخ نرخ دفتری", cell_type="date"),
+            Field("rate_version", "نسخهٔ نرخ دفتری", cell_type="amount"),
         ),
     ),
     "bank-statements": Target(
@@ -682,6 +725,66 @@ def _positive_integer(value: str, field: str, *, digits: int = 9) -> int:
     return int(normalized)
 
 
+def _nonnegative_integer(value: str, field: str, *, digits: int = 9) -> int:
+    normalized = value.translate(_ASCII_DIGITS)
+    if not re.fullmatch(rf"[0-9]{{1,{digits}}}", normalized):
+        raise InvalidInputError("expected a nonnegative whole number", field_name=field)
+    return int(normalized)
+
+
+def _employment_agreement(session: Session, access: CompanyAccess, row: Row) -> Effect:
+    values = row.values
+    employee = _required_id(values, "employee_id")
+    calendar = values["calendar"]
+    through = values["effective_through"]
+    bases = {basis: basis for basis in get_args(personnel.WageBasis)}
+    agreement = personnel.save_agreement(session, access, employee, personnel.AgreementInput(
+        version=_nonnegative_integer(values["previous_version"] or "", "previous_version"),
+        reference=values["reference"] or "",
+        signed_on=_financial_date(values["signed_on"] or "", calendar, "signed_on"),
+        effective_from=_financial_date(values["effective_from"] or "", calendar, "effective_from"),
+        effective_through=(
+            _financial_date(through, calendar, "effective_through") if through else None
+        ),
+        job_title=values["job_title"] or "",
+        workplace=values["workplace"] or "",
+        wage_basis=cast(personnel.WageBasis, _choice(values["wage_basis"], bases, "wage_basis")),
+        base_wage_irr=(values["base_wage_irr"] or "").translate(_ASCII_DIGITS),
+        working_terms=values["working_terms"] or "",
+        additional_terms=values["additional_terms"],
+        evidence=values["evidence"] or "",
+    ), importing=True)
+    return {"row": row.row, "resource": "employment_agreement", "id": str(employee),
+            "version": agreement.version}
+
+
+def _payroll_attendance(session: Session, access: CompanyAccess, row: Row) -> Effect:
+    values = row.values
+    employee = _required_id(values, "employee_id")
+    day = _financial_date(values["work_date"] or "", values["calendar"], "work_date")
+    minutes = {
+        field: _nonnegative_integer(values[field] or "0", field, digits=4)
+        for field in (
+            "regular_minutes", "overtime_minutes", "paid_leave_minutes", "unpaid_leave_minutes",
+        )
+    }
+    entry = personnel.save_attendance(session, access, employee, day, personnel.AttendanceInput(
+        version=_nonnegative_integer(values["previous_version"] or "", "previous_version"),
+        evidence=values["evidence"] or "",
+        **minutes,
+    ), importing=True)
+    return {"row": row.row, "resource": "payroll_attendance", "id": str(employee),
+            "version": entry.version, "work_date": day.isoformat()}
+
+
+def _payroll_records(
+    session: Session, access: CompanyAccess, rows: list[Row], *,
+    preview: bool, writer: Callable[[Session, CompanyAccess, Row], Effect],
+) -> tuple[list[Row], list[Effect]]:
+    ordered = sorted(rows, key=lambda row: ((row.values["employee_id"] or "").lower(), row.row))
+    return _write_rows(session, rows, ordered, partial(writer, session, access), preview=preview)
+
+
 def _order_lines(
     group: list[Row], checked: dict[int, Row],
 ) -> list[tuple[Row, orders.OrderLineInput]]:
@@ -892,6 +995,18 @@ def _opening_invoices(
             "دریافتنی": "receipt", "پرداختنی": "payment",
         }, "direction")
         due_date = values["due_date"]
+        foreign = None
+        if "currency_code" in values:
+            original = (values["original_amount"] or "").translate(_ASCII_DIGITS)
+            if not re.fullmatch(r"[0-9]{1,20}(?:\.[0-9]{1,10})?", original):
+                raise InvalidInputError(
+                    "enter an exact original-currency balance", field_name="original_amount",
+                )
+            foreign = opening_invoices.ForeignBalance(
+                values["currency_code"] or "", Decimal(original),
+                _financial_date(values["rate_date"] or "", values["calendar"], "rate_date"),
+                _positive_integer(values["rate_version"] or "", "rate_version"),
+            )
         record = opening_invoices.register(
             session, access, opening_invoices.InvoiceInput(
                 direction=cast(opening_invoices.Direction, direction),
@@ -908,6 +1023,7 @@ def _opening_invoices(
                 reference=values["reference"] or "",
                 amount_irr=(values["amount_irr"] or "").translate(_ASCII_DIGITS),
                 evidence=values["evidence"] or "",
+                foreign=foreign,
             ),
         )
         return {"row": row.row, "resource": "opening_invoice", "id": str(record.id), "version": 1}
@@ -1128,7 +1244,10 @@ def apply_rows(
     row_adapters = {
         "opening-assets": _opening_assets,
         "opening-invoices": _opening_invoices,
+        "opening-foreign-invoices": _opening_invoices,
         "fiscal-invoice-observations": partial(_fiscal_observations, source_sha256=source_sha256),
+        "employment-agreements": partial(_payroll_records, writer=_employment_agreement),
+        "payroll-attendance": partial(_payroll_records, writer=_payroll_attendance),
     }
     adapter = row_adapters.get(kind)
     if adapter is not None:

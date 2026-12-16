@@ -118,6 +118,9 @@ def _candidate_input(
     item = target.item
     if item.mode != "external" or target.previous.snapshot.get("mapping_source") == "reviewed":
         return None
+    if TARGETS[target.kind].module == "payroll":
+        # Candidate headers are drawn from worksheet cells that may contain payroll data.
+        return None
     try:
         with workbook.open_workbook(storage.read(item.storage_key, item.sha256)) as book:
             sheets = workbook.describe(book)
