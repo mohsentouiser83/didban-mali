@@ -127,6 +127,7 @@ class AdvanceApplication(Base):
     sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     document_date: Mapped[date] = mapped_column(Date)
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     evidence: Mapped[str] = mapped_column(String(240))
     request_key: Mapped[str] = mapped_column(String(200))
     request_digest: Mapped[str] = mapped_column(String(64))

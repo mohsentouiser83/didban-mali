@@ -1357,6 +1357,17 @@
           "journal": {
             "$ref": "#/components/schemas/JournalOut"
           },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
           "settlement_id": {
             "format": "uuid",
             "title": "Settlement Id",

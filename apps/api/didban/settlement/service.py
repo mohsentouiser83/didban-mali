@@ -1515,6 +1515,7 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
     reversal_id = None
     remaining_advance = None
     original_advance = operation.get("advance_original_amount") if operation else None
+    remaining_original = None
     if posting is not None:
         reversal_id = session.scalar(
             select(Journal.id).where(
@@ -1525,12 +1526,16 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
         )
         status: SettlementStatus = "reversed" if reversal_id is not None else "posted"
         if journal is not None and settlement.linked_order_id is not None:
-            remaining_advance = money(
+            remaining = (
                 0
                 if reversal_id is not None
                 else posting.advance_irr
                 - applied_advance(session, access.company_id, settlement.id)
             )
+            remaining_advance = money(remaining)
+            if original_advance is not None:
+                with localcontext(prec=65):
+                    remaining_original = money(remaining / settlement.settlement_rate_irr)
     else:
         status = "draft" if journal is not None else "unprepared"
     return SettlementRecord(
@@ -1574,10 +1579,7 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
         advance_irr=operation["advance_irr"] if operation is not None else None,
         remaining_advance_irr=remaining_advance,
         advance_original_amount=original_advance,
-        remaining_advance_original_amount=(
-            ("0" if reversal_id is not None else original_advance)
-            if posting is not None and original_advance is not None else None
-        ),
+        remaining_advance_original_amount=remaining_original,
         allocations=operation["allocations"] if operation is not None else [],
         entries=tuple(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))

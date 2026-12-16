@@ -374,6 +374,7 @@ class AdvanceApplicationOut(BaseModel):
     invoice_id: uuid.UUID
     document_date: date
     amount_irr: str
+    original_amount: str | None = None
     evidence: str
     journal: JournalOut
 
@@ -386,6 +387,7 @@ class AdvanceApplicationOut(BaseModel):
             invoice_id=row.invoice_id,
             document_date=row.document_date,
             amount_irr=str(row.amount_irr),
+            original_amount=str(row.original_amount) if row.original_amount is not None else None,
             evidence=row.evidence,
             journal=journal_out(record.journal),
         )

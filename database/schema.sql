@@ -308,23 +308,43 @@ BEGIN
     JOIN settlement_postings AS posting
       ON posting.company_id = source.company_id AND posting.settlement_id = source.id
     JOIN LATERAL (
-        SELECT payable.amount_irr, payable.journal_id
+        SELECT payable.amount_irr, payable.journal_id, payable.currency_code, payable.carrying_rate_irr
         FROM purchase_invoice_payables AS payable
         WHERE payable.company_id = source.company_id AND payable.invoice_id = application.purchase_invoice_id
           AND source.purchase_order_id = payable.order_id AND source.counterparty_id = payable.supplier_id
-          AND (payable.currency_code IS NULL OR payable.currency_code = 'IRR')
         UNION ALL
-        SELECT receivable.amount_irr, receivable.journal_id
+        SELECT receivable.amount_irr, receivable.journal_id, receivable.currency_code, receivable.carrying_rate_irr
         FROM sales_invoice_receivables AS receivable
         WHERE receivable.company_id = source.company_id AND receivable.invoice_id = application.sales_invoice_id
           AND source.sales_order_id = receivable.order_id AND source.counterparty_id = receivable.customer_id
-          AND (receivable.currency_code IS NULL OR receivable.currency_code = 'IRR')
     ) AS obligation ON true
     JOIN trade_documents AS invoice ON invoice.company_id = source.company_id AND invoice.id = target
     JOIN journal_versions AS review
       ON review.company_id = NEW.company_id AND review.journal_id = NEW.id
       AND review.version = NEW.current_version
     WHERE source.company_id = NEW.company_id AND source.id = application.settlement_id
+      AND obligation.currency_code IS NOT DISTINCT FROM source.currency_code
+      AND (
+          (source.currency_code IS NULL AND application.original_amount IS NULL)
+          OR (
+              source.currency_code IS NOT NULL AND source.settlement_rate_irr = obligation.carrying_rate_irr
+              AND application.original_amount * source.settlement_rate_irr = application.amount_irr
+              AND NOT EXISTS (
+                  SELECT 1 FROM fx_invoice_carrying_timeline
+                  WHERE company_id = NEW.company_id AND invoice_id = target AND reversal_date IS NULL
+              )
+              AND (source.direction = 'payment' OR obligation.amount_irr = (
+                  SELECT coalesce(sum(billed.net_irr), 0)
+                  FROM sales_billed_deliveries AS billed
+                  JOIN sales_dispatch_lines AS line
+                    ON line.company_id = billed.company_id AND line.dispatch_line_id = billed.dispatch_line_id
+                  JOIN sales_dispatch_postings AS delivery
+                    ON delivery.company_id = line.company_id AND delivery.dispatch_id = line.dispatch_id
+                  WHERE billed.company_id = NEW.company_id AND billed.invoice_id = target
+                    AND delivery.document_date <= application.document_date
+              ))
+          )
+      )
       AND invoice.branch_id IS NOT DISTINCT FROM source.branch_id
       AND review.branch_id IS NOT DISTINCT FROM source.branch_id
       AND review.document_date = application.document_date
@@ -2117,27 +2137,6 @@ BEGIN
           AND billed.dispatch_line_id = NEW.dispatch_line_id
     ) THEN
         RAISE EXCEPTION 'a sales return line requires an invoice allocation for its delivery'
-            USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: didban_guard_rial_advance_application(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.didban_guard_rial_advance_application() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM settlements
-        WHERE company_id = NEW.company_id AND id = NEW.settlement_id
-          AND currency_code IS NOT NULL
-    ) THEN
-        RAISE EXCEPTION 'a foreign advance requires historical-rate recognition at fulfillment'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -4158,7 +4157,9 @@ CREATE TABLE public.advance_applications (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     sales_invoice_id uuid,
+    original_amount numeric,
     CONSTRAINT advance_applications_check CHECK (((purchase_invoice_id IS NULL) <> (sales_invoice_id IS NULL))),
+    CONSTRAINT advance_applications_original_amount_check CHECK (((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10))),
     CONSTRAINT supplier_advance_applications_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT supplier_advance_applications_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
     CONSTRAINT supplier_advance_applications_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
@@ -6515,7 +6516,8 @@ CREATE VIEW public.posted_advance_applications WITH (security_invoker='true') AS
     application.purchase_invoice_id,
     application.sales_invoice_id,
     application.document_date,
-    application.amount_irr
+    application.amount_irr,
+    application.original_amount
    FROM (public.advance_applications application
      JOIN public.journals entry ON (((entry.company_id = application.company_id) AND (entry.advance_application_id = application.id) AND (entry.posted_at IS NOT NULL))));
 
@@ -7517,7 +7519,7 @@ UNION ALL
     posted_advance_applications.amount_irr,
     posted_advance_applications.document_date AS settlement_date,
     NULL::date AS reversal_date,
-    NULL::numeric AS original_amount
+    posted_advance_applications.original_amount
    FROM public.posted_advance_applications;
 
 
@@ -11702,13 +11704,6 @@ CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
 --
 
 CREATE UNIQUE INDEX workbook_imports_confirmed_source ON public.workbook_imports USING btree (company_id, kind, sha256) WHERE (confirmed_at IS NOT NULL);
-
-
---
--- Name: advance_applications advance_application_requires_rial_settlement; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER advance_application_requires_rial_settlement BEFORE INSERT ON public.advance_applications FOR EACH ROW EXECUTE FUNCTION public.didban_guard_rial_advance_application();
 
 
 --

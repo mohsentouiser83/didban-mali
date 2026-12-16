@@ -307,6 +307,61 @@ def test_foreign_order_advance_keeps_its_historical_rate(
 
 
 
+@pytest.mark.parametrize("direction", ("receipt", "payment"))
+def test_apply_foreign_advance_at_the_matching_historical_rate(
+    sales_books: TradeDrafts, direction: str,
+) -> None:
+    books = sales_books
+    client = books.manager
+    _ok(client.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    invoice, party, rate = _posted_foreign_invoice(books, direction)
+    root = f"{books.base}/settlements/{direction}"
+    [original] = _ok(client.get(f"{root}/open-items", params={"as_of": _TARGET_DATE}))
+    currency_leg = "sales_order_id" if direction == "receipt" else "purchase_order_id"
+    advance_amount = str(int(rate) // 2)
+    _rate(books, _TARGET_DATE, rate)
+    cash = _created(client.post(f"{books.base}/master-data/cash_box", json={
+        "code": f"ADVANCE-USD-{direction}", "name": "USD cash", "currency_code": "USD",
+    }))
+    source = _created(_submit(client, root, {
+        currency_leg: original["order_id"], "settlement_date": _TARGET_DATE,
+        "branch_id": books.north, "counterparty_id": party, "instrument_kind": "cash_box",
+        "instrument_id": cash["id"], "amount_irr": advance_amount, "currency_code": "USD",
+        "original_amount": "0.5", "reference": "Reviewed advance",
+        "settlement_rate_effective_date": _TARGET_DATE, "settlement_rate_irr": rate,
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "source-matching-rate"))
+    settlement = f"{root}/{source['id']}"
+    posting = f"{settlement}/posting"
+    prepared = _ok(client.put(posting, json={
+        "version": None, "evidence": "Actual payment instrument", "allocations": [],
+    }))
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+    applications = f"{settlement}/advance-applications"
+    body = {
+        "invoice_id": invoice, "document_date": _TARGET_DATE, "amount_irr": advance_amount,
+        "evidence": "Matched to the delivered and billed order",
+    }
+    application = _created(_submit(client, applications, body, "matching-rate"))
+    competitor = _created(_submit(client, applications, body, "competing-application"))
+    approval = _approval(application["journal"])
+    url = f"{applications}/{application['id']}/post"
+    assert _ok(client.post(url, json=approval)) == _ok(client.post(url, json=approval))
+    stale = client.post(
+        f"{applications}/{competitor['id']}/post", json=_approval(competitor["journal"]),
+    )
+    assert stale.status_code in {409, 422}
+    [item] = _ok(client.get(f"{root}/open-items", params={"as_of": _TARGET_DATE}))
+    assert (item["open_original_amount"], item["open_irr"]) == (
+        "1.5", str(int(rate) * 3 // 2),
+    )
+    assert _ok(client.get(settlement))["remaining_advance_original_amount"] == "0"
+    _assert_reconciled_carrying_balance(books, direction, party, item["open_irr"])
+
+
 @pytest.mark.parametrize(
     ("direction", "cash_side", "invoice_side", "difference", "exchange_leg"),
     [

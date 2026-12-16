@@ -1,20 +1,25 @@
-"""Apply an order-linked advance against its posted rial invoice."""
+"""Apply a reviewed order-linked advance against its posted invoice."""
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from fractions import Fraction
+from typing import cast
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates import carrying
 from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, digest, money, required_text
 from didban.persistence.journal_models import Journal
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
+from didban.persistence.sales_dispatch_models import SalesDispatchLine, SalesDispatchPosted
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
 from didban.persistence.settlement_models import (
     AdvanceApplication,
@@ -30,6 +35,7 @@ from didban.settlement.invoice_balances import (
     outstanding,
 )
 from didban.trade import documents, orders
+from didban.trade.delivery_obligations import billed_deliveries
 from didban.trade.return_evidence import original_leg, posted_revision
 
 
@@ -71,13 +77,12 @@ def _invoice(
     model = PurchaseInvoicePayable if buying else SalesInvoiceReceivable
     balance = session.get(model, (access.company_id, invoice_id))
     if (
-        source.currency_code not in (None, "IRR")
-        or balance is None
+        balance is None
         or balance.order_id != source.linked_order_id
-        or balance.currency_code not in (None, "IRR")
+        or (balance.currency_code or "IRR") != (source.currency_code or "IRR")
     ):
         raise InvalidInputError(
-            "select a rial invoice of the linked order", field_name="invoice_id"
+            "select an invoice in the advance currency of the linked order", field_name="invoice_id"
         )
     party = (
         balance.supplier_id if isinstance(balance, PurchaseInvoicePayable) else balance.customer_id
@@ -104,6 +109,9 @@ def _require_capacity(
     source: Settlement,
     row: AdvanceApplication,
 ) -> tuple[SettlementPosting, PurchaseInvoicePayable | SalesInvoiceReceivable]:
+    if source.currency_code is not None:
+        documents.lock_order_documents(session, access.company_id, source.linked_order_id)
+        carrying.lock_invoices_book(session, access.company_id)
     service.lock_invoice(session, access.company_id, row.invoice_id)
     posted = session.get(SettlementPosting, (access.company_id, source.id))
     if (
@@ -149,7 +157,51 @@ def _require_capacity(
         raise InvalidInputError(
             "application exceeds the available advance or invoice balance", field_name="amount_irr"
         )
+    if source.currency_code is not None:
+        _verify_foreign_application(session, access, source, payable, row)
     return posted, payable
+
+
+def _verify_foreign_application(
+    session: Session, access: CompanyAccess, source: Settlement,
+    invoice: PurchaseInvoicePayable | SalesInvoiceReceivable, row: AdvanceApplication,
+) -> None:
+    if source.settlement_rate_irr != invoice.carrying_rate_irr or carrying.changes(
+        session, access.company_id, {invoice.invoice_id}, None,
+    ):
+        raise InvalidInputError(
+            "application requires the original advance rate on the delivered invoice",
+            field_name="invoice_id",
+        )
+    if isinstance(invoice, SalesInvoiceReceivable):
+        billed, line, delivery = billed_deliveries, SalesDispatchLine, SalesDispatchPosted
+        delivered = session.scalar(
+            select(func.coalesce(func.sum(billed.net_irr), 0))
+            .join(line, and_(
+                line.company_id == billed.company_id,
+                line.dispatch_line_id == billed.dispatch_line_id,
+            ))
+            .join(delivery, and_(
+                delivery.company_id == line.company_id, delivery.dispatch_id == line.dispatch_id,
+            ))
+            .where(
+                billed.company_id == access.company_id, billed.invoice_id == invoice.invoice_id,
+                delivery.document_date <= row.document_date,
+            )
+        )
+        if delivered != invoice.amount_irr:
+            raise InvalidInputError("apply the advance after delivery", field_name="document_date")
+    balance = service.invoice_balance(
+        session, access, cast(service.Direction, source.direction), invoice.invoice_id,
+        as_of=row.document_date,
+    )
+    if (
+        row.original_amount is None or balance.open_original_amount is None
+        or row.original_amount > Decimal(balance.open_original_amount)
+    ):
+        raise InvalidInputError(
+            "application exceeds the verified original-currency balance", field_name="amount_irr",
+        )
 
 
 def _draft(
@@ -202,6 +254,11 @@ def _draft(
             "invoice_journal_digest": invoice_version.digest,
             "amount_irr": money(row.amount_irr),
             "evidence": row.evidence,
+            **({
+                "currency_code": source.currency_code,
+                "original_amount": money(row.original_amount),
+                "advance_rate_irr": money(source.settlement_rate_irr),
+            } if row.original_amount is not None else {}),
         },
     )
 
@@ -296,6 +353,14 @@ def create(
                 "advance application request is already in use", field_name="idempotency_key"
             )
         return _record(session, access, source, saved)
+    original_amount = None
+    if source.currency_code is not None:
+        scaled = Fraction(amount) * 10**10 / Fraction(source.settlement_rate_irr)
+        if scaled.denominator != 1 or scaled.numerator >= 10**30:
+            raise InvalidInputError(
+                "application does not convert exactly at the advance rate", field_name="amount_irr",
+            )
+        original_amount = Decimal(f"{scaled.numerator}e-10")
     row = AdvanceApplication(
         id=uuid.uuid4(),
         company_id=access.company_id,
@@ -304,6 +369,7 @@ def create(
         sales_invoice_id=value.invoice_id if direction == "receipt" else None,
         document_date=value.document_date,
         amount_irr=amount,
+        original_amount=original_amount,
         evidence=evidence,
         request_key=key,
         request_digest=identity,
