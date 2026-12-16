@@ -137,6 +137,55 @@ def _post(books: Books, draft: dict, client: TestClient | None = None):
     )
 
 
+def test_foreign_manual_journal_requires_confirmation_and_preserves_rate_on_reversal(
+    books: Books,
+) -> None:
+    base, manager = books.base, books.manager
+    _ok(manager.put(f"{base}/master-data/currencies/USD", json={
+        "name": "USD", "default_rate_source": "approved-source", "version": 0,
+    }))
+    currency = f"{base}/fx-rates/USD"
+    prior = "2026-04-02"
+    _created(manager.post(currency, json={
+        "effective_date": prior, "rate_irr": "500", "source": "approved-source",
+        "source_evidence": "Reviewed source sheet",
+    }))
+    cash = _created(manager.post(f"{base}/master-data/cash_box", json={
+        "code": "USD", "name": "USD cash", "currency_code": "USD",
+    }))
+    request = books.draft("Foreign petty cash expense", "500")
+    request.update(
+        currency_code="USD", rate_effective_date=prior, rate_version=1,
+        rate_irr="500", rate_source="approved-source",
+    )
+    request["lines"][0]["detail1_id"] = cash["id"]
+    for line in request["lines"]:
+        line["amount_currency"] = "1"
+    journals = f"{base}/journals"
+    draft = _created(manager.post(journals, json=request))
+    assert _post(books, draft).status_code == 422
+    _ok(manager.post(f"{currency}/confirm", json={
+        "target_date": _DOCUMENT_DATE, "rate_effective_date": prior, "rate_version": 1,
+        "source": "approved-source", "evidence": "Verified source", "reason": "No daily rate",
+    }))
+    posted = _ok(_post(books, draft))
+    assert posted["rate_confirmation_id"] and posted["rate_confirmed_by"]
+    assert posted["currency_code"] == "USD"
+    version = {"version": posted["version"], "digest": posted["digest"]}
+    reversal = _created(manager.post(f"{journals}/{posted['id']}/corrections", json={
+        **version, "request_key": "Reverse expense", "document_date": _CORRECTION_DATE,
+        "reason": "Duplicate expense evidence",
+    }))
+    opposite = {"credit": "debit", "debit": "credit"}
+    assert [(row["currency_code"], row["amount_currency"], row["side"])
+            for row in reversal["lines"]] == [
+        ("USD", "1", opposite[row["side"]]) for row in posted["lines"]
+    ]
+    corrected = _ok(_post(books, reversal))
+    assert corrected["rate_confirmation_id"] == posted["rate_confirmation_id"]
+    assert corrected["rate_effective_date"] == prior
+
+
 def test_opening_post_correction_and_reports_reconcile_exact_amounts(books: Books) -> None:
     base, manager = books.base, books.manager
     opening = _created(

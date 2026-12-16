@@ -57,7 +57,7 @@ class LineRequest(_In):
     cost_center_id: uuid.UUID | None = None
     sales_channel_id: uuid.UUID | None = None
     description: Description | None = None
-    amount_currency: str | None = Field(default=None, pattern=r"^[0-9]+(\.[0-9]+)?$")
+    amount_currency: str | None = Field(default=None, pattern=r"^[0-9]{1,20}(\.[0-9]{1,10})?$")
     currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
 
 
@@ -77,7 +77,7 @@ class DraftRequest(ReplacementRequest):
     currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
     rate_effective_date: date | None = None
     rate_version: int | None = Field(default=None, ge=1)
-    rate_irr: str | None = Field(default=None, pattern=r"^[0-9]+(\.[0-9]+)?$")
+    rate_irr: str | None = Field(default=None, pattern=r"^[0-9]{1,20}(\.[0-9]{1,10})?$")
     rate_source: str | None = Field(default=None, min_length=1, max_length=120)
 
     def draft(self) -> DraftInput:
@@ -214,10 +214,14 @@ class JournalOut(ReplacementOut):
     branch_id: uuid.UUID | None
     display_unit: DisplayUnit
     settings_version: int
+    currency_code: str | None
     rate_effective_date: date | None
     rate_version: int | None
     rate_irr: str | None
     rate_source: str | None
+    rate_confirmation_id: uuid.UUID | None
+    rate_confirmed_by: uuid.UUID | None
+    rate_confirmed_at: datetime | None
     original_currency_amount: str | None
     source_id: uuid.UUID | None
     adjustment: AdjustmentEvidenceOut | None = None
@@ -306,9 +310,12 @@ def _line_out(line) -> LineOut:
             **{
                 field: getattr(line, field)
                 for field in LineOut.model_fields
-                if field != "amount_irr"
+                if field not in {"amount_irr", "amount_currency"}
             },
             "amount_irr": money(line.amount_irr),
+            "amount_currency": (
+                money(line.amount_currency) if line.amount_currency is not None else None
+            ),
         }
     )
 
@@ -332,6 +339,8 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
             total_credit_irr=replacement_credit,
         )
     posted_revision = journal.posted_at is not None and revision.version == journal.current_version
+    approval = (journal.approval or {}) if posted_revision else {}
+    confirmation = approval.get("currency_confirmation", {})
     adjustment = adjustment_evidence.from_operation(revision.operation)
     return JournalOut(
         id=journal.id,
@@ -349,10 +358,14 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         settings_version=revision.settings_version,
         policy_version=revision.policy_version,
         template_version=revision.template.get("version", 0),
+        currency_code=revision.currency_code,
         rate_effective_date=revision.rate_effective_date,
         rate_version=revision.rate_version,
         rate_irr=money(revision.rate_irr) if revision.rate_irr is not None else None,
         rate_source=revision.rate_source,
+        rate_confirmation_id=confirmation.get("rate_confirmation_id"),
+        rate_confirmed_by=confirmation.get("rate_confirmed_by"),
+        rate_confirmed_at=confirmation.get("rate_confirmed_at"),
         original_currency_amount=(
             money(revision.original_currency_amount)
             if revision.original_currency_amount is not None

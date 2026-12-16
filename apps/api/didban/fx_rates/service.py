@@ -132,7 +132,7 @@ def require_stored_rate(
 def rate_confirmation(
     session: Session, rate: CurrencyRate, target_date: date, *, field_name: str
 ) -> CurrencyRateConfirmation | None:
-    if rate.effective_date == target_date:
+    if rate.effective_date == target_date and not rate.is_manual:
         return None
     confirmation = session.scalar(
         select(CurrencyRateConfirmation)
@@ -149,7 +149,7 @@ def rate_confirmation(
         .limit(1)
     )
     if confirmation is None:
-        raise InvalidInputError("confirm the prior-date exchange rate", field_name=field_name)
+        raise InvalidInputError("confirm the exchange rate for this date", field_name=field_name)
     return confirmation
 
 

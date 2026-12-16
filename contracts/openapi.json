@@ -7829,7 +7829,7 @@
           "rate_irr": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {
@@ -8229,7 +8229,7 @@
           "rate_irr": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {
@@ -13464,6 +13464,17 @@
             ],
             "title": "Correction Reason"
           },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -13607,6 +13618,42 @@
           "purchase_receipt": {
             "title": "Purchase Receipt",
             "type": "boolean"
+          },
+          "rate_confirmation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Confirmation Id"
+          },
+          "rate_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Confirmed At"
+          },
+          "rate_confirmed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Confirmed By"
           },
           "rate_effective_date": {
             "anyOf": [
@@ -13800,10 +13847,14 @@
           "branch_id",
           "display_unit",
           "settings_version",
+          "currency_code",
           "rate_effective_date",
           "rate_version",
           "rate_irr",
           "rate_source",
+          "rate_confirmation_id",
+          "rate_confirmed_by",
+          "rate_confirmed_at",
           "original_currency_amount",
           "source_id",
           "purchase_receipt",
@@ -28846,7 +28897,7 @@
           "rate_irr": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {
@@ -29002,7 +29053,7 @@
           "rate_irr": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {
@@ -31247,7 +31298,7 @@
           "amount_currency": {
             "anyOf": [
               {
-                "pattern": "^[0-9]+(\\.[0-9]+)?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {

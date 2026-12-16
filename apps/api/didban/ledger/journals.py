@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import asdict, dataclass, fields, replace
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,7 @@ from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.fixed_assets import impairment_basis
 from didban.fx_rates import carrying, instrument_revaluation, revaluation
+from didban.fx_rates import service as rates
 from didban.inventory import allowances
 from didban.inventory import opening as opening_inventory
 from didban.ledger import (
@@ -51,7 +52,6 @@ from didban.ledger.journal_references import (
 )
 from didban.payroll import loan_evidence, remittances
 from didban.persistence.check_models import TreasuryCheck
-from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.fiscal_close_models import FiscalCarryforward
 from didban.persistence.fixed_asset_models import FixedAsset
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
@@ -495,6 +495,7 @@ def _currency_evidence(
     access: CompanyAccess,
     value: DraftInput,
     lines: tuple[ResolvedLine, ...],
+    day: date,
 ) -> tuple[str | None, date | None, int | None, Decimal | None, str | None, Decimal | None]:
     if value.currency_code is None:
         if any((value.rate_effective_date, value.rate_version, value.rate_irr, value.rate_source)):
@@ -504,20 +505,17 @@ def _currency_evidence(
         (value.rate_effective_date, value.rate_version, value.rate_irr, value.rate_source)
     ):
         raise InvalidInputError(
-            "complete confirmed rate evidence is required", field_name="rate_version"
+            "complete exchange rate evidence is required", field_name="rate_version"
         )
-    rate = session.get(
-        CurrencyRate,
-        (
-            access.company_id,
-            value.currency_code.upper(),
-            value.rate_effective_date,
-            value.rate_version,
-        ),
+    rate = rates.require_stored_rate(
+        session, access.company_id, value.currency_code.upper(),
+        value.rate_effective_date, value.rate_version, rate_irr=value.rate_irr,
+        source=value.rate_source, target_date=day, field_name="rate_version",
     )
-    if rate is None or rate.rate_irr != value.rate_irr or rate.source != value.rate_source:
-        raise InvalidInputError("stored rate evidence does not match", field_name="rate_version")
-    original = sum((Decimal(line.value.amount_currency or "0") for line in lines), Decimal(0))
+    with localcontext(prec=65):
+        original = sum((Decimal(line.value.amount_currency or "0") for line in lines), Decimal(0))
+    if original >= Decimal("1e20"):
+        raise InvalidInputError("journal exceeds the original currency limit", field_name="lines")
     return (
         rate.currency_code,
         rate.effective_date,
@@ -542,11 +540,11 @@ def _prepare(
     description = optional_text(value.description, "description")
     lines, is_confidential = resolve_lines(session, access, value.lines, value.branch_id)
     currency_code, rate_date, rate_version, rate_irr, rate_source, original = _currency_evidence(
-        session, access, value, lines
+        session, access, value, lines, day,
     )
     settings = company_settings.ensure_settings(session, access)
     if currency_code is None:
-        if any(line.value.amount_currency is not None for line in lines):
+        if any(line.value.amount_currency or line.value.currency_code for line in lines):
             raise InvalidInputError(
                 "currency amount requires currency evidence", field_name="currency_code"
             )
@@ -561,10 +559,21 @@ def _prepare(
                     field_name=f"lines.{index}.amount_currency",
                 )
             amount_currency = Decimal(line.value.amount_currency)
-            if amount_currency <= 0 or amount_currency * rate_irr != line.amount_irr:
+            with localcontext(prec=65):
+                matches_rate = (
+                    0 < amount_currency < Decimal("1e20")
+                    and amount_currency == amount_currency.quantize(Decimal("1e-10"))
+                    and amount_currency * rate_irr == line.amount_irr
+                )
+            if not matches_rate:
                 raise InvalidInputError(
                     "currency amount and IRR amount do not match the confirmed rate",
                     field_name=f"lines.{index}.amount_currency",
+                )
+            if line.value.currency_code and line.value.currency_code.upper() != currency_code:
+                raise InvalidInputError(
+                    "the line must use the journal currency",
+                    field_name=f"lines.{index}.currency_code",
                 )
             normalized.append(
                 replace(
@@ -1597,6 +1606,8 @@ def copy_as_template(
     """Start an editable draft with the lines of a visible, posted journal."""
     access = _write_access(session, access, "create", "view")
     source = journal_detail(session, access, journal_id)
+    if source.revision.currency_code is not None:
+        raise ConflictError("prepare a new foreign-currency journal with its own rate evidence")
     if source.journal.payroll_slip_id is not None or source.journal.payroll_payment_id is not None:
         raise ConflictError("use the payroll workflow to prepare a payroll journal")
     if prepayment_recognition.recognition(source.revision.operation) is not None:
@@ -1769,6 +1780,7 @@ def _check_controlled_correction(
         opening_inventory.rows(operation) or adjustments.managed(operation)
         or revaluation.managed(operation) or remittances.managed(operation)
         or instrument_revaluation.managed(operation)
+        or original.revision.currency_code is not None
     ):
         raise ConflictError(
             "reverse the journal and prepare a new draft in its originating workflow"
@@ -1832,6 +1844,11 @@ def _prepare_correction(
         tuple(resolved_from_line(line, reverse=True) for line in original.lines),
         chosen,
     )
+    source = original.revision
+    reversed_lines = tuple(
+        replace(line, amount_currency=base.amount_currency, currency_code=base.currency_code)
+        for line, base in zip(reversed_lines, original.lines, strict=True)
+    )
     settings = company_settings.ensure_settings(session, access)
     return PreparedRevision(
         prior_year_treatment=chosen,
@@ -1851,6 +1868,12 @@ def _prepare_correction(
         lines=reversed_lines,
         replacement_lines=replacement_lines,
         operation=operation,
+        currency_code=source.currency_code,
+        rate_effective_date=source.rate_effective_date,
+        rate_version=source.rate_version,
+        rate_irr=source.rate_irr,
+        rate_source=source.rate_source,
+        original_currency_amount=source.original_currency_amount,
     )
 
 
@@ -2372,6 +2395,29 @@ def _posting_separation(
     return settings
 
 
+def _posting_currency_evidence(
+    session: Session, revision: JournalVersion, original: JournalRecord | None,
+) -> dict[str, object]:
+    if original is not None:
+        if revision.currency_code != original.revision.currency_code:
+            raise ConflictError(
+                "prepare the reversal with its original currency", field_name="version",
+            )
+        confirmation = (original.journal.approval or {}).get("currency_confirmation", {})
+        return {"currency_confirmation": confirmation} if confirmation else {}
+    if revision.currency_code is None:
+        return {}
+    rate = rates.require_stored_rate(
+        session, revision.company_id, revision.currency_code,
+        revision.rate_effective_date, revision.rate_version, rate_irr=revision.rate_irr,
+        source=revision.rate_source, target_date=revision.document_date, field_name="rate_version",
+    )
+    confirmation = rates.confirmation_evidence(rates.rate_confirmation(
+        session, rate, revision.document_date, field_name="rate_version",
+    ))
+    return {"currency_confirmation": confirmation} if confirmation else {}
+
+
 def _year_end_posting_context(
     session: Session, access: CompanyAccess, journal: Journal, revision: JournalVersion,
     fiscal_kind: str | None,
@@ -2579,6 +2625,7 @@ def post(
         "permission_sources": sources,
         "settings_version": settings.version,
         "separate_posting_approval": settings.separate_posting_approval,
+        **_posting_currency_evidence(session, revision, original),
     }
     posted_at = datetime.now(UTC)
     for account in accounts.values():
