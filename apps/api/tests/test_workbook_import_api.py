@@ -715,6 +715,77 @@ def test_external_workbook_requires_explicit_review_and_flags_duplicate_rows(
     assert dict(basis)["نسخهٔ منبع"] == current["version"]
 
 
+@pytest.mark.parametrize("mode", ("standard", "external"))
+def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
+    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+) -> None:
+    base, _, manager, viewer, other = companies
+    assert manager.post(f"{base}/periods", json={"fiscal_year": 1403}).status_code == 201
+    chart = f"{base}/imports/chart"
+    chart_file = _standard(
+        manager, chart,
+        {"code": "1", "title": "Assets", "level": "group"},
+        {"code": "101", "title": "Assets", "level": "general"},
+        {"code": "10101", "title": "Cash", "level": "subsidiary", "normal_balance": "debit"},
+        {"code": "3", "title": "Liabilities", "level": "group"},
+        {"code": "301", "title": "Liabilities", "level": "general"},
+        {"code": "30101", "title": "Deposit", "level": "subsidiary", "normal_balance": "credit"},
+    )
+    _confirm(manager, chart, _upload(manager, chart, chart_file))
+    path = f"{base}/imports/manual-journals"
+    debit = {
+        "date": "2024-05-01", "account_code": "10101", "side": "debit", "amount": "125.1",
+        "unit": "toman", "journal_description": "Reviewed deposit",
+    }
+    credit = {
+        "date": "2024-05-01", "account_code": "30101", "side": "credit", "amount": "1251",
+        "unit": "rial",
+    }
+    if mode == "standard":
+        content = _standard(manager, path, debit, credit)
+    else:
+        book = Workbook()
+        book.active.title = "Deposits"
+        book.active.append(list(debit))
+        for row in (debit, credit):
+            book.active.append([row.get(key) for key in debit])
+        content = _bytes(book)
+    preview = _upload(manager, path, content, mode)
+    if mode == "external":
+        source = f"{path}/{preview['id']}"
+        mapping = {"sheet": "Deposits", "columns": {key: i for i, key in enumerate(debit, 1)}}
+        assert manager.put(
+            f"{source}/mapping", json={"version": preview["version"], **mapping},
+        ).status_code == 202
+        assert run_once(10) == 1
+        preview = manager.get(source).json()
+    assert preview["status"] == "ready"
+    assert [row["errors"] for row in preview["rows"]] == [[], []]
+    assert manager.get(f"{base}/journals").json() == []
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    [effect] = confirmed["effects"]
+    journal_path = f"{base}/journals/{effect['id']}"
+    draft = manager.get(journal_path).json()
+    assert (draft["kind"], draft["status"], draft["source_id"]) == (
+        "manual", "draft", preview["id"],
+    )
+    assert draft["description"] == "Reviewed deposit"
+    assert [line["amount_irr"] for line in draft["lines"]] == ["1251", "1251"]
+    approval = {key: draft[key] for key in ("version", "digest")}
+    assert viewer.post(f"{journal_path}/post", json=approval).status_code == 403
+    posted = manager.post(f"{journal_path}/post", json=approval)
+    assert posted.status_code == 200 and posted.json()["status"] == "posted"
+    evidence = f"{path}/{preview['id']}/source"
+    assert viewer.get(evidence).content == content
+    assert other.get(evidence).status_code == 404
+    invalid = _upload(manager, path, _standard(manager, path, debit, {**credit, "amount": "1252"}))
+    assert invalid["rows"][0]["errors"]
+    assert manager.post(
+        f"{path}/{invalid['id']}/confirm", json={"version": invalid["version"]},
+    ).status_code == 422
+
+
 def test_opening_import_is_a_balanced_draft_with_exact_line_amounts_and_evidence(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
     tmp_path,

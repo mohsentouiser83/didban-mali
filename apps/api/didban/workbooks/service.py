@@ -122,7 +122,7 @@ def _find(
     )
     if lock:
         query = query.with_for_update()
-    if kind != "opening-balances" and access.branch_scope != "all":
+    if kind not in {"manual-journals", "opening-balances"} and access.branch_scope != "all":
         query = query.where(WorkbookImport.requested_by == access.actor.user_id)
     item = session.scalar(query)
     if item is None or (item.confirmed_at is None and item.requested_by != access.actor.user_id):
@@ -162,7 +162,7 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         kind = ORDER_KINDS[item.kind]
         for effect in _version(session, item).snapshot["effects"]:
             orders.get_order(session, access, kind=kind, order_id=uuid.UUID(effect["id"]))
-    elif item.kind in {"opening-balances", "opening-inventory"}:
+    elif item.kind in {"manual-journals", "opening-balances", "opening-inventory"}:
         linked_id = session.scalar(
             select(Journal.id).where(
                 Journal.company_id == access.company_id, Journal.source_id == item.id

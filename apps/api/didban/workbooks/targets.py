@@ -29,7 +29,7 @@ from didban.fixed_assets import register as assets
 from didban.inventory import opening as opening_inventory
 from didban.inventory import replenishment
 from didban.ledger import chart
-from didban.ledger.journal_inputs import LineInput, line_amount, required_text
+from didban.ledger.journal_inputs import LineInput, line_amount, optional_text, required_text
 from didban.payroll import personnel
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
@@ -48,6 +48,7 @@ Kind = Literal[
     "bank-accounts",
     "cashboxes",
     "dimensions",
+    "manual-journals",
     "opening-balances",
     "opening-assets",
     "opening-checks",
@@ -72,7 +73,7 @@ _ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234
 _CHART_LEVELS = {"group": 1, "general": 3, "subsidiary": 5}
 _DIMENSIONS = frozenset({"project", "cost_center", "sales_channel"})
 _DATE_PATTERN = re.compile(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", re.ASCII)
-_OPENING_LINE_FIELDS = (
+_JOURNAL_DIMENSION_FIELDS = (
     "detail1_id",
     "detail2_id",
     "project_id",
@@ -119,7 +120,7 @@ _OPENING_INVOICE_FIELDS = (
     Field("source_position", "شماره ردیف سند افتتاحیه", cell_type="amount"),
     Field("evidence", "مرجع مدرک"),
 )
-_OPENING_FIELDS = (
+_JOURNAL_FIELDS = (
     Field("date", "تاریخ سند", cell_type="date"),
     Field("calendar", "تقویم تاریخ", required=False),
     Field("account_code", "کد حساب"),
@@ -304,8 +305,12 @@ TARGETS: dict[Kind, Target] = {
             Field("description", "شرح تراکنش"),
         ),
     ),
-    "opening-balances": Target("journals", _OPENING_FIELDS),
-    "opening-inventory": Target("inventory", _OPENING_FIELDS + _STOCK_FIELDS),
+    "manual-journals": Target("journals", (
+        *_JOURNAL_FIELDS,
+        Field("journal_description", "شرح سند", required=False),
+    )),
+    "opening-balances": Target("journals", _JOURNAL_FIELDS),
+    "opening-inventory": Target("inventory", _JOURNAL_FIELDS + _STOCK_FIELDS),
     "purchase-orders": Target("purchasing", _ORDER_FIELDS),
     "sales-orders": Target(
         "sales",
@@ -1249,7 +1254,7 @@ def _opening_invoices(
     return _write_rows(session, rows, ordered, write, preview=preview)
 
 
-def _opening_row_error(rows: list[Row], exc: AccessError) -> None:
+def _journal_row_error(rows: list[Row], exc: AccessError) -> None:
     if isinstance(exc, ConflictError) and str(exc) == "fiscal period is closed":
         rows[0] = replace(rows[0], errors=[RowError("date", "fiscal_period_closed")])
         return
@@ -1301,9 +1306,19 @@ def _check_opening_inventory_rows(
             checked[index] = replace(row, errors=[RowError("stock_quantity", "required")])
 
 
-def _opening(
+def _journal_description(row: Row, previous: str | None) -> str | None:
+    field = "journal_description"
+    description = optional_text(row.values.get(field), field) or previous
+    if previous is not None and description != previous:
+        raise InvalidInputError(
+            "journal rows must agree on the journal description", field_name=field,
+        )
+    return description
+
+
+def _journal_draft(
     session: Session, access: CompanyAccess, rows: list[Row], import_id: uuid.UUID, *,
-    preview: bool, with_inventory: bool = False,
+    preview: bool, journal_kind: Literal["opening", "manual"], with_inventory: bool,
 ) -> tuple[list[Row], list[Effect]]:
     from didban.ledger import journals  # noqa: PLC0415
 
@@ -1315,6 +1330,7 @@ def _opening(
         ).all()
     )
     origin: tuple[date, uuid.UUID | None] | None = None
+    description = None
     lines: list[journals.LineInput] = []
     stock: dict[int, opening_inventory.OpeningRow] = {}
     checked: list[Row] = []
@@ -1330,8 +1346,9 @@ def _opening(
                 if origin is not None and context != origin:
                     field = "date" if context[0] != origin[0] else "branch_code"
                     raise InvalidInputError(
-                        "opening rows must share the same date and branch", field_name=field
+                        "journal rows must share the same date and branch", field_name=field
                     )
+                narrative = _journal_description(row, description)
                 code = (values["account_code"] or "").translate(_ASCII_DIGITS)
                 account_id = accounts.get(code)
                 if account_id is None:
@@ -1368,7 +1385,7 @@ def _opening(
                         description=values["description"],
                         **{
                             field: _identifier(values[field], field)
-                            for field in _OPENING_LINE_FIELDS
+                            for field in _JOURNAL_DIMENSION_FIELDS
                         },
                 )
                 if with_inventory and any(values[field.key] is not None for field in _STOCK_FIELDS):
@@ -1377,6 +1394,7 @@ def _opening(
                     )
                 lines.append(line)
                 origin = context
+                description = narrative
             except AccessError as exc:
                 row = _row_error(row, exc)
         checked.append(row)
@@ -1405,17 +1423,17 @@ def _opening(
     statement = journals.DraftInput(
         document_date=origin[0],
         branch_id=origin[1],
-        description="مانده‌های افتتاحیه",
+        description=description or ("مانده‌های افتتاحیه" if journal_kind == "opening" else ""),
         lines=tuple(lines),
     )
     try:
         if preview:
-            journals.validate_import_draft(session, access, kind="opening", draft=statement)
+            journals.validate_import_draft(session, access, kind=journal_kind, draft=statement)
             return checked, []
         created = journals.create_import_draft(
             session,
             access,
-            kind="opening",
+            kind=journal_kind,
             draft=statement,
             request_key=f"import:{import_id}",
             source_id=import_id,
@@ -1425,7 +1443,7 @@ def _opening(
     except AccessError as exc:
         if not preview and isinstance(exc, (ConflictError, PermissionDeniedError)):
             raise
-        _opening_row_error(checked, exc)
+        _journal_row_error(checked, exc)
         return checked, []
     return checked, [
         {
@@ -1449,9 +1467,10 @@ def apply_rows(
     preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
     access.require(TARGETS[kind].module, "import")
-    if kind in {"opening-balances", "opening-inventory"}:
-        return _opening(
+    if kind in {"manual-journals", "opening-balances", "opening-inventory"}:
+        return _journal_draft(
             session, access, rows, import_id, preview=preview,
+            journal_kind="manual" if kind == "manual-journals" else "opening",
             with_inventory=kind == "opening-inventory",
         )
     if kind == "opening-checks":
