@@ -55,6 +55,7 @@ class RecordInput:
     unit: str | None = None
     is_active: bool = True
     tracks_lots: bool = False
+    tracks_serials: bool = False
 
 
 def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
@@ -230,9 +231,10 @@ def create_record(
     action: Literal["create", "import"] = "create",
 ) -> MasterDataRecord:
     _require_action(access, kind, action)
-    if values.tracks_lots:
+    if values.tracks_lots or values.tracks_serials:
         if kind != "item":
-            raise InvalidInputError("only items can track lots", field_name="tracks_lots")
+            field = "tracks_serials" if values.tracks_serials else "tracks_lots"
+            raise InvalidInputError("only items can track stock identities", field_name=field)
         access.require("inventory", "create")
     if not values.is_active:
         _require_action(access, kind, "delete")
@@ -255,13 +257,13 @@ def create_record(
     if record is None:
         raise _duplicate_code()
     if kind == "item":
-        _create_item_profile(session, access, record, tracks_lots=values.tracks_lots)
+        _create_item_profile(session, access, record, values)
     _audit_record(session, access, record, "created")
     return record
 
 
 def _create_item_profile(
-    session: Session, access: CompanyAccess, record: MasterDataRecord, *, tracks_lots: bool = False,
+    session: Session, access: CompanyAccess, record: MasterDataRecord, values: RecordInput,
 ) -> None:
     """Give a new item its first inventory profile with the 0022 backfill defaults (D37)."""
     session.add(
@@ -270,8 +272,9 @@ def _create_item_profile(
             item_id=record.id,
             version=1,
             base_unit=record.unit,
-            quantity_scale=6,
-            tracks_lots=tracks_lots,
+            quantity_scale=0 if values.tracks_serials else 6,
+            tracks_lots=values.tracks_lots or values.tracks_serials,
+            tracks_serials=values.tracks_serials,
             valuation_start_date=record.created_at.date(),
             created_by=access.actor.user_id,
         )

@@ -17,6 +17,7 @@ from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import service as fx_rates
+from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.inventory_ledger_models import InventoryLot
@@ -633,7 +634,8 @@ def get_active_warehouse(
 
 
 def _validate_order_quantities(
-    session: Session, order: TradeOrder, lines: Sequence[_PreparedLine]
+    session: Session, order: TradeOrder, lines: Sequence[_PreparedLine], *,
+    document_type: DocumentType,
 ) -> None:
     query = select(TradeOrderLine.id, TradeOrderLine.quantity, TradeOrderLine.item_id).where(
         TradeOrderLine.company_id == order.company_id,
@@ -643,6 +645,12 @@ def _validate_order_quantities(
     ordered = {
         line_id: (quantity, item_id) for line_id, quantity, item_id in session.execute(query)
     }
+    serial_items = (
+        {item_id for item_id in {item for _, item in ordered.values()}
+         if current_profile(session, order.company_id, item_id).tracks_serials}
+        if document_type == "movement" else set()
+    )
+    serials: set[uuid.UUID] = set()
     requested: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     with localcontext() as context:
         context.prec = 28
@@ -653,6 +661,8 @@ def _validate_order_quantities(
                     "order line not found", field_name=f"lines.{index}.order_line_id"
                 )
             capacity, item_id = source
+            if item_id in serial_items:
+                _validate_serial_line(line, index, serials)
             if line.lot_id is not None:
                 lot = session.get(InventoryLot, line.lot_id)
                 if lot is None or lot.company_id != order.company_id or lot.item_id != item_id:
@@ -665,6 +675,18 @@ def _validate_order_quantities(
                     "draft quantity exceeds order line quantity",
                     field_name=f"lines.{index}.quantity",
                 )
+
+
+def _validate_serial_line(line: _PreparedLine, index: int, serials: set[uuid.UUID]) -> None:
+    if line.lot_id is None or line.lot_id in serials:
+        raise InvalidInputError(
+            "select a distinct serial number", field_name=f"lines.{index}.lot_id",
+        )
+    if line.quantity != 1:
+        raise InvalidInputError(
+            "record one unit per serial number", field_name=f"lines.{index}.quantity",
+        )
+    serials.add(line.lot_id)
 
 
 def _match_targets(
@@ -803,7 +825,7 @@ def _validated_document(
     original_total: Decimal | None,
 ) -> TradeDocument:
     warehouse = get_active_warehouse(session, access, draft.warehouse_id)
-    _validate_order_quantities(session, order, lines)
+    _validate_order_quantities(session, order, lines, document_type=document_type)
     document = TradeDocument(
         id=uuid.uuid4(),
         company_id=access.company_id,

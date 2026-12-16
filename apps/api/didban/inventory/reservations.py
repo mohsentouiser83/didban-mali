@@ -97,6 +97,8 @@ def create(
     if profile.tracks_lots and value.lot_id is None:
         raise InvalidInputError("the item requires a lot", field_name="lot_id")
     quantity = _valid_quantity(value.quantity, profile.quantity_scale)
+    if profile.tracks_serials and quantity != 1:
+        raise InvalidInputError("reserve one unit per serial number", field_name="quantity")
     balance = _balance(session, access.company_id, value.position)
     on_hand = balance.quantity if balance is not None else Decimal(0)
     reserved = _reserved_quantity(session, access.company_id, value.position)

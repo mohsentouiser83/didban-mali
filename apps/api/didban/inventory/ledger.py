@@ -289,6 +289,8 @@ def post_inbound(
     reject_later_issue(session, company_id, position, source.document_date)
 
     sequence = next_posting_sequence(session, company_id)
+    if profile.tracks_serials:
+        _check_serial_posting(session, company_id, position, source.document_date, direction="in")
     movement = _movement(
         company_id, kind, "in", position, source, profile, sequence, exact_quantity, exact_value
     )
@@ -346,6 +348,10 @@ def post_consigned(
     _validate_lot(profile, position)
     quantity = _valid_quantity(quantity, profile)
     sequence = next_posting_sequence(session, company_id)
+    if profile.tracks_serials:
+        _check_serial_posting(
+            session, company_id, position, source.document_date, direction=direction,
+        )
     value = Decimal(0)
     movement = _movement(
         company_id, "adjustment_in" if direction == "in" else "adjustment_out",
@@ -648,6 +654,8 @@ def post_outbound(
         raise ConflictError("the opening stock no longer has its original carrying value")
 
     sequence = next_posting_sequence(session, company_id)
+    if profile.tracks_serials:
+        _check_serial_posting(session, company_id, position, source.document_date, direction="out")
     movement = _movement(
         company_id, kind, "out", position, source, profile, sequence, exact_quantity, exact_value
     )
@@ -693,7 +701,8 @@ def reverse_opening(
 
 def _validate_lot(profile: InventoryItemProfile, position: StockPosition) -> None:
     if profile.tracks_lots and position.lot_id is None:
-        raise InvalidInputError("the item requires a lot", field_name="lot_id")
+        label = "serial number" if profile.tracks_serials else "lot"
+        raise InvalidInputError(f"the item requires a {label}", field_name="lot_id")
     if not profile.tracks_lots and position.lot_id is not None:
         raise InvalidInputError("the item does not track lots", field_name="lot_id")
 
@@ -703,6 +712,8 @@ def _valid_quantity(
 ) -> Decimal:
     if not quantity.is_finite() or quantity <= 0 or quantity >= _MAX_QUANTITY:
         raise InvalidInputError("stock quantity must be positive", field_name=field_name)
+    if profile.tracks_serials and quantity != 1:
+        raise InvalidInputError("post one unit per serial number", field_name=field_name)
     with localcontext(prec=_PRECISION):
         exact = quantity.quantize(Decimal(1).scaleb(-profile.quantity_scale))
     if exact != quantity:
@@ -711,6 +722,30 @@ def _valid_quantity(
             field_name=field_name,
         )
     return exact
+
+
+def _check_serial_posting(
+    session: Session, company_id: uuid.UUID, position: StockPosition, day: date, *,
+    direction: Literal["in", "out"],
+) -> None:
+    # The company posting counter already serializes writes across warehouses.
+    movement = InventoryMovement
+    later = session.scalar(select(movement.id).where(
+        movement.company_id == company_id, movement.item_id == position.item_id,
+        movement.lot_id == position.lot_id, movement.document_date > day,
+    ).limit(1))
+    if later is not None:
+        raise ConflictError(
+            "a later movement already exists for this serial number", field_name="lot_id",
+        )
+    if direction == "in":
+        balance = InventoryStockBalance
+        present = session.scalar(select(balance.id).where(
+            balance.company_id == company_id, balance.item_id == position.item_id,
+            balance.lot_id == position.lot_id, balance.quantity > 0,
+        ).limit(1))
+        if present is not None:
+            raise ConflictError("this serial number is already in stock", field_name="lot_id")
 
 
 def _valid_value(value_irr: Decimal) -> Decimal:

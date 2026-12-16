@@ -140,6 +140,7 @@ def _count_lines(
     snapshot = _snapshot(session, stocktake, {line.item_id for line in lines})
     rows: list[InventoryStocktakeLine] = []
     positions: set[_Position] = set()
+    counted_serials: set[uuid.UUID] = set()
     for index, line in enumerate(lines):
         field = f"lines.{index}"
         position = (line.item_id, line.lot_id, line.stock_state)
@@ -167,6 +168,13 @@ def _count_lines(
                 "counted quantity must follow the item's unit precision",
                 field_name=f"{field}.counted_quantity",
             )
+        if profile.tracks_serials and counted:
+            if counted != 1 or line.lot_id in counted_serials:
+                raise InvalidInputError(
+                    "count each serial number once", field_name=f"{field}.counted_quantity",
+                )
+            if line.lot_id is not None:
+                counted_serials.add(line.lot_id)
         expected, sequence = snapshot.get(position, _EMPTY)
         if expected < 0:
             raise ConflictError("stock at the count cutoff is inconsistent", field_name=field)

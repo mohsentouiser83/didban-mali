@@ -11814,6 +11814,10 @@
             "title": "Tracks Lots",
             "type": "boolean"
           },
+          "tracks_serials": {
+            "title": "Tracks Serials",
+            "type": "boolean"
+          },
           "valuation_method": {
             "title": "Valuation Method",
             "type": "string"
@@ -11846,6 +11850,7 @@
           "quantity_scale",
           "valuation_method",
           "tracks_lots",
+          "tracks_serials",
           "valuation_start_date",
           "weight_per_base_unit"
         ],
@@ -19758,6 +19763,11 @@
           "tracks_lots": {
             "default": false,
             "title": "Tracks Lots",
+            "type": "boolean"
+          },
+          "tracks_serials": {
+            "default": false,
+            "title": "Tracks Serials",
             "type": "boolean"
           },
           "unit": {
@@ -45990,6 +46000,59 @@
           }
         },
         "summary": "Set Currency",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/item/{record_id}/inventory-profile": {
+      "get": {
+        "operationId": "get_inventory_profile_api_companies__company_id__master_data_item__record_id__inventory_profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Inventory Profile",
         "tags": [
           "master data"
         ]

@@ -14,6 +14,7 @@ from didban.company import currencies, master_data
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.inventory import profiles
+from didban.persistence.inventory_ledger_models import InventoryItemProfile
 
 router = APIRouter(prefix="/api/companies/{company_id}/master-data", tags=["master data"])
 CurrencyCode = Annotated[str, Path(pattern=r"^[a-zA-Z]{3}$")]
@@ -59,8 +60,26 @@ class InventoryProfileOut(BaseModel):
     quantity_scale: int
     valuation_method: str
     tracks_lots: bool
+    tracks_serials: bool
     valuation_start_date: date
     weight_per_base_unit: str | None
+
+    @classmethod
+    def from_profile(cls, profile: InventoryItemProfile) -> InventoryProfileOut:
+        return cls(
+            item_id=profile.item_id,
+            version=profile.version,
+            base_unit=profile.base_unit,
+            quantity_scale=profile.quantity_scale,
+            valuation_method=profile.valuation_method,
+            tracks_lots=profile.tracks_lots,
+            tracks_serials=profile.tracks_serials,
+            valuation_start_date=profile.valuation_start_date,
+            weight_per_base_unit=(
+                str(profile.weight_per_base_unit)
+                if profile.weight_per_base_unit is not None else None
+            ),
+        )
 
 
 class InventoryWeightRequest(BaseModel):
@@ -82,6 +101,7 @@ class RecordRequest(BaseModel):
 
 class RecordCreateRequest(RecordRequest):
     tracks_lots: bool = Field(default=False, strict=True)
+    tracks_serials: bool = Field(default=False, strict=True)
 
 
 class RecordEditRequest(RecordRequest):
@@ -113,6 +133,14 @@ def set_currency(
         return CurrencyOut.model_validate(config)
 
 
+@router.get("/item/{record_id}/inventory-profile")
+def get_inventory_profile(
+    company_id: uuid.UUID, record_id: uuid.UUID, actor: CurrentActor,
+) -> InventoryProfileOut:
+    with company_scope(actor, company_id) as (session, access):
+        return InventoryProfileOut.from_profile(profiles.get(session, access, record_id))
+
+
 @router.put("/item/{record_id}/inventory-profile/weight", response_model=InventoryProfileOut)
 def set_inventory_weight(
     company_id: uuid.UUID,
@@ -128,20 +156,7 @@ def set_inventory_weight(
             version=body.version,
             weight_per_base_unit=body.weight_per_base_unit,
         )
-        return InventoryProfileOut(
-            item_id=profile.item_id,
-            version=profile.version,
-            base_unit=profile.base_unit,
-            quantity_scale=profile.quantity_scale,
-            valuation_method=profile.valuation_method,
-            tracks_lots=profile.tracks_lots,
-            valuation_start_date=profile.valuation_start_date,
-            weight_per_base_unit=(
-                str(profile.weight_per_base_unit)
-                if profile.weight_per_base_unit is not None
-                else None
-            ),
-        )
+        return InventoryProfileOut.from_profile(profile)
 
 
 @router.get("/{kind}", response_model=list[RecordOut])

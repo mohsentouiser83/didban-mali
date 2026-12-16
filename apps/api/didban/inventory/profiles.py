@@ -19,6 +19,16 @@ from didban.persistence.inventory_ledger_models import InventoryItemProfile, Inv
 from didban.persistence.master_data_models import MasterDataRecord
 
 
+def get(
+    session: Session, access: CompanyAccess, item_id: uuid.UUID,
+) -> InventoryItemProfile:
+    access.require("inventory", "view")
+    master_data.require_reference(
+        session, access, record_id=item_id, kind="item", field_name="item_id", allow_inactive=True,
+    )
+    return current_profile(session, access.company_id, item_id)
+
+
 def register_lot(
     session: Session,
     access: CompanyAccess,
@@ -107,6 +117,7 @@ def set_weight(
         quantity_scale=current.quantity_scale,
         valuation_method=current.valuation_method,
         tracks_lots=current.tracks_lots,
+        tracks_serials=current.tracks_serials,
         valuation_start_date=current.valuation_start_date,
         weight_per_base_unit=weight_per_base_unit,
         created_by=access.actor.user_id,

@@ -5307,7 +5307,9 @@ CREATE TABLE public.inventory_item_profiles (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     weight_per_base_unit numeric,
+    tracks_serials boolean DEFAULT false NOT NULL,
     CONSTRAINT inventory_item_profiles_base_unit_check CHECK ((length(btrim((base_unit)::text)) > 0)),
+    CONSTRAINT inventory_item_profiles_check CHECK (((NOT tracks_serials) OR (tracks_lots AND (quantity_scale = 0)))),
     CONSTRAINT inventory_item_profiles_quantity_scale_check CHECK (((quantity_scale >= 0) AND (quantity_scale <= 6))),
     CONSTRAINT inventory_item_profiles_valuation_method_check CHECK (((valuation_method)::text = 'fifo'::text)),
     CONSTRAINT inventory_item_profiles_version_check CHECK ((version >= 1)),
@@ -10626,6 +10628,13 @@ CREATE INDEX inventory_movements_position ON public.inventory_movements USING bt
 
 
 --
+-- Name: inventory_movements_serial_history; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_serial_history ON public.inventory_movements USING btree (company_id, item_id, lot_id, document_date) WHERE (lot_id IS NOT NULL);
+
+
+--
 -- Name: inventory_movements_source; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -10651,6 +10660,13 @@ CREATE INDEX inventory_reservations_active ON public.inventory_reservations USIN
 --
 
 CREATE INDEX inventory_reservations_order_line ON public.inventory_reservations USING btree (company_id, order_id, order_line_id);
+
+
+--
+-- Name: inventory_stock_balances_present_serial; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_stock_balances_present_serial ON public.inventory_stock_balances USING btree (company_id, item_id, lot_id) WHERE ((lot_id IS NOT NULL) AND (quantity > (0)::numeric));
 
 
 --

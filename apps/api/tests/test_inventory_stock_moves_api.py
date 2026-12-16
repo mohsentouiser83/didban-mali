@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from tests import test_sales_dispatch_posting_api as dispatch_api
 from tests.test_inventory_reports_api import _map_cost_roles, _post_landed_cost
-from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
+from tests.test_purchase_receipt_posting_api import _approval, _ok, _preparation, _trial
 from tests.test_stocktakes_api import _shortage_accounts
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 
@@ -17,6 +17,94 @@ admin = dispatch_api.admin
 drafts = dispatch_api.drafts
 books = dispatch_api.books
 sales_books = dispatch_api.sales_books
+
+
+def _serial_order(books: TradeDrafts, item: str, suffix: str) -> tuple[str, str]:
+    source = _ok(books.manager.get(books.documents.removesuffix("/documents")))
+    order = _created(_submit(books.manager, f"{books.base}/trade/purchase/orders", {
+        "branch_id": books.north, "counterparty_id": source["counterparty_id"],
+        "order_date": "2026-12-13",
+        "lines": [{"item_id": item, "quantity": "3", "unit_price_irr": "200"}],
+    }, f"serial-order-{suffix}"))
+    return order["id"], order["lines"][0]["id"]
+
+
+def _serial_receipt(
+    books: TradeDrafts, item: str, lot: str, warehouse: str, suffix: str,
+) -> tuple[str, dict]:
+    order, line = _serial_order(books, item, suffix)
+    path = f"{books.base}/trade/purchase/orders/{order}/documents/movement"
+    body = {
+        "document_date": "2026-12-13", "warehouse_id": warehouse,
+        "lines": [{"order_line_id": line, "lot_id": lot, "quantity": "1"}],
+    }
+    if suffix == "first":
+        _reject(_submit(books.manager, path, {
+            **body, "lines": [{**body["lines"][0], "quantity": "2"}],
+        }, "multiple"), "lines.0.quantity")
+        _reject(_submit(books.manager, path, {
+            **body, "lines": [{**body["lines"][0], "lot_id": None}],
+        }, "missing-serial"), "lines.0.lot_id")
+    receipt = _created(_submit(books.manager, path, body, f"serial-receipt-{suffix}"))
+    path = f"{path}/{receipt['id']}/posting"
+    draft = _ok(books.manager.put(path, json=_preparation(receipt, "200")))
+    return path, draft
+
+
+def test_serial_cannot_be_received_twice_and_survives_stock_state_changes(
+    books: TradeDrafts,
+) -> None:
+    manager = books.manager
+    item = _created(manager.post(f"{books.base}/master-data/item", json={
+        "code": "SERIALIZED", "name": "Serialized appliance",
+        "unit": "each", "tracks_serials": True,
+    }))["id"]
+    profile = f"{books.base}/master-data/item/{item}/inventory-profile"
+    assert _ok(manager.get(profile))["quantity_scale"] == 0
+    assert _ok(manager.put(f"{profile}/weight", json={
+        "version": 1, "weight_per_base_unit": "2",
+    }))["tracks_serials"]
+    lot = _created(manager.post(f"{books.base}/inventory/lots", json={
+        "item_id": item, "lot_code": "SERIAL-0001",
+    }))["id"]
+    prepared = [
+        _serial_receipt(books, item, lot, warehouse, suffix)
+        for warehouse, suffix in ((books.warehouse, "first"), (books.annex, "second"))
+    ]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        jobs = [
+            pool.submit(manager.post, f"{path}/post", json=_approval(draft))
+            for path, draft in prepared
+        ]
+        results = [job.result() for job in jobs]
+    assert sorted(result.status_code for result in results) == [200, 409]
+    winner = next(i for i, result in enumerate(results) if result.status_code == 200)
+    journal_id = results[winner].json()["journal_id"]
+    warehouse = [books.warehouse, books.annex][winner]
+    trial = _trial(books)
+    assert trial["10501"] == ("200", "0")
+
+    root = f"{books.base}/inventory"
+    move = {
+        "item_id": item, "lot_id": lot, "branch_id": books.north, "warehouse_id": warehouse,
+        "document_id": str(uuid4()), "line_id": str(uuid4()), "document_date": "2026-12-15",
+        "quantity": "1",
+    }
+    added = _created(manager.post(f"{root}/quarantine", json=move))
+    assert Decimal(added["inbound"]["value_irr"]) == 200
+    released = _ok(manager.post(f"{root}/release", json={
+        **move, "line_id": str(uuid4()), "document_date": "2026-12-16",
+    }))
+    assert Decimal(released["inbound"]["quantity"]) == 1
+    transfer = {key: value for key, value in move.items() if key != "warehouse_id"}
+    transfer.update(
+        line_id=str(uuid4()), document_date="2026-12-17", journal_id=journal_id,
+        source_warehouse_id=warehouse,
+        destination_warehouse_id=[books.annex, books.warehouse][winner],
+    )
+    dispatched = _created(manager.post(f"{root}/transfers", json=transfer))
+    assert Decimal(dispatched["inbound"]["quantity"]) == 1
+    assert _trial(books) == trial
 
 
 def _posted_receipt(

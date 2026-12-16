@@ -24,6 +24,7 @@ class InventoryItemProfile(Base):
     quantity_scale: Mapped[int] = mapped_column(SmallInteger)
     valuation_method: Mapped[str] = mapped_column(String(10), server_default="fifo")
     tracks_lots: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    tracks_serials: Mapped[bool] = mapped_column(Boolean, server_default="false")
     valuation_start_date: Mapped[date] = mapped_column(Date)
     weight_per_base_unit: Mapped[Decimal | None] = mapped_column(Numeric)
     created_by: Mapped[uuid.UUID] = _uuid()
