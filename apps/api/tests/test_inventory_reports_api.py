@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from decimal import Decimal
 from io import BytesIO
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -133,6 +134,25 @@ def test_cardex_carries_forward_stock_and_reconciles_late_cost_to_gl(
     assert Decimal(adjustment["value_irr"]) == 50
     impact = _ok(manager.get(f"{inventory}/purchase-costs/{landed_cost['id']}/impact"))
     assert (impact["remaining_irr"], impact["consumed_irr"]) == ("50", "30")
+    variance = _ok(
+        manager.get(
+            f"{books.base}/financial-review/margin-variance",
+            params={
+                "start_date": _COST_DATE,
+                "end_date": _COST_DATE,
+                "comparison_start_date": _DISPATCH_DATE,
+                "comparison_end_date": _DISPATCH_DATE,
+            },
+        )
+    )
+    assert variance["late_purchase_cost_change_irr"] == "-30"
+    assert variance["delivery_margin_change_irr"] == "-450"
+    assert variance["ledger_margin_change_irr"] == "-480"
+    [detail] = _ok(manager.get(variance["evidence_path"]))["rows"]
+    assert (
+        detail["kind"] == "late_purchase_cost" and detail["journal_id"] == landed_cost["journal_id"]
+    )
+    assert _ok(manager.get(detail["operation_path"])) == impact
     _reject(
         manager.get(
             f"{inventory}/cardex", params={"start_date": _COST_DATE, "end_date": _DISPATCH_DATE}
@@ -151,17 +171,23 @@ def test_cardex_carries_forward_stock_and_reconciles_late_cost_to_gl(
     reconcile = f"{books.base}/reconciliation/inventory-ledger"
     before_cost = _ok(manager.get(reconcile, params={"through_date": _DISPATCH_DATE}))
     assert (before_cost["status"], before_cost["stock_irr"], before_cost["ledger_irr"]) == (
-        "matched", "310", "310",
+        "matched",
+        "310",
+        "310",
     )
     _, replacement = _shortage_accounts(books)
     chart = f"{books.base}/chart-of-accounts"
-    _ok(manager.put(
-        f"{chart}/roles/inventory_landed_cost",
-        json={"account_id": replacement, "version": 1},
-    ))
+    _ok(
+        manager.put(
+            f"{chart}/roles/inventory_landed_cost",
+            json={"account_id": replacement, "version": 1},
+        )
+    )
     report = _ok(manager.get(reconcile, params={"through_date": _COST_DATE}))
     assert (report["status"], report["stock_irr"], report["ledger_irr"]) == (
-        "matched", "360", "360",
+        "matched",
+        "360",
+        "360",
     )
     assert report["differences"] == []
 
@@ -178,19 +204,32 @@ def _assert_unlinked_inventory_journals_are_reported(books: TradeDrafts) -> None
         ("unexpected-inventory-debit", "debit", "credit"),
         ("unexpected-inventory-credit", "credit", "debit"),
     ):
-        draft = _created(manager.post(
-            f"{books.base}/journals",
-            json={
-                "request_key": key, "kind": "manual", "document_date": _COUNT_DATE,
-                "branch_id": books.north, "description": key,
-                "lines": [
-                    {"account_id": account_ids["10501"], "side": stock_side,
-                     "amount": "9", "unit": "rial"},
-                    {"account_id": account_ids["50402"], "side": offset_side,
-                     "amount": "9", "unit": "rial"},
-                ],
-            },
-        ))
+        draft = _created(
+            manager.post(
+                f"{books.base}/journals",
+                json={
+                    "request_key": key,
+                    "kind": "manual",
+                    "document_date": _COUNT_DATE,
+                    "branch_id": books.north,
+                    "description": key,
+                    "lines": [
+                        {
+                            "account_id": account_ids["10501"],
+                            "side": stock_side,
+                            "amount": "9",
+                            "unit": "rial",
+                        },
+                        {
+                            "account_id": account_ids["50402"],
+                            "side": offset_side,
+                            "amount": "9",
+                            "unit": "rial",
+                        },
+                    ],
+                },
+            )
+        )
         _ok(manager.post(f"{books.base}/journals/{draft['id']}/post", json=_approval(draft)))
         journals.append(draft["id"])
     after = _ok(manager.get(reconcile, params={"through_date": _COUNT_DATE}))
@@ -228,16 +267,18 @@ def test_sale_and_shortage_release_capitalized_landed_cost_from_its_historical_a
     _post_landed_cost(books, receipt["lines"][0]["id"])
     expense, alternate_inventory = _shortage_accounts(books)
     chart = f"{books.base}/chart-of-accounts"
-    _ok(manager.put(
-        f"{chart}/roles/inventory_landed_cost",
-        json={"account_id": alternate_inventory, "version": 1},
-    ))
+    _ok(
+        manager.put(
+            f"{chart}/roles/inventory_landed_cost",
+            json={"account_id": alternate_inventory, "version": 1},
+        )
+    )
     backdated, _ = dispatch_api._dispatch(books, docs, source, "1", "before-capitalization")
     _reject(manager.put(backdated, json=dispatch_api._evidence()), "document_date", status=409)
     _reject(manager.post(f"{sale}/post", json=_approval(old_draft)), "version", status=409)
-    draft = _ok(manager.put(
-        sale, json={**dispatch_api._evidence(), "version": old_draft["version"]}
-    ))
+    draft = _ok(
+        manager.put(sale, json={**dispatch_api._evidence(), "version": old_draft["version"]})
+    )
     posted = _ok(manager.post(f"{sale}/post", json=_approval(draft)))
     assert posted["cost_irr"] == "120"
     assert ("10598", "credit", "20") in {
@@ -245,16 +286,30 @@ def test_sale_and_shortage_release_capitalized_landed_cost_from_its_historical_a
     }
 
     item_id = _ok(manager.get(docs.removesuffix("/documents/movement")))["lines"][0]["item_id"]
-    count = _ok(manager.post(f"{books.base}/stage2/stocktakes", json={
-        "warehouse_id": books.warehouse,
-        "count_date": _COUNT_DATE,
-        "reference": "Count after freight",
-        "lines": [{"item_id": item_id, "counted_quantity": "1", "reason": "Missing half unit"}],
-    }))
+    count = _ok(
+        manager.post(
+            f"{books.base}/stage2/stocktakes",
+            json={
+                "warehouse_id": books.warehouse,
+                "count_date": _COUNT_DATE,
+                "reference": "Count after freight",
+                "lines": [
+                    {"item_id": item_id, "counted_quantity": "1", "reason": "Missing half unit"}
+                ],
+            },
+        )
+    )
     shortage = f"{books.base}/stage2/stocktakes/{count['id']}/posting"
-    review = _ok(manager.put(shortage, json={
-        "count_version": 1, "journal_version": None, "expense_account_id": expense,
-    }))
+    review = _ok(
+        manager.put(
+            shortage,
+            json={
+                "count_version": 1,
+                "journal_version": None,
+                "expense_account_id": expense,
+            },
+        )
+    )
     assert Decimal(review["value_irr"]) == 60
     _ok(manager.post(f"{shortage}/post", json={"count_version": 1, **_approval(review)}))
     assert _trial(books)["10598"] == ("20", "0")
@@ -270,7 +325,8 @@ def test_sale_and_shortage_release_capitalized_landed_cost_from_its_historical_a
     assert ledger["80499"] == ("60", "0")
     cardex = _ok(manager.get(f"{books.base}/inventory/cardex", params={"item_id": item_id}))
     assert (Decimal(cardex[-1]["quantity_balance"]), Decimal(cardex[-1]["value_balance_irr"])) == (
-        0, 0,
+        0,
+        0,
     )
 
 
@@ -296,7 +352,8 @@ def test_landed_and_receipt_cost_round_together_on_a_partial_issue(
 
 
 def test_landed_cost_upgrade_preserves_existing_values_and_freezes_remaining_quantity(
-    sales_books: TradeDrafts, owner_engine: Engine,
+    sales_books: TradeDrafts,
+    owner_engine: Engine,
 ) -> None:
     books = sales_books
     manager = books.manager
@@ -330,7 +387,10 @@ def test_landed_cost_upgrade_preserves_existing_values_and_freezes_remaining_qua
             statement, {"company": books.company}
         ).one()
         assert (remaining, spent, quantity, str(journal)) == (
-            Decimal(50), Decimal(30), Decimal("2.5"), cost["journal_id"],
+            Decimal(50),
+            Decimal(30),
+            Decimal("2.5"),
+            cost["journal_id"],
         )
         upgrade.rollback()
 
@@ -352,7 +412,9 @@ def _north_member(admin: TestClient, books: TradeDrafts, name: str, role: str) -
 
 
 def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_branch_scope(
-    sales_books: TradeDrafts, admin: TestClient,
+    sales_books: TradeDrafts,
+    admin: TestClient,
+    tmp_path: Path,
 ) -> None:
     books = sales_books
     manager = books.manager
@@ -384,8 +446,11 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
         manager.post(
             f"{inventory}/quarantine",
             json={
-                **position, "document_id": str(uuid4()), "line_id": str(uuid4()),
-                "document_date": _COUNT_DATE, "quantity": "0.5",
+                **position,
+                "document_id": str(uuid4()),
+                "line_id": str(uuid4()),
+                "document_date": _COUNT_DATE,
+                "quantity": "0.5",
             },
         )
     )
@@ -393,10 +458,15 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
         manager.post(
             f"{inventory}/transfers",
             json={
-                "item_id": item_id, "branch_id": books.north,
-                "source_warehouse_id": books.warehouse, "destination_warehouse_id": books.annex,
-                "document_id": str(uuid4()), "line_id": str(uuid4()),
-                "document_date": _COUNT_DATE, "quantity": "1", "journal_id": posted["journal_id"],
+                "item_id": item_id,
+                "branch_id": books.north,
+                "source_warehouse_id": books.warehouse,
+                "destination_warehouse_id": books.annex,
+                "document_id": str(uuid4()),
+                "line_id": str(uuid4()),
+                "document_date": _COUNT_DATE,
+                "quantity": "1",
+                "journal_id": posted["journal_id"],
             },
         )
     )
@@ -421,8 +491,8 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
     assert {row["branch_id"] for row in scoped} == {books.north}
     assert {
         row["stock_state"]: tuple(
-            Decimal(row[field]) for field in ("quantity", "reserved_quantity", "sellable_quantity",
-                                              "value_irr")
+            Decimal(row[field])
+            for field in ("quantity", "reserved_quantity", "sellable_quantity", "value_irr")
         )
         for row in scoped
     } == {
@@ -441,6 +511,7 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
     assert (company["stock_irr"], company["ledger_irr"]) == ("510", "510")
     assert "branch_scope" in north["coverage_limits"]
     assert viewer.get(reconcile, params={**params, "branch_id": south}).status_code == 403
+    _check_idle_stock(books, viewer, south, tmp_path)
     path = f"{books.base}/exports/purchase-costs"
     assert viewer.get(path).status_code == 403
     exported = _north_member(admin, books, "stock-exporter", "finance_manager").get(
@@ -455,3 +526,100 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
             workbook.close()
     assert len(data) == 4
     assert {row[6] for row in data} == {books.north}
+
+
+def _check_idle_stock(books: TradeDrafts, viewer: TestClient, south: str, tmp_path: Path) -> None:
+    path = f"{books.base}/financial-review/idle-stock"
+    params = {"as_of": "2027-01-31"}
+    report = _ok(books.manager.get(path, params=params))
+    assert report["gross_idle_stock_value_irr"] == "410"
+    assert report["total_positions"] == 3
+    assert {row["position"]["stock_state"] for row in report["rows"]} == {
+        "available", "quarantined",
+    }
+    scoped = _ok(viewer.get(path, params={**params, "limit": 1}))
+    assert scoped["gross_idle_stock_value_irr"] == "300" and scoped["total_positions"] == 2
+    [top] = scoped["rows"]
+    assert top["value_irr"] == "250" and top["position"]["branch_id"] == books.north
+    assert viewer.get(top["evidence_path"]).status_code == 200
+    assert viewer.get(path, params={**params, "branch_id": south}).status_code == 404
+    assert viewer.get(scoped["export_path"]).status_code == 403
+    assert _ok(books.manager.get(path, params={"as_of": _COUNT_DATE}))["total_positions"] == 0
+    download = books.manager.get(report["export_path"])
+    assert download.status_code == 200
+    workbook = load_workbook(BytesIO(download.content), read_only=True)
+    try:
+        _, *rows = list(workbook.worksheets[0].values)
+        assert [row[-1] for row in rows] == ["250", "110", "50"]
+    finally:
+        workbook.close()
+    pdf = books.manager.get(f"{report['export_path']}&format=pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
+    (tmp_path / "idle-stock.pdf").write_bytes(pdf.content)
+    assert books.manager.get(
+        report["export_path"].replace(report["source_version"], "0" * 64)
+    ).status_code == 409
+
+
+def test_inventory_export_includes_all_filtered_pages_and_requires_export_authority(
+    admin: TestClient,
+    sales_books: TradeDrafts,
+    tmp_path,
+) -> None:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    books = sales_books
+    manager = books.manager
+    order_docs, lines = _order(manager, books.base, "purchase", books.north, "Additional item")
+    another = replace(books, documents=order_docs, order_lines=lines)
+    for source, label in ((books, "first"), (another, "second")):
+        path, _, draft = dispatch_api._receipt(
+            source,
+            f"inventory-export-{label}",
+            _RECEIPT_DATE,
+            (source.order_lines[0], "1.5", "400"),
+        )
+        _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    filters = {"warehouse_id": books.warehouse}
+    pages = [
+        _ok(
+            manager.get(
+                f"{books.base}/inventory/balances", params={**filters, "limit": 1, "offset": offset}
+            )
+        )
+        for offset in range(2)
+    ]
+    assert [len(page) for page in pages] == [1, 1]
+    path = f"{books.base}/exports/inventory/balances"
+    response = manager.get(path, params=filters)
+    assert response.status_code == 200
+    output = list(load_workbook(BytesIO(response.content), read_only=True).worksheets[0].values)
+    assert [row[0] for row in output[1:]] == [page[0]["item_id"] for page in pages]
+    assert [row[6] for row in output[1:]] == ["1.5", "1.5"]
+    viewer = _north_member(admin, books, "inventory-export-viewer", "viewer")
+    assert viewer.get(f"{books.base}/inventory/balances", params=filters).status_code == 200
+    assert viewer.get(path, params=filters).status_code == 403
+    watch_params = {**filters, "as_of": _RECEIPT_DATE, "idle_days": 30, "expiry_days": 7}
+    watch_path = f"{books.base}/inventory/stock-watch"
+    watch_export = f"{books.base}/exports/inventory/stock-watch"
+    watch_pages = [
+        _ok(manager.get(watch_path, params={**watch_params, "limit": 1, "offset": offset}))
+        for offset in range(2)
+    ]
+    response = manager.get(watch_export, params=watch_params)
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(BytesIO(response.content), read_only=True)
+    try:
+        watch_rows = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert [row[0] for row in watch_rows] == [page[0]["item_id"] for page in watch_pages]
+    assert [row[5] for row in watch_rows] == ["1.5", "1.5"]
+    assert viewer.get(watch_export, params=watch_params).status_code == 403
+    pdf = manager.get(watch_export, params={**watch_params, "format": "pdf"})
+    assert pdf.status_code == 200, pdf.text[:150]
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF-")
+    (tmp_path / "stock-watch.pdf").write_bytes(pdf.content)

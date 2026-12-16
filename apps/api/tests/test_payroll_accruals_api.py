@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
+
+from openpyxl import load_workbook
 
 from tests.test_access_api import _login, _member, _user
 from tests.test_journals_api import _PERIOD, Books, _created, _ok, _post, books
@@ -69,6 +72,25 @@ def test_employment_history_keeps_amendments_and_effective_attendance_separate(
     ) == [prior, corrected, later]
     assert books.owner.get(root).status_code == 403
     assert manager.get(root.replace(books.base, books.other)).status_code == 404
+
+    exports = path.replace(books.base, f"{books.base}/exports")
+    dates = {"start_date": "2026-04-04", "end_date": "2026-04-06"}
+    for kind, params, expected in (
+        ("agreements", {}, [(2, "1100"), (1, "1000")]),
+        ("attendance", dates, [(1, 480), (2, 420), (1, 480)]),
+    ):
+        url = f"{exports}/{kind}"
+        response = manager.get(url, params=params)
+        assert response.status_code == 200, response.text
+        book = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            data = list(book.worksheets[0].values)[1:]
+        finally:
+            book.close()
+        indexes = (0, 8) if kind == "agreements" else (1, 3)
+        assert [(row[indexes[0]], row[indexes[1]]) for row in data] == expected
+        assert books.owner.get(url, params=params).status_code == 403
+        assert manager.get(url.replace(books.base, books.other), params=params).status_code == 404
 
 
 def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
@@ -138,6 +160,25 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
         ("30203", "credit", "170"),
         ("30202", "credit", "50"),
     }
+
+    remittances = f"{books.base}/payroll/remittances"
+    remittance = {
+        "year": _PERIOD, "month": 1, "kind": "insurance", "paid_on": "2026-04-22",
+        "instrument_kind": "cash_box", "instrument_id": books.cash_box_id, "amount_irr": "110",
+        "reference": "Reviewed insurer payment", "evidence": "Payment acknowledgement",
+    }
+    key = {"Idempotency-Key": "insurance-remittance"}
+    prepared = _created(manager.post(remittances, json=remittance, headers=key))
+    assert books.owner.get(f"{remittances}/{prepared['journal']['id']}").status_code == 403
+    paid = _ok(_post(books, prepared["journal"]))
+    assert {(row["account_code"], row["side"], row["amount_irr"]) for row in paid["lines"]} == {
+        ("30203", "debit", "110"), ("10101", "credit", "110"),
+    }
+    assert _ok(_post(books, prepared["journal"])) == paid
+    _reject(manager.post(
+        remittances, json={**remittance, "amount_irr": "61"},
+        headers={"Idempotency-Key": "insurance-over-capacity"},
+    ), "amount_irr")
     assert manager.put(attendance, json=_attendance(2)).status_code == 409
     assert manager.post(f"{path}/agreements", json=_agreement(1, "2026-04-05")).status_code == 409
     assert books.owner.get(payslip).status_code == 403
@@ -147,6 +188,42 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
     viewer = _login("payroll-viewer@example.com")
     assert viewer.get(payslip).status_code == 403
     assert viewer.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
+
+
+def test_final_payslip_applies_the_employees_posted_severance_provision(books: Books) -> None:
+    client, base = books.manager, books.base
+    employee = _employee_path(books)
+    employee_id = employee.rsplit("/", 1)[-1]
+    _created(client.post(f"{employee}/agreements", json={
+        **_agreement(0, "2026-04-01"), "effective_through": "2026-04-10",
+    }))
+    accrual = books.draft("provision for employee", "80")
+    accrual.update(document_date="2026-04-02", lines=[
+        {"account_id": books.chart["80203"], "side": "debit", "amount": "80", "unit": "rial"},
+        {"account_id": books.chart["40201"], "side": "credit", "amount": "80", "unit": "rial",
+         "detail1_id": employee_id},
+    ])
+    _ok(_post(books, _created(client.post(f"{base}/journals", json=accrual))))
+    path = f"{employee}/payslips/{_PERIOD}/1"
+    body = {
+        "version": None, "components": {"base_wage_irr": "300", "severance_irr": "100"},
+        "attendance_evidence": "Reviewed final attendance",
+        "rates_evidence": "Reviewed final amounts",
+        "termination": {"agreement_version": 1, "last_work_day": "2026-04-10",
+                        "provision_irr": "80", "evidence": "Signed final settlement"},
+    }
+    _reject(client.put(path, json={
+        **body, "termination": {**body["termination"], "provision_irr": "81"},
+    }), "provision_irr")
+    draft = _ok(client.put(path, json=body))
+    assert draft["evidence"]["termination"]["last_work_day"] == "2026-04-10"
+    approval = {key: draft["journal"][key] for key in ("version", "digest")}
+    posted = _ok(client.post(f"{path}/post", json=approval))
+    assert {(line["account_code"], line["side"], line["amount_irr"])
+            for line in posted["journal"]["lines"]} == {
+        ("80201", "debit", "300"), ("40201", "debit", "80"),
+        ("80203", "debit", "20"), ("30204", "credit", "400"),
+    }
 
 
 def test_payroll_disbursements_apply_once_and_cannot_exceed_net_salary(books: Books) -> None:
@@ -222,3 +299,15 @@ def test_payroll_disbursements_apply_once_and_cannot_exceed_net_salary(books: Bo
     _reject(create_payment("paid", "1"), "amount_irr")
     assert _ok(manager.get(forecast, params=params))["baseline"]["days"][0]["drivers"] == []
     assert books.owner.get(root).status_code == 403
+    export_path = root.replace("/payroll/", "/exports/payroll/", 1)
+    assert books.owner.get(export_path).status_code == 403
+    response = manager.get(export_path)
+    assert response.status_code == 200 and response.content.startswith(b"PK")
+    _ok(
+        books.admin.put(
+            f"{books.base}/members/{books.manager_membership}/permissions/payroll/export",
+            json={"version": 1, "effect": "deny"},
+        )
+    )
+    assert manager.get(root).status_code == 200
+    assert manager.get(export_path).status_code == 403

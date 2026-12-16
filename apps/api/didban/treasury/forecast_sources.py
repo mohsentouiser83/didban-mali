@@ -182,16 +182,17 @@ def uncleared_checks(session: Session, access: CompanyAccess, posted: CTE) -> li
         .correlate(check)
         .exists()
     )
+    settlement = select(1).select_from(obligation).join(
+        posted, posted.c.settlement_id == obligation.id
+    ).where(
+        obligation.company_id == check.company_id, obligation.treasury_check_id == check.id,
+    ).correlate(check).exists()
+    opening = select(1).select_from(posted).where(
+        posted.c.id == check.opening_journal_id
+    ).correlate(check).exists()
     query = (
         select(check)
-        .join(
-            obligation,
-            and_(
-                obligation.company_id == check.company_id, obligation.treasury_check_id == check.id
-            ),
-        )
-        .join(posted, posted.c.settlement_id == obligation.id)
-        .where(check.company_id == access.company_id, ~clearance)
+        .where(check.company_id == access.company_id, ~clearance, or_(settlement, opening))
         .order_by(check.due_date, check.id)
     )
     return list(session.scalars(query))

@@ -67,6 +67,7 @@ def channel_payouts(
     through_date: date,
     offset: int = 0,
     limit: int = 100,
+    payout_ids: set[uuid.UUID] | None = None,
 ) -> ChannelReconciliation:
     access.require("reconciliation", "view")
     access.require("treasury", "view")
@@ -183,6 +184,8 @@ def channel_payouts(
         .offset(offset)
         .limit(limit)
     )
+    if payout_ids is not None:
+        query = query.where(payout.id.in_(payout_ids))
     return ChannelReconciliation(
         channel_id,
         through_date,

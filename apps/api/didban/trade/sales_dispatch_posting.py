@@ -53,9 +53,10 @@ from didban.persistence.sales_invoice_models import (
     SalesInvoiceAllocation,
     SalesInvoiceDeliveryAllocation,
 )
+from didban.persistence.stage2_models import CommercialPriceRule
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
-from didban.trade import documents, orders
+from didban.trade import documents, orders, sales_credit
 from didban.trade.delivery_fulfillment import InvoiceFulfillment, plan_invoice_fulfillment
 from didban.trade.delivery_obligations import (
     dispatch_fulfillment_totals,
@@ -99,6 +100,7 @@ class PreparationInput:
     contract_evidence: str
     no_vat_confirmed: bool
     vat_basis: str
+    margin_exception_reason: str | None = None
 
 
 class _LayerEvidence(TypedDict):
@@ -137,6 +139,20 @@ class _LineEvidence(TypedDict):
     lot_id: NotRequired[str]
 
 
+class MarginLine(TypedDict):
+    dispatch_line_id: str
+    rule_id: str
+    rule_version: int
+    margin_irr: str
+    unit_margin_floor_irr: str
+    below_floor: bool
+
+
+class MarginReview(TypedDict):
+    lines: list[MarginLine]
+    exception_reason: str | None
+
+
 class _Operation(TypedDict):
     source: dict[str, str | None]
     account_mappings: dict[str, object]
@@ -147,6 +163,7 @@ class _Operation(TypedDict):
     cost_irr: str
     billed_irr: NotRequired[str]
     lines: list[_LineEvidence]
+    margin_review: NotRequired[MarginReview]
 
 
 @dataclass(frozen=True)
@@ -176,6 +193,7 @@ class PostingRecord:
     posted_at: datetime | None
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
+    margin_review: MarginReview | None = None
 
 
 @dataclass(frozen=True)
@@ -323,6 +341,7 @@ def _validated_source(
     return {
         "dispatch_id": str(dispatch.id),
         "order_id": str(order.id),
+        **orders.contract_evidence(order),
         "customer_id": str(order.counterparty_id),
         "customer_name": order.counterparty_name,
         "document_date": dispatch.document_date.isoformat(),
@@ -358,6 +377,7 @@ def _planned_lines(
         session,
         dispatch.company_id,
         {allocation.receipt_line_id for allocation in allocations},
+        include_opening=True,
     )
     landed_debits = posted_landed_cost_debits(
         session, dispatch.company_id,
@@ -404,6 +424,43 @@ def _planned_lines(
             )
         output.append(planned)
     return tuple(output)
+
+
+def _margin_review(
+    session: Session, company_id: uuid.UUID, lines: tuple[_PlannedLine, ...],
+    reason: str | None,
+) -> MarginReview | None:
+    checked: list[MarginLine] = []
+    for line in lines:
+        if line.order_line.price_rule_id is None:
+            continue
+        rule = session.get(CommercialPriceRule, line.order_line.price_rule_id)
+        if rule is None or rule.company_id != company_id:
+            raise ConflictError("the reviewed price rule is unavailable")
+        if rule.margin_floor_irr is None:
+            continue
+        margin = line.revenue_irr - line.cost_irr
+        floor = Fraction(rule.margin_floor_irr) * Fraction(line.line.quantity)
+        checked.append({
+            "dispatch_line_id": str(line.line.id), "rule_id": str(rule.id),
+            "rule_version": rule.version, "margin_irr": str(margin),
+            "unit_margin_floor_irr": money(rule.margin_floor_irr), "below_floor": margin < floor,
+        })
+    below_floor = any(item["below_floor"] for item in checked)
+    if below_floor and reason is None:
+        raise InvalidInputError(
+            "provide evidence for approval of the below-floor margin",
+            field_name="margin_exception_reason",
+        )
+    if not below_floor and reason is not None:
+        raise InvalidInputError(
+            "the margin does not require an exception", field_name="margin_exception_reason",
+        )
+    return {
+        "lines": checked,
+        "exception_reason": required_text(reason, "margin_exception_reason", maximum=MAX_EVIDENCE)
+        if reason is not None else None,
+    } if checked else None
 
 
 def _account_mappings(
@@ -593,6 +650,7 @@ def _posting_record(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))
             for line in record.lines
         ),
+        margin_review=evidence.get("margin_review"),
     )
 
 
@@ -629,6 +687,7 @@ def prepare(
     vat = required_text(review.vat_basis, "vat_basis", maximum=MAX_EVIDENCE)
     source = _validated_source(session, access, order, dispatch)
     lines = _planned_lines(session, order, dispatch)
+    margin = _margin_review(session, access.company_id, lines, review.margin_exception_reason)
     accounts = _account_mappings(session, access, lines)
     record = journals.prepare_sales_dispatch(
         session,
@@ -655,6 +714,7 @@ def prepare(
             "cost_irr": str(sum(line.cost_irr for line in lines)),
             "billed_irr": str(sum(line.billed_irr for line in lines)),
             "lines": [line.evidence() for line in lines],
+            **({"margin_review": margin} if margin else {}),
         },
     )
     return _posting_record(session, dispatch.id, record)
@@ -752,6 +812,7 @@ def post(
         raise ConflictError("journal version changed", field_name="version")
     if record.journal.posted_at is not None:
         return _posting_record(session, dispatch.id, record)
+    credit = sales_credit.posting_basis(session, access, order, dispatch.document_date)
     evidence = _evidence(record)
     source = _validated_source(session, access, order, dispatch)
     lines = _planned_lines(session, order, dispatch)
@@ -760,6 +821,12 @@ def post(
     ]
     if evidence["source"] != source or approved_lines != [line.evidence() for line in lines]:
         raise ConflictError("dispatch stock or review evidence changed", field_name="version")
+    margin = evidence.get("margin_review")
+    current_margin = _margin_review(
+        session, access.company_id, lines, margin["exception_reason"] if margin else None,
+    )
+    if current_margin != margin:
+        raise ConflictError("dispatch margin review changed", field_name="version")
     posted = journals.post(
         session,
         access,
@@ -780,6 +847,7 @@ def post(
         raise ConflictError("dispatch posting account mapping changed", field_name="version")
     _post_stock_issues(session, access, dispatch, posted.id, lines)
     _record_dispatch(session, order, dispatch, posted.id, evidence)
+    sales_credit.verify_posted(session, access, order, dispatch.document_date, credit)
     return _posting_record(session, dispatch.id, posted)
 
 

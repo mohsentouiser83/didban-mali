@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, cast
 
 from sqlalchemy import select
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, authorize_user
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.integrations import model_usage
 from didban.integrations.contracts import (
     CAPABILITIES,
     Family,
@@ -67,6 +69,7 @@ def _transition(
     state: State,
     reason: str | None = None,
     reference: str | None = None,
+    inference_attempt_at: datetime | None = None,
 ) -> Work:
     event = ProviderRequestEvent(
         company_id=request.company_id,
@@ -75,6 +78,7 @@ def _transition(
         state=state,
         reason=reason,
         reference=reference,
+        inference_attempt_at=inference_attempt_at,
     )
     request.current_version = event.version
     session.add(event)
@@ -176,7 +180,12 @@ def _locked(
 
 
 def begin_attempt(
-    session: Session, context: RequestContext, *, expected_version: int, renewed: bool = False
+    session: Session,
+    context: RequestContext,
+    *,
+    expected_version: int,
+    renewed: bool = False,
+    meter_model_call: bool = False,
 ) -> Work:
     """Recheck the original authority and commit the attempt marker before provider I/O."""
     request, current = _locked(session, context, expected_version)
@@ -187,11 +196,23 @@ def begin_attempt(
         module=request.permission_module,
         action=request.permission_action,
     )
-    if current.state == "renewal_required" and renewed:
-        return _transition(session, request, state="in_flight", reason="connection_renewed")
-    if current.state not in {"queued", "retryable"}:
+    renewal = current.state == "renewal_required" and renewed
+    if not renewal and current.state not in {"queued", "retryable"}:
         raise ConflictError("provider request cannot start from its current state")
-    return _transition(session, request, state="in_flight")
+    metered_at = None
+    if meter_model_call:
+        if (request.family, request.operation) != ("ai", "infer"):
+            raise InvalidInputError("only model inference can be metered")
+        metered_at = model_usage.attempt_time(session, request.company_id)
+        if metered_at is None:
+            return _transition(session, request, state="rejected", reason=model_usage.LIMIT_REASON)
+    return _transition(
+        session,
+        request,
+        state="in_flight",
+        reason="connection_renewed" if renewal else None,
+        inference_attempt_at=metered_at,
+    )
 
 
 def authorize_inquiry(session: Session, context: RequestContext, *, expected_version: int) -> Work:

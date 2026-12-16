@@ -7,14 +7,19 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.company import master_data
+from didban.errors import NotFoundError
 from didban.http.access_routes import company_scope
+from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import ISODate
+from didban.inventory import allowances, consignments
 from didban.inventory import replenishment as replenishment_service
+from didban.ledger import journals
+from didban.settlement import adjustments
 from didban.stage2 import commercial
 from didban.trade import pricing
 
@@ -47,6 +52,30 @@ class ConsignmentRequest(BaseModel):
     reference: str = Field(min_length=1, max_length=120)
 
 
+class ConsignmentMovementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    direction: consignments.Direction
+    quantity: Decimal = Field(gt=0, lt=10**18, decimal_places=6)
+    document_date: ISODate
+    lot_id: uuid.UUID | None = None
+
+
+class ConsignmentMovementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    source_document_id: uuid.UUID
+    direction: consignments.Direction
+    item_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    owner_id: uuid.UUID
+    lot_id: uuid.UUID | None
+    document_date: date
+    quantity: Decimal
+    value_irr: Decimal
+
+
 class ValuationRequest(BaseModel):
     item_id: uuid.UUID
     warehouse_id: uuid.UUID | None = None
@@ -55,6 +84,25 @@ class ValuationRequest(BaseModel):
     amount_irr: Decimal = Field(gt=0)
     net_realizable_value_irr: Decimal = Field(ge=0)
     evidence: dict[str, Any]
+
+
+class ValuationPrepare(BaseModel):
+    version: int = Field(strict=True, ge=1)
+
+
+class ValuationApprove(ValuationPrepare):
+    digest: Digest
+
+
+class ValuationPostingOut(BaseModel):
+    journal: JournalOut
+    valuation_basis: dict[str, Any]
+
+
+def _valuation_out(record: journals.JournalRecord) -> ValuationPostingOut:
+    return ValuationPostingOut(
+        journal=journal_out(record), valuation_basis=record.revision.operation,
+    )
 
 
 class ContractRequest(BaseModel):
@@ -104,14 +152,37 @@ class CreditSnapshotOut(BaseModel):
     open_receivables_irr: Decimal
     unbilled_deliveries_irr: Decimal
     posted_headroom_irr: Decimal | None
+    order_commitments_irr: Decimal
+    available_credit_irr: Decimal | None
 
 
 class AdjustmentRequest(BaseModel):
-    direction: Literal["refund", "offset", "write_off"]
+    direction: Literal["refund", "offset", "write_off", "allowance", "release"]
     counterparty_id: uuid.UUID
     amount_irr: Decimal = Field(gt=0)
     reference: str = Field(min_length=1, max_length=120)
     source_invoice_id: uuid.UUID | None = None
+
+
+class AdjustmentPrepare(BaseModel):
+    version: int = Field(strict=True, ge=1)
+    document_date: ISODate
+    evidence: str = Field(min_length=1, max_length=500)
+    source_return_id: uuid.UUID | None = None
+    target_invoice_id: uuid.UUID | None = None
+    instrument_id: uuid.UUID | None = None
+    instrument_kind: Literal["cash_box", "bank_account"] | None = None
+
+
+class AdjustmentPostingOut(BaseModel):
+    journal: JournalOut
+    adjustment_basis: dict[str, Any]
+
+
+def _adjustment_out(record: journals.JournalRecord) -> AdjustmentPostingOut:
+    return AdjustmentPostingOut(
+        journal=journal_out(record), adjustment_basis=record.revision.operation,
+    )
 
 
 PlanningQuantity = Annotated[
@@ -202,10 +273,67 @@ def create_consignment(company_id: uuid.UUID, body: ConsignmentRequest, actor: C
         return _model(commercial.create_consign(session, access, **body.model_dump()))
 
 
+@router.get("/consignments/{consignment_id}/movements")
+def consignment_movements(
+    company_id: uuid.UUID, consignment_id: uuid.UUID, actor: CurrentActor,
+) -> list[ConsignmentMovementOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            ConsignmentMovementOut.model_validate(row)
+            for row in consignments.history(session, access, consignment_id)
+        ]
+
+
+@router.post("/consignments/{consignment_id}/movements", status_code=201)
+def post_consignment_movement(
+    company_id: uuid.UUID, consignment_id: uuid.UUID, body: ConsignmentMovementRequest,
+    actor: CurrentActor,
+    request_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
+) -> ConsignmentMovementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return ConsignmentMovementOut.model_validate(consignments.post(
+            session, access, consignment_id, request_key=request_key, **body.model_dump(),
+        ))
+
+
 @router.post("/valuation-actions")
 def create_valuation_action(company_id: uuid.UUID, body: ValuationRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
-        return _model(commercial.create_valuation_action(session, access, **body.model_dump()))
+        return _model(allowances.create(session, access, **body.model_dump()))
+
+
+@router.get("/valuation-actions/{action_id}/posting")
+def get_valuation_posting(
+    company_id: uuid.UUID, action_id: uuid.UUID, actor: CurrentActor,
+) -> ValuationPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        action = allowances.get(session, access, action_id)
+        if action.journal_id is None:
+            raise NotFoundError("valuation draft journal not found")
+        return _valuation_out(journals.journal_detail(session, access, action.journal_id))
+
+
+@router.put("/valuation-actions/{action_id}/posting")
+def prepare_valuation_posting(
+    company_id: uuid.UUID, action_id: uuid.UUID, body: ValuationPrepare, actor: CurrentActor,
+) -> ValuationPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _valuation_out(allowances.prepare(session, access, action_id, version=body.version))
+
+
+@router.post("/valuation-actions/{action_id}/posting/post")
+def post_valuation(
+    company_id: uuid.UUID, action_id: uuid.UUID, body: ValuationApprove, actor: CurrentActor,
+) -> ValuationPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("inventory", "approve")
+        action = allowances.get(session, access, action_id)
+        if action.journal_id is None:
+            raise NotFoundError("valuation draft journal not found")
+        return _valuation_out(journals.post(
+            session, access, journal_id=action.journal_id, version=body.version,
+            approved_digest=body.digest,
+        ))
 
 
 @router.post("/contracts")
@@ -252,7 +380,7 @@ def credit_snapshot(
     company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID, as_of: date,
 ) -> CreditSnapshotOut:
     with company_scope(actor, company_id) as (session, access):
-        rule, opened, unbilled, headroom = commercial.credit_snapshot(
+        rule, opened, unbilled, headroom, committed, available = commercial.credit_snapshot(
             session, access, counterparty_id=counterparty_id, as_of=as_of,
         )
         return CreditSnapshotOut(
@@ -263,13 +391,52 @@ def credit_snapshot(
             open_receivables_irr=opened,
             unbilled_deliveries_irr=unbilled,
             posted_headroom_irr=headroom,
+            order_commitments_irr=committed,
+            available_credit_irr=available,
         )
 
 
 @router.post("/settlement-adjustments")
 def create_adjustment(company_id: uuid.UUID, body: AdjustmentRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
-        return _model(commercial.create_adjustment(session, access, **body.model_dump()))
+        return _model(adjustments.create(session, access, **body.model_dump()))
+
+
+@router.get("/settlement-adjustments/{action_id}/posting")
+def get_settlement_adjustment(
+    company_id: uuid.UUID, action_id: uuid.UUID, actor: CurrentActor,
+) -> AdjustmentPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        action = adjustments.get(session, access, action_id)
+        if action.journal_id is None:
+            raise NotFoundError("adjustment draft journal not found")
+        return _adjustment_out(journals.journal_detail(session, access, action.journal_id))
+
+
+@router.put("/settlement-adjustments/{action_id}/posting")
+def prepare_settlement_adjustment(
+    company_id: uuid.UUID, action_id: uuid.UUID, body: AdjustmentPrepare, actor: CurrentActor,
+) -> AdjustmentPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _adjustment_out(adjustments.prepare(
+            session, access, action_id, body.version,
+            adjustments.Review(**body.model_dump(exclude={"version"})),
+        ))
+
+
+@router.post("/settlement-adjustments/{action_id}/posting/post")
+def post_settlement_adjustment(
+    company_id: uuid.UUID, action_id: uuid.UUID, body: ValuationApprove, actor: CurrentActor,
+) -> AdjustmentPostingOut:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("settlements", "approve")
+        action = adjustments.get(session, access, action_id)
+        if action.journal_id is None:
+            raise NotFoundError("adjustment draft journal not found")
+        return _adjustment_out(journals.post(
+            session, access, journal_id=action.journal_id, version=body.version,
+            approved_digest=body.digest,
+        ))
 
 
 @router.get("/replenishment")

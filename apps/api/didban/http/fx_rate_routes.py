@@ -10,9 +10,12 @@ from typing import Annotated
 from fastapi import APIRouter, Path
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from didban.fx_rates import service
+from didban.errors import NotFoundError
+from didban.fx_rates import revaluation, service
 from didban.http.access_routes import company_scope
+from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
+from didban.ledger import journals
 
 router = APIRouter(prefix="/api/companies/{company_id}/fx-rates", tags=["foreign currency"])
 CurrencyCode = Annotated[str, Path(pattern=r"^[a-zA-Z]{3}$")]
@@ -67,6 +70,58 @@ class ProposalOut(BaseModel):
     proposed_rate_irr: str | None
     proposed_source: str | None
     needs_confirmation: bool
+
+
+class PrepareRevaluationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: date
+    branch_id: uuid.UUID | None = None
+    digest: Digest
+
+
+class RevaluationDraftOut(BaseModel):
+    journal: JournalOut
+    basis_digest: str
+    invoices: list[revaluation.RevaluationLine]
+
+
+def _revaluation_out(record: journals.JournalRecord) -> RevaluationDraftOut:
+    operation = record.revision.operation
+    if not revaluation.managed(operation):
+        raise NotFoundError("foreign invoice revaluation journal not found")
+    return RevaluationDraftOut(
+        journal=journal_out(record), basis_digest=operation["basis_digest"],
+        invoices=operation["lines"],
+    )
+
+
+@router.get("/revaluation/invoices")
+def preview_invoice_revaluation(
+    company_id: uuid.UUID, as_of: date, actor: CurrentActor, branch_id: uuid.UUID | None = None,
+) -> revaluation.Preview:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return revaluation.preview(session, access, as_of, branch_id)
+
+
+@router.post("/revaluation/invoices", status_code=201)
+def prepare_invoice_revaluation(
+    company_id: uuid.UUID, body: PrepareRevaluationRequest, actor: CurrentActor,
+) -> RevaluationDraftOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _revaluation_out(revaluation.prepare(
+            session, access, body.as_of, body.branch_id, body.digest,
+        ))
+
+
+@router.get("/revaluation/invoices/{journal_id}")
+def get_invoice_revaluation(
+    company_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor,
+) -> RevaluationDraftOut:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("treasury", "view")
+        access.require("settlements", "view")
+        return _revaluation_out(journals.journal_detail(session, access, journal_id))
 
 
 @router.get("/{currency_code}/proposal", response_model=ProposalOut)

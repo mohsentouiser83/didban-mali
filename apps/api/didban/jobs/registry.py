@@ -28,7 +28,14 @@ def _prepare_workbook(session: Session, payload: dict[str, Any]) -> None:
     process_job(session, payload)
 
 
+def _run_automation(session: Session, payload: dict[str, Any]) -> None:
+    from didban.reporting.automation import process  # noqa: PLC0415
+
+    process(session, payload)
+
+
 HANDLERS: dict[str, Handler] = {
     "system.ping": _system_ping,
     "workbook.prepare": _prepare_workbook,
+    "finance.automation": _run_automation,
 }

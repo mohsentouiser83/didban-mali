@@ -251,8 +251,8 @@ def journal_list(
                 _JOURNAL_KIND[journal.kind],
                 revision.fiscal_year,
                 status_label["posted" if journal.posted_at else "draft"],
-                _amount(money(debit), unit),
-                _amount(money(credit), unit),
+                display_amount(money(debit), unit),
+                display_amount(money(credit), unit),
                 f"D-{journal.id}",
                 revision.description,
                 revision.version,
@@ -272,7 +272,7 @@ def journal_list(
     )
 
 
-def _amount(raw: str, unit: str) -> str:
+def display_amount(raw: str, unit: str) -> str:
     if unit == "IRR":
         return raw
     with localcontext() as context:
@@ -280,7 +280,7 @@ def _amount(raw: str, unit: str) -> str:
         return money(Decimal(raw).scaleb(-1))
 
 
-def _basis(basis: ledger_reports.Basis) -> tuple[tuple[str, object], ...]:
+def ledger_export_basis(basis: ledger_reports.Basis) -> tuple[tuple[str, object], ...]:
     return (
         ("سال مالی", basis.fiscal_year),
         ("از تاریخ میلادی", basis.start_date),
@@ -318,17 +318,17 @@ def _trial(session: Session, access: CompanyAccess, filters: ledger_reports.Filt
                 row.account_title,
                 _BALANCE[row.normal_balance],
                 _yes_no(row.is_memorandum),
-                _amount(row.opening_debit_irr, unit),
-                _amount(row.opening_credit_irr, unit),
-                _amount(row.debit_irr, unit),
-                _amount(row.credit_irr, unit),
-                _amount(row.closing_debit_irr, unit),
-                _amount(row.closing_credit_irr, unit),
+                display_amount(row.opening_debit_irr, unit),
+                display_amount(row.opening_credit_irr, unit),
+                display_amount(row.debit_irr, unit),
+                display_amount(row.credit_irr, unit),
+                display_amount(row.closing_debit_irr, unit),
+                display_amount(row.closing_credit_irr, unit),
                 row.account_id,
             )
             for row in result.rows
         ),
-        basis=_basis(result.basis),
+        basis=ledger_export_basis(result.basis),
     )
 
 
@@ -375,7 +375,7 @@ def _ledger(
                 row.account_code,
                 row.account_title,
                 _BALANCE[row.side],
-                _amount(row.amount_irr, unit),
+                display_amount(row.amount_irr, unit),
                 row.description,
                 row.detail1_id,
                 row.detail2_id,
@@ -390,7 +390,7 @@ def _ledger(
             )
             for row in result.rows
         ),
-        basis=(*_basis(result.basis), ("فیلتر شناسهٔ حساب", account_id)),
+        basis=(*ledger_export_basis(result.basis), ("فیلتر شناسهٔ حساب", account_id)),
     )
 
 
@@ -417,11 +417,11 @@ def report(
         (
             (
                 row.dimension_label or "تخصیص‌نیافته",
-                _amount(row.debit_irr, unit),
-                _amount(row.credit_irr, unit),
+                display_amount(row.debit_irr, unit),
+                display_amount(row.credit_irr, unit),
                 row.dimension_id,
             )
             for row in result.rows
         ),
-        basis=(*_basis(result.basis), ("نوع بُعد", selected_dimension)),
+        basis=(*ledger_export_basis(result.basis), ("نوع بُعد", selected_dimension)),
     )

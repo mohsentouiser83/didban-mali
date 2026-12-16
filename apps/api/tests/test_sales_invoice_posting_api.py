@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 
 from fastapi.testclient import TestClient
+from openpyxl import load_workbook
 
 from tests import test_sales_dispatch_posting_api
 from tests.test_access_api import _login, _member, _user
@@ -146,6 +148,57 @@ def _check_exact_permission(
     return approver
 
 
+def _check_posting_exports(
+    admin: TestClient, books: TradeDrafts, path: str, original: dict, posted: dict
+) -> None:
+    export = path.replace(f"{books.base}/trade/", f"{books.base}/exports/trade/")
+    assert books.manager.get(f"{export}/matches", params=_approval(original)).status_code == 409
+    version_params = _approval(posted)
+    for section in ("lines", "matches", "entries"):
+        response = books.manager.get(f"{export}/{section}", params=version_params)
+        assert response.status_code == 200, response.text
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            data, basis = [list(sheet.values) for sheet in workbook.worksheets]
+        finally:
+            workbook.close()
+        assert posted["digest"] in dict(basis).values()
+        rows = data[1:]
+        if section == "lines":
+            assert [(row[1], row[4], row[5]) for row in rows] == [
+                (line["invoice_line_id"], line["quantity"], line["net_irr"])
+                for line in posted["lines"]
+            ]
+        elif section == "matches":
+            assert [row[2:] for row in rows] == [
+                (match["dispatch_id"], match["dispatch_line_id"], match["quantity"],
+                 match["cleared_irr"])
+                for line in posted["lines"] for match in line["matches"]
+            ]
+        else:
+            assert [(row[1], row[4]) for row in rows] == [
+                (entry["account_code"], entry["amount_irr"]) for entry in posted["entries"]
+            ]
+    _user(admin, "posting-export-reviewer")
+    member = _member(admin, books.company, "posting-export-reviewer", "finance_manager")["member"]
+    reviewer = _login("posting-export-reviewer@example.com")
+    permission = f"{books.base}/members/{member['membership_id']}/permissions/journals/export"
+    _ok(admin.put(permission, json={"version": member["version"], "effect": "deny"}))
+    assert reviewer.get(path).status_code == 200
+    assert reviewer.get(f"{export}/entries", params=version_params).status_code == 403
+    requested_matches = books.manager.get(f"{export.removesuffix('/posting')}/matches")
+    assert requested_matches.status_code == 200, requested_matches.text
+    workbook = load_workbook(BytesIO(requested_matches.content), read_only=True)
+    try:
+        rows = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert {row[3:] for row in rows} == {
+        (match["dispatch_id"], match["dispatch_line_id"], match["quantity"])
+        for line in posted["lines"] for match in line["matches"]
+    }
+
+
 def test_sale_invoice_clears_historical_dispatches_and_posts_receivable_once(
     admin: TestClient, sales_books: TradeDrafts
 ) -> None:
@@ -208,6 +261,7 @@ def test_sale_invoice_clears_historical_dispatches_and_posts_receivable_once(
         (first["id"], first["lines"][0]["id"], "0.5", "200"),
         (second["id"], second["lines"][0]["id"], "0.75", "300"),
     }
+    _check_posting_exports(admin, books, path, original, posted)
     _assert_historical_journal(books, generic, customer)
     _reject(
         manager.post(f"{second_bill}/post", json=_approval(duplicate)),
@@ -445,3 +499,352 @@ def test_sale_invoice_before_delivery_reconciles_partial_and_mixed_fulfillment(
     assert balances[_REVENUE_ACCOUNT] == ("0", "700")
     assert balances[_COGS_ACCOUNT] == ("350", "0")
     assert balances[_INVENTORY_ACCOUNT] == ("450", "0")
+
+
+def test_assistant_invoice_clarification_and_exact_posting_use_the_trade_workflow(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    _stock(books, "3", "800")
+    document_list, order_line, _customer = _sale_order(books, "assistant-invoice", "2")
+    _path, movement = _post_delivery(
+        books,
+        document_list,
+        order_line,
+        "2",
+        "assistant-dispatch",
+        day=_DISPATCH_DATE,
+    )
+    order_id = document_list.split("/")[-3]
+    thread = _created(manager.post(f"{books.base}/assistant/threads"))["id"]
+    thread_path = f"{books.base}/assistant/threads/{thread}"
+    requests = f"{thread_path}/requests"
+    prompt = {"request_key": "draft-invoice", "text": "لطفاً پیش‌نویس فاکتور فروش را بساز"}
+    pending = _ok(manager.post(f"{thread_path}/text", json=prompt))
+    work = f"{requests}/{pending['id']}"
+    details = {
+        "order_id": order_id,
+        "warehouse_id": books.warehouse,
+        "document_date": _INVOICE_DATE,
+        "lines": [
+            {
+                "order_line_id": order_line, "quantity": "2", "unit_price_irr": "400",
+                "matches": [{"document_line_id": movement["lines"][0]["id"], "quantity": "2"}],
+            }
+        ],
+    }
+    for field in ("order_id", "warehouse_id", "document_date", "lines"):
+        assert pending["required_field"] == field
+        pending = _ok(
+            manager.post(
+                f"{work}/answer",
+                json={"version": pending["version"], "answer": {field: details[field]}},
+            )
+        )
+    done = pending
+    assert done["status"] == "completed"
+    result = done["result"]
+    assert _ok(manager.get(result["path"]))["status"] == "draft"
+    assert _ok(manager.post(f"{thread_path}/text", json=prompt)) == done
+    ready = _ok(manager.put(f"{result['path']}/posting", json=_review("ASSISTED-01")))
+    assert (
+        manager.post(
+            f"{work}/post-invoice",
+            json={
+                "version": ready["version"],
+                "digest": "0" * 64,
+            },
+        ).status_code
+        == 409
+    )
+    approval = _approval(ready)
+    posted = _ok(manager.post(f"{work}/post-invoice", json=approval))
+    assert _ok(manager.post(f"{work}/post-invoice", json=approval)) == posted
+    assert _ok(manager.get(posted["path"]))["status"] == "posted"
+
+    trade_table = f"{books.base}/exports/trade/sale/orders/{order_id}/documents/invoice"
+    response = manager.get(trade_table, params={"warehouse_id": books.warehouse})
+    assert response.status_code == 200 and response.content.startswith(b"PK")
+
+
+def test_assistant_invoice_batch_continues_from_bot_to_app_without_duplicate_effects(  # noqa: PLR0915
+    sales_books: TradeDrafts,
+    monkeypatch,
+) -> None:
+    from didban.settings import get_settings
+    from didban.worker.runner import run_once
+
+    books = sales_books
+    manager = books.manager
+    monkeypatch.setenv("DIDBAN_BALE_GATEWAY_KEY", "b" * 40)
+    get_settings.cache_clear()
+    _stock(books, "4", "800")
+    ready_docs, ready_line, _ = _sale_order(books, "batch-ready", "2")
+    _, movement = _post_delivery(
+        books,
+        ready_docs,
+        ready_line,
+        "2",
+        "batch-ready-dispatch",
+        day=_DISPATCH_DATE,
+    )
+    unresolved_docs, unresolved_line, _ = _sale_order(books, "batch-ambiguous", "1")
+    source = _created(
+        manager.post(
+            f"{books.base}/invoice-intake/sources/sale",
+            headers={"Content-Type": "application/pdf"},
+            content=b"%PDF-1.7\nSynthetic invoice evidence with an ambiguous date",
+        )
+    )
+    assert run_once(50) >= 1
+    source_path = f"{books.base}/invoice-intake/{source['id']}"
+    assert _ok(manager.get(source_path))["status"] == "model_unavailable"
+
+    bot = f"{books.base}/messengers/bale"
+    headers = {"X-Didban-Messenger-Key": "b" * 40}
+    chat = {"chat_id": "891", "chat_type": "private"}
+    challenge = _created(manager.post(f"{bot}/pairings"))
+    _ok(
+        manager.post(
+            f"{bot}/gateway/pair", headers=headers, json={**chat, "token": challenge["token"]}
+        )
+    )
+    thread = _created(manager.post(f"{bot}/gateway/threads", headers=headers, json=chat))["id"]
+    bot_batches = f"{bot}/gateway/threads/{thread}/batches"
+    ready = {
+        "operation": "draft_invoice",
+        "kind": "sale",
+        "order_id": ready_docs.split("/")[-3],
+        "warehouse_id": books.warehouse,
+        "document_date": _INVOICE_DATE,
+        "lines": [
+            {
+                "order_line_id": ready_line,
+                "quantity": "2",
+                "unit_price_irr": "400",
+                "matches": [{"document_line_id": movement["lines"][0]["id"], "quantity": "2"}],
+            }
+        ],
+    }
+    unresolved = {
+        **ready,
+        "order_id": unresolved_docs.split("/")[-3],
+        "document_date": None,
+        "lines": [{"order_line_id": unresolved_line, "quantity": "1", "unit_price_irr": "400"}],
+    }
+    data = {
+        **chat,
+        "request_key": "import-three-invoices",
+        "items": [
+            {"invoice": ready},
+            {"invoice": ready},
+            {"invoice": unresolved, "source_id": source["id"]},
+        ],
+    }
+    batch = _created(manager.post(bot_batches, headers=headers, json=data))
+    assert [row["status"] for row in batch["items"]] == [
+        "ready",
+        "duplicate",
+        "awaiting_information",
+    ]
+    first, duplicate, incomplete = batch["items"]
+    assert duplicate["duplicate_item_id"] == first["id"]
+    assert incomplete["evidence"]["id"] == source["id"]
+    assert batch["channel"] == "bale"
+    assert first["subtotal_irr"] == "800"
+    assert _created(manager.post(bot_batches, headers=headers, json=data)) == batch
+    app_batch = batch["path"]
+    assert _ok(manager.get(app_batch)) == batch
+
+    command = {
+        "version": batch["version"],
+        "digest": batch["digest"],
+        "action": "prepare",
+        "item_ids": [first["id"]],
+    }
+    bot_action = f"{bot_batches}/{batch['id']}/actions"
+    result = _ok(manager.post(bot_action, headers=headers, json={**chat, "command": command}))
+    assert (
+        _ok(manager.post(bot_action, headers=headers, json={**chat, "command": command})) == result
+    )
+    assert [row["status"] for row in result["items"]] == [
+        "draft_created",
+        "duplicate",
+        "awaiting_information",
+    ]
+    first_draft = result["items"][0]["draft"]
+    assert _ok(manager.get(first_draft["path"]))["status"] == "draft"
+    clarify = _ok(
+        manager.post(
+            f"{app_batch}/actions",
+            json={
+                "version": result["version"],
+                "digest": result["digest"],
+                "action": "clarify",
+                "item_id": incomplete["id"],
+            },
+        )
+    )
+    assert clarify["channel"] == "application"
+    assert clarify["question"]["field"] == "document_date"
+    assert (
+        _ok(manager.post(f"{bot_batches}/{batch['id']}/read", headers=headers, json=chat))
+        == clarify
+    )
+    assert (
+        manager.post(
+            f"{app_batch}/actions",
+            json={
+                **command,
+                "version": clarify["version"],
+                "digest": clarify["digest"],
+            },
+        ).status_code
+        == 409
+    )
+    answer = {
+        "version": clarify["version"],
+        "digest": clarify["digest"],
+        "action": "answer",
+        "item_id": incomplete["id"],
+        "answer": {"document_date": "bad-date"},
+    }
+    assert manager.post(f"{app_batch}/actions", json=answer).status_code == 422
+    assert _ok(manager.get(app_batch)) == clarify
+    answered = _ok(
+        manager.post(
+            f"{app_batch}/actions",
+            json={
+                **answer,
+                "answer": {"document_date": _INVOICE_DATE},
+            },
+        )
+    )
+    assert answered["question"] is None
+    assert answered["items"][2]["status"] == "ready"
+    assert answered["items"][0]["draft"] == first_draft
+    second = _ok(
+        manager.post(
+            f"{app_batch}/actions",
+            json={
+                "version": answered["version"],
+                "digest": answered["digest"],
+                "action": "prepare",
+                "item_ids": [incomplete["id"]],
+            },
+        )
+    )
+    assert second["status"] == "completed"
+    latest_evidence = _ok(manager.get(source_path))
+    assert latest_evidence["snapshot"]["record_id"] == second["items"][2]["draft"]["id"]
+
+    journal = _ok(manager.put(f"{first_draft['path']}/posting", json=_review("BATCH-01")))
+    approve = {
+        "version": second["version"],
+        "digest": second["digest"],
+        "action": "post",
+        "item_id": first["id"],
+        "journal_version": journal["version"],
+        "journal_digest": journal["digest"],
+    }
+    posted = _ok(manager.post(f"{app_batch}/actions", json=approve))
+    assert posted["items"][0]["status"] == "posted"
+    assert _ok(manager.post(f"{app_batch}/actions", json=approve)) == posted
+    assert _ok(manager.get(posted["items"][0]["posting"]["path"]))["status"] == "posted"
+    question = _ok(
+        manager.post(
+            f"{books.base}/assistant/threads/{thread}/text",
+            json={
+                "request_key": "next-essential-question",
+                "text": "صورت سود و زیان",
+            },
+        )
+    )
+    assert question["required_field"] == "period"
+    assert (
+        manager.post(
+            f"{app_batch}/actions",
+            json={
+                "version": posted["version"],
+                "digest": posted["digest"],
+                "action": "refresh",
+            },
+        ).status_code
+        == 409
+    )
+
+
+def test_invoice_workbook_preserves_exact_cells_and_requires_a_reviewed_mapping(
+    sales_books: TradeDrafts,
+) -> None:
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from didban.assistant.invoice_workbook import MEDIA_TYPE
+    from didban.worker.runner import run_once
+
+    books = sales_books
+    manager = books.manager
+    docs, order_line, _ = _sale_order(books, "excel-invoice", "2")
+    order_id = docs.split("/")[-3]
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "External invoice"
+    sheet.append(("Order ref", "Location", "Date", "Line ref", "Quantity", "Net unit price"))
+    sheet.append((order_id, books.warehouse, _INVOICE_DATE, order_line, "2", "400.10"))
+    file = BytesIO()
+    book.save(file)
+    base = f"{books.base}/invoice-intake"
+    assert manager.get(f"{base}/templates/sale/xlsx").content.startswith(b"PK")
+    uploaded = _created(
+        manager.post(
+            f"{base}/sources/sale",
+            content=file.getvalue(),
+            headers={"Content-Type": MEDIA_TYPE},
+        )
+    )
+    assert run_once(50) >= 1
+    path = f"{base}/{uploaded['id']}"
+    queued = _ok(manager.get(path))
+    assert queued["snapshot"]["workbook"]["status"] == "mapping_required"
+    reviewed = _ok(
+        manager.post(
+            f"{path}/workbook-mapping",
+            json={
+                "version": queued["version"],
+                "digest": queued["digest"],
+                "mapping": {
+                    "sheet": sheet.title,
+                    "header_row": 1,
+                    "columns": {
+                        "order_id": 1,
+                        "warehouse_id": 2,
+                        "document_date": 3,
+                        "order_line_id": 4,
+                        "quantity": 5,
+                        "unit_price_irr": 6,
+                    },
+                },
+            },
+        )
+    )
+    result = reviewed["snapshot"]["workbook"]
+    assert result["rows"][0]["row"] == 2
+    assert result["rows"][0]["values"]["unit_price_irr"] == "400.10"
+    assert result["proposed_invoice"]["lines"][0]["quantity"] == "2"
+    assert _ok(manager.get(docs.removesuffix("/movement") + "/invoice")) == []
+    receipt = _ok(
+        manager.post(
+            f"{path}/confirm",
+            json={
+                "version": reviewed["version"],
+                "digest": reviewed["digest"],
+                "invoice": result["proposed_invoice"],
+            },
+        )
+    )
+    assert receipt["status"] == "draft_created"
+    assert _ok(manager.get(receipt["snapshot"]["record_path"]))["status"] == "draft"
+    assert manager.get(f"{path}/source").content == file.getvalue()

@@ -738,9 +738,9 @@ def _check_lines(
     exclude: uuid.UUID | None,
 ) -> tuple[LineInput, ...]:
     check = checks.get_row(session, access, document.scope_id)
-    settlement = checks.settled(session, check)
-    if settlement is None or settlement[2]:
-        raise ConflictError("the check requires an effective posted settlement")
+    recognition = checks.recognition(session, check)
+    if recognition is None or recognition.reversed:
+        raise ConflictError("the check requires effective posted recognition")
     chain = checks.stages(session, check, exclude_journal_id=exclude)
     if document.kind in chain or "check_clearance" in chain:
         raise ConflictError("this check stage already posted")
@@ -759,14 +759,19 @@ def _check_lines(
             "use the bank of the earlier check stage", field_name="instrument_id"
         )
     origin = journals.journal_detail(
-        session, access, presentment.journal_id if presentment else settlement[1]
+        session, access, presentment.journal_id if presentment else recognition.journal_id
     )
     if document.document_date < origin.revision.document_date:
         raise InvalidInputError("bank stage date precedes its source", field_name="document_date")
     incoming = check.direction == "receipt"
-    previous_line = origin.lines[0] if incoming else origin.lines[-1]
+    if presentment is None and recognition.position is not None:
+        previous_line = next(line for line in origin.lines if line.position == recognition.position)
+    else:
+        previous_line = origin.lines[0] if incoming else origin.lines[-1]
     previous = journals.input_from_line(previous_line)
     released = replace(previous, side="credit" if incoming else "debit")
+    if presentment is None and recognition.position is not None:
+        released = replace(released, amount=money(check.amount_irr), unit="rial")
     bank = _instrument_account(session, access, "bank_account", bank_id, document.branch_id)
     if presenting:
         collection = _role(session, access, "notes_in_collection")

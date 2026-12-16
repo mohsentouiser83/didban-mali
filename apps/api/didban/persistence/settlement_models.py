@@ -13,6 +13,28 @@ from sqlalchemy.orm import Mapped, mapped_column
 from didban.persistence.base import Base, _created, _uuid
 
 
+class OpeningInvoice(Base):
+    __tablename__ = "opening_invoices"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    direction: Mapped[str] = mapped_column(String(8))
+    counterparty_id: Mapped[uuid.UUID] = _uuid()
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    source_journal_id: Mapped[uuid.UUID] = _uuid()
+    source_version: Mapped[int] = mapped_column(Integer)
+    source_position: Mapped[int] = mapped_column(Integer)
+    recognized_on: Mapped[date] = mapped_column(Date)
+    invoice_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date | None] = mapped_column(Date)
+    invoice_reference: Mapped[str] = mapped_column(String(120))
+    reference_key: Mapped[str] = mapped_column(String(64))
+    amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    evidence: Mapped[str] = mapped_column(String(240))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
 class Settlement(Base):
     __tablename__ = "settlements"
 
@@ -80,6 +102,7 @@ class SettlementAllocation(Base):
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    opening_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
     carrying_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))

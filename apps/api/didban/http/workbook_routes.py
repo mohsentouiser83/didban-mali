@@ -41,6 +41,7 @@ class WorkbookOut(BaseModel):
     sheets: list[workbook.Sheet] = Field(default_factory=list)
     mapping: workbook.Mapping | None = None
     mapping_source: str | None = None
+    mapping_model_version: str | None = None
     mapping_warning: str | None = None
     rows: list[workbook.Row] = Field(default_factory=list)
     effects: list[Effect] = Field(default_factory=list)

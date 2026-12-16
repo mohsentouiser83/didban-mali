@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
+from openpyxl import load_workbook
 
 from tests import test_sales_invoice_posting_api
 from tests.test_purchase_invoice_posting_api import (
@@ -44,11 +47,11 @@ def _posted_invoice(books: TradeDrafts, key: str) -> tuple[str, str]:
     return invoice["id"], customer
 
 
-def _posted_bill(books: TradeDrafts) -> tuple[str, str]:
+def _posted_bill(books: TradeDrafts, *, due_date: str | None = None) -> tuple[str, str]:
     """Post a 250 rial purchase invoice for a matched receipt and return it with its supplier."""
     receipt = _post_receipt(books, "bill-receipt", "1.25", "250")
     path, invoice = _purchase_invoice(books, "bill", "1.25", (receipt, "1.25"))
-    prepared = _ok(books.manager.put(path, json=_invoice_evidence("SUP-PAY")))
+    prepared = _ok(books.manager.put(path, json=_invoice_evidence("SUP-PAY", due_date=due_date)))
     posted = _ok(books.manager.post(f"{path}/post", json=_approval(prepared)))
     assert posted["payable_irr"] == "250"
     order = _ok(books.manager.get(books.documents.removesuffix("/documents")))
@@ -164,12 +167,132 @@ def test_receipt_allocates_within_invoice_balance_and_keeps_excess_as_advance(
         )
     )
     assert [item["open_irr"] for item in before] == ["800"]
+    response = manager.get(
+        f"{books.base}/exports/settlements/receipt/open-items",
+        params={"as_of": _SETTLEMENT_DATE, "counterparty_id": customer},
+    )
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(BytesIO(response.content), read_only=True)
+    try:
+        [row] = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert (row[0], row[6], row[8]) == (invoice, "600", "200")
 
     second = _created(_receipt(manager, books, "second", customer, cash, "300"))
     _reject(_prepare(books, second, (invoice, "201")), "allocations.0.amount_irr")
     assert _ok(_prepare(books, second, (invoice, "200")))["advance_irr"] == "100"
 
     assert manager.get(f"{books.base}/settlements/payment/{created['id']}").status_code == 404
+
+
+def test_assistant_creates_unposted_receipt_using_the_same_settlement_validation(
+    sales_books: TradeDrafts,
+) -> None:
+    source = sales_books
+    manager = source.manager
+    _, customer = _posted_invoice(source, "assistant-receipt")
+    cash = _cash_box(source)
+    thread = _created(manager.post(f"{source.base}/assistant/threads"))["id"]
+    path = f"{source.base}/assistant/threads/{thread}"
+    prompt = {"request_key": "assistant-receipt", "text": "پیش‌نویس دریافت را بساز"}
+    pending = _ok(manager.post(f"{path}/text", json=prompt))
+    assert pending["required_field"] == "settlement"
+    answer = f"{path}/requests/{pending['id']}/answer"
+    record = {
+        "settlement_date": _SETTLEMENT_DATE, "branch_id": source.north,
+        "counterparty_id": customer, "instrument_kind": "cash_box", "instrument_id": cash,
+        "amount_irr": "250", "reference": "Reviewed assistant receipt",
+    }
+    trial = _trial(source)
+    invalid = manager.post(answer, json={
+        "version": pending["version"],
+        "answer": {"settlement": {**record, "amount_irr": "1.25"}},
+    })
+    assert invalid.status_code == 422
+    created = _ok(manager.post(answer, json={
+        "version": pending["version"], "answer": {"settlement": record},
+    }))
+    assert created["status"] == "completed"
+    settlement = _ok(manager.get(created["result"]["path"]))
+    assert settlement["status"] == "unprepared" and settlement["amount_irr"] == "250"
+    assert _ok(manager.post(f"{path}/text", json=prompt)) == created
+    assert _trial(source) == trial
+
+
+@pytest.mark.parametrize(
+    ("direction", "action", "amount", "source_kind"),
+    [
+        ("receipt", "collection_reminder", "800", "collection_due"),
+        ("payment", "payment_reminder", "250", "payment_due"),
+    ],
+)
+def test_automation_reminds_only_for_a_dated_open_balance(
+    sales_books: TradeDrafts, admin: TestClient, monkeypatch, direction, action, amount, source_kind
+) -> None:
+    from didban.reporting import automation
+    from didban.worker.runner import run_once
+
+    class ReminderClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz == automation.TEHRAN:
+                return datetime(2027, 1, 15, 12, tzinfo=tz)
+            return datetime.now(tz)
+
+    monkeypatch.setattr(automation, "datetime", ReminderClock)
+    trade = sales_books
+    manager = trade.manager
+    invoice, party = (
+        _posted_invoice(trade, "due-collection")
+        if direction == "receipt"
+        else _posted_bill(trade, due_date="2027-01-14")
+    )
+    automation_path = f"{trade.base}/finance-automation"
+    [membership] = [
+        row["membership_id"]
+        for row in _ok(admin.get(f"{trade.base}/members"))
+        if row["email"] == "document-manager@example.com"
+    ]
+    settings = {
+        "first_run_at": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        "action": {
+            "action": action,
+            "invoice_id": invoice,
+            "owner_membership_id": membership,
+        },
+    }
+
+    def schedule(key: str) -> str:
+        request = {"request_key": key, **settings}
+        rule = _created(manager.post(automation_path, json=request))
+        assert _created(manager.post(automation_path, json=request)) == rule
+        assert run_once(10) == 1
+        assert run_once(10) == 0
+        return f"{automation_path}/{rule['id']}/history"
+
+    trial = _trial(trade)
+    history = _ok(manager.get(schedule("open-balance")))
+    [run] = history
+    assert run["outcome"] == "invoice_reminder_created", history
+    [case] = _ok(manager.get(f"{trade.base}/finance-work"))
+    assert case["id"] == run["record_id"]
+    assert case["evidence"]["source"] == {
+        "kind": source_kind, "source_id": invoice, "as_of": "2027-01-15"
+    }
+    assert case["evidence"]["expected_irr"] == amount
+    assert _ok(manager.get(case["evidence"]["source_path"]))[0]["open_irr"] == amount
+    assert _trial(trade) == trial
+
+    cash = _cash_box(trade)
+    settlement = _created(
+        _receipt(manager, trade, "clear-reminder", party, cash, amount, direction=direction)
+    )
+    posting = _ok(_prepare(trade, settlement, (invoice, amount), direction=direction))
+    path = f"{trade.base}/settlements/{direction}/{settlement['id']}/posting/post"
+    assert _ok(manager.post(path, json=_approval(posting)))["status"] == "posted"
+    [cleared] = _ok(manager.get(schedule("cleared-balance")))
+    assert cleared["outcome"] == "invoice_balance_cleared" and cleared["record_id"] is None
 
 
 @pytest.mark.parametrize(

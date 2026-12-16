@@ -119,7 +119,7 @@ def stock_watch(
     as_of: date,
     idle_days: int,
     expiry_days: int,
-    limit: int,
+    limit: int | None,
     offset: int,
 ) -> tuple[StockWatchRow, ...]:
     """Evaluate historical physical balances and stock activity from posted movements."""
@@ -380,7 +380,7 @@ def stock_balances(
     access: CompanyAccess,
     *,
     filters: StockFilters,
-    limit: int,
+    limit: int | None,
     offset: int,
 ) -> tuple[StockBalanceRow, ...]:
     access.require("inventory", "view")

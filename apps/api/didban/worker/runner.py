@@ -7,6 +7,7 @@ import uuid
 
 from sqlalchemy import text
 
+from didban.integrations.contracts import ModelProvider
 from didban.jobs.outbox import MAX_ATTEMPTS, retry_delay_seconds
 from didban.jobs.registry import HANDLERS, PermanentJobError
 from didban.persistence.database import transaction
@@ -24,8 +25,109 @@ def claim(batch_size: int) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
     return [(row.id, row.company_id) for row in rows]
 
 
-def process(message_id: uuid.UUID, company_id: uuid.UUID | None) -> str:
-    """Run one claimed message inside its company scope. Returns the final status."""
+def _external_job(
+    message_id: uuid.UUID,
+    company_id: uuid.UUID,
+    attempts: int,
+    topic: str,
+    payload: dict,
+    model_provider: ModelProvider | None,
+) -> str:
+    from didban.assistant import intake, voice  # noqa: PLC0415
+    from didban.reporting import delivery  # noqa: PLC0415
+    from didban.workbooks import model_mapping  # noqa: PLC0415
+    from didban.workbooks.service import PROCESS_TOPIC  # noqa: PLC0415
+
+    try:
+        if topic == intake.TOPIC:
+            outcome = intake.process(
+                company_id,
+                payload,
+                provider=model_provider,
+                final_attempt=attempts >= MAX_ATTEMPTS,
+            )
+        elif topic == voice.TOPIC:
+            outcome = voice.process(
+                company_id,
+                payload,
+                provider=model_provider,
+                final_attempt=attempts >= MAX_ATTEMPTS,
+            )
+        elif topic == PROCESS_TOPIC and model_provider is not None:
+            outcome = model_mapping.process(company_id, payload, model_provider)
+        else:
+            outcome = delivery.dispatch(company_id, payload)
+    except PermanentJobError as exc:
+        outcome, retry = str(exc) or type(exc).__name__, False
+    except Exception as exc:
+        outcome = type(exc).__name__
+        logger.error("provider job %s failed with %s", message_id, outcome)
+        retry = attempts < MAX_ATTEMPTS
+    else:
+        retry = outcome == "retryable" and attempts < MAX_ATTEMPTS
+    status = "pending" if retry else ("succeeded" if outcome == "accepted" else "failed")
+    with transaction(company_id) as session:
+        session.execute(
+            text(
+                "UPDATE outbox_messages SET status = :status, locked_until = NULL,"
+                " last_error = :error, completed_at = CASE WHEN :success THEN now() END,"
+                " available_at = CASE WHEN :retry THEN now() + make_interval(secs => :delay)"
+                " ELSE available_at END WHERE id = :id AND attempts = :attempts"
+                " AND status = 'processing'"
+            ),
+            {
+                "id": message_id,
+                "status": status,
+                "attempts": attempts,
+                "success": status == "succeeded",
+                "error": None if status == "succeeded" else outcome,
+                "retry": retry,
+                "delay": retry_delay_seconds(attempts),
+            },
+        )
+    return status
+
+
+def _provider_job(message_id: uuid.UUID, company_id: uuid.UUID | None, *, model_available: bool):
+    if company_id is None:
+        return None
+    with transaction(company_id) as session:
+        return session.execute(
+            text(
+                "SELECT payload, attempts, topic FROM outbox_messages"
+                " WHERE id = :id AND status = 'processing'"
+                " AND (topic IN ('reports.deliver', 'assistant.invoice_extract',"
+                " 'assistant.voice_transcribe')"
+                " OR (:model_available AND topic = 'workbook.prepare'))"
+            ),
+            {"id": message_id, "model_available": model_available},
+        ).one_or_none()
+
+
+def process(
+    message_id: uuid.UUID,
+    company_id: uuid.UUID | None,
+    *,
+    model_provider: ModelProvider | None = None,
+) -> str:
+    """Run one claimed message, releasing transactions before any provider I/O."""
+    if (
+        company_id is not None
+        and (
+            delivery := _provider_job(
+                message_id, company_id, model_available=model_provider is not None
+            )
+        )
+        is not None
+    ):
+        return _external_job(
+            message_id,
+            company_id,
+            delivery.attempts,
+            delivery.topic,
+            dict(delivery.payload),
+            model_provider,
+        )
     with transaction(company_id) as session:
         row = session.execute(
             text(
@@ -81,8 +183,8 @@ def process(message_id: uuid.UUID, company_id: uuid.UUID | None) -> str:
     return status
 
 
-def run_once(batch_size: int) -> int:
+def run_once(batch_size: int, *, model_provider: ModelProvider | None = None) -> int:
     claimed = claim(batch_size)
     for message_id, company_id in claimed:
-        process(message_id, company_id)
+        process(message_id, company_id, model_provider=model_provider)
     return len(claimed)

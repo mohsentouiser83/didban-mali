@@ -103,7 +103,7 @@ def agreements(
     employee_id: uuid.UUID,
     *,
     offset: int = 0,
-    limit: int = 100,
+    limit: int | None = 100,
 ) -> list[EmploymentAgreement]:
     employee(session, access, employee_id)
     query = _agreements(access, employee_id)
@@ -255,7 +255,7 @@ def attendance(
     end: date,
     *,
     offset: int = 0,
-    limit: int = 100,
+    limit: int | None = 100,
 ) -> list[PayrollAttendance]:
     employee(session, access, employee_id)
     if end < start:

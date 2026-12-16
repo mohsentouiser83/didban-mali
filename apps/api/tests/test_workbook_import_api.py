@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
+from json import loads
 from urllib.parse import quote
 from zipfile import ZipFile
 
@@ -278,7 +279,7 @@ def test_bank_workbook_rechecks_duplicates_and_applies_all_rows_atomically(
 def test_external_workbook_requires_explicit_review_and_flags_duplicate_rows(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
 ) -> None:
-    base, _, manager, _, _ = companies
+    base, _, manager, viewer, other = companies
     path = f"{base}/imports/counterparties"
     book = Workbook()
     sheet = book.active
@@ -309,10 +310,27 @@ def test_external_workbook_requires_explicit_review_and_flags_duplicate_rows(
     reviewed_version = manager.get(detail, params={"version": result["version"]}).json()
     assert reviewed_version["status"] == "needs_mapping"
     assert manager.get(f"{base}/master-data/counterparty").json() == []
+    export = f"{base}/exports/imports/counterparties/{result['id']}/preview"
+    assert manager.get(export, params={"version": result["version"]}).status_code == 409
+    assert viewer.get(export).status_code == 403
+    assert other.get(export).status_code == 404
+    response = manager.get(export, params={"version": current["version"]})
+    assert response.status_code == 200, response.text
+    with BytesIO(response.content) as stream:
+        workbook = load_workbook(stream, read_only=True)
+        try:
+            data, basis = [list(sheet.values) for sheet in workbook.worksheets]
+        finally:
+            workbook.close()
+    assert [row[0] for row in data[1:]] == [3, 4]
+    assert [row[2] for row in data[1:]] == ["00001", "00001"]
+    assert all("تکراری" in row[1] for row in data[1:])
+    assert dict(basis)["نسخهٔ منبع"] == current["version"]
 
 
 def test_opening_import_is_a_balanced_draft_with_exact_line_amounts_and_evidence(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
+    tmp_path,
 ) -> None:
     from sqlalchemy import select
 
@@ -377,6 +395,23 @@ def test_opening_import_is_a_balanced_draft_with_exact_line_amounts_and_evidence
         rows = session.scalars(select(JournalLine).order_by(JournalLine.position)).all()
         assert [int(row.amount_irr) for row in rows] == [123456789012345678, 123456789012345678]
     assert viewer.get(f"{path}/{preview['id']}/source").content == opening
+    export = f"{base}/exports/imports/opening-balances/{preview['id']}/preview"
+    params = {"version": preview["version"]}
+    response = manager.get(export, params=params)
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(BytesIO(response.content), read_only=True)
+    try:
+        headers, first, second = list(workbook.worksheets[0].values)
+    finally:
+        workbook.close()
+    assert [row[headers.index("مبلغ")] for row in (first, second)] == [
+        "12345678901234567.8", "123456789012345678"
+    ]
+    pdf = manager.get(export, params={**params, "format": "pdf"})
+    assert pdf.status_code == 200, pdf.text[:150]
+    assert pdf.headers["content-type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF-")
+    (tmp_path / "workbook-preview.pdf").write_bytes(pdf.content)
 
 
 def test_invalid_workbook_is_rejected_by_worker_with_an_actionable_state(
@@ -515,6 +550,101 @@ def test_model_proposal_is_validated_and_cannot_bypass_human_review(
     assert ready["rows"][0]["values"]["code"] == "00001"
     _confirm(manager, path, ready)
     assert manager.get(f"{base}/master-data/item").json()[0]["code"] == "00001"
+
+
+@pytest.mark.parametrize("valid_suggestion", [True, False])
+def test_worker_uses_model_headers_and_preserves_review_on_budget_exhaustion(
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    valid_suggestion: bool,
+) -> None:
+    from didban.integrations.contracts import InferenceResult, ProviderResult
+    from didban.settings import get_settings
+
+    monkeypatch.setenv("DIDBAN_AI_DAILY_INFERENCE_ATTEMPT_LIMIT", "1")
+    get_settings.cache_clear()
+    base, _, manager, _, _ = companies
+    path = f"{base}/imports/items"
+    calls = []
+
+    class Model:
+        def infer(self, context, payload):
+            calls.append((context.request_id, loads(payload)))
+            assert b"private sheet" not in payload and b"private data row" not in payload
+            candidate = (
+                b'{"candidate":{"sheet_index":1,"header_row":2,'
+                b'"columns":{"name":1,"code":2,"unit":3}}}'
+                if valid_suggestion
+                else (
+                    b'{"candidate":{"sheet_index":1,"header_row":3,'
+                    b'"columns":{"name":1,"code":2,"unit":3}}}'
+                )
+            )
+            return InferenceResult(
+                ProviderResult("accepted"),
+                candidate,
+                "local-fixture-v1",
+            )
+
+    provider = Model()
+    book = Workbook()
+    book.active.title = "private sheet"
+    book.active.append(["Stock catalog"])
+    book.active.append(["Description", "Stock keeping number", "Counting reference"])
+    book.active.append(["private data row", "00001", "unit"])
+    submitted = {
+        "params": {"mode": "external", "filename": "external.xlsx"},
+        "content": _bytes(book),
+        "headers": {"Content-Type": MEDIA_TYPE},
+    }
+    upload = manager.post(path, **submitted)
+    assert upload.status_code == 202, upload.text
+    detail = f"{path}/{upload.json()['id']}"
+    assert run_once(10, model_provider=provider) == 1
+    proposal = manager.get(detail).json()
+    assert proposal["status"] == "needs_mapping" and proposal["rows"] == []
+    expected_mapping = {
+        "sheet": "private sheet", "header_row": 2, "columns": {"name": 1, "code": 2, "unit": 3},
+    }
+    if valid_suggestion:
+        assert proposal["mapping_source"] == "model"
+        assert proposal["mapping_model_version"] == "local-fixture-v1"
+        assert proposal["mapping"] == expected_mapping
+    else:
+        assert proposal["mapping_warning"] == "ai_invalid_suggestion"
+        assert proposal["mapping"] is None
+    assert calls[0][1]["header_candidates"] == [
+        {
+            "sheet_index": 1,
+            "header_row": 2,
+            "columns": ["Description", "Stock keeping number", "Counting reference"],
+        }
+    ]
+    assert (
+        manager.post(f"{detail}/confirm", json={"version": proposal["version"]}).status_code == 409
+    )
+    review = manager.put(
+        f"{detail}/mapping", json={"version": proposal["version"], **expected_mapping}
+    )
+    assert review.status_code == 202, review.text
+    assert run_once(10, model_provider=provider) == 1
+    ready = manager.get(detail).json()
+    assert ready["mapping_model_version"] == ("local-fixture-v1" if valid_suggestion else None)
+    assert ready["rows"][0]["values"]["code"] == "00001"
+    _confirm(manager, path, ready)
+    assert manager.post(path, **submitted).json()["id"] == upload.json()["id"]
+
+    content = _standard(manager, path, {"code": "00002", "name": "Second goods", "unit": "unit"})
+    queued = manager.post(path, **(submitted | {"content": content}))
+    assert queued.status_code == 202, queued.text
+    assert run_once(10, model_provider=provider) == 1
+    fallback = manager.get(f"{path}/{queued.json()['id']}").json()
+    assert fallback["status"] == "needs_mapping"
+    assert fallback["mapping_source"] == "header_match"
+    assert fallback["mapping_warning"] == "ai_unavailable"
+    assert len(calls) == 1
+    assert manager.get(f"{base}/assistant/model-usage").json()["reserved_attempts"] == 1
+    get_settings.cache_clear()
 
 
 def test_reupload_retries_failed_worker_only_after_import_authority_returns(

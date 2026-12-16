@@ -326,6 +326,40 @@ def post_inbound(
     return PostedMovement(movement.id, sequence, exact_quantity, exact_value)
 
 
+def validate_opening(
+    session: Session, company_id: uuid.UUID, position: StockPosition,
+    document_date: date, quantity: Decimal,
+) -> None:
+    profile = current_profile(session, company_id, position.item_id)
+    _validate_lot(profile, position)
+    _valid_quantity(quantity, profile, "stock_quantity")
+    reject_later_issue(session, company_id, position, document_date)
+
+
+def post_consigned(
+    session: Session, *, company_id: uuid.UUID, position: StockPosition,
+    source: StockSource, owner_id: uuid.UUID, direction: Literal["in", "out"], quantity: Decimal,
+) -> InventoryMovement:
+    """Keep held-for-others quantities outside valued stock and FIFO consumption."""
+    lock_stock_items(session, company_id, position.warehouse_id, (position.item_id,))
+    profile = current_profile(session, company_id, position.item_id)
+    _validate_lot(profile, position)
+    quantity = _valid_quantity(quantity, profile)
+    sequence = next_posting_sequence(session, company_id)
+    value = Decimal(0)
+    movement = _movement(
+        company_id, "adjustment_in" if direction == "in" else "adjustment_out",
+        direction, position, source, profile, sequence, quantity, value,
+    )
+    movement.ownership = "consigned"
+    movement.owner_id = owner_id
+    session.add(movement)
+    update = _raise_balance if direction == "in" else _lower_balance
+    update(session, company_id, position, quantity, value, sequence, ownership="consigned")
+    session.flush()
+    return movement
+
+
 def _receive_moved_layers(
     session: Session, inbound: InventoryMovement, outbound_id: uuid.UUID
 ) -> None:
@@ -576,6 +610,7 @@ def post_outbound(
     source: StockSource,
     quantity: Decimal,
     transfer_document_id: uuid.UUID | None = None,
+    reverses_opening: InventoryMovement | None = None,
 ) -> PostedMovement:
     """Post an owned outbound movement valued by FIFO consumption with D33 rounding."""
     if kind not in _OUTBOUND:
@@ -589,6 +624,15 @@ def post_outbound(
     open_layers = _open_layers(
         session, company_id, position, source.document_date, transfer_document_id
     )
+    if reverses_opening is not None:
+        layer_id = session.scalar(select(InventoryCostLayer.id).where(
+            InventoryCostLayer.company_id == company_id,
+            InventoryCostLayer.movement_id == reverses_opening.id,
+        ))
+        layer = open_layers.get(layer_id) if layer_id else None
+        if layer_id is None or layer is None or layer.remaining_quantity != exact_quantity:
+            raise ConflictError("release the opening stock's dependent movements before reversal")
+        open_layers = {layer_id: layer}
     try:
         consumptions = _consume(open_layers, exact_quantity, source.document_date)
     except InsufficientStockError as exc:
@@ -600,11 +644,15 @@ def post_outbound(
             "this stock movement cannot yet carry capitalized landed cost", field_name="quantity"
         )
     exact_value = sum((entry.value_irr for entry in consumptions), Decimal(0))
+    if reverses_opening is not None and exact_value != reverses_opening.value_irr:
+        raise ConflictError("the opening stock no longer has its original carrying value")
 
     sequence = next_posting_sequence(session, company_id)
     movement = _movement(
         company_id, kind, "out", position, source, profile, sequence, exact_quantity, exact_value
     )
+    if reverses_opening is not None:
+        movement.reverses_movement_id = reverses_opening.id
     session.add(movement)
     session.flush()
     session.add_all(
@@ -632,6 +680,15 @@ def post_outbound(
     _lower_balance(session, company_id, position, exact_quantity, exact_value, sequence)
     session.flush()
     return PostedMovement(movement.id, sequence, exact_quantity, exact_value, consumptions)
+
+
+def reverse_opening(
+    session: Session, *, original: InventoryMovement, position: StockPosition, source: StockSource,
+) -> None:
+    post_outbound(
+        session, company_id=original.company_id, kind="adjustment_out", position=position,
+        source=source, quantity=original.quantity, reverses_opening=original,
+    )
 
 
 def _validate_lot(profile: InventoryItemProfile, position: StockPosition) -> None:
@@ -969,6 +1026,8 @@ def _raise_balance(
     quantity: Decimal,
     value_irr: Decimal,
     sequence: int,
+    *,
+    ownership: Literal["owned", "consigned"] = "owned",
 ) -> None:
     statement = insert(InventoryStockBalance).values(
         id=uuid.uuid4(),
@@ -978,7 +1037,7 @@ def _raise_balance(
         branch_id=position.branch_id,
         lot_id=position.lot_id,
         stock_state=position.stock_state,
-        ownership="owned",
+        ownership=ownership,
         quantity=quantity,
         value_irr=value_irr,
         last_posting_sequence=sequence,
@@ -1003,12 +1062,14 @@ def _lower_balance(
     quantity: Decimal,
     value_irr: Decimal,
     sequence: int,
+    *,
+    ownership: Literal["owned", "consigned"] = "owned",
 ) -> None:
     balance = session.scalar(
         select(InventoryStockBalance)
         .where(
             *_position_filter(InventoryStockBalance, company_id, position),
-            InventoryStockBalance.ownership == "owned",
+            InventoryStockBalance.ownership == ownership,
         )
         .with_for_update()
     )

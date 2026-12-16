@@ -43,6 +43,7 @@ class PrepareSalesDispatchRequest(BaseModel):
     contract_evidence: Evidence
     no_vat_confirmed: Literal[True]
     vat_basis: Evidence
+    margin_exception_reason: Evidence | None = None
 
     @field_validator("control_confirmed", "contract_confirmed", "no_vat_confirmed", mode="before")
     @classmethod
@@ -115,6 +116,7 @@ class SalesDispatchPostingOut(BaseModel):
     posted_at: datetime | None
     lines: list[SalesDispatchLineOut]
     entries: list[SalesDispatchEntryOut]
+    margin_review: sales_dispatch_posting.MarginReview | None = None
 
 
 @router.get("", response_model=SalesDispatchPostingOut | None)

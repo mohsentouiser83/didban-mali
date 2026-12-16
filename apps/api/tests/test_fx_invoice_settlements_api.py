@@ -1,5 +1,8 @@
 """Verify realized exchange differences against posted foreign invoice balances."""
 
+from datetime import date, timedelta
+from decimal import Decimal
+
 import pytest
 
 from tests import test_settlements_api
@@ -56,14 +59,17 @@ def _assert_reconciled_carrying_balance(
     assert report["status"] == "matched"
 
 
-def _posted_foreign_invoice(books: TradeDrafts, direction: str) -> tuple[str, str, str]:
+def _posted_foreign_invoice(
+    books: TradeDrafts, direction: str, *, invoice_day: str | None = None,
+) -> tuple[str, str, str]:
     if direction == "receipt":
         _stock(books, "4", "800")
         documents, source_line, party = _sale_order(books, "fx-sale", "2")
         _, movement = _post_delivery(
             books, documents, source_line, "2", "fx-dispatch", day=_DISPATCH_DATE
         )
-        day, rate_day, rate = "2026-12-17", "2026-12-16", "400"
+        day = invoice_day or "2026-12-17"
+        rate_day, rate = (date.fromisoformat(day) - timedelta(days=1)).isoformat(), "400"
         review = _review("FX-SALE")
     else:
         documents = books.documents
@@ -94,6 +100,71 @@ def _posted_foreign_invoice(books: TradeDrafts, direction: str) -> tuple[str, st
     prepared = _ok(books.manager.put(path, json=review))
     _ok(books.manager.post(f"{path}/post", json=_approval(prepared)))
     return document["id"], party, rate
+
+
+def test_closing_revaluation_becomes_the_carrying_rate_for_partials_and_next_close(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    client = books.manager
+    _ok(client.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    invoice, party, _ = _posted_foreign_invoice(books, "receipt")
+    root = f"{books.base}/fx-rates/revaluation/invoices"
+    as_of = {"as_of": _PRIOR_DATE, "branch_id": books.north}
+    missing = _ok(client.get(root, params=as_of))
+    assert missing["limitations"] == ["missing_closing_rate:USD"]
+    _rate(books, _PRIOR_DATE, "500")
+
+    def close(day: str, expected_delta: str) -> dict:
+        params = {"as_of": day, "branch_id": books.north}
+        preview = _ok(client.get(root, params=params))
+        assert preview["limitations"] == []
+        [line] = preview["lines"]
+        assert line["delta_irr"] == expected_delta
+        prepared = _created(client.post(root, json={**params, "digest": preview["digest"]}))
+        journal = prepared["journal"]
+        posted = _ok(client.post(
+            f"{books.base}/journals/{journal['id']}/post", json=_approval(journal),
+        ))
+        assert posted["status"] == "posted"
+        return posted
+
+    first = close(_PRIOR_DATE, "200")
+    assert first["total_credit_irr"] == "200"
+    actual_rate = _rate(books, _TARGET_DATE, "550")
+    box = _created(client.post(f"{books.base}/master-data/cash_box", json={
+        "code": "FX-CLOSE", "name": "USD cash", "currency_code": "USD",
+    }))
+    path = f"{books.base}/settlements/receipt"
+    created = _created(_submit(client, path, {
+        "settlement_date": _TARGET_DATE, "branch_id": books.north, "counterparty_id": party,
+        "instrument_kind": "cash_box", "instrument_id": box["id"], "amount_irr": "550",
+        "currency_code": "USD", "original_amount": "1", "reference": "Collection after revaluation",
+        "settlement_rate_effective_date": _TARGET_DATE, "settlement_rate_irr": "550",
+        "settlement_rate_version": actual_rate["version"], "settlement_rate_source": _RATE_SOURCE,
+    }, "fx-revalued-partial"))
+    posting = f"{path}/{created['id']}/posting"
+    draft = _ok(client.put(posting, json={
+        "version": None, "evidence": "Actual USD collection",
+        "allocations": [{"invoice_id": invoice, "amount_irr": "500", "original_amount": "1"}],
+    }))
+    assert draft["allocations"][0]["exchange_difference_irr"] == "50"
+    _ok(client.post(f"{posting}/post", json=_approval(draft)))
+    _assert_reconciled_carrying_balance(books, "receipt", party, "500")
+    next_day = "2026-12-21"
+    _rate(books, next_day, "580")
+    close(next_day, "80")
+    [latest] = _ok(client.get(f"{path}/open-items", params={"as_of": next_day}))
+    assert (latest["open_irr"], latest["open_original_amount"]) == ("580", "1")
+    credit = _ok(client.get(f"{books.base}/stage2/credit-snapshot", params={
+        "counterparty_id": party, "as_of": next_day,
+    }))
+    assert Decimal(credit["open_receivables_irr"]) == 580
+    [previous] = _ok(client.get(f"{path}/open-items", params={"as_of": _TARGET_DATE}))
+    assert (previous["open_irr"], previous["carrying_rate_irr"]) == ("500", "500")
 
 
 @pytest.mark.parametrize(

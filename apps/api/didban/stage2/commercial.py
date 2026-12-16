@@ -15,26 +15,25 @@ from datetime import date
 from decimal import Decimal, localcontext
 from typing import Literal
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError
+from didban.ledger.journal_references import require_branch
 from didban.persistence.stage2_models import (
     CommercialContract,
     CommercialCreditLimit,
     CommercialPriceRule,
     InventoryConsignment,
     InventoryLotSerial,
-    InventoryValuationAction,
     ReplenishmentSuggestion,
-    SettlementAdjustment,
     TradeReturn,
     TradeReturnLine,
 )
 from didban.settlement.invoice_balances import customer_posted_exposure
-from didban.trade import orders
+from didban.trade import documents, orders, sales_credit
 
 MAX_REASON = 500
 
@@ -174,9 +173,18 @@ def create_consign(
     quantity: Decimal,
     reference: str,
 ) -> InventoryConsignment:
+    access = orders.lock_current_membership(session, access)
     access.require("inventory", "create")
-    if quantity <= 0:
+    if not quantity.is_finite() or not 0 < quantity < Decimal("1e18"):
         raise InvalidInputError("quantity must be positive", field_name="quantity")
+    warehouse = documents.get_active_warehouse(session, access, warehouse_id)
+    require_branch(session, access, warehouse.branch_id)
+    references = (("item", "item_id", item_id), ("counterparty", "owner_id", owner_id))
+    for kind, field, record_id in references:
+        master_data.require_reference(
+            session, access, kind=kind, record_id=record_id, branch_id=warehouse.branch_id,
+            field_name=field,
+        )
     row = InventoryConsignment(
         id=uuid.uuid4(),
         company_id=access.company_id,
@@ -186,40 +194,6 @@ def create_consign(
         quantity=quantity,
         status="active",
         reference=_text(reference, "reference", 120),
-        created_by=access.actor.user_id,
-    )
-    session.add(row)
-    session.flush()
-    return row
-
-
-def create_valuation_action(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    item_id: uuid.UUID,
-    warehouse_id: uuid.UUID | None,
-    action_kind: Literal["write_down", "reversal"],
-    as_of: date,
-    amount_irr: Decimal,
-    nr_value_irr: Decimal,
-    evidence: dict,
-) -> InventoryValuationAction:
-    access.require("inventory", "create")
-    if amount_irr <= 0 or nr_value_irr < 0 or not evidence:
-        raise InvalidInputError("valuation action requires positive amount and evidence")
-    row = InventoryValuationAction(
-        id=uuid.uuid4(),
-        company_id=access.company_id,
-        item_id=item_id,
-        warehouse_id=warehouse_id,
-        action_kind=action_kind,
-        as_of=as_of,
-        amount_irr=amount_irr,
-        net_realizable_value_irr=nr_value_irr,
-        evidence=evidence,
-        status="draft",
-        version=1,
         created_by=access.actor.user_id,
     )
     session.add(row)
@@ -283,7 +257,9 @@ def create_price_rule(
         session, access, record_id=item_id, kind="item", field_name="item_id"
     )
     _valid_dates(valid_from, valid_to)
-    if min_quantity <= 0 or unit_price_irr < 0:
+    if min_quantity <= 0 or unit_price_irr < 0 or (
+        margin_floor_irr is not None and margin_floor_irr < 0
+    ):
         raise InvalidInputError("invalid price rule")
     row = CommercialPriceRule(
         id=uuid.uuid4(),
@@ -315,7 +291,7 @@ def create_credit_limit(
     valid_to: date | None,
 ) -> CommercialCreditLimit:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "create")
+    access.require("sales", "approve")
     master_data.require_reference(
         session,
         access,
@@ -326,6 +302,13 @@ def create_credit_limit(
     _valid_dates(valid_from, valid_to)
     if limit_irr < 0:
         raise InvalidInputError("credit limit cannot be negative", field_name="limit_irr")
+    sales_credit.lock_customer(session, access.company_id, counterparty_id)
+    if session.scalar(select(CommercialCreditLimit.id).where(
+        CommercialCreditLimit.company_id == access.company_id,
+        CommercialCreditLimit.counterparty_id == counterparty_id,
+        CommercialCreditLimit.valid_from == valid_from,
+    ).limit(1)) is not None:
+        raise ConflictError("a credit limit already begins on this date", field_name="valid_from")
     row = CommercialCreditLimit(
         id=uuid.uuid4(),
         company_id=access.company_id,
@@ -355,7 +338,7 @@ def credit_snapshot(
     *,
     counterparty_id: uuid.UUID,
     as_of: date,
-) -> tuple[CommercialCreditLimit | None, Decimal, Decimal, Decimal | None]:
+) -> tuple[CommercialCreditLimit | None, Decimal, Decimal, Decimal | None, Decimal, Decimal | None]:
     access.require("sales", "view")
     master_data.require_reference(
         session,
@@ -365,62 +348,19 @@ def credit_snapshot(
         field_name="counterparty_id",
         allow_inactive=True,
     )
-    limit = CommercialCreditLimit
-    records = session.scalars(
-        select(limit)
-        .where(
-            limit.company_id == access.company_id,
-            limit.counterparty_id == counterparty_id,
-            limit.valid_from <= as_of,
-            or_(limit.valid_to.is_(None), limit.valid_to >= as_of),
-        )
-        .order_by(limit.valid_from.desc(), limit.id)
-        .limit(2)
-    ).all()
-    if len(records) > 1 and records[0].valid_from == records[1].valid_from:
-        raise ConflictError(
-            "overlapping credit limits require review", field_name="counterparty_id"
-        )
-    chosen = records[0] if records else None
+    sales_credit.lock_customer(session, access.company_id, counterparty_id)
+    chosen = sales_credit.effective_limit(session, access.company_id, counterparty_id, as_of)
     open_irr, unbilled_irr = customer_posted_exposure(
         session, access, customer_id=counterparty_id, as_of=as_of,
     )
+    committed = sales_credit.commitments(session, access, counterparty_id, as_of)
     with localcontext(prec=50):
         headroom = (
             chosen.limit_irr - open_irr - unbilled_irr
             if chosen and access.branch_scope == "all" else None
         )
-    return chosen, open_irr, unbilled_irr, headroom
-
-
-def create_adjustment(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    direction: str,
-    counterparty_id: uuid.UUID,
-    amount_irr: Decimal,
-    reference: str,
-    source_invoice_id: uuid.UUID | None = None,
-) -> SettlementAdjustment:
-    access.require("settlements", "create")
-    if direction not in ("refund", "offset", "write_off") or amount_irr <= 0:
-        raise InvalidInputError("invalid settlement adjustment")
-    row = SettlementAdjustment(
-        id=uuid.uuid4(),
-        company_id=access.company_id,
-        direction=direction,
-        counterparty_id=counterparty_id,
-        amount_irr=amount_irr,
-        source_invoice_id=source_invoice_id,
-        reference=_text(reference, "reference", 120),
-        status="draft",
-        version=1,
-        created_by=access.actor.user_id,
-    )
-    session.add(row)
-    session.flush()
-    return row
+        available = headroom - committed if headroom is not None else None
+    return chosen, open_irr, unbilled_irr, headroom, committed, available
 
 
 def list_replenishment(

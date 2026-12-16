@@ -28,19 +28,22 @@ from didban.ledger.journal_inputs import money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join
 from didban.ledger.ledger_reports import posted_lines_query
+from didban.persistence.currency_rate_models import FxInvoiceRevaluation
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import ChartAccount, ChartAccountRole
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.settlement_models import (
     AdvanceApplication,
+    OpeningInvoice,
     Settlement,
     SettlementAllocation,
     SettlementPosting,
 )
-from didban.persistence.stage2_models import TradeReturn
+from didban.persistence.stage2_models import SettlementAdjustment, TradeReturn
 from didban.persistence.trade_document_models import TradeDocument
 from didban.reconciliation.comparison import discrepancy_page
+from didban.settlement.adjustment_evidence import WORKFLOW as ADJUSTMENT_WORKFLOW
 
 Direction = Literal["receipt", "payment"]
 CounterpartyStatus = Literal["matched", "differences", "no_activity", "missing_trade_account"]
@@ -193,7 +196,12 @@ def _obligation_events(access: CompanyAccess, posted: CTE, is_receipt: bool) -> 
                 SettlementPosting.settlement_id == Settlement.id,
             ),
         )
-        .where(allocation.company_id == company, allocated_invoice.is_not(None))
+        .where(
+            allocation.company_id == company,
+            allocated_invoice.is_not(None)
+            | (allocation.opening_invoice_id.is_not(None)
+               & (Settlement.direction == ("receipt" if is_receipt else "payment"))),
+        )
     )
     clearing = applied.cte("invoice_settlement_events")
     reversed_journal = posted.alias("settlement_reversal")
@@ -228,7 +236,47 @@ def _obligation_events(access: CompanyAccess, posted: CTE, is_receipt: bool) -> 
         )
         .where(AdvanceApplication.company_id == company, applied_invoice.is_not(None))
     )
-    return union_all(recognized, returns, select(clearing), restored, advance).subquery()
+    extra = _additional_subledger_events(access, posted, is_receipt)
+    return union_all(recognized, returns, select(clearing), restored, advance, *extra).subquery()
+
+
+def _additional_subledger_events(access: CompanyAccess, posted: CTE, is_receipt: bool):
+    direction = "receipt" if is_receipt else "payment"
+    model = SalesInvoiceReceivable if is_receipt else PurchaseInvoicePayable
+    party = model.customer_id if is_receipt else model.supplier_id
+    opening, adjustment, revaluation = OpeningInvoice, SettlementAdjustment, FxInvoiceRevaluation
+    journal = posted.c
+    imported = select(
+        opening.source_journal_id.label("journal_id"), opening.recognized_on.label("document_date"),
+        opening.branch_id, opening.counterparty_id, opening.id.label("source_document_id"),
+        opening.amount_irr,
+    ).where(opening.company_id == access.company_id, opening.direction == direction)
+    adjusted = select(
+        journal.journal_id, journal.document_date, adjustment.branch_id, adjustment.counterparty_id,
+        adjustment.id.label("source_document_id"), (-adjustment.amount_irr).label("amount_irr"),
+    ).join_from(posted, adjustment, adjustment.journal_id == journal.journal_id).where(
+        adjustment.company_id == access.company_id, adjustment.status == "posted",
+        journal.operation["workflow"].as_string() == ADJUSTMENT_WORKFLOW,
+        journal.operation["direction"].as_string() == direction,
+        journal.operation["target_invoice_id"].as_string().is_not(None),
+    )
+    revalued = select(
+        journal.journal_id, journal.document_date, journal.branch_id,
+        party.label("counterparty_id"), revaluation.invoice_id.label("source_document_id"),
+        (revaluation.after_irr - revaluation.before_irr).label("amount_irr"),
+    ).join_from(posted, revaluation, revaluation.journal_id == journal.journal_id).join(
+        model, and_(
+            model.company_id == revaluation.company_id, model.invoice_id == revaluation.invoice_id,
+        ),
+    ).where(revaluation.company_id == access.company_id)
+    changes = union_all(imported, adjusted, revalued).cte("opening_adjustment_and_fx_events")
+    reversed_journal = posted.alias("subledger_change_reversals")
+    reversal = reversed_journal.c
+    reversed_changes = select(
+        reversal.journal_id, reversal.document_date, reversal.branch_id,
+        changes.c.counterparty_id, changes.c.source_document_id, -changes.c.amount_irr,
+    ).join_from(changes, reversed_journal, reversal.reverses_id == changes.c.journal_id)
+    return select(changes), reversed_changes
 
 
 def _comparison(

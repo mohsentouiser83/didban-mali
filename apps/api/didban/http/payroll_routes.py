@@ -9,17 +9,22 @@ from typing import Annotated
 from fastapi import APIRouter, Header, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from didban.errors import NotFoundError
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
 from didban.http.treasury_routes import ISODate
+from didban.ledger import journals
 from didban.ledger.journal_inputs import money
-from didban.payroll import accruals, payments, personnel
+from didban.payroll import accruals, payments, personnel, remittances
 from didban.persistence.payroll_models import EmploymentAgreement
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/payroll/employees/{employee_id}",
     tags=["payroll"],
+)
+remittance_router = APIRouter(
+    prefix="/api/companies/{company_id}/payroll/remittances", tags=["payroll remittances"],
 )
 
 Version = Annotated[int, Field(ge=0, strict=True)]
@@ -33,6 +38,60 @@ Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1
 FiscalYear = Annotated[int, Path(ge=1, le=9999)]
 FiscalMonth = Annotated[int, Path(ge=1, le=12)]
 RequestKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=160)]
+
+
+class RemittanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    year: Annotated[int, Field(strict=True, ge=1, le=9999)]
+    month: Annotated[int, Field(strict=True, ge=1, le=12)]
+    branch_id: uuid.UUID | None = None
+    kind: remittances.Kind
+    paid_on: ISODate
+    instrument_kind: remittances.InstrumentKind
+    instrument_id: uuid.UUID
+    amount_irr: Rial
+    reference: Reference
+    evidence: Evidence
+
+
+class RemittanceOut(BaseModel):
+    journal: JournalOut
+    year: int
+    month: int
+    kind: remittances.Kind
+    amount_irr: str
+    instrument_id: uuid.UUID
+    reference: str
+    evidence: str
+
+
+def _remittance(record: journals.JournalRecord) -> RemittanceOut:
+    operation = record.revision.operation
+    if not remittances.managed(operation):
+        raise NotFoundError("payroll remittance not found")
+    return RemittanceOut(journal=journal_out(record), **{
+        name: operation[name] for name in RemittanceOut.model_fields if name != "journal"
+    })
+
+
+@remittance_router.post("", status_code=201)
+def create_remittance(
+    company_id: uuid.UUID, body: RemittanceRequest, actor: CurrentActor, request_key: RequestKey,
+) -> RemittanceOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _remittance(remittances.create(
+            session, access, remittances.RemittanceInput(**body.model_dump()), request_key,
+        ))
+
+
+@remittance_router.get("/{journal_id}")
+def get_remittance(
+    company_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor,
+) -> RemittanceOut:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("payroll", "view")
+        return _remittance(journals.journal_detail(session, access, journal_id))
 
 
 class AgreementRequest(BaseModel):
@@ -129,6 +188,15 @@ class ComponentsRequest(BaseModel):
     payroll_tax_irr: Rial = "0"
 
 
+class TerminationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    agreement_version: DraftVersion
+    last_work_day: ISODate
+    evidence: Evidence
+    provision_irr: Rial = "0"
+
+
 class PrepareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: DraftVersion | None
@@ -136,6 +204,7 @@ class PrepareRequest(BaseModel):
     attendance_evidence: Evidence
     rates_evidence: Evidence
     payment_due_date: ISODate | None = None
+    termination: TerminationRequest | None = None
 
 
 class PostRequest(BaseModel):
@@ -302,6 +371,8 @@ def prepare_payslip(
         body.attendance_evidence,
         body.rates_evidence,
         body.payment_due_date,
+        accruals.Termination(**body.termination.model_dump())
+        if body.termination is not None else None,
     )
     with company_scope(actor, company_id) as (session, access):
         return _payslip(accruals.prepare(session, access, employee_id, year, month, review))

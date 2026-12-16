@@ -130,7 +130,7 @@ def _fiscal_range_is_configured(
     return False
 
 
-def _basis(
+def report_basis(
     session: Session,
     access: CompanyAccess,
     filters: Filters,
@@ -201,7 +201,7 @@ def posted_lines_query(
     return result if include_carried_openings else result.where(~is_carried_opening())
 
 
-def _posted(query, access: CompanyAccess, basis: Basis, *, start: date):
+def period_lines(query: Select, access: CompanyAccess, basis: Basis, *, start: date) -> Select:
     result = posted_lines_query(query, access, basis.end_date, include_carried_openings=True).where(
         JournalVersion.document_date >= start,
         ~is_carried_opening() | (JournalVersion.document_date == basis.first_fiscal_start),
@@ -227,13 +227,13 @@ def trial_balance(
     account_id: uuid.UUID | None = None,
     detail_id: uuid.UUID | None = None,
 ) -> LedgerResult[TrialRow]:
-    basis = _basis(session, access, filters, permission)
+    basis = report_basis(session, access, filters, permission)
     opening = or_(
         JournalVersion.document_date < basis.start_date,
         and_(JournalVersion.document_date == basis.start_date, JournalVersion.is_opening.is_(True)),
     )
     query = (
-        _posted(
+        period_lines(
             select(
                 ChartAccount.id,
                 ChartAccount.code,
@@ -313,8 +313,8 @@ def activity(
     permission: ReportPermission = "view",
     detail_id: uuid.UUID | None = None,
 ) -> LedgerResult[ActivityRow]:
-    basis = _basis(session, access, filters, permission)
-    query = _posted(
+    basis = report_basis(session, access, filters, permission)
+    query = period_lines(
         select(Journal, JournalVersion, JournalLine),
         access,
         basis,
@@ -372,7 +372,7 @@ def dimension_balances(
     dimension: Dimension,
     permission: ReportPermission = "view",
 ) -> LedgerResult[DimensionRow]:
-    basis = _basis(session, access, filters, permission)
+    basis = report_basis(session, access, filters, permission)
     if dimension == "branch":
         model = Branch
         reference_id, label = JournalVersion.branch_id, Branch.name
@@ -389,7 +389,7 @@ def dimension_balances(
             MasterDataRecord.company_id == JournalLine.company_id,
             MasterDataRecord.id == reference_id,
         )
-    query = _posted(
+    query = period_lines(
         select(reference_id, label, _sum("debit"), _sum("credit")),
         access,
         basis,

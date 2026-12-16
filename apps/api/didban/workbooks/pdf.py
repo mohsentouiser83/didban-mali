@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -20,6 +21,7 @@ from didban.workbooks.exports import ExportTable
 
 MEDIA_TYPE = "application/pdf"
 _DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+_NUMERIC_TEXT = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 _PORTRAIT_MAX_COLUMNS = 5
 _FONT_NAMES = {400: "Regular", 500: "Medium", 700: "Bold", 800: "ExtraBold"}
 _TITLES: dict[str, str] = {
@@ -40,6 +42,67 @@ _TITLES: dict[str, str] = {
 _AMOUNTS = frozenset(
     {
         "مبلغ",
+        "مقدار مبنا",
+        "مقدار جاری",
+        "درآمد مبنا",
+        "درآمد جاری",
+        "بهای مبنا",
+        "بهای جاری",
+        "تغییر سود تحویل",
+        "درآمد خالص فروش",
+        "بهای خالص فروش",
+        "سود ناخالص",
+        "سود ناخالص دفتر",
+        "سود ناخالص تخصیص‌یافته",
+        "ماندهٔ تخصیص‌نیافتهٔ دفتر",
+        "ماندهٔ مطالبات",
+        "مبلغ قول پرداخت",
+        "مطالبات گذشته از سررسید",
+        "مطالبات بدون سررسید",
+        "سود ناخالص دفتر در دورهٔ مبنا",
+        "سود ناخالص دفتر در دورهٔ جاری",
+        "تغییر سود ناخالص دفتر",
+        "اثر تخفیف ثبت‌شده",
+        "اثر برگشت فروش",
+        "اثر تعدیل بعدی بهای خرید",
+        "سایر تغییرات دفتر",
+        "اثر قیمت",
+        "اثر حجم",
+        "اثر ترکیب فروش",
+        "اثر بهای واحد",
+        "اثر تحویل فقط در یک دوره",
+        "ارزش",
+        "ارزش ناخالص",
+        "ارزش ناخالص موجودی کم‌گردش",
+        "ماندهٔ ارزش",
+        "مقدار موجودی",
+        "رزروشده",
+        "موجودی قابل فروش",
+        "مقدار",
+        "مقدار فروش در بازه",
+        "ماندهٔ مقدار",
+        "مبلغ ریال",
+        "مزد پایه",
+        "بها",
+        "مبلغ خالص",
+        "مبلغ تسویهٔ تطبیق",
+        "مبلغ رفع تعهد",
+        "مبلغ تطبیق‌شده",
+        "مبلغ باقی‌مانده",
+        "مبلغ تسویه",
+        "مبلغ اصلاح‌شده",
+        "مبلغ ارزی",
+        "ماندهٔ ارزی",
+        "نرخ دفتری ارز به ریال",
+        "ابتدای بازه",
+        "تغییر در بازه",
+        "پایان بازه",
+        "درآمد",
+        "بهای اولیه با علامت کاهنده",
+        "حاشیهٔ سود اولیه",
+        "دفتر دارایی",
+        "اختلاف",
+        "دفتر کل",
         "جمع بدهکار",
         "جمع بستانکار",
         "بدهکار",
@@ -60,6 +123,7 @@ _TECHNICAL = frozenset(
         "شمارهٔ سند",
         "شمارهٔ پیش‌نویس",
         "اثر انگشت نسخه",
+        "اثر انگشت فایل منبع",
         "ارز",
         "نقش عملیاتی",
         "نسخهٔ سیاست",
@@ -124,6 +188,19 @@ class _Panel:
 
 
 _PANELS: dict[str, tuple[_Panel, ...]] = {
+    "margin-variance": (
+        _Panel(tuple(range(11)), (13, 14, 6, 9, 8, 8, 8, 8, 8, 8, 10), "تحویل‌های دو دوره"),
+        _Panel(
+            (0, 1, 2, 10, 11, 12, 13, 14, 15),
+            (16, 16, 7, 11, 10, 10, 10, 10, 10),
+            "اثرها به واحد مبلغ گزارش",
+        ),
+        _Panel(
+            (0, 1, 2, 16, 17, 18, 19, 20),
+            (17, 16, 7, 12, 12, 12, 12, 12),
+            "مقادیر دقیق پیش از گرد کردن",
+        ),
+    ),
     "journal-ledger": (
         _Panel((0, 1, 2, 4, 5, 6, 7, 8, 9), (12, 10, 7, 5, 7, 14, 9, 15, 21), "گردش ثبت‌شده"),
         _Panel((0, 4, 3, 10, 11, 12, 13, 14), (12, 4, 14, 14, 14, 14, 14, 14), "تفصیلی‌ها و ابعاد"),
@@ -132,6 +209,46 @@ _PANELS: dict[str, tuple[_Panel, ...]] = {
     "trial-balance": (
         _Panel((0, 1, 2, 3, 4, 5, 6, 7, 8, 9), (6, 13, 7, 5, 12, 12, 11, 11, 12, 11)),
         _Panel((0, 1, 10), (16, 41, 43), "شناسهٔ حساب‌ها"),
+    ),
+    "standard-report": (
+        _Panel(tuple(range(8)), (15, 19, 12, 12, 12, 11, 10, 9), "اقلام گزارش"),
+        _Panel((0, 1, 5, 8, 9, 10, 11, 12), (11, 13, 9, 15, 15, 7, 15, 15), "شناسه‌ها و منابع"),
+    ),
+    "inventory-cardex": (
+        _Panel((0, 1, 2, 3, 4, 5, 6, 15), (10, 13, 7, 9, 13, 11, 13, 24), "گردش موجودی"),
+        _Panel(
+            (15, 7, 8, 9, 10, 11, 12, 13, 14), (13, 13, 13, 11, 10, 8, 11, 11, 10), "منابع گردش"
+        ),
+    ),
+    "bank-lines": (
+        _Panel((0, 1, 2, 3, 4, 5, 6, 9), (10, 12, 17, 7, 13, 12, 12, 17)),
+        _Panel((9, 7, 8, 10, 11, 12), (21, 21, 20, 20, 9, 9), "شناسه‌ها و منبع"),
+    ),
+    "stock-watch": (
+        _Panel((0, 1, 2, 3, 4, 5), (21, 21, 19, 19, 10, 10), "موقعیت موجودی"),
+        _Panel(
+            (0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11),
+            (13, 13, 12, 12, 9, 7, 7, 7, 8, 8, 4),
+            "گردش و انقضا",
+        ),
+    ),
+    "payroll-agreements": (
+        _Panel(tuple(range(9)), (6, 14, 11, 11, 11, 13, 12, 8, 14), "شرایط مالی قرارداد"),
+        _Panel((0, 9, 10, 11), (7, 34, 34, 25), "شرایط کار و مدرک"),
+        _Panel((0, 12, 13, 14), (8, 34, 34, 24), "شعبه و ثبت قرارداد"),
+    ),
+    "check-register": (
+        _Panel(tuple(range(7)), (21, 17, 7, 11, 11, 12, 21), "خلاصهٔ چک‌ها"),
+        _Panel((0, 7, 8, 9, 10, 11), (19, 18, 19, 18, 8, 18), "طرف حساب و دسته‌چک"),
+        _Panel((0, 12, 13, 14, 15, 16), (18, 15, 15, 15, 20, 17), "گردش و مدرک چک"),
+    ),
+    "settlement-open-items": (
+        _Panel(tuple(range(9)), (15, 13, 11, 8, 8, 12, 11, 11, 11), "ماندهٔ صورتحساب"),
+        _Panel(
+            (0, 9, 10, 11, 12, 13, 14, 15, 16),
+            (15, 6, 9, 5, 10, 10, 12, 17, 16),
+            "سررسید، ارز و شناسه‌ها",
+        ),
     ),
     "chart": (_Panel(tuple(range(10)), (7, 15, 8, 8, 10, 8, 10, 8, 6, 20)),),
     "journals": (
@@ -162,8 +279,10 @@ def _fonts() -> dict[int, _Font]:
 
 def _amount(value: object) -> str:
     integer, period, fraction = str(value).partition(".")
+    sign = "-" if integer.startswith("-") else ""
+    integer = integer.removeprefix("-")
     chunks = [integer[max(index - 3, 0) : index] for index in range(len(integer), 0, -3)]
-    result = "٬\u200b".join(reversed(chunks))
+    result = sign + "٬\u200b".join(reversed(chunks))
     if period:
         result = f"{result}٫{fraction}"
     return result.translate(_DIGITS)
@@ -174,18 +293,34 @@ def _print_value(label: str, value: object) -> tuple[str, bool]:
         return "", False
     if isinstance(value, uuid.UUID):
         return str(value).replace("-", "-\u200b"), True
-    if label in _AMOUNTS:
+    if label in _AMOUNTS and _NUMERIC_TEXT.fullmatch(str(value)):
         return _amount(value), True
     if isinstance(value, datetime):
         return value.isoformat(sep=" ", timespec="seconds").translate(_DIGITS), True
-    if isinstance(value, (date, int)):
+    if isinstance(value, (date, int)) or label.startswith("مقدار دقیق اثر "):
         return str(value).translate(_DIGITS), True
     return str(value), label in _TECHNICAL or label.startswith("شناسهٔ")
 
 
 def _layout(kind: str, table: ExportTable) -> tuple[_Panel, ...]:
+    if kind == "standard-report" and table.columns[-1:] == ("پایان بازهٔ زمانی",):
+        return (
+            _PANELS[kind][0],
+            _Panel(
+                (0, 1, 5, 8, 9, 10, 11, 12, 13), (10, 13, 9, 13, 13, 7, 13, 11, 11),
+                "شناسه‌ها و منابع",
+            ),
+        )
     if kind in _PANELS:
         return _PANELS[kind]
+    if kind == "workbook-preview":
+        return tuple(
+            _Panel(
+                (0, 1, *range(start, min(start + 5, len(table.columns)))),
+                (7, 24, *((14,) * min(5, len(table.columns) - start))),
+            )
+            for start in range(2, len(table.columns), 5)
+        )
     widths = {
         "کد": 13,
         "کد حساب": 13,
@@ -228,7 +363,7 @@ def render_pdf(*, company: str, kind: str, table: ExportTable, title: str | None
 
     def cell(label: str, value: object) -> str:
         formatted, ltr = _print_value(label, value)
-        if isinstance(value, uuid.UUID) or label in _AMOUNTS:
+        if isinstance(value, uuid.UUID) or (ltr and label in _AMOUNTS):
             return f'<td class="ltr grouped">{text(formatted)}</td>'
         return ('<td class="ltr">' if ltr else "<td>") + text(formatted) + "</td>"
 

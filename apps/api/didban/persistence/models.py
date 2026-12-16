@@ -20,10 +20,22 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.integrations.models import ProviderRequest, ProviderRequestEvent
+from didban.persistence.assistant_models import (
+    AssistantRequest,
+    AssistantRequestEvent,
+    AssistantThread,
+)
+from didban.persistence.automation_models import FinanceAutomationRule, FinanceAutomationRun
 from didban.persistence.base import Base, _created, _uuid
 from didban.persistence.check_models import Checkbook, CheckCancellation, TreasuryCheck
 from didban.persistence.commitment_models import LoanInstallment, TreasuryCommitment
-from didban.persistence.currency_rate_models import CurrencyRate, CurrencyRateConfirmation
+from didban.persistence.currency_rate_models import (
+    CurrencyRate,
+    CurrencyRateConfirmation,
+    FxInvoiceRevaluation,
+)
+from didban.persistence.delivery_models import ReportDelivery
+from didban.persistence.finance_work_models import FinanceWorkCase, FinanceWorkEvent
 from didban.persistence.fiscal_close_models import (
     FiscalCarryforward,
     FiscalCloseCase,
@@ -37,6 +49,7 @@ from didban.persistence.fixed_asset_models import (
     FixedAssetRetirement,
     FixedAssetService,
 )
+from didban.persistence.intake_models import InvoiceIntakeSource, InvoiceIntakeVersion
 from didban.persistence.inventory_ledger_models import (
     InventoryAdjustmentConsumption,
     InventoryCarriedLandedCost,
@@ -58,8 +71,13 @@ from didban.persistence.inventory_ledger_models import (
 )
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
-from didban.persistence.liquidity_models import CashBalanceVerification, OperatingCashFloor
+from didban.persistence.liquidity_models import (
+    CashBalanceVerification,
+    CashForecastSnapshot,
+    OperatingCashFloor,
+)
 from didban.persistence.master_data_models import CompanyCurrency, MasterDataRecord
+from didban.persistence.messenger_models import MessengerPairing
 from didban.persistence.payroll_models import (
     EmploymentAgreement,
     PayrollAttendance,
@@ -94,6 +112,7 @@ from didban.persistence.sales_dispatch_models import (
     SalesDispatchPosted,
 )
 from didban.persistence.sales_invoice_models import (
+    CustomerPaymentPromise,
     SalesInvoiceAllocation,
     SalesInvoiceDeliveryAllocation,
     SalesInvoiceDeliveryObligation,
@@ -102,6 +121,7 @@ from didban.persistence.sales_invoice_models import (
 )
 from didban.persistence.settlement_models import (
     AdvanceApplication,
+    OpeningInvoice,
     Settlement,
     SettlementAllocation,
     SettlementPosting,
@@ -122,6 +142,7 @@ from didban.persistence.stage2_models import (
     TradeReturn,
     TradeReturnLine,
 )
+from didban.persistence.studio_models import StudioReport, StudioReportApproval, StudioReportVersion
 from didban.persistence.tax_models import FiscalInvoiceComparison, VatRuleApproval, VatRuleVersion
 from didban.persistence.trade_document_models import (
     PurchaseInvoiceWithdrawal,
@@ -133,6 +154,7 @@ from didban.persistence.trade_models import (
     PurchaseOrderApproval,
     PurchaseRequisition,
     PurchaseSupplierQuote,
+    SalesOrderConfirmation,
     SalesQuote,
     SalesQuoteConversion,
     TradeOrder,
@@ -495,6 +517,7 @@ REGISTRY: tuple[type[Base], ...] = (
     TradeOrder,
     TradeOrderLine,
     PurchaseOrderApproval,
+    SalesOrderConfirmation,
     PurchaseRequisition,
     PurchaseSupplierQuote,
     SalesQuote,
@@ -514,10 +537,12 @@ REGISTRY: tuple[type[Base], ...] = (
     SalesDispatchLine,
     SalesDispatchAllocation,
     SalesInvoiceReceivable,
+    CustomerPaymentPromise,
     SalesInvoiceAllocation,
     SalesReturnPosting,
     SalesInvoiceDeliveryObligation,
     SalesInvoiceDeliveryAllocation,
+    OpeningInvoice,
     Settlement,
     SettlementPosting,
     AdvanceApplication,
@@ -567,6 +592,7 @@ REGISTRY: tuple[type[Base], ...] = (
     CheckCancellation,
     TreasuryCommitment,
     CashBalanceVerification,
+    CashForecastSnapshot,
     OperatingCashFloor,
     EmploymentAgreement,
     PayrollAttendance,
@@ -584,6 +610,20 @@ REGISTRY: tuple[type[Base], ...] = (
     PeriodClosePackage,
     PeriodClosePackageApproval,
     PeriodClosePackageJournal,
+    AssistantThread,
+    AssistantRequest,
+    AssistantRequestEvent,
+    InvoiceIntakeSource,
+    InvoiceIntakeVersion,
+    FinanceAutomationRule,
+    FinanceAutomationRun,
+    MessengerPairing,
+    ReportDelivery,
+    FinanceWorkCase,
+    FinanceWorkEvent,
+    StudioReport,
+    StudioReportVersion,
+    StudioReportApproval,
     FiscalInvoiceComparison,
     VatRuleApproval,
     VatRuleVersion,
@@ -599,6 +639,7 @@ REGISTRY: tuple[type[Base], ...] = (
     TreasuryPayoutAllocation,
     CurrencyRate,
     CurrencyRateConfirmation,
+    FxInvoiceRevaluation,
     ProviderRequest,
     ProviderRequestEvent,
 )

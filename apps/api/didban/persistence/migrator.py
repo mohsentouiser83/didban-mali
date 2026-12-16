@@ -149,6 +149,19 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"snapshot, created_by) ON period_close_packages TO {quoted}",
         f"GRANT SELECT, INSERT ON period_close_package_journals, "
         f"period_close_package_approvals TO {quoted}",
+        f"GRANT SELECT, INSERT ON assistant_threads, assistant_requests, "
+        f"assistant_request_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON invoice_intake_sources, invoice_intake_versions TO {quoted}",
+        f"GRANT SELECT, INSERT ON finance_automation_rules, finance_automation_runs TO {quoted}",
+        f"GRANT UPDATE (enabled, version, first_run_at) ON finance_automation_rules TO {quoted}",
+        f"GRANT SELECT, INSERT ON messenger_pairings TO {quoted}",
+        f"GRANT UPDATE (chat_id, confirmed_at, revoked_at) ON messenger_pairings TO {quoted}",
+        f"GRANT SELECT, INSERT ON report_deliveries TO {quoted}",
+        f"GRANT UPDATE (revoked_at) ON report_deliveries TO {quoted}",
+        f"GRANT SELECT, INSERT ON finance_work_cases, finance_work_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON customer_payment_promises TO {quoted}",
+        f"GRANT SELECT, INSERT ON studio_reports, studio_report_versions, "
+        f"studio_report_approvals TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_months TO {quoted}",
         f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_months TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_month_events TO {quoted}",
@@ -159,7 +172,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "
         f"ON master_data_records TO {quoted}",
         f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",
-        f"GRANT SELECT, INSERT ON purchase_order_approvals TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_order_approvals, sales_order_confirmations TO {quoted}",
         f"GRANT SELECT, INSERT ON vat_rule_versions, vat_rule_approvals, "
         f"fiscal_invoice_comparisons TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_budgets, purchase_budget_versions, "
@@ -189,8 +202,10 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"sales_invoice_delivery_allocations TO {quoted}",
         # Settlement requests and their posted effects are append-only.
         f"GRANT SELECT, INSERT ON settlements, settlement_postings, "
-        f"settlement_allocations TO {quoted}",
+        f"settlement_allocations, opening_invoices TO {quoted}",
         f"GRANT SELECT ON settlement_allocation_timeline TO {quoted}",
+        f"GRANT SELECT ON fx_invoice_carrying_timeline TO {quoted}",
+        f"GRANT SELECT, INSERT ON fx_invoice_revaluations TO {quoted}",
         f"GRANT SELECT, INSERT ON advance_applications TO {quoted}",
         f"GRANT SELECT ON posted_advance_applications TO {quoted}",
         # Bank statement intake and reconciliation are append-only.
@@ -209,13 +224,14 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON treasury_checkbooks, treasury_checks, "
         f"treasury_check_cancellations TO {quoted}",
         f"GRANT SELECT, INSERT ON treasury_commitments, treasury_loan_installments TO {quoted}",
-        f"GRANT SELECT, INSERT ON cash_balance_verifications, "
+        f"GRANT SELECT, INSERT ON cash_balance_verifications, cash_forecast_snapshots, "
         f"operating_cash_floor_versions TO {quoted}",
         f"GRANT SELECT, INSERT ON employment_agreement_versions, payroll_attendance_versions, "
         f"payroll_slips, payroll_payments TO {quoted}",
         f"GRANT SELECT, INSERT ON fixed_asset_categories, fixed_assets, fixed_asset_services, "
         f"fixed_asset_depreciations, fixed_asset_retirements, fixed_asset_custody TO {quoted}",
-        f"GRANT UPDATE (retired_on, reason, evidence) ON fixed_asset_retirements TO {quoted}",
+        "GRANT UPDATE (retired_on, reason, evidence, proceeds_irr, instrument_kind, instrument_id) "
+        f"ON fixed_asset_retirements TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_cost_documents, purchase_cost_lines TO {quoted}",
         f"GRANT SELECT, INSERT ON inventory_item_profiles, inventory_unit_conversions, "
         f"inventory_lots, inventory_movements, inventory_cost_layers, "

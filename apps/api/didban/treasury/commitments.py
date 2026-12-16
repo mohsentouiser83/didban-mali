@@ -219,7 +219,10 @@ def list_commitments(
     kind: Kind | None,
     due_through: date | None,
     offset: int,
-    limit: int,
+    limit: int | None,
+    overlaps_from: date | None = None,
+    overlaps_through: date | None = None,
+    branch_id: uuid.UUID | None = None,
 ) -> list[CommitmentRecord]:
     access.require("treasury", "view")
     query = select(TreasuryCommitment).where(
@@ -229,6 +232,12 @@ def list_commitments(
         query = query.where(TreasuryCommitment.kind == kind)
     if due_through is not None:
         query = query.where(TreasuryCommitment.maturity_date <= due_through)
+    if overlaps_from is not None:
+        query = query.where(TreasuryCommitment.maturity_date >= overlaps_from)
+    if overlaps_through is not None:
+        query = query.where(TreasuryCommitment.document_date <= overlaps_through)
+    if branch_id is not None:
+        query = query.where(TreasuryCommitment.branch_id == branch_id)
     return [
         _record(session, row)
         for row in session.scalars(

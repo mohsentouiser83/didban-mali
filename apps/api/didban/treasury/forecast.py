@@ -200,20 +200,26 @@ def _invoice_driver(
     )
 
 
-def _drivers(session: Session, access: CompanyAccess, as_of: date) -> list[Driver]:
-    receipts = settlements.open_items(session, access, direction="receipt", as_of=as_of)
-    payments = settlements.open_items(session, access, direction="payment", as_of=as_of)
-    posted = forecast_sources.effective_journals(access, as_of)
+def customer_receipt_drivers(
+    session: Session, access: CompanyAccess, as_of: date, receipts: list[settlements.OpenItem],
+) -> list[Driver]:
     lags = forecast_sources.customer_lags(
         session,
         access,
         as_of,
-        posted,
+        forecast_sources.effective_journals(access, as_of),
         {item.counterparty_id for item in receipts},
     )
-    result = [
+    return [
         _invoice_driver(item, "inflow", as_of, lags.get(item.counterparty_id)) for item in receipts
     ]
+
+
+def _drivers(session: Session, access: CompanyAccess, as_of: date) -> list[Driver]:
+    receipts = settlements.open_items(session, access, direction="receipt", as_of=as_of)
+    payments = settlements.open_items(session, access, direction="payment", as_of=as_of)
+    posted = forecast_sources.effective_journals(access, as_of)
+    result = customer_receipt_drivers(session, access, as_of, receipts)
     result.extend(_invoice_driver(item, "outflow", as_of, None) for item in payments)
     for check in forecast_sources.uncleared_checks(session, access, posted):
         incoming = check.direction == "receipt"
@@ -397,13 +403,17 @@ def _delta(new: str | None, previous: str | None) -> str | None:
     return money(int(new) - int(previous)) if new is not None and previous is not None else None
 
 
-def forecast(
-    session: Session, access: CompanyAccess, *, as_of: date, scenarios: tuple[Scenario, ...] = ()
-) -> CashForecast:
+def validate_cutoff(as_of: date) -> None:
     earliest = date.min + timedelta(days=180)
     latest = min(datetime.now(liquidity.TEHRAN).date(), date.max - timedelta(days=DAYS))
     if not earliest <= as_of <= latest:
         raise InvalidInputError("provide a current or past forecast cutoff", field_name="as_of")
+
+
+def forecast(
+    session: Session, access: CompanyAccess, *, as_of: date, scenarios: tuple[Scenario, ...] = ()
+) -> CashForecast:
+    validate_cutoff(as_of)
     opening = liquidity.cash_position(session, access, as_of=as_of)
     floor = liquidity.get_floor(session, access)
     profile = session.scalar(select(Company.profile).where(Company.id == access.company_id))

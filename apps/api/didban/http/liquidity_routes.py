@@ -5,13 +5,13 @@ from __future__ import annotations
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.http.treasury_routes import ISODate
-from didban.treasury import forecast, liquidity
+from didban.treasury import forecast, forecast_history, liquidity
 
 router = APIRouter(prefix="/api/companies/{company_id}/liquidity", tags=["daily liquidity"])
 Rial = Annotated[str, Field(strict=True, pattern=r"^[0-9]{1,26}$")]
@@ -52,6 +52,12 @@ class CompareRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     as_of: ISODate
     scenarios: list[ScenarioRequest] = Field(min_length=1, max_length=10)
+
+
+class SaveForecastRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    as_of: ISODate
 
 
 @router.get("/balances", response_model=liquidity.CashPosition)
@@ -103,3 +109,23 @@ def compare_forecasts(company_id: uuid.UUID, body: CompareRequest, actor: Curren
     )
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         return forecast.forecast(session, access, as_of=body.as_of, scenarios=scenarios)
+
+
+@router.post("/forecast/snapshots", response_model=forecast_history.SavedForecast, status_code=201)
+def save_forecast(
+    company_id: uuid.UUID, body: SaveForecastRequest, actor: CurrentActor,
+    request_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
+) -> forecast_history.SavedForecast:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return forecast_history.save(session, access, as_of=body.as_of, request_key=request_key)
+
+
+@router.get(
+    "/forecast/snapshots/{snapshot_id}/actuals", response_model=forecast_history.Comparison,
+)
+def compare_to_actuals(
+    company_id: uuid.UUID, snapshot_id: uuid.UUID, through: Annotated[ISODate, Query()],
+    actor: CurrentActor,
+) -> forecast_history.Comparison:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return forecast_history.compare(session, access, snapshot_id, through=through)

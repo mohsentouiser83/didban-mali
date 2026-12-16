@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -11,6 +11,7 @@ from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.budgets import purchases
+from didban.errors import InvalidInputError
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
@@ -73,6 +74,7 @@ class VersionOut(BaseModel):
 class VarianceOut(BaseModel):
     fiscal_year: int
     branch_id: uuid.UUID | None
+    as_of: date | None = None
     basis: Literal["order_year_net_receipt_cost"] = "order_year_net_receipt_cost"
     original: VersionOut | None
     approved: VersionOut | None
@@ -160,13 +162,20 @@ def budget_variance(
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
     scenario_version: Scenario | None = None,
+    as_of: date | None = None,
 ) -> VarianceOut:
-    with company_scope(actor, company_id) as (session, access):
-        report = purchases.variance(
-            session,
-            access,
-            purchases.Scope(fiscal_year, branch_id),
-            scenario_version=scenario_version,
+    if as_of is not None and scenario_version is not None:
+        raise InvalidInputError(
+            "choose a historical cutoff or a budget scenario", field_name="as_of"
+        )
+    with company_scope(
+        actor, company_id, consistent_snapshot=as_of is not None
+    ) as (session, access):
+        scope = purchases.Scope(fiscal_year, branch_id)
+        report = (
+            purchases.variance_at(session, access, scope, purchases.BudgetCutoff.through(as_of))
+            if as_of is not None
+            else purchases.variance(session, access, scope, scenario_version=scenario_version)
         )
         original, approved, scenario = (
             VersionOut.from_record(record) if record is not None else None
@@ -176,6 +185,7 @@ def budget_variance(
         return VarianceOut(
             fiscal_year=fiscal_year,
             branch_id=branch_id,
+            as_of=as_of,
             original=original,
             approved=approved,
             scenario=scenario,

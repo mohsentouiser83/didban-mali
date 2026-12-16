@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
+
+from didban.treasury.liquidity import TEHRAN
 from tests import test_checks_api as checks
 from tests import test_payroll_accruals_api as payroll
 from tests import test_purchase_invoice_posting_api as purchases
@@ -20,6 +23,22 @@ payroll_books = payroll.books
 def _control(books: TradeDrafts, name: str, *, year: int = 1405) -> dict:
     report = _ok(books.manager.get(f"{books.base}/periods/{year}/close-readiness"))
     return next(row for row in report["controls"] if row["control"] == name)
+
+
+def _check_monthly_blockers(books: TradeDrafts, case: dict) -> None:
+    cutoff = min(datetime.now(TEHRAN).date(), date(2027, 3, 20))
+    monthly = _ok(books.manager.get(
+        f"{books.base}/financial-review/monthly", params={"as_of": cutoff.isoformat()}
+    ))
+    blockers = monthly["monthly_controls"]["open_close_blockers"]
+    event = case["current"]
+    happened_on = datetime.fromisoformat(event["created_at"]).astimezone(TEHRAN).date()
+    if happened_on <= cutoff and event["status"] == "open":
+        [blocker] = blockers
+        assert blocker["id"] == case["id"] and blocker["version"] == 2
+        assert blocker["source_path"] == f"{books.base}/periods/close-cases/{case['id']}/history"
+    else:
+        assert blockers == []
 
 
 def test_close_freezes_interim_comparison_and_exact_case_assignment(books: TradeDrafts) -> None:
@@ -97,6 +116,7 @@ def test_close_freezes_interim_comparison_and_exact_case_assignment(books: Trade
     updated = _ok(manager.post(f"{case_path}/review", json=event))
     assert updated["current"]["version"] == 2
     assert _ok(manager.post(f"{case_path}/review", json=event)) == updated
+    _check_monthly_blockers(books, updated)
     _reject(
         manager.post(f"{base}/journals/{draft['id']}/post", json=_approval(draft)),
         "version",
@@ -111,7 +131,7 @@ def test_close_freezes_interim_comparison_and_exact_case_assignment(books: Trade
     assert saved["case_version"] == 2
     assert saved["difference_irr"] == "-75"
 
-    _ok(
+    resolved = _ok(
         manager.post(
             f"{case_path}/review",
             json={
@@ -124,6 +144,7 @@ def test_close_freezes_interim_comparison_and_exact_case_assignment(books: Trade
     )
     history = _ok(manager.get(f"{case_path}/history"))
     assert [row["status"] for row in history] == ["resolved", "open", "open"]
+    _check_monthly_blockers(books, resolved)
     assert _ok(manager.get(proof)) == assessment
 
     [carry] = _ok(manager.get(f"{base}/periods/1405/carryforwards"))

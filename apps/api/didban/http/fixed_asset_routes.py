@@ -57,6 +57,7 @@ class AssetRequest(BaseModel):
     code: Code
     name: Name
     category_id: uuid.UUID
+    parent_asset_id: uuid.UUID | None = None
     serial_number: ShortReference | None = None
     location: Name
     custodian: Name | None = None
@@ -112,6 +113,7 @@ class AssetOut(BaseModel):
     code: str
     name: str
     category_id: uuid.UUID
+    parent_asset_id: uuid.UUID | None
     serial_number: str | None
     location: str
     custodian: str | None
@@ -175,6 +177,9 @@ class RetirementRequest(BaseModel):
     retired_on: ISODate
     reason: Evidence
     evidence: Evidence
+    proceeds_irr: Rial = "0"
+    instrument_kind: retirements.InstrumentKind | None = None
+    instrument_id: uuid.UUID | None = None
 
 
 class RetirementOut(BaseModel):
@@ -182,6 +187,11 @@ class RetirementOut(BaseModel):
     retired_on: date
     reason: str
     evidence: str
+    proceeds_irr: str
+    gain_irr: str
+    loss_irr: str
+    instrument_id: uuid.UUID | None
+    instrument_kind: retirements.InstrumentKind | None
     journal: JournalOut
 
 
@@ -191,6 +201,11 @@ def _retirement(record: retirements.RetirementRecord) -> RetirementOut:
         retired_on=record.item.retired_on,
         reason=record.item.reason,
         evidence=record.item.evidence,
+        proceeds_irr=money(record.item.proceeds_irr),
+        gain_irr=record.journal.revision.operation.get("gain_irr", "0"),
+        loss_irr=record.journal.revision.operation["loss_irr"],
+        instrument_id=record.item.instrument_id,
+        instrument_kind=record.item.instrument_kind,
         journal=journal_out(record.journal),
     )
 

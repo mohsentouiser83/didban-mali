@@ -14,6 +14,7 @@ x-app-env: &app-env
   DIDBAN_WEB_ORIGIN: ${DIDBAN_WEB_ORIGIN:?set DIDBAN_WEB_ORIGIN}
   DIDBAN_DATABASE_URL: postgresql+psycopg://didban_app:${DIDBAN_APP_DB_PASSWORD:?set DIDBAN_APP_DB_PASSWORD}@db:5432/didban
   DIDBAN_PRIVATE_STORAGE_DIR: /data/private
+  DIDBAN_AI_DAILY_INFERENCE_ATTEMPT_LIMIT: ${DIDBAN_AI_DAILY_INFERENCE_ATTEMPT_LIMIT:-}
 
 services:
   db:
@@ -49,7 +50,10 @@ services:
 
   api:
     <<: *api-image
-    environment: *app-env
+    environment:
+      <<: *app-env
+      DIDBAN_TELEGRAM_GATEWAY_KEY: ${DIDBAN_TELEGRAM_GATEWAY_KEY:-}
+      DIDBAN_BALE_GATEWAY_KEY: ${DIDBAN_BALE_GATEWAY_KEY:-}
     volumes:
       - private-data:/data/private
     ports:
@@ -67,7 +71,18 @@ services:
   worker:
     <<: *api-image
     command: ["python", "-m", "didban.worker"]
-    environment: *app-env
+    environment:
+      <<: *app-env
+      DIDBAN_TELEGRAM_BOT_TOKEN: ${DIDBAN_TELEGRAM_BOT_TOKEN:-}
+      DIDBAN_BALE_BOT_TOKEN: ${DIDBAN_BALE_BOT_TOKEN:-}
+      DIDBAN_MODEL_GATEWAY_URL: ${DIDBAN_MODEL_GATEWAY_URL:-}
+      DIDBAN_MODEL_GATEWAY_TOKEN: ${DIDBAN_MODEL_GATEWAY_TOKEN:-}
+      DIDBAN_EMAIL_SMTP_HOST: ${DIDBAN_EMAIL_SMTP_HOST:-}
+      DIDBAN_EMAIL_SMTP_FROM: ${DIDBAN_EMAIL_SMTP_FROM:-}
+      DIDBAN_EMAIL_SMTP_USERNAME: ${DIDBAN_EMAIL_SMTP_USERNAME:-}
+      DIDBAN_EMAIL_SMTP_PASSWORD: ${DIDBAN_EMAIL_SMTP_PASSWORD:-}
+      DIDBAN_EMAIL_SMTP_PORT: ${DIDBAN_EMAIL_SMTP_PORT:-0}
+      DIDBAN_EMAIL_SMTP_TLS: ${DIDBAN_EMAIL_SMTP_TLS:-implicit_tls}
     volumes:
       - private-data:/data/private
     depends_on:

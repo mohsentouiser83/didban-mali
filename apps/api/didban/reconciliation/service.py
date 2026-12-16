@@ -172,7 +172,7 @@ def _lock(session: Session, key: str) -> None:
     )
 
 
-def _lock_line(session: Session, access: CompanyAccess, line_id: uuid.UUID) -> None:
+def lock_statement_line(session: Session, access: CompanyAccess, line_id: uuid.UUID) -> None:
     _lock(session, f"didban.reconciliation.statement:{access.company_id}:{line_id}")
 
 
@@ -535,7 +535,7 @@ def match(
         else None
     )
     # Lock before reading the status so a concurrent explanation cannot interleave.
-    _lock_line(session, access, line_id)
+    lock_statement_line(session, access, line_id)
     line, branch_id = _scoped_line(session, access, line_id)
     if line.status == "explained":
         raise ConflictError("an explained line cannot be matched", field_name="status")
@@ -631,7 +631,7 @@ def reverse_match(
     """Reverse one immutable match and restore both amounts in the same transaction."""
     access.require("reconciliation", "edit")
     reason = _text(reason, "reason", MAX_NOTE)
-    _lock_line(session, access, line_id)
+    lock_statement_line(session, access, line_id)
     _scoped_line(session, access, line_id)
     match = session.scalar(
         _visible_matches(access, line_id).where(ReconciliationMatch.position == match_position)
@@ -694,7 +694,7 @@ def explain(
     """
     access.require("reconciliation", "edit")
     reason = _text(values.reason, "reason", MAX_NOTE)
-    _lock_line(session, access, line_id)
+    lock_statement_line(session, access, line_id)
     line, branch_id = _scoped_line(session, access, line_id)
     saved = _explanation(session, access.company_id, line.id)
     if saved is not None:

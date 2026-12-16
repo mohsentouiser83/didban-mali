@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import text
@@ -31,14 +32,17 @@ def enqueue(
     request_key: str,
     payload: dict[str, Any],
     company_id: uuid.UUID | None = None,
+    available_at: datetime | None = None,
 ) -> Enqueued:
     if not topic or not request_key:
         raise ValueError("topic and request_key are required")
     new_id = uuid.uuid4()
     inserted = session.execute(
         text(
-            "INSERT INTO outbox_messages (id, company_id, topic, request_key, payload)"
-            " VALUES (:id, :company_id, :topic, :request_key, CAST(:payload AS jsonb))"
+            "INSERT INTO outbox_messages"
+            " (id, company_id, topic, request_key, payload, available_at)"
+            " VALUES (:id, :company_id, :topic, :request_key, CAST(:payload AS jsonb), "
+            " COALESCE(CAST(:available_at AS timestamptz), now()))"
             " ON CONFLICT (COALESCE(company_id, CAST(:nil AS uuid)), topic, request_key)"
             " DO NOTHING RETURNING id"
         ),
@@ -49,6 +53,7 @@ def enqueue(
             "request_key": request_key,
             "payload": json.dumps(payload, ensure_ascii=False),
             "nil": _NIL,
+            "available_at": available_at,
         },
     ).scalar()
     if inserted is not None:

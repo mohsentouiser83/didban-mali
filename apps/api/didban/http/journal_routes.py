@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
+from didban.inventory import opening as opening_inventory
 from didban.ledger import adjustment_evidence, journals, ledger_reports
 from didban.ledger.journal_inputs import (
     AMOUNT_PATTERN,
@@ -444,6 +445,22 @@ def create_journal(
 def get_journal(company_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
         return journal_out(journals.journal_detail(session, access, journal_id))
+
+
+@router.get(
+    "/{journal_id}/opening-stock",
+    response_model=list[opening_inventory.OpeningRow],
+)
+def get_opening_stock(
+    company_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor,
+    version: Annotated[int | None, Query(ge=1)] = None,
+) -> list[opening_inventory.OpeningRow]:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("inventory", "view")
+        record = journals.journal_detail(session, access, journal_id, version=version)
+        if record.journal.reverses_id is not None:
+            record = journals.journal_detail(session, access, record.journal.reverses_id)
+        return opening_inventory.rows(record.revision.operation)
 
 
 @router.put("/{journal_id}", response_model=JournalOut)

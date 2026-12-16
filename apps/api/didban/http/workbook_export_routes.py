@@ -8,6 +8,7 @@ from datetime import date
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Query, Response, status
+from sqlalchemy.orm import Session
 
 from didban.http.access_routes import company_scope
 from didban.http.errors import ApiError
@@ -21,7 +22,7 @@ from didban.workbooks import exports, pdf, settings_exports
 router = APIRouter(tags=["table exports"])
 FiscalYear = Annotated[int | None, Query(ge=1178, le=1633)]
 ExportFormat = Annotated[Literal["xlsx", "pdf"], Query(alias="format")]
-_DOWNLOAD_RESPONSES = {
+DOWNLOAD_RESPONSES = {
     200: {
         "description": "Complete authorized table",
         "content": {
@@ -32,18 +33,19 @@ _DOWNLOAD_RESPONSES = {
 }
 
 
-@router.get("/api/users/export", response_class=Response, responses=_DOWNLOAD_RESPONSES)
+@router.get("/api/users/export", response_class=Response, responses=DOWNLOAD_RESPONSES)
 def export_installation_users(actor: CurrentActor, file_format: ExportFormat = "xlsx") -> Response:
     with transaction() as session:
         table = settings_exports.installation_users(session, actor)
     if file_format == "xlsx":
         return workbook_file("didban-users.xlsx", exports.xlsx(table))
-    return _pdf_file(kind="users", table=table, context="دیدبان مالی", title="کاربران نصب")
+    return pdf_file(kind="users", table=table, context="دیدبان مالی", title="کاربران نصب")
 
 
 @router.get(
-    "/api/companies/{company_id}/exports/{kind}", response_class=Response,
-    responses=_DOWNLOAD_RESPONSES,
+    "/api/companies/{company_id}/exports/{kind}",
+    response_class=Response,
+    responses=DOWNLOAD_RESPONSES,
 )
 def export_table(
     company_id: uuid.UUID,
@@ -99,11 +101,15 @@ def export_table(
             raise ApiError(status.HTTP_404_NOT_FOUND, "not_found", "company not found")
         company_name = company.name
         table = replace(table, rows=tuple(table.rows))
-    return _pdf_file(kind=kind, table=table, context=company_name, title=title)
+    return pdf_file(kind=kind, table=table, context=company_name, title=title)
 
 
-def _pdf_file(
-    *, kind: str, table: exports.ExportTable, context: str, title: str | None,
+def pdf_file(
+    *,
+    kind: str,
+    table: exports.ExportTable,
+    context: str,
+    title: str | None,
 ) -> Response:
     try:
         content = pdf.render_pdf(company=context, kind=kind, table=table, title=title)
@@ -118,3 +124,23 @@ def _pdf_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+def company_file(
+    session: Session,
+    company_id: uuid.UUID,
+    key: str,
+    title: str,
+    table: exports.ExportTable,
+    file_format: str,
+) -> Response:
+    company = session.get(Company, company_id)
+    assert company is not None  # noqa: S101 - company scope has already loaded the company
+    if file_format == "pdf":
+        return pdf_file(
+            kind=key,
+            table=replace(table, rows=tuple(table.rows)),
+            context=company.name,
+            title=title,
+        )
+    return workbook_file(f"didban-{key}.xlsx", exports.xlsx(table))

@@ -32,6 +32,7 @@ class FixedAsset(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     category_id: Mapped[uuid.UUID] = _uuid()
+    parent_asset_id: Mapped[uuid.UUID | None] = _uuid()
     code: Mapped[str] = mapped_column(String(40))
     name: Mapped[str] = mapped_column(String(200))
     serial_number: Mapped[str | None] = mapped_column(String(120))
@@ -87,6 +88,9 @@ class FixedAssetRetirement(Base):
     retired_on: Mapped[date] = mapped_column(Date)
     reason: Mapped[str] = mapped_column(String(240))
     evidence: Mapped[str] = mapped_column(String(240))
+    proceeds_irr: Mapped[Decimal] = mapped_column(Numeric, server_default="0")
+    instrument_kind: Mapped[str | None] = mapped_column(String(20))
+    instrument_id: Mapped[uuid.UUID | None] = _uuid()
     recorded_by: Mapped[uuid.UUID] = _uuid()
     recorded_at: Mapped[datetime] = _created()
 

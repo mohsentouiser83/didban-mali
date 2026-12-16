@@ -8,7 +8,8 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Literal, TypedDict
+from decimal import Decimal
+from typing import Literal, TypedDict, cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -22,9 +23,14 @@ from didban.errors import (
     NotFoundError,
     PermissionDeniedError,
 )
+from didban.fixed_assets import register as assets
+from didban.inventory import opening as opening_inventory
 from didban.ledger import chart
+from didban.ledger.journal_inputs import LineInput, line_amount
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
+from didban.settlement import opening_invoices
+from didban.treasury import checks
 from didban.workbooks.workbook import Field, Row, RowError
 
 Kind = Literal[
@@ -36,6 +42,10 @@ Kind = Literal[
     "cashboxes",
     "dimensions",
     "opening-balances",
+    "opening-assets",
+    "opening-checks",
+    "opening-inventory",
+    "opening-invoices",
     "bank-statements",
 ]
 
@@ -71,6 +81,27 @@ _NAME = Field("name", "نام", aliases=("عنوان", "title"))
 _BRANCH = Field("branch_code", "کد شعبه", required=False)
 _CURRENCY = Field("currency_code", "کد ارز", required=False)
 _ACTIVE = Field("is_active", "فعال", required=False, cell_type="boolean")
+_OPENING_FIELDS = (
+    Field("date", "تاریخ سند", cell_type="date"),
+    Field("calendar", "تقویم تاریخ", required=False),
+    Field("account_code", "کد حساب"),
+    Field("side", "بدهکار یا بستانکار"),
+    Field("amount", "مبلغ", cell_type="amount"),
+    Field("unit", "واحد مبلغ"),
+    _BRANCH,
+    Field("detail1_id", "شناسهٔ تفصیلی اول", required=False),
+    Field("detail2_id", "شناسهٔ تفصیلی دوم", required=False),
+    Field("project_id", "شناسهٔ پروژه", required=False),
+    Field("cost_center_id", "شناسهٔ مرکز هزینه", required=False),
+    Field("sales_channel_id", "شناسهٔ کانال فروش", required=False),
+    Field("description", "شرح ردیف", required=False),
+)
+_STOCK_FIELDS = (
+    Field("stock_item_id", "شناسهٔ کالا", required=False),
+    Field("stock_warehouse_id", "شناسهٔ انبار", required=False),
+    Field("stock_lot_id", "شناسهٔ سری ساخت", required=False),
+    Field("stock_quantity", "مقدار موجودی به واحد پایه", required=False, cell_type="amount"),
+)
 
 TARGETS: dict[Kind, Target] = {
     "chart": Target(
@@ -96,6 +127,64 @@ TARGETS: dict[Kind, Target] = {
     ),
     "cashboxes": Target("cashboxes", (_CODE, _NAME, _BRANCH, _CURRENCY, _ACTIVE), "cash_box"),
     "dimensions": Target("dimensions", (Field("kind", "نوع بُعد"), _CODE, _NAME, _ACTIVE)),
+    "opening-assets": Target(
+        "fixed_assets",
+        (
+            _CODE,
+            _NAME,
+            Field("category_id", "شناسهٔ طبقهٔ دارایی"),
+            Field("parent_asset_id", "شناسهٔ دارایی اصلی", required=False),
+            Field("serial_number", "شماره سریال", required=False),
+            Field("location", "محل استقرار"),
+            Field("custodian", "مسئول نگهداری", required=False),
+            Field("acquired_on", "تاریخ تحصیل", cell_type="date"),
+            Field("calendar", "تقویم تاریخ", required=False),
+            Field("source_journal_id", "شناسهٔ سند افتتاحیه"),
+            Field("cost_position", "شماره ردیف بهای تمام‌شده"),
+            Field("cost_irr", "بهای تمام‌شده (ریال)", cell_type="amount"),
+            Field("accumulated_position", "شماره ردیف استهلاک انباشته", required=False),
+            Field("opening_accumulated_irr", "استهلاک انباشته (ریال)", required=False,
+                  cell_type="amount"),
+            Field("in_service_on", "تاریخ بهره‌برداری", required=False, cell_type="date"),
+            Field("method", "روش استهلاک", required=False),
+            Field("life_days", "عمر مفید باقیمانده (روز)", required=False),
+            Field("residual_irr", "ارزش باقیمانده (ریال)", required=False, cell_type="amount"),
+            Field("evidence", "مرجع مدرک"),
+        ),
+    ),
+    "opening-checks": Target(
+        "treasury",
+        (
+            Field("reference", "شناسهٔ چک"),
+            Field("direction", "دریافتی یا پرداختی"),
+            Field("counterparty_id", "شناسهٔ طرف حساب"),
+            _BRANCH,
+            Field("instrument_date", "تاریخ صدور", cell_type="date"),
+            Field("due_date", "تاریخ سررسید", cell_type="date"),
+            Field("calendar", "تقویم تاریخ", required=False),
+            Field("amount_irr", "مبلغ چک (ریال)", cell_type="amount"),
+            Field("checkbook_id", "شناسهٔ دسته‌چک", required=False),
+            Field("leaf_number", "شماره برگه", required=False, cell_type="amount"),
+            Field("source_journal_id", "شناسهٔ سند افتتاحیه"),
+            Field("source_position", "شماره ردیف سند افتتاحیه", cell_type="amount"),
+            Field("evidence", "مرجع مدرک"),
+        ),
+    ),
+    "opening-invoices": Target(
+        "settlements",
+        (
+            Field("reference", "شماره فاکتور مبدأ"),
+            Field("direction", "دریافتنی یا پرداختنی"),
+            Field("counterparty_id", "شناسهٔ طرف حساب"),
+            Field("invoice_date", "تاریخ فاکتور", cell_type="date"),
+            Field("due_date", "تاریخ سررسید", required=False, cell_type="date"),
+            Field("calendar", "تقویم تاریخ", required=False),
+            Field("amount_irr", "ماندهٔ باز (ریال)", cell_type="amount"),
+            Field("source_journal_id", "شناسهٔ سند افتتاحیه"),
+            Field("source_position", "شماره ردیف سند افتتاحیه", cell_type="amount"),
+            Field("evidence", "مرجع مدرک"),
+        ),
+    ),
     "bank-statements": Target(
         "reconciliation",
         (
@@ -107,24 +196,8 @@ TARGETS: dict[Kind, Target] = {
             Field("description", "شرح تراکنش"),
         ),
     ),
-    "opening-balances": Target(
-        "journals",
-        (
-            Field("date", "تاریخ سند", cell_type="date"),
-            Field("calendar", "تقویم تاریخ", required=False),
-            Field("account_code", "کد حساب"),
-            Field("side", "بدهکار یا بستانکار"),
-            Field("amount", "مبلغ", cell_type="amount"),
-            Field("unit", "واحد مبلغ"),
-            _BRANCH,
-            Field("detail1_id", "شناسهٔ تفصیلی اول", required=False),
-            Field("detail2_id", "شناسهٔ تفصیلی دوم", required=False),
-            Field("project_id", "شناسهٔ پروژه", required=False),
-            Field("cost_center_id", "شناسهٔ مرکز هزینه", required=False),
-            Field("sales_channel_id", "شناسهٔ کانال فروش", required=False),
-            Field("description", "شرح ردیف", required=False),
-        ),
-    ),
+    "opening-balances": Target("journals", _OPENING_FIELDS),
+    "opening-inventory": Target("inventory", _OPENING_FIELDS + _STOCK_FIELDS),
 }
 
 
@@ -423,10 +496,10 @@ def _bank_statements(
     return _write_rows(session, checked, ordered, write, preview=preview)
 
 
-def _financial_date(value: str, calendar: str | None) -> date:
+def _financial_date(value: str, calendar: str | None, field: str = "date") -> date:
     candidate = _DATE_PATTERN.fullmatch(value.translate(_ASCII_DIGITS))
     if candidate is None:
-        raise InvalidInputError("expected a YYYY-MM-DD date", field_name="date")
+        raise InvalidInputError("expected a YYYY-MM-DD date", field_name=field)
     year, month, day = map(int, candidate.groups())
     normalized = _choice(
         calendar or "gregorian",
@@ -446,7 +519,7 @@ def _financial_date(value: str, calendar: str | None) -> date:
             return jalali.to_gregorian(jalali.JalaliDate(year, month, day))
         return date(year, month, day)
     except ValueError as exc:
-        raise InvalidInputError("date is invalid", field_name="date") from exc
+        raise InvalidInputError("date is invalid", field_name=field) from exc
 
 
 def _identifier(value: str | None, field: str) -> uuid.UUID | None:
@@ -456,6 +529,159 @@ def _identifier(value: str | None, field: str) -> uuid.UUID | None:
         return uuid.UUID(value)
     except ValueError as exc:
         raise InvalidInputError("expected a record identifier", field_name=field) from exc
+
+
+def _required_id(values: dict[str, str | None], field: str) -> uuid.UUID:
+    result = _identifier(values.get(field), field)
+    if result is None:
+        raise InvalidInputError("select a record", field_name=field)
+    return result
+
+
+def _positive_integer(value: str, field: str, *, digits: int = 9) -> int:
+    normalized = value.translate(_ASCII_DIGITS)
+    if not re.fullmatch(rf"[0-9]{{1,{digits}}}", normalized) or int(normalized) < 1:
+        raise InvalidInputError("expected a positive whole number", field_name=field)
+    return int(normalized)
+
+
+def _opening_assets(
+    session: Session, access: CompanyAccess, rows: list[Row], *, preview: bool
+) -> tuple[list[Row], list[Effect]]:
+    def write(row: Row) -> Effect:
+        values = row.values
+        accumulated = values["accumulated_position"]
+        evidence = values["evidence"] or ""
+        asset = assets.register(
+            session,
+            access,
+            assets.AssetInput(
+                code=values["code"] or "",
+                name=values["name"] or "",
+                category_id=_required_id(values, "category_id"),
+                parent_asset_id=_identifier(values.get("parent_asset_id"), "parent_asset_id"),
+                serial_number=values["serial_number"],
+                location=values["location"] or "",
+                custodian=values["custodian"],
+                acquired_on=_financial_date(
+                    values["acquired_on"] or "", values["calendar"], "acquired_on"
+                ),
+                basis="opening",
+                source_journal_id=_required_id(values, "source_journal_id"),
+                cost_position=_positive_integer(values["cost_position"] or "", "cost_position"),
+                cost_irr=(values["cost_irr"] or "").translate(_ASCII_DIGITS),
+                accumulated_position=(
+                    _positive_integer(accumulated, "accumulated_position") if accumulated else None
+                ),
+                opening_accumulated_irr=(
+                    (values["opening_accumulated_irr"] or "0").translate(_ASCII_DIGITS)
+                ),
+                evidence=evidence,
+            ),
+            action="import",
+        )
+        if any(values[field] is not None for field in (
+            "in_service_on", "method", "life_days", "residual_irr"
+        )):
+            method = _choice(values["method"], {
+                "straight_line": "straight_line", "nondepreciable": "nondepreciable",
+            }, "method")
+            lifetime = values["life_days"]
+            assets.commission(
+                session, access, asset.id,
+                assets.CommissioningInput(
+                    in_service_on=_financial_date(
+                        values["in_service_on"] or "", values["calendar"], "in_service_on"
+                    ),
+                    method=cast(assets.Method, method),
+                    life_days=_positive_integer(lifetime, "life_days") if lifetime else None,
+                    residual_irr=(values["residual_irr"] or "0").translate(_ASCII_DIGITS),
+                    evidence=evidence,
+                ),
+                action="import",
+            )
+        return {"row": row.row, "resource": "fixed_asset", "id": str(asset.id), "version": 1}
+
+    checked = _duplicate_rows("opening-assets", rows)
+    ordered = sorted(checked, key=lambda row: (
+        row.values["source_journal_id"] or "", row.values["code"] or ""
+    ))
+    return _write_rows(session, checked, ordered, write, preview=preview)
+
+
+def _opening_checks(
+    session: Session, access: CompanyAccess, rows: list[Row], import_id: uuid.UUID, *,
+    preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    def write(row: Row) -> Effect:
+        values = row.values
+        direction = _choice(values["direction"], {
+            "receipt": "receipt", "payment": "payment", "دریافتی": "receipt", "پرداختی": "payment",
+        }, "direction")
+        leaf = values["leaf_number"]
+        record = checks.create(
+            session, access, request_key=f"opening-check:{import_id}:{row.row}",
+            values=checks.CheckInput(
+                direction=cast(checks.Direction, direction),
+                branch_id=_branch(session, access, values["branch_code"]),
+                counterparty_id=_required_id(values, "counterparty_id"),
+                reference=values["reference"] or "",
+                evidence=values["evidence"] or "",
+                instrument_date=_financial_date(
+                    values["instrument_date"] or "", values["calendar"], "instrument_date"
+                ),
+                due_date=_financial_date(values["due_date"] or "", values["calendar"], "due_date"),
+                amount_irr=(values["amount_irr"] or "").translate(_ASCII_DIGITS),
+                checkbook_id=_identifier(values["checkbook_id"], "checkbook_id"),
+                leaf_number=_positive_integer(leaf, "leaf_number", digits=18) if leaf else None,
+            ),
+            opening=checks.OpeningSource(
+                _required_id(values, "source_journal_id"),
+                _positive_integer(values["source_position"] or "", "source_position"),
+            ),
+        )
+        return {"row": row.row, "resource": "treasury_check", "id": str(record.id), "version": 1}
+
+    ordered = sorted(rows, key=lambda row: (
+        row.values["source_journal_id"] or "", row.values["reference"] or ""
+    ))
+    return _write_rows(session, rows, ordered, write, preview=preview)
+
+
+def _opening_invoices(
+    session: Session, access: CompanyAccess, rows: list[Row], *, preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    def write(row: Row) -> Effect:
+        values = row.values
+        direction = _choice(values["direction"], {
+            "receipt": "receipt", "payment": "payment",
+            "دریافتنی": "receipt", "پرداختنی": "payment",
+        }, "direction")
+        due_date = values["due_date"]
+        record = opening_invoices.register(
+            session, access, opening_invoices.InvoiceInput(
+                direction=cast(opening_invoices.Direction, direction),
+                counterparty_id=_required_id(values, "counterparty_id"),
+                source_journal_id=_required_id(values, "source_journal_id"),
+                source_position=_positive_integer(
+                    values["source_position"] or "", "source_position",
+                ),
+                invoice_date=_financial_date(
+                    values["invoice_date"] or "", values["calendar"], "invoice_date",
+                ),
+                due_date=_financial_date(due_date, values["calendar"], "due_date")
+                if due_date is not None else None,
+                reference=values["reference"] or "",
+                amount_irr=(values["amount_irr"] or "").translate(_ASCII_DIGITS),
+                evidence=values["evidence"] or "",
+            ),
+        )
+        return {"row": row.row, "resource": "opening_invoice", "id": str(record.id), "version": 1}
+
+    ordered = sorted(rows, key=lambda row: (
+        row.values["source_journal_id"] or "", row.values["reference"] or ""
+    ))
+    return _write_rows(session, rows, ordered, write, preview=preview)
 
 
 def _opening_row_error(rows: list[Row], exc: AccessError) -> None:
@@ -473,8 +699,46 @@ def _opening_row_error(rows: list[Row], exc: AccessError) -> None:
     rows[index] = _row_error(rows[index], type(exc)(str(exc), field_name=field))
 
 
+def _opening_stock(
+    session: Session, access: CompanyAccess, row: Row, line: LineInput,
+    day: date, branch_id: uuid.UUID | None, journal_position: int,
+) -> opening_inventory.OpeningRow:
+    if line.side != "debit":
+        raise InvalidInputError("opening stock requires a debit", field_name="side")
+    values = row.values
+    lot = _identifier(values["stock_lot_id"], "stock_lot_id")
+    quantity = (values["stock_quantity"] or "").translate(_ASCII_DIGITS).replace("\u066b", ".")
+    if not re.fullmatch(r"[0-9]{1,18}(?:\.[0-9]{1,6})?", quantity):
+        raise InvalidInputError("enter an exact stock quantity", field_name="stock_quantity")
+    result: opening_inventory.OpeningRow = {
+        "row": row.row,
+        "journal_position": journal_position,
+        "item_id": str(_required_id(values, "stock_item_id")),
+        "warehouse_id": str(_required_id(values, "stock_warehouse_id")),
+        "lot_id": str(lot) if lot is not None else None,
+        "quantity": format(Decimal(quantity).normalize(), "f"),
+        "value_irr": str(int(line_amount(line, "amount"))),
+        "account_id": str(line.account_id),
+    }
+    opening_inventory.validate(session, access, result, branch_id=branch_id, day=day)
+    return result
+
+
+def _check_opening_inventory_rows(
+    checked: list[Row], lines: list[LineInput], stock: dict[int, opening_inventory.OpeningRow],
+) -> None:
+    if not stock:
+        checked[0] = replace(checked[0], errors=[RowError("stock_quantity", "required")])
+        return
+    account = next(iter(stock.values()))["account_id"]
+    for index, (row, line) in enumerate(zip(checked, lines, strict=True)):
+        if str(line.account_id) == account and row.row not in stock:
+            checked[index] = replace(row, errors=[RowError("stock_quantity", "required")])
+
+
 def _opening(
-    session: Session, access: CompanyAccess, rows: list[Row], import_id: uuid.UUID, *, preview: bool
+    session: Session, access: CompanyAccess, rows: list[Row], import_id: uuid.UUID, *,
+    preview: bool, with_inventory: bool = False,
 ) -> tuple[list[Row], list[Effect]]:
     from didban.ledger import journals  # noqa: PLC0415
 
@@ -487,6 +751,7 @@ def _opening(
     )
     origin: tuple[date, uuid.UUID | None] | None = None
     lines: list[journals.LineInput] = []
+    stock: dict[int, opening_inventory.OpeningRow] = {}
     checked: list[Row] = []
     for original in rows:
         row = original
@@ -508,8 +773,7 @@ def _opening(
                     raise InvalidInputError(
                         "subsidiary account is unavailable", field_name="account_code"
                     )
-                lines.append(
-                    journals.LineInput(
+                line = journals.LineInput(
                         account_id=account_id,
                         side=_choice(
                             values["side"],
@@ -541,21 +805,37 @@ def _opening(
                             field: _identifier(values[field], field)
                             for field in _OPENING_LINE_FIELDS
                         },
-                    )
                 )
+                if with_inventory and any(values[field.key] is not None for field in _STOCK_FIELDS):
+                    stock[row.row] = _opening_stock(
+                        session, access, row, line, *context, len(lines) + 1,
+                    )
+                lines.append(line)
                 origin = context
             except AccessError as exc:
                 row = _row_error(row, exc)
         checked.append(row)
+    if with_inventory and checked and len(lines) == len(checked):
+        _check_opening_inventory_rows(checked, lines, stock)
     if origin is None or any(row.errors for row in checked):
         return checked, []
-    counts = Counter(lines)
+    identities = [
+        (
+            line,
+            tuple(
+                value for key, value in stock.get(row.row, {}).items()
+                if key not in {"row", "journal_position"}
+            ),
+        )
+        for row, line in zip(checked, lines, strict=True)
+    ]
+    counts = Counter(identities)
     if any(count > 1 for count in counts.values()):
         return [
             replace(row, errors=[RowError(None, "duplicate")], duplicate=True)
             if counts[line] > 1
             else row
-            for row, line in zip(checked, lines, strict=True)
+            for row, line in zip(checked, identities, strict=True)
         ], []
     statement = journals.DraftInput(
         document_date=origin[0],
@@ -574,6 +854,8 @@ def _opening(
             draft=statement,
             request_key=f"import:{import_id}",
             source_id=import_id,
+            operation={"workflow": opening_inventory.WORKFLOW, "rows": list(stock.values())}
+            if stock else None,
         )
     except AccessError as exc:
         if not preview and isinstance(exc, (ConflictError, PermissionDeniedError)):
@@ -601,8 +883,17 @@ def apply_rows(
     preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
     access.require(TARGETS[kind].module, "import")
-    if kind == "opening-balances":
-        return _opening(session, access, rows, import_id, preview=preview)
+    if kind in {"opening-balances", "opening-inventory"}:
+        return _opening(
+            session, access, rows, import_id, preview=preview,
+            with_inventory=kind == "opening-inventory",
+        )
+    if kind == "opening-assets":
+        return _opening_assets(session, access, rows, preview=preview)
+    if kind == "opening-checks":
+        return _opening_checks(session, access, rows, import_id, preview=preview)
+    if kind == "opening-invoices":
+        return _opening_invoices(session, access, rows, preview=preview)
     if kind == "bank-statements":
         return _bank_statements(session, access, rows, import_id, version, preview=preview)
     return _resources(session, access, kind, rows, preview=preview)

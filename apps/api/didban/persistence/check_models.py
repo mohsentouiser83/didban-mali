@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, Date, Numeric, String
+from sqlalchemy import BigInteger, Date, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -44,6 +44,9 @@ class TreasuryCheck(Base):
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
     request_key: Mapped[str] = mapped_column(String(200))
     request_digest: Mapped[str] = mapped_column(String(64))
+    opening_journal_id: Mapped[uuid.UUID | None] = _uuid()
+    opening_version: Mapped[int | None] = mapped_column(Integer)
+    opening_position: Mapped[int | None] = mapped_column(Integer)
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
 

@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import date
+
+from fastapi.testclient import TestClient
+from pytest import MonkeyPatch
+
+from didban.treasury import forecast_history
 from tests import test_settlements_api as settlements
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_sales_dispatch_posting_api import _sale_order
@@ -121,6 +127,33 @@ def test_cash_rolls_a_confirmed_count_forward_using_posted_movements(
     assert account["status"] == "derived_from_verification"
 
 
+def test_saved_forecast_compares_cash_against_the_frozen_instrument_scope(
+    sales_books: TradeDrafts, monkeypatch: MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(forecast_history, "_today", lambda: date(2026, 12, 17))
+    books = sales_books
+    client = books.manager
+    box = settlements._cash_box(books)
+    root = f"{books.base}/liquidity"
+    _cash_journal(books, box, "450", "cash before saved forecast")
+    _created(client.post(f"{root}/balances/{box}/verify", json=_verification(0, "450", "50")))
+    snapshot = _created(_submit(client, f"{root}/forecast/snapshots", {
+        "as_of": _CUTOFF,
+    }, "freeze-forecast"))
+    assert snapshot["opening_irr"] == "400"
+    _cash_journal(books, box, "25", "unexpected cash after forecast", day="2026-12-16")
+    assert _created(_submit(client, f"{root}/forecast/snapshots", {
+        "as_of": _CUTOFF,
+    }, "freeze-forecast")) == snapshot
+    result = _ok(client.get(
+        f"{root}/forecast/snapshots/{snapshot['id']}/actuals", params={"through": "2026-12-16"},
+    ))
+    assert result["forecast"] == snapshot
+    [day] = result["days"]
+    assert (day["projected_closing_irr"], day["actual_closing_irr"]) == ("400", "425")
+    assert (day["actual_change_irr"], day["closing_variance_irr"]) == ("25", "25")
+
+
 def test_forecast_does_not_invent_dates_and_compares_floor_and_negative_cash_separately(
     sales_books: TradeDrafts,
 ) -> None:
@@ -148,6 +181,33 @@ def test_forecast_does_not_invent_dates_and_compares_floor_and_negative_cash_sep
     assert base["baseline"]["days"][0]["day"] == "2026-12-16"
     assert base["baseline"]["closing_irr"] is None
     assert base["baseline"]["unknown_drivers"][0]["missing"] == "missing_due_date"
+    explanation = _ok(
+        manager.get(
+            f"{books.base}/financial-review/explanations/cash",
+            params={"as_of": _CUTOFF},
+        )
+    )
+    facts = {row["key"]: row for row in explanation["facts"]}
+    assert explanation["status"] == "limited"
+    assert facts["usable_cash"]["amount_irr"] == "400"
+    assert facts["projected_close"]["amount_irr"] is None
+    assert facts["supplier_invoice"]["source_id"] == invoice
+    assert facts["supplier_invoice"]["reason"] == "missing_due_date"
+    buying = _ok(
+        manager.get(
+            f"{books.base}/financial-review/explanations/purchasing",
+            params={"as_of": _CUTOFF},
+        )
+    )
+    assert {row["key"]: row["amount_irr"] for row in buying["facts"]}["undated_total"] == "250"
+    due_date_finding = _ok(
+        manager.get(
+            f"{books.base}/financial-review/readiness",
+            params={"as_of": _CUTOFF},
+        )
+    )
+    [item] = [row for row in due_date_finding["findings"] if row["source_id"] == invoice]
+    assert [row["invoice_id"] for row in _ok(manager.get(item["source_path"]))] == [invoice]
 
     body = {
         "as_of": _CUTOFF,
@@ -176,6 +236,75 @@ def test_forecast_does_not_invent_dates_and_compares_floor_and_negative_cash_sep
     assert restricted["first_floor_shortfall"] == {"day": "2026-12-16", "amount_irr": "150"}
     assert restricted["first_negative_cash"] == {"day": _DUE, "amount_irr": "100"}
     assert restricted["lowest_balance"] == {"day": _DUE, "amount_irr": "-100"}
+
+
+def test_explanation_links_floor_and_negative_cash_to_posted_obligation(
+    admin: TestClient,
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    invoice, _ = settlements._posted_bill(books, due_date=_DUE)
+    box_id = settlements._cash_box(books)
+    _cash_journal(books, box_id, "450", "fund cash explanation")
+    root = f"{books.base}/liquidity"
+    _created(
+        manager.post(
+            f"{root}/balances/{box_id}/verify",
+            json=_verification(0, "450", "300"),
+        )
+    )
+    _ok(manager.put(f"{root}/operating-floor", json={"version": 0, "floor_irr": "140"}))
+    path = f"{books.base}/financial-review/explanations/cash"
+    params = {"as_of": _CUTOFF}
+    journals = _ok(manager.get(f"{books.base}/journals"))
+    answer = _ok(manager.get(path, params=params))
+    assert answer == _ok(
+        manager.get(path, params={**params, "source_version": answer["source_version"]})
+    )
+    facts = {row["key"]: row for row in answer["facts"]}
+    assert (facts["floor_shortfall"]["day"], facts["floor_shortfall"]["amount_irr"]) == (
+        _DUE,
+        "240",
+    )
+    assert (facts["negative_cash"]["day"], facts["negative_cash"]["amount_irr"]) == (_DUE, "100")
+    assert facts["lowest_balance"]["amount_irr"] == "-100"
+    assert facts["supplier_invoice"]["source_id"] == invoice
+    assert facts["supplier_invoice"]["amount_irr"] == "250"
+    assert _ok(manager.get(facts["supplier_invoice"]["source_path"]))["baseline"][
+        "lowest_balance"
+    ] == {
+        "day": _DUE,
+        "amount_irr": "-100",
+    }
+    assert journals == _ok(manager.get(f"{books.base}/journals"))
+    [member] = [
+        row for row in _ok(admin.get(f"{books.base}/members")) if row["role"] == "finance_manager"
+    ]
+    work = f"{books.base}/finance-work"
+    case = _created(
+        manager.post(
+            work,
+            json={
+                "request_key": "follow-cash-shortfall",
+                "owner_membership_id": member["membership_id"],
+                "due_on": _DUE,
+                "note": "Check the supplier schedule",
+                "source": {"kind": "negative_cash", "as_of": _CUTOFF},
+            },
+        )
+    )
+    assert case["evidence"]["expected_irr"] == "100"
+    history = f"{work}/{case['id']}/history"
+    assert _ok(manager.get(history))[0]["status"] == "open"
+    permissions = f"{books.base}/members/{member['membership_id']}/permissions"
+    _ok(
+        admin.put(
+            f"{permissions}/purchasing/view",
+            json={"version": member["version"], "effect": "deny"},
+        )
+    )
+    assert manager.get(history).status_code == 403
 
 
 def _sale_invoice(books, documents, line, key, due) -> str:
@@ -223,6 +352,17 @@ def test_collection_forecast_uses_weighted_independent_receipts_and_counts_check
     _posted_receipt(books, customer, cash, old, "prior-2", _CUTOFF, "50")
     root = f"{books.base}/liquidity/forecast"
     scoped = {"as_of": _CUTOFF}
+    collections = _ok(
+        manager.get(
+            f"{books.base}/financial-review/explanations/collections",
+            params=scoped,
+        )
+    )
+    amounts = {row["key"]: row["amount_irr"] for row in collections["facts"]}
+    assert amounts["open_total"] == "450"
+    assert amounts["overdue_total"] == "50"
+    [overdue] = [row for row in collections["facts"] if row["key"] == "invoice_to_review"]
+    assert overdue["source_id"] == old
     two = _ok(manager.get(root, params=scoped))["baseline"]
     unresolved = next(row for row in two["unknown_drivers"] if row["source_id"] == future)
     assert unresolved["missing"] == "insufficient_receipt_history"

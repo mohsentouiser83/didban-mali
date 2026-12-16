@@ -5,8 +5,10 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -36,3 +38,15 @@ class OperatingCashFloor(Base):
     floor_irr: Mapped[Decimal | None] = mapped_column(Numeric)
     set_by: Mapped[uuid.UUID] = _uuid()
     set_at: Mapped[datetime] = _created()
+
+
+class CashForecastSnapshot(Base):
+    __tablename__ = "cash_forecast_snapshots"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    as_of: Mapped[date] = mapped_column(Date)
+    request_key: Mapped[str] = mapped_column(String(120))
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()

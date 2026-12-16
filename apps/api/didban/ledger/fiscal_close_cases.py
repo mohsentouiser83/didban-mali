@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import func, select, tuple_
@@ -214,22 +215,29 @@ def cases(
     return list(session.execute(query).tuples())
 
 
-def case_snapshot(session: Session, access: CompanyAccess, year: int) -> list[CaseRecord]:
+def case_snapshot(
+    session: Session, access: CompanyAccess, year: int, *, before: datetime | None = None
+) -> list[CaseRecord]:
     _require_access(access, "view")
     return list(
         session.execute(
-            _case_query(access.company_id, year).order_by(
+            _case_query(access.company_id, year, before=before).order_by(
                 FiscalCloseCase.created_at, FiscalCloseCase.id
             )
         ).tuples()
     )
 
 
-def _case_query(company_id: uuid.UUID, year: int):
+def _case_query(company_id: uuid.UUID, year: int, *, before: datetime | None = None):
     row, event = FiscalCloseCase, FiscalCloseCaseEvent
     latest = (
         select(event.version)
         .where(event.company_id == row.company_id, event.case_id == row.id)
+    )
+    if before is not None:
+        latest = latest.where(event.created_at < before)
+    latest = (
+        latest
         .order_by(event.version.desc())
         .limit(1)
         .correlate(row)

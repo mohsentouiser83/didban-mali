@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 
 import pytest
 from httpx import Response
+from openpyxl import load_workbook
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -116,6 +118,47 @@ def _match(
             "amount_irr": amount,
         },
     )
+
+
+def test_bank_difference_case_records_the_observed_unmatched_amount_without_posting(
+    books: Books,
+) -> None:
+    bank = _bank(books)
+    line = _created(_line(books, bank, "case-deposit", "800", "CASE-DEPOSIT"))
+    journal = _bank_journal(books, bank, "Partial bank evidence", "300")
+    manager = books.manager
+    work = f"{books.base}/finance-work"
+    payload = {
+        "request_key": "follow-bank-difference",
+        "owner_membership_id": books.manager_membership,
+        "due_on": "2026-04-10",
+        "note": "Review remaining bank evidence",
+        "source": {"kind": "bank_difference", "source_id": line["id"]},
+    }
+    initial = _created(manager.post(work, json=payload))
+    assert _created(manager.post(work, json=payload)) == initial
+    evidence = initial["evidence"]
+    assert evidence["expected_irr"] == "800"
+    assert evidence["financial_basis"] == "bank_statement_unmatched_amount"
+    assert evidence["source"]["as_of"] == line["value_date"]
+    assert _ok(manager.get(evidence["source_path"]))["id"] == line["id"]
+    _ok(_match(books, line, journal, 1, "300"))
+    journals = _ok(manager.get(f"{books.base}/journals"))
+    closing = {
+        "version": 1,
+        "status": "resolved",
+        "owner_membership_id": books.manager_membership,
+        "due_on": payload["due_on"],
+        "note": "Matched part and recorded remaining exposure",
+    }
+    case = f"{work}/{initial['id']}"
+    assert manager.put(case, json={**closing, "observed_irr": "0"}).status_code == 422
+    resolved = _ok(manager.put(case, json=closing))
+    assert resolved["evidence"] == evidence
+    assert resolved["current"]["observed_irr"] == "500"
+    assert resolved["current"]["difference_irr"] == "-300"
+    assert _ok(manager.get(f"{books.base}/journals")) == journals
+    assert _ok(manager.get(evidence["source_path"]))["status"] == "partial"
 
 
 def test_statement_line_matches_posted_bank_line_within_both_amounts(books: Books) -> None:
@@ -478,6 +521,15 @@ def test_account_status_reports_exact_directions_and_current_review_through_valu
     assert [
         row["id"] for row in _ok(books.manager.get(f"{report_base}/open-items", params=params))
     ] == [partial["id"], withdrawal["id"]]
+    response = books.manager.get(f"{books.base}/exports/reconciliation/open-items", params=params)
+    assert response.status_code == 200, response.text
+    workbook = load_workbook(BytesIO(response.content), read_only=True)
+    try:
+        exported = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert [row[9] for row in exported] == [partial["id"], withdrawal["id"]]
+    assert [(row[4], row[6]) for row in exported] == [("800", "500"), ("-500", "500")]
     recorded = _ok(books.manager.get(f"{report_base}/bank-lines", params=params))
     assert {row["id"] for row in recorded} == {
         deposit["id"], partial["id"], fee["id"], withdrawal["id"]

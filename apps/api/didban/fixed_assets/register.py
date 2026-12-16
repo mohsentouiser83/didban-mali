@@ -60,6 +60,7 @@ class AssetInput:
     accumulated_position: int | None
     opening_accumulated_irr: str
     evidence: str
+    parent_asset_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -405,11 +406,22 @@ def register(
     session: Session,
     access: CompanyAccess,
     values: AssetInput,
+    *,
+    action: Literal["create", "import"] = "create",
 ) -> FixedAsset:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "create")
+    access.require("fixed_assets", action)
     classification = category(session, access, values.category_id)
     source = _locked_source(session, access, values.source_journal_id)
+    if values.parent_asset_id is not None:
+        parent = asset(session, access, values.parent_asset_id)
+        lock(session, f"didban.fixed_asset.activity:{access.company_id}:{parent.id}")
+        if parent.branch_id != source.revision.branch_id or (
+            parent.recognized_on > source.revision.document_date
+        ) or posted_retirement(session, parent) is not None:
+            raise InvalidInputError(
+                "select an active parent asset in the same branch", field_name="parent_asset_id"
+            )
     code = required_text(values.code, "code", maximum=40)
     lock(session, f"didban.fixed_asset.code:{access.company_id}:{code}")
     if (
@@ -459,6 +471,7 @@ def register(
         id=uuid.uuid4(),
         company_id=access.company_id,
         category_id=classification.id,
+        parent_asset_id=values.parent_asset_id,
         code=code,
         name=required_text(values.name, "name", maximum=200),
         serial_number=required_text(values.serial_number, "serial_number", maximum=120)
@@ -492,9 +505,11 @@ def commission(
     access: CompanyAccess,
     asset_id: uuid.UUID,
     values: CommissioningInput,
+    *,
+    action: Literal["edit", "import"] = "edit",
 ) -> FixedAssetService:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "edit")
+    access.require("fixed_assets", action)
     row = asset(session, access, asset_id)
     lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     if posted_retirement(session, row) is not None:

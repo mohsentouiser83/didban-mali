@@ -19,11 +19,14 @@ from pydantic import (
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
-from didban.trade import orders, purchase_orders, sales_quotes
+from didban.trade import orders, purchase_orders, sales_credit, sales_quotes
 
 router = APIRouter(prefix="/api/companies/{company_id}/trade/{kind}/orders", tags=["trade orders"])
 purchase_router = APIRouter(
     prefix="/api/companies/{company_id}/trade/purchase/orders", tags=["purchase order approval"]
+)
+sales_router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/sale/orders", tags=["sales order approval"]
 )
 quote_router = APIRouter(
     prefix="/api/companies/{company_id}/trade/sale/quotes", tags=["sales quotes"]
@@ -61,6 +64,8 @@ class CreateOrderRequest(BaseModel):
     branch_id: uuid.UUID | None = None
     counterparty_id: uuid.UUID
     lines: list[OrderLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+    sales_channel_id: uuid.UUID | None = None
+    contract_id: uuid.UUID | None = None
 
     def draft(self) -> orders.OrderDraftInput:
         return orders.OrderDraftInput(
@@ -68,6 +73,8 @@ class CreateOrderRequest(BaseModel):
             branch_id=self.branch_id,
             counterparty_id=self.counterparty_id,
             lines=tuple(orders.OrderLineInput(**line.model_dump()) for line in self.lines),
+            sales_channel_id=self.sales_channel_id,
+            contract_id=self.contract_id,
         )
 
 
@@ -84,6 +91,10 @@ class OrderSummaryOut(BaseModel):
     status: orders.OrderStatus
     subtotal_irr: str
     created_at: datetime
+    sales_channel_id: uuid.UUID | None = None
+    sales_channel_name: str | None = None
+    contract_id: uuid.UUID | None = None
+    contract_version: int | None = None
 
 
 class OrderLineOut(BaseModel):
@@ -165,6 +176,60 @@ class PurchaseOrderApprovalOut(BaseModel):
     lines: list[PurchaseCommitmentLineOut]
     remaining_value_irr: Decimal
     budget_decision: PurchaseBudgetDecisionOut | None
+
+
+class SalesOrderApproveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, ge=1)
+    digest: Digest
+    exception_reason: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ] | None = None
+
+
+class SalesOrderApprovalOut(BaseModel):
+    order_id: uuid.UUID
+    version: int
+    digest: str
+    approved_by: uuid.UUID | None
+    approved_at: datetime | None
+    exception_reason: str | None
+    credit_basis: dict[str, str | int | None] | None
+
+
+@sales_router.get("/{order_id}/approval")
+def get_sales_order_approval(
+    company_id: uuid.UUID, order_id: uuid.UUID, actor: CurrentActor,
+) -> SalesOrderApprovalOut:
+    with company_scope(actor, company_id) as (session, access):
+        order, saved = sales_credit.approval_details(session, access, order_id)
+        return SalesOrderApprovalOut(
+            order_id=order.id, version=order.version, digest=sales_credit.review_digest(order),
+            approved_by=saved.approved_by if saved else None,
+            approved_at=saved.approved_at if saved else None,
+            exception_reason=(
+                saved.exception_reason if saved and access.branch_scope == "all" else None
+            ),
+            credit_basis=saved.basis if saved and access.branch_scope == "all" else None,
+        )
+
+
+@sales_router.post("/{order_id}/approve")
+def approve_sales_order(
+    company_id: uuid.UUID, order_id: uuid.UUID, body: SalesOrderApproveRequest, actor: CurrentActor,
+) -> SalesOrderApprovalOut:
+    with company_scope(actor, company_id) as (session, access):
+        order, saved = sales_credit.approve(
+            session, access, order_id=order_id, version=body.version,
+            approved_digest=body.digest, exception_reason=body.exception_reason,
+        )
+        return SalesOrderApprovalOut(
+            order_id=order.id, version=order.version, digest=sales_credit.review_digest(order),
+            approved_by=saved.approved_by, approved_at=saved.approved_at,
+            exception_reason=saved.exception_reason if access.branch_scope == "all" else None,
+            credit_basis=saved.basis if access.branch_scope == "all" else None,
+        )
 
 
 @router.get("", response_model=list[OrderSummaryOut])
@@ -249,6 +314,7 @@ class AcceptQuoteRequest(BaseModel):
     digest: Digest
     order_date: ISODate
     acceptance_evidence: str = Field(min_length=1, max_length=500)
+    sales_channel_id: uuid.UUID | None = None
 
 
 class QuoteOut(BaseModel):
@@ -339,8 +405,9 @@ def convert_sales_quote(
                 approved_digest=body.digest,
                 order_date=body.order_date,
                 acceptance_evidence=body.acceptance_evidence,
+            sales_channel_id=body.sales_channel_id,
             )
         )
 
 
-ROUTERS: tuple[APIRouter, ...] = (router, purchase_router, quote_router)
+ROUTERS: tuple[APIRouter, ...] = (router, purchase_router, sales_router, quote_router)

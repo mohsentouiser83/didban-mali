@@ -15,6 +15,9 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, load_access
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.fx_rates import revaluation
+from didban.inventory import allowances
+from didban.inventory import opening as opening_inventory
 from didban.ledger import (
     adjustment_evidence,
     chart,
@@ -45,6 +48,8 @@ from didban.ledger.journal_references import (
     resolve_lines,
     resolved_from_line,
 )
+from didban.payroll import remittances
+from didban.persistence.check_models import TreasuryCheck
 from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.fiscal_close_models import FiscalCarryforward
 from didban.persistence.fixed_asset_models import FixedAsset
@@ -64,7 +69,17 @@ from didban.persistence.reconciliation_models import (
     ReconciliationMatch,
     ReconciliationMatchReversal,
 )
-from didban.persistence.treasury_models import TreasuryChannelReceipt, TreasuryChannelReceiptVoid
+from didban.persistence.settlement_models import (
+    OpeningInvoice,
+    SettlementAllocation,
+    SettlementPosting,
+)
+from didban.persistence.treasury_models import (
+    TreasuryChannelReceipt,
+    TreasuryChannelReceiptVoid,
+    TreasuryDocument,
+)
+from didban.settlement import adjustments
 
 PriorYearTreatment = Literal["prior_period_adjustments", "current_profit_loss"]
 PRIOR_PERIOD_ROLE = "prior_period_adjustments"
@@ -309,6 +324,23 @@ def journal_detail(
     current = _get_revision(session, access, journal)
     revision = _get_revision(session, access, journal, version) if version is not None else current
     return _record(session, access, journal, revision)
+
+
+def lock_opening_source(
+    session: Session, access: CompanyAccess, journal_id: uuid.UUID,
+) -> JournalRecord:
+    access.require("journals", "view")
+    journal = _get_journal(session, access, journal_id, lock=True)
+    record = _record(session, access, journal)
+    if (
+        not record.revision.is_opening or record.revision.is_confidential
+        or journal.posted_at is None or journal.reverses_id is not None
+        or record.links.reversal_id is not None
+    ):
+        raise InvalidInputError(
+            "select an effective posted opening journal", field_name="source_journal_id"
+        )
+    return record
 
 
 def journal_versions(session: Session, access: CompanyAccess, journal_id: uuid.UUID) -> list[int]:
@@ -755,12 +787,19 @@ def _create_draft(
     draft: DraftInput,
     source_id: uuid.UUID | None = None,
     template_origin_id: uuid.UUID | None = None,
+    operation: dict[str, object] | None = None,
+    allow_system: bool = False,
+    confidential: bool = False,
 ) -> JournalRecord:
-    request_hash = digest((kind, source_id, template_origin_id, asdict(draft)))
-    key, saved = _request(session, access, request_key, request_hash)
+    material = (kind, source_id, template_origin_id, asdict(draft))
+    request_hash = digest(material if operation is None else (*material, operation))
+    key, saved = _request(session, access, request_key, request_hash, allow_system=allow_system)
     if saved is not None:
         return _record(session, access, saved)
-    prepared = _prepare(session, access, kind, draft)
+    normal = _prepare(session, access, kind, draft)
+    prepared = replace(
+        normal, operation=operation, is_confidential=normal.is_confidential or confidential,
+    )
     journal, revision = _insert_draft(
         session,
         access,
@@ -1562,6 +1601,14 @@ def copy_as_template(
         raise ConflictError("prepare a new scheduled prepayment adjustment")
     if fiscal_carryforward.workflow(source.revision) in fiscal_carryforward.MANAGED:
         raise ConflictError("prepare a new year-end journal from the fiscal period")
+    if (
+        allowances.managed(source.revision.operation)
+        or adjustments.managed(source.revision.operation)
+        or revaluation.managed(source.revision.operation)
+        or remittances.managed(source.revision.operation)
+        or opening_inventory.rows(source.revision.operation)
+    ):
+        raise ConflictError("prepare a new journal from its originating workflow")
     if source.journal.posted_at is None or source.journal.reverses_id is not None:
         raise ConflictError("a posted journal is required as a template source")
     return _create_draft(
@@ -1601,6 +1648,7 @@ def create_import_draft(
     kind: Literal["opening", "manual"],
     draft: DraftInput,
     source_id: uuid.UUID,
+    operation: dict[str, object] | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "import", "create")
     return _create_draft(
@@ -1610,6 +1658,19 @@ def create_import_draft(
         kind=kind,
         draft=draft,
         source_id=source_id,
+        operation=operation,
+    )
+
+
+def create_controlled_draft(
+    session: Session, access: CompanyAccess, *, request_key: str,
+    draft: DraftInput, operation: dict[str, object],
+    confidential: bool = False,
+) -> JournalRecord:
+    access = _write_access(session, access, "create")
+    return _create_draft(
+        session, access, request_key=request_key, kind="manual", draft=draft, operation=operation,
+        allow_system=True, confidential=confidential,
     )
 
 
@@ -1676,6 +1737,10 @@ def update_draft(
         or journal.fixed_asset_depreciation_id is not None
         or journal.fixed_asset_retirement_id is not None
         or adjustment_evidence.from_operation(current.operation) is not None
+        or allowances.managed(current.operation)
+        or adjustments.managed(current.operation)
+        or revaluation.managed(current.operation)
+        or remittances.managed(current.operation)
         or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
     ):
         raise ConflictError("edit this journal from its originating workflow")
@@ -1683,6 +1748,25 @@ def update_draft(
         raise ConflictError("workbook draft preserves the confirmed imported rows")
     prepared = _prepare(session, access, journal.kind, draft)
     return _save_edit(session, access, journal, prepared)
+
+
+def _check_controlled_correction(
+    session: Session, access: CompanyAccess, original: JournalRecord, day: date,
+    replacement: ReplacementInput | None,
+) -> None:
+    operation = original.revision.operation
+    if replacement is not None and (
+        opening_inventory.rows(operation) or adjustments.managed(operation)
+        or revaluation.managed(operation) or remittances.managed(operation)
+    ):
+        raise ConflictError(
+            "reverse the journal and prepare a new draft in its originating workflow"
+        )
+    if opening_inventory.rows(operation):
+        access.require("inventory", "view")
+    adjustments.require_reversible(session, access, original, day)
+    revaluation.require_reversible(session, access, original, day)
+    remittances.lock_effect(session, access, operation)
 
 
 def _prepare_correction(
@@ -1702,6 +1786,7 @@ def _prepare_correction(
         day = document_date or original.revision.document_date
         if day != original.revision.document_date:
             raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
+    _check_controlled_correction(session, access, original, day, replacement)
     fiscal_kind = fiscal_carryforward.workflow(original.revision)
     if fiscal_kind in (fiscal_carryforward.CLOSE, fiscal_carryforward.OPENING):
         fiscal_carryforward.require_access(access)
@@ -1829,6 +1914,8 @@ def _correction_original(
 ) -> JournalRecord:
     original_journal = _get_journal(session, access, journal_id, lock=True)
     original = _record(session, access, original_journal, include_links=False)
+    if allowances.managed(original.revision.operation):
+        raise ConflictError("reverse the allowance from the inventory valuation workflow")
     if is_purchase_receipt_journal(original_journal):
         raise ConflictError("purchase receipt correction requires an inventory reversal")
     if (
@@ -1867,6 +1954,8 @@ def _correction_original(
     _check_treasury_correction(
         session, original_journal, treasury_transfer_id, treasury_document_reversal_id
     )
+    _require_opening_checks_released(session, access, original_journal)
+    _require_opening_invoices_released(session, access, original_journal)
     if original.journal.posted_at is None or original.journal.kind == "reversal":
         raise ConflictError("only a posted original or replacement can be corrected")
     if (
@@ -1881,6 +1970,72 @@ def _correction_original(
     ):
         raise ConflictError("journal already has a posted reversal")
     return original
+
+
+def _require_opening_checks_released(
+    session: Session, access: CompanyAccess, source: Journal,
+) -> None:
+    check_ids = list(session.scalars(select(TreasuryCheck.id).where(
+        TreasuryCheck.company_id == access.company_id,
+        TreasuryCheck.opening_journal_id == source.id,
+    ).order_by(TreasuryCheck.id)))
+    if not check_ids:
+        return
+    access.require("treasury", "approve")
+    reversal = Journal.__table__.alias("check_bank_reversal")
+    for check_id in check_ids:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"didban.treasury.check:{access.company_id}:{check_id}"},
+        )
+    if session.scalar(select(Journal.id).join(
+        TreasuryDocument, and_(
+            Journal.company_id == TreasuryDocument.company_id,
+            Journal.treasury_document_id == TreasuryDocument.id,
+        ),
+    ).where(
+        Journal.company_id == access.company_id, Journal.posted_at.is_not(None),
+        TreasuryDocument.scope_id.in_(check_ids),
+        TreasuryDocument.kind.in_(("check_presentment", "check_clearance")),
+        ~select(reversal.c.id).where(
+            reversal.c.company_id == access.company_id,
+            reversal.c.reverses_id == Journal.id, reversal.c.posted_at.is_not(None),
+        ).exists(),
+    ).limit(1)) is not None:
+        raise ConflictError("reverse posted bank stages before reversing the opening check balance")
+
+
+def _require_opening_invoices_released(
+    session: Session, access: CompanyAccess, source: Journal,
+) -> None:
+    ids = list(session.scalars(select(OpeningInvoice.id).where(
+        OpeningInvoice.company_id == access.company_id,
+        OpeningInvoice.source_journal_id == source.id,
+    ).order_by(OpeningInvoice.id)))
+    if not ids:
+        return
+    access.require("settlements", "approve")
+    for invoice in ids:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"didban.settlement.invoice:{access.company_id}:{invoice}"},
+        )
+    if session.scalar(select(SettlementAllocation.position).join(
+        SettlementPosting, and_(
+            SettlementPosting.company_id == SettlementAllocation.company_id,
+            SettlementPosting.settlement_id == SettlementAllocation.settlement_id,
+        ),
+    ).where(
+        SettlementAllocation.company_id == access.company_id,
+        SettlementAllocation.opening_invoice_id.in_(ids),
+        ~select(Journal.id).where(
+            Journal.company_id == access.company_id,
+            Journal.reverses_id == SettlementPosting.journal_id, Journal.posted_at.is_not(None),
+        ).exists(),
+    ).limit(1)) is not None:
+        raise ConflictError(
+            "reverse active allocations before reversing the opening invoice balance"
+        )
 
 
 def _check_prepayment_post(
@@ -2229,6 +2384,26 @@ def _year_end_posting_context(
     return period, month
 
 
+def _lock_dependent_posting(
+    session: Session, access: CompanyAccess, record: JournalRecord, original: JournalRecord | None,
+):
+    revision = record.revision
+    if original is not None:
+        adjustments.require_reversible(session, access, original, revision.document_date)
+        revaluation.require_reversible(session, access, original, revision.document_date)
+        remittances.lock_effect(session, access, original.revision.operation)
+    remittances.lock_effect(session, access, revision.operation)
+    opening_inventory.lock_for_posting(
+        session, access.company_id, revision.branch_id, revision.operation,
+        original.revision.operation if original is not None else None,
+    )
+    return (
+        allowances.before_post(session, access, record.id, revision.operation),
+        adjustments.before_post(session, access, record),
+        revaluation.verify_posting(session, access, record),
+    )
+
+
 def post(
     session: Session,
     access: CompanyAccess,
@@ -2307,6 +2482,9 @@ def post(
         else None
     )
     prepayment = _check_prepayment_post(session, access, record, original)
+    valuation_action, adjustment_action, fx_rows = _lock_dependent_posting(
+        session, access, record, original,
+    )
     fiscal_kind = fiscal_carryforward.workflow(revision)
     period, month = _year_end_posting_context(session, access, journal, revision, fiscal_kind)
     chart.lock_chart(session, access.company_id, for_posting=True)
@@ -2362,6 +2540,15 @@ def post(
     for account in accounts.values():
         account.has_postings = True
     _post_header(session, access, journal, revision, period, month, approval, posted_at)
+    opening_inventory.apply_posting(
+        session, access, journal_id=journal.id, branch_id=revision.branch_id,
+        day=revision.document_date, operation=revision.operation,
+        correction=(original.id, original.revision.operation) if original is not None else None,
+    )
+    allowances.apply_post(session, access, record, valuation_action)
+    adjustments.apply_post(session, access, record, adjustment_action)
+    revaluation.apply_post(session, access, record, fx_rows)
+    remittances.record_post(session, access, record)
     if fiscal_kind == fiscal_carryforward.CLOSE:
         _save_carryforward(session, access, record, opening)
 

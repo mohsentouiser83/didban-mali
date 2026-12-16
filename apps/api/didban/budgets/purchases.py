@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, localcontext
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
@@ -15,6 +17,7 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, required_text
 from didban.ledger.journal_references import require_branch
 from didban.persistence.inventory_models import PurchaseReceiptLayer
+from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.models import FiscalPeriod, PermissionOverride
 from didban.persistence.purchase_budget_models import (
     PurchaseBudget,
@@ -66,6 +69,19 @@ class Variance:
     approved: VersionRecord | None
     scenario: VersionRecord | None
     usage: Usage
+
+
+@dataclass(frozen=True)
+class BudgetCutoff:
+    document_date: date
+    before: datetime
+
+    @classmethod
+    def through(cls, day: date) -> BudgetCutoff:
+        if day == date.max:
+            raise InvalidInputError("provide a supported budget cutoff", field_name="as_of")
+        before = datetime.combine(day + timedelta(days=1), time.min, tzinfo=ZoneInfo("Asia/Tehran"))
+        return cls(day, before)
 
 
 def _lock(session: Session, company_id: uuid.UUID, scope: Scope, *, shared: bool = False) -> None:
@@ -282,10 +298,15 @@ def versions(
     return list(session.execute(query).tuples())
 
 
-def _usage(session: Session, period: FiscalPeriod, branch_id: uuid.UUID | None) -> Usage:
+def _usage(
+    session: Session,
+    period: FiscalPeriod,
+    branch_id: uuid.UUID | None,
+    cutoff: BudgetCutoff | None = None,
+) -> Usage:
     order, line, receipt = TradeOrder, TradeOrderLine, PurchaseReceiptLayer
     approval, returned = PurchaseOrderApproval, PurchaseReturnPosting
-    scoped_orders = (
+    order_query = (
         select(order.id)
         .where(
             order.company_id == period.company_id,
@@ -293,17 +314,23 @@ def _usage(session: Session, period: FiscalPeriod, branch_id: uuid.UUID | None) 
             order.branch_id == branch_id,
             order.order_date.between(period.start_date, period.end_date),
         )
-        .cte("budget_orders")
     )
-    receipts = (
+    if cutoff is not None:
+        order_query = order_query.where(order.order_date <= cutoff.document_date)
+    scoped_orders = order_query.cte("budget_orders")
+    receipt_query = (
         select(receipt.receipt_line_id, receipt.order_line_id, receipt.quantity, receipt.value_irr)
         .join(
             scoped_orders,
             scoped_orders.c.id == receipt.order_id,
         )
         .where(receipt.company_id == period.company_id)
-        .cte("budget_receipts")
     )
+    if cutoff is not None:
+        receipt_query = receipt_query.where(
+            receipt.document_date <= cutoff.document_date, receipt.created_at < cutoff.before
+        )
+    receipts = receipt_query.cte("budget_receipts")
     received = (
         select(receipts.c.order_line_id, func.sum(receipts.c.quantity).label("quantity"))
         .group_by(receipts.c.order_line_id)
@@ -314,8 +341,29 @@ def _usage(session: Session, period: FiscalPeriod, branch_id: uuid.UUID | None) 
         select(func.coalesce(func.sum(returned.inventory_cost_irr), 0))
         .join(receipts, receipts.c.receipt_line_id == returned.receipt_line_id)
         .where(returned.company_id == period.company_id)
-        .scalar_subquery()
     )
+    if cutoff is not None:
+        returns = (
+            returns.join(
+                Journal,
+                and_(
+                    Journal.id == returned.journal_id,
+                    Journal.company_id == returned.company_id,
+                ),
+            )
+            .join(
+                JournalVersion,
+                and_(
+                    JournalVersion.journal_id == Journal.id,
+                    JournalVersion.company_id == Journal.company_id,
+                    JournalVersion.version == Journal.current_version,
+                ),
+            )
+            .where(
+                JournalVersion.document_date <= cutoff.document_date,
+                Journal.posted_at < cutoff.before,
+            )
+        )
     committed = (
         select(
             func.coalesce(
@@ -332,9 +380,39 @@ def _usage(session: Session, period: FiscalPeriod, branch_id: uuid.UUID | None) 
         )
         .outerjoin(received, received.c.order_line_id == line.id)
         .where(line.company_id == period.company_id)
-        .scalar_subquery()
     )
-    return Usage(*session.execute(select(actual, returns, committed)).one())
+    if cutoff is not None:
+        committed = committed.where(approval.approved_at < cutoff.before)
+    return Usage(
+        *session.execute(
+            select(actual, returns.scalar_subquery(), committed.scalar_subquery())
+        ).one()
+    )
+
+
+def variance_at(
+    session: Session,
+    access: CompanyAccess,
+    scope: Scope,
+    cutoff: BudgetCutoff,
+) -> Variance:
+    access.require("budgets", "view")
+    require_branch(session, access, scope.branch_id, allow_inactive=True)
+    period = _period(session, access.company_id, scope.fiscal_year)
+    if not period.start_date <= cutoff.document_date <= period.end_date:
+        raise InvalidInputError("budget cutoff is outside its fiscal year", field_name="as_of")
+    usage = _usage(session, period, scope.branch_id, cutoff)
+    budget = _budget(session, access.company_id, scope)
+    if budget is None:
+        return Variance(None, None, None, usage)
+    versions = _versions(budget).where(PurchaseBudgetApproval.approved_at < cutoff.before)
+    original = session.execute(
+        versions.order_by(PurchaseBudgetVersion.version).limit(1)
+    ).tuples().first()
+    active = session.execute(
+        versions.order_by(PurchaseBudgetVersion.version.desc()).limit(1)
+    ).tuples().first()
+    return Variance(original, active, None, usage)
 
 
 def variance(

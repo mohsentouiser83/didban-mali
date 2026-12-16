@@ -24,6 +24,10 @@ class TradeOrder(Base):
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     counterparty_id: Mapped[uuid.UUID] = _uuid()
     counterparty_name: Mapped[str] = mapped_column(String(200))
+    sales_channel_id: Mapped[uuid.UUID | None] = _uuid()
+    sales_channel_name: Mapped[str | None] = mapped_column(String(200))
+    contract_id: Mapped[uuid.UUID | None] = _uuid()
+    contract_version: Mapped[int | None] = mapped_column(Integer)
     version: Mapped[int] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(10))
     request_key: Mapped[str] = mapped_column(String(200))
@@ -56,6 +60,20 @@ class PurchaseOrderApproval(Base):
     order_digest: Mapped[str] = mapped_column(String(64))
     warehouse_id: Mapped[uuid.UUID] = _uuid()
     expected_receipt_date: Mapped[date] = mapped_column(Date)
+    approved_by: Mapped[uuid.UUID] = _uuid()
+    approved_at: Mapped[datetime] = _created()
+
+
+class SalesOrderConfirmation(Base):
+    __tablename__ = "sales_order_confirmations"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    order_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    order_version: Mapped[int] = mapped_column(Integer)
+    order_digest: Mapped[str] = mapped_column(String(64))
+    limit_id: Mapped[uuid.UUID | None] = _uuid()
+    basis: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    exception_reason: Mapped[str | None] = mapped_column(String(500))
     approved_by: Mapped[uuid.UUID] = _uuid()
     approved_at: Mapped[datetime] = _created()
 

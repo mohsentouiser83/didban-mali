@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 Environment = Literal["development", "test", "production"]
@@ -29,8 +29,26 @@ class Settings(BaseSettings):
     migration_database_url: SecretStr | None = None
     web_origin: str = "http://127.0.0.1:3000"
     private_storage_dir: Path = Path("var/day0/private")
+    telegram_bot_token: SecretStr | None = None
+    bale_bot_token: SecretStr | None = None
+    telegram_gateway_key: SecretStr | None = None
+    bale_gateway_key: SecretStr | None = None
+    model_gateway_url: str | None = None
+    model_gateway_token: SecretStr | None = None
+    ai_daily_inference_attempt_limit: int | None = Field(default=None, ge=0)
+    email_smtp_host: str | None = None
+    email_smtp_from: str | None = None
+    email_smtp_username: str | None = None
+    email_smtp_password: SecretStr | None = None
+    email_smtp_port: int = Field(default=0, ge=0, le=65535)
+    email_smtp_tls: Literal["implicit_tls", "starttls"] = "implicit_tls"
     worker_poll_seconds: float = Field(default=2.0, gt=0)
     worker_batch_size: int = Field(default=20, ge=1, le=500)
+
+    @field_validator("ai_daily_inference_attempt_limit", mode="before")
+    @classmethod
+    def _optional_inference_limit(cls, raw: object) -> object:
+        return None if raw == "" else raw
 
     @model_validator(mode="after")
     def _check_environment(self) -> Settings:

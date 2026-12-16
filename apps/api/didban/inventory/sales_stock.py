@@ -1,8 +1,4 @@
-"""Plan the exact FIFO stock effect of a purchase-backed sales dispatch.
-
-Stock comes from the shared inventory ledger. Each consumed layer maps back to the
-purchase receipt line that opened it, which the dispatch evidence and journal use.
-"""
+"""Plan sales issues against FIFO layers and their posted inventory evidence."""
 
 from __future__ import annotations
 
@@ -24,6 +20,7 @@ from didban.inventory.ledger import (
     plan_outbound,
     reject_later_issue,
 )
+from didban.inventory.opening import WORKFLOW as OPENING_SOURCE_KIND
 from didban.inventory.reservations import check_dispatch_availability
 from didban.persistence.sales_dispatch_models import SalesDispatchLine
 
@@ -124,7 +121,10 @@ def plan_sales_dispatch(
     allocations: list[SalesStockAllocation] = []
     for index, (line, consumptions) in enumerate(zip(lines, planned, strict=True)):
         for consumption in consumptions:
-            if consumption.source_kind != RECEIPT_SOURCE_KIND or consumption.journal_id is None:
+            if (
+                consumption.source_kind not in {RECEIPT_SOURCE_KIND, OPENING_SOURCE_KIND}
+                or consumption.journal_id is None
+            ):
                 raise InvalidInputError(
                     "receipt inventory debit evidence is unavailable",
                     field_name=f"lines.{index}.quantity",

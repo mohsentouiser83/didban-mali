@@ -18,7 +18,13 @@ from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.models import Branch, Membership, User
-from didban.persistence.trade_models import PurchaseOrderApproval, TradeOrder, TradeOrderLine
+from didban.persistence.stage2_models import CommercialContract
+from didban.persistence.trade_models import (
+    PurchaseOrderApproval,
+    SalesOrderConfirmation,
+    TradeOrder,
+    TradeOrderLine,
+)
 from didban.trade import pricing
 
 OrderKind = Literal["purchase", "sale"]
@@ -43,6 +49,8 @@ class OrderDraftInput:
     branch_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     lines: tuple[OrderLineInput, ...]
+    sales_channel_id: uuid.UUID | None = None
+    contract_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -57,6 +65,10 @@ class OrderSummary:
     status: str
     subtotal_irr: str
     created_at: datetime
+    sales_channel_id: uuid.UUID | None = None
+    sales_channel_name: str | None = None
+    contract_id: uuid.UUID | None = None
+    contract_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -87,7 +99,9 @@ def _scope_orders(access: CompanyAccess, kind: OrderKind) -> Select[tuple[TradeO
     return statement
 
 
-def _summary(order: TradeOrder, subtotal: Decimal, *, approved: bool) -> OrderSummary:
+def _summary(
+    order: TradeOrder, subtotal: Decimal, *, approved: bool, show_channel: bool
+) -> OrderSummary:
     return OrderSummary(
         id=order.id,
         kind=order.kind,
@@ -99,11 +113,15 @@ def _summary(order: TradeOrder, subtotal: Decimal, *, approved: bool) -> OrderSu
         status="approved" if approved else "draft",
         subtotal_irr=money(subtotal),
         created_at=order.created_at,
+        sales_channel_id=order.sales_channel_id if show_channel else None,
+        sales_channel_name=order.sales_channel_name if show_channel else None,
+        contract_id=order.contract_id,
+        contract_version=order.contract_version,
     )
 
 
 def list_orders(
-    session: Session, access: CompanyAccess, *, kind: OrderKind, limit: int, offset: int
+    session: Session, access: CompanyAccess, *, kind: OrderKind, limit: int | None, offset: int
 ) -> list[OrderSummary]:
     access.require(TRADE_ORDER_MODULES[kind], "view")
     subtotal = (
@@ -115,7 +133,7 @@ def list_orders(
         .correlate(TradeOrder)
         .scalar_subquery()
     )
-    approval = PurchaseOrderApproval
+    approval = PurchaseOrderApproval if kind == "purchase" else SalesOrderConfirmation
     approved = (
         select(approval.order_id)
         .where(
@@ -132,7 +150,7 @@ def list_orders(
         .limit(limit)
     )
     return [
-        _summary(order, amount, approved=is_approved)
+        _summary(order, amount, approved=is_approved, show_channel=access.can("dimensions", "view"))
         for order, amount, is_approved in session.execute(query)
     ]
 
@@ -143,7 +161,7 @@ def purchase_approval(session: Session, order: TradeOrder) -> PurchaseOrderAppro
     return session.get(PurchaseOrderApproval, (order.company_id, order.id))
 
 
-def _record(session: Session, order: TradeOrder) -> OrderRecord:
+def _record(session: Session, access: CompanyAccess, order: TradeOrder) -> OrderRecord:
     query = (
         select(TradeOrderLine)
         .where(TradeOrderLine.company_id == order.company_id, TradeOrderLine.order_id == order.id)
@@ -171,7 +189,15 @@ def _record(session: Session, order: TradeOrder) -> OrderRecord:
                 )
             )
     return OrderRecord(
-        _summary(order, subtotal, approved=purchase_approval(session, order) is not None),
+        _summary(
+            order,
+            subtotal,
+            approved=(
+                purchase_approval(session, order) is not None if order.kind == "purchase"
+                else session.get(SalesOrderConfirmation, (order.company_id, order.id)) is not None
+            ),
+            show_channel=access.can("dimensions", "view"),
+        ),
         tuple(lines),
     )
 
@@ -189,7 +215,7 @@ def get_order(
 def order_detail(
     session: Session, access: CompanyAccess, *, kind: OrderKind, order_id: uuid.UUID
 ) -> OrderRecord:
-    return _record(session, get_order(session, access, kind=kind, order_id=order_id))
+    return _record(session, access, get_order(session, access, kind=kind, order_id=order_id))
 
 
 def lock_current_membership(session: Session, access: CompanyAccess) -> CompanyAccess:
@@ -340,6 +366,12 @@ def create_draft(
     access = _require_create_access(session, access, kind)
     if access.branch_scope != "all" and draft.branch_id not in access.branch_ids:
         raise PermissionDeniedError("order is outside your branch scope", field_name="branch_id")
+    if draft.sales_channel_id is not None:
+        if kind != "sale":
+            raise InvalidInputError(
+                "sales channel applies to sale orders", field_name="sales_channel_id"
+            )
+        access.require("dimensions", "view")
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
     lines = _parse_lines(draft)
     request_digest = digest(
@@ -353,10 +385,12 @@ def create_draft(
                 for item_id, quantity, price, price_rule_id in lines
             ],
         )
+        + ((draft.sales_channel_id,) if draft.sales_channel_id is not None else ())
+        + (({"contract_id": draft.contract_id},) if draft.contract_id is not None else ())
     )
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)
     if saved is not None:
-        return _record(session, saved)
+        return _record(session, access, saved)
     if draft.branch_id is not None:
         _require_active_branch(session, access, draft.branch_id)
     counterparty = master_data.require_reference(
@@ -367,6 +401,17 @@ def create_draft(
         field_name="counterparty_id",
         branch_id=draft.branch_id,
     )
+    channel = None
+    if draft.sales_channel_id is not None:
+        channel = master_data.require_reference(
+            session,
+            access,
+            record_id=draft.sales_channel_id,
+            kind="sales_channel",
+            field_name="sales_channel_id",
+            branch_id=draft.branch_id,
+        )
+    contract = _contract(session, access, draft)
     order = TradeOrder(
         id=uuid.uuid4(),
         company_id=access.company_id,
@@ -375,6 +420,10 @@ def create_draft(
         branch_id=draft.branch_id,
         counterparty_id=counterparty.id,
         counterparty_name=counterparty.name,
+        sales_channel_id=channel.id if channel else None,
+        sales_channel_name=channel.name if channel else None,
+        contract_id=contract.id if contract else None,
+        contract_version=contract.version if contract else None,
         request_key=key,
         request_digest=request_digest,
         version=1,
@@ -393,6 +442,35 @@ def create_draft(
             "kind": order.kind,
             "version": order.version,
             "branch_id": str(order.branch_id) if order.branch_id else None,
+            **({"sales_channel_id": str(channel.id)} if channel else {}),
         },
     )
-    return _record(session, order)
+    return _record(session, access, order)
+
+
+def _contract(
+    session: Session, access: CompanyAccess, draft: OrderDraftInput,
+) -> CommercialContract | None:
+    if draft.contract_id is None:
+        return None
+    contract = session.scalar(select(CommercialContract).where(
+        CommercialContract.company_id == access.company_id,
+        CommercialContract.id == draft.contract_id,
+    ).with_for_update(read=True))
+    if (
+        contract is None or contract.status != "active"
+        or contract.counterparty_id != draft.counterparty_id
+        or contract.valid_from > draft.order_date
+        or (contract.valid_to is not None and contract.valid_to < draft.order_date)
+    ):
+        raise InvalidInputError(
+            "select an active contract for the counterparty and order date",
+            field_name="contract_id",
+        )
+    return contract
+
+
+def contract_evidence(order: TradeOrder) -> dict[str, str]:
+    if order.contract_id is None:
+        return {}
+    return {"contract_id": str(order.contract_id), "contract_version": str(order.contract_version)}

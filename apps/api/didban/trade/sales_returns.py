@@ -322,12 +322,12 @@ def _issue(
     if (
         source is None
         or source.company_id != company_id
-        or source.source_kind != "purchase_receipt"
+        or source.source_kind not in {"purchase_receipt", "opening_inventory"}
     ):
-        raise ConflictError("original purchase layer evidence is unavailable")
-    debit = posted_inventory_debits(session, company_id, {source.source_line_id}).get(
-        source.source_line_id
-    )
+        raise ConflictError("original stock layer evidence is unavailable")
+    debit = posted_inventory_debits(
+        session, company_id, {source.source_line_id}, include_opening=True,
+    ).get(source.source_line_id)
     if debit is None:
         raise ConflictError("original inventory debit evidence is unavailable")
     return issue, allocation, LedgerLeg.from_line(debit)

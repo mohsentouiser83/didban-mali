@@ -186,6 +186,7 @@ def convert(
     approved_digest: str,
     order_date: date,
     acceptance_evidence: str,
+    sales_channel_id: uuid.UUID | None = None,
 ) -> QuoteRecord:
     access = orders.lock_current_membership(session, access)
     access.require("sales", "approve")
@@ -201,13 +202,17 @@ def convert(
     if quote.digest != approved_digest:
         raise ConflictError("sales quote review changed", field_name="digest")
     evidence = required_text(acceptance_evidence, "acceptance_evidence", maximum=500)
+    if sales_channel_id is not None:
+        access.require("dimensions", "view")
     if previous is not None:
         if (previous.approved_by, previous.order_date, previous.acceptance_evidence) == (
             access.actor.user_id,
             order_date,
             evidence,
         ):
-            return record
+            order = orders.get_order(session, access, kind="sale", order_id=previous.order_id)
+            if order.sales_channel_id == sales_channel_id:
+                return record
         raise ConflictError("sales quote was already converted", field_name="digest")
     if not quote.quoted_on <= order_date <= quote.valid_until:
         raise InvalidInputError("choose a date within the quote validity", field_name="order_date")
@@ -224,6 +229,7 @@ def convert(
             )
             for line in quote.lines
         ),
+        sales_channel_id=sales_channel_id,
     )
     order = orders.create_draft(
         session,

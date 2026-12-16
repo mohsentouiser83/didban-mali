@@ -12,6 +12,24 @@ from sqlalchemy.orm import Mapped, mapped_column
 from didban.persistence.base import Base, _created, _uuid
 
 
+class FxInvoiceRevaluation(Base):
+    __tablename__ = "fx_invoice_revaluations"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    journal_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    revalued_on: Mapped[date] = mapped_column(Date)
+    currency_code: Mapped[str] = mapped_column(String(3))
+    rate_effective_date: Mapped[date] = mapped_column(Date)
+    rate_version: Mapped[int] = mapped_column(Integer)
+    rate_irr: Mapped[Decimal] = mapped_column(Numeric)
+    original_open: Mapped[Decimal] = mapped_column(Numeric)
+    before_irr: Mapped[Decimal] = mapped_column(Numeric)
+    after_irr: Mapped[Decimal] = mapped_column(Numeric)
+
+
 class CurrencyRate(Base):
     __tablename__ = "currency_rates"
 

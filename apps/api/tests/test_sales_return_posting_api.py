@@ -7,8 +7,10 @@ from decimal import Decimal
 
 from tests import test_sales_invoice_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
+from tests.test_journals_api import _OPENING_DATE
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
+from tests.test_workbook_import_api import _confirm, _standard, _upload
 
 admin = sales_api.admin
 drafts = sales_api.drafts
@@ -124,12 +126,133 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
     assert trial["10501"] == ("401", "0")
     assert trial["30207"] == ("0", "500")
     assert trial.get("70101", ("0", "0")) == ("0", "0")
+    _check_return_variance(books)
     balances = _ok(manager.get(f"{books.base}/inventory/balances"))
     assert {stock["stock_state"]: Decimal(stock["quantity"]) for stock in balances} == {
         "available": Decimal("0.5"),
         "quarantined": Decimal("1.5"),
     }
     _check_remaining_capacity_and_resale(books, root, first_body)
+    _check_refund_capacity(books, customer, cash, references["invoice_id"], second["id"])
+
+
+def _check_refund_capacity(
+    books: TradeDrafts, customer: str, cash: str, invoice_id: str, return_id: str,
+) -> None:
+    manager = books.manager
+    adjustment = f"{books.base}/stage2/settlement-adjustments"
+    refund = _ok(manager.post(adjustment, json={
+        "direction": "refund", "counterparty_id": customer, "amount_irr": "300",
+        "reference": "Reviewed customer refund", "source_invoice_id": invoice_id,
+    }))
+    review_path = f"{adjustment}/{refund['id']}/posting"
+    evidence = {
+        "version": refund["version"], "document_date": "2026-12-24", "source_return_id": return_id,
+        "instrument_kind": "cash_box", "instrument_id": cash, "evidence": "Actual cash refund",
+    }
+    refund_draft = _ok(manager.put(review_path, json=evidence))
+    approval = _approval(refund_draft["journal"])
+    refund_posted = _ok(manager.post(f"{review_path}/post", json=approval))
+    assert {
+        (line["account_code"], line["side"], line["amount_irr"])
+        for line in refund_posted["journal"]["lines"]
+    } == {("30207", "debit", "300"), ("10101", "credit", "300")}
+    excess = _ok(manager.post(adjustment, json={
+        "direction": "refund", "counterparty_id": customer, "amount_irr": "201",
+        "reference": "Refund exceeding remaining balance",
+        "source_invoice_id": invoice_id,
+    }))
+    _reject(manager.put(
+        f"{adjustment}/{excess['id']}/posting", json={**evidence, "version": excess["version"]},
+    ), "amount_irr")
+    _check_credit_offset(books, customer, invoice_id, return_id)
+
+
+def _check_credit_offset(
+    books: TradeDrafts, customer: str, original_invoice: str, return_id: str,
+) -> None:
+    client, base = books.manager, books.base
+    accounts = {
+        row["code"]: row["id"] for row in _ok(client.get(f"{base}/chart-of-accounts/accounts"))
+    }
+    balanced = {"amount": "150", "unit": "rial"}
+    opening = _created(client.post(f"{base}/journals", json={
+        "request_key": "opening-balance-for-offset", "kind": "opening",
+        "branch_id": books.north, "document_date": _OPENING_DATE,
+        "description": "Open item from previous system", "lines": [
+            {**balanced, "side": "debit", "account_id": accounts["10301"], "detail1_id": customer},
+            {**balanced, "side": "credit", "account_id": accounts["50402"]},
+        ],
+    }))
+    _ok(client.post(f"{base}/journals/{opening['id']}/post", json=_approval(opening)))
+    path = f"{base}/imports/opening-invoices"
+    preview = _upload(client, path, _standard(client, path, {
+        "reference": "OPEN-OFFSET", "direction": "receipt", "counterparty_id": customer,
+        "invoice_date": "2026-03-19", "amount_irr": "150", "source_journal_id": opening["id"],
+        "source_position": "1", "evidence": "Reviewed previous invoice evidence",
+    }))
+    [effect] = _confirm(client, path, preview)["effects"]
+    path = f"{base}/stage2/settlement-adjustments"
+    offset = _ok(client.post(path, json={
+        "direction": "offset", "counterparty_id": customer, "amount_irr": "100",
+        "reference": "Customer-approved offset", "source_invoice_id": original_invoice,
+    }))
+    review_path = f"{path}/{offset['id']}/posting"
+    reviewed = _ok(client.put(review_path, json={
+        "version": offset["version"], "document_date": "2026-12-24",
+        "source_return_id": return_id, "target_invoice_id": effect["id"],
+        "evidence": "Signed offset",
+    }))
+    _ok(client.post(f"{review_path}/post", json=_approval(reviewed["journal"])))
+    items = _ok(client.get(
+        f"{base}/settlements/receipt/open-items", params={"as_of": "2026-12-24"},
+    ))
+    target = next(item for item in items if item["invoice_id"] == effect["id"])
+    assert (target["credited_irr"], target["open_irr"]) == ("100", "50")
+
+
+def _check_return_variance(books: TradeDrafts) -> None:
+    manager = books.manager
+    variance = _ok(
+        manager.get(
+            f"{books.base}/financial-review/margin-variance",
+            params={
+                "start_date": "2026-12-21",
+                "end_date": "2026-12-22",
+                "comparison_start_date": "2026-12-15",
+                "comparison_end_date": "2026-12-16",
+            },
+        )
+    )
+    assert variance["sales_return_change_irr"] == "-399"
+    assert variance["delivery_effects_irr"]["assortment"] == "-399"
+    assert variance["ledger_margin_change_irr"] == "-798"
+    [item] = variance["items"]
+    assert item["state"] == "comparison_only" and item["effects"]["mix"] is None
+    assert (
+        sum(
+            int(row["amount_irr"])
+            for row in _ok(manager.get(variance["evidence_path"]))["rows"]
+            if row["kind"] == "sales_return"
+        )
+        == -399
+    )
+    grouped = _ok(
+        manager.get(
+            f"{books.base}/financial-review/profitability/item",
+            params={"start_date": "2026-12-21", "end_date": "2026-12-22"},
+        )
+    )
+    [item] = grouped["groups"]
+    assert (item["net_revenue_irr"], item["net_cost_irr"], item["gross_profit_irr"]) == (
+        "-800",
+        "-401",
+        "-399",
+    )
+    assert grouped["unallocated_ledger_irr"] == "0"
+    evidence = _ok(manager.get(item["evidence_path"]))
+    assert evidence["total"] == 2
+    assert all(row["kind"] == "sales_return" and row["invoice_line_id"] for row in evidence["rows"])
 
 
 def _check_remaining_capacity_and_resale(books: TradeDrafts, root: str, first_body: dict) -> None:

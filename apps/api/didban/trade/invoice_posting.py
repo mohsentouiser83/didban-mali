@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates.carrying import lock_invoices_book
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import (
     MAX_LINES,
@@ -227,6 +228,7 @@ def _validated_source(
     return {
         "invoice_id": str(invoice.id),
         "order_id": str(order.id),
+        **orders.contract_evidence(order),
         **documents.invoice_rate_evidence(session, invoice),
         "supplier_id": str(order.counterparty_id),
         "supplier_name": order.counterparty_name,
@@ -835,6 +837,8 @@ def post(
     if record.journal.posted_at is not None:
         return _posting_record(session, invoice.id, record)
 
+    if invoice.currency_code is not None and invoice.currency_code != "IRR":
+        lock_invoices_book(session, access.company_id)
     evidence = _evidence(record)
     _require_unique_reference(session, order, invoice.id, evidence["reference_key"])
     source = _validated_source(session, access, order, invoice)

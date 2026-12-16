@@ -34,6 +34,23 @@ class SalesInvoiceReceivable(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class CustomerPaymentPromise(Base):
+    __tablename__ = "customer_payment_promises"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_key: Mapped[str] = mapped_column(String(120))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    promised_on: Mapped[date | None] = mapped_column(Date)
+    currency_code: Mapped[str] = mapped_column(String(3))
+    promised_amount: Mapped[Decimal | None] = mapped_column(Numeric(48, 10))
+    open_at_capture_amount: Mapped[Decimal | None] = mapped_column(Numeric(48, 10))
+    evidence: Mapped[str] = mapped_column(String(500))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _created()
+
+
 class SalesInvoiceAllocation(Base):
     __tablename__ = "sales_invoice_allocations"
 

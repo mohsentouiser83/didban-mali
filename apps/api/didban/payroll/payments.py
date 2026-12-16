@@ -256,7 +256,7 @@ def list_payments(
     month: int,
     *,
     offset: int,
-    limit: int,
+    limit: int | None,
 ) -> list[PaymentRecord]:
     current = accruals.get(session, access, employee_id, year, month)
     return [

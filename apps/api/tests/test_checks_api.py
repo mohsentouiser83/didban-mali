@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from io import BytesIO
+
+from openpyxl import load_workbook
+
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_settlements_api import (
     _SETTLEMENT_DATE,
@@ -229,3 +233,24 @@ def test_outgoing_check_reserves_checkbook_leaf_and_debits_notes_on_clearance(
         )
     )
     assert cancelled["status"] == "cancelled"
+    register = f"{books.base}/exports/treasury/checks"
+    export = books.manager.get(
+        register, params={"direction": "payment", "due_through": check["due_date"]}
+    )
+    assert export.status_code == 200, export.text
+    workbook = load_workbook(BytesIO(export.content), read_only=True)
+    try:
+        rows = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert {(row[0], row[6], row[10]) for row in rows} == {
+        (check["id"], "250", "101"), (spare["id"], "250", "102")
+    }
+    export = books.manager.get(f"{books.base}/exports/treasury/checkbooks")
+    assert export.status_code == 200, export.text
+    workbook = load_workbook(BytesIO(export.content), read_only=True)
+    try:
+        [row] = list(workbook.worksheets[0].values)[1:]
+    finally:
+        workbook.close()
+    assert row[:5] == ("BOOK-01", "101", "110", book["id"], bank)

@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess
 from didban.company import currencies, master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.fx_rates import carrying
 from didban.fx_rates import service as fx_rates
 from didban.fx_settlement import calculate_exchange_difference
 from didban.ledger import chart, journals
@@ -43,12 +44,14 @@ from didban.persistence.models import ChartAccount, ChartAccountRole
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
 from didban.persistence.settlement_models import (
+    OpeningInvoice,
     Settlement,
     SettlementAllocation,
     SettlementPosting,
 )
 from didban.persistence.stage2_models import TradeReturn
 from didban.persistence.trade_document_models import TradeDocument
+from didban.settlement import opening_invoices
 from didban.settlement.invoice_balances import (
     applied_advance,
     credited_amounts,
@@ -148,6 +151,7 @@ class _AllocationEvidence(TypedDict):
     carrying_rate_irr: NotRequired[str]
     settlement_rate_irr: NotRequired[str]
     exchange_difference_irr: NotRequired[str]
+    opening_invoice: NotRequired[bool]
 
 
 class _Operation(TypedDict):
@@ -210,7 +214,7 @@ class SettlementRecord:
 @dataclass(frozen=True)
 class OpenItem:
     invoice_id: uuid.UUID
-    order_id: uuid.UUID
+    order_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     counterparty_name: str
     invoice_reference: str
@@ -229,6 +233,20 @@ class OpenItem:
 
 
 @dataclass(frozen=True)
+class InvoiceBalance:
+    branch_id: uuid.UUID | None
+    order_id: uuid.UUID | None
+    counterparty_id: uuid.UUID
+    due_date: date | None
+    amount_irr: str
+    settled_irr: str
+    credited_irr: str
+    open_irr: str
+    currency_code: str | None
+    open_original_amount: str | None
+
+
+@dataclass(frozen=True)
 class _AccountMapping:
     account: ChartAccount
     version: int
@@ -243,7 +261,7 @@ def _instrument_role(instrument_kind: str, direction: Direction) -> str:
 @dataclass(frozen=True)
 class _Invoice:
     invoice_id: uuid.UUID
-    order_id: uuid.UUID
+    order_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     reference: str
     invoice_date: date
@@ -253,6 +271,8 @@ class _Invoice:
     currency_code: str | None
     original_amount: Decimal | None
     carrying_rate_irr: Decimal | None
+    opening_on: date | None = None
+    revalued_on: date | None = None
 
 
 # --- Shared checks -------------------------------------------------------------
@@ -310,7 +330,9 @@ def _invoices(
     direction: Direction,
     *,
     counterparty_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None,
     invoice_ids: Sequence[uuid.UUID] | None = None,
+    as_of: date | None = None,
 ) -> list[_Invoice]:
     model = SalesInvoiceReceivable if direction == "receipt" else PurchaseInvoicePayable
     party = model.customer_id if direction == "receipt" else model.supplier_id
@@ -328,9 +350,11 @@ def _invoices(
     )
     if counterparty_id is not None:
         query = query.where(party == counterparty_id)
+    if branch_id is not None:
+        query = query.where(TradeDocument.branch_id == branch_id)
     if invoice_ids is not None:
         query = query.where(model.invoice_id.in_(invoice_ids))
-    return [
+    trading = [
         _Invoice(
             invoice_id=row.invoice_id,
             order_id=row.order_id,
@@ -347,6 +371,37 @@ def _invoices(
         for row, party_id, invoice_date, branch_id in session.execute(query)
         if _branch_visible(access, branch_id)
     ]
+    opening_query = select(OpeningInvoice).where(
+        OpeningInvoice.company_id == access.company_id, OpeningInvoice.direction == direction,
+        opening_invoices.active(),
+    )
+    if counterparty_id is not None:
+        opening_query = opening_query.where(OpeningInvoice.counterparty_id == counterparty_id)
+    if branch_id is not None:
+        opening_query = opening_query.where(OpeningInvoice.branch_id == branch_id)
+    if invoice_ids is not None:
+        opening_query = opening_query.where(OpeningInvoice.id.in_(invoice_ids))
+    migrated = [
+        _Invoice(
+            invoice_id=row.id, order_id=None, counterparty_id=row.counterparty_id,
+            reference=row.invoice_reference, invoice_date=row.invoice_date,
+            branch_id=row.branch_id, due_date=row.due_date, amount=row.amount_irr,
+            currency_code=None, original_amount=None, carrying_rate_irr=None,
+            opening_on=row.recognized_on,
+        )
+        for row in session.scalars(opening_query) if _branch_visible(access, row.branch_id)
+    ]
+    revalued = carrying.changes(
+        session, access.company_id, {row.invoice_id for row in trading if row.currency_code}, as_of,
+    )
+    with localcontext(prec=65):
+        trading = [
+            replace(row, amount=row.amount + change.delta_irr, carrying_rate_irr=change.rate_irr,
+                    revalued_on=change.day)
+            if (change := revalued.get(row.invoice_id)) is not None else row
+            for row in trading
+        ]
+    return sorted([*trading, *migrated], key=lambda row: (row.invoice_date, row.invoice_id))
 
 
 def _account_mappings(
@@ -785,13 +840,15 @@ def _open_original_amount(
         invoice.original_amount is None
         or invoice.carrying_rate_irr is None
         or credit_irr
-        or _convert(invoice.original_amount, invoice.carrying_rate_irr) != invoice.amount
-        or _convert(paid_original, invoice.carrying_rate_irr) != paid_irr
     ):
         return None
     with localcontext() as context:
         context.prec = 65
-        return invoice.original_amount - paid_original
+        remaining = invoice.original_amount - paid_original
+        return (
+            remaining
+            if remaining * invoice.carrying_rate_irr == invoice.amount - paid_irr else None
+        )
 
 
 def _fx_allocation(
@@ -837,7 +894,7 @@ def _fx_allocation(
 
 
 def _allocation_invoice(settlement: Settlement, invoice: _Invoice | None, field: str) -> _Invoice:
-    if invoice is None or invoice.invoice_date > settlement.settlement_date:
+    if invoice is None or (invoice.opening_on or invoice.invoice_date) > settlement.settlement_date:
         raise InvalidInputError(
             "select a posted invoice of this counterparty dated on or before the settlement",
             field_name=f"{field}.invoice_id",
@@ -846,9 +903,17 @@ def _allocation_invoice(settlement: Settlement, invoice: _Invoice | None, field:
         raise InvalidInputError(
             "select an invoice in the settlement currency", field_name=f"{field}.invoice_id"
         )
+    if invoice.revalued_on is not None and settlement.settlement_date <= invoice.revalued_on:
+        raise ConflictError(
+            "settlement date must follow the posted revaluation", field_name="settlement_date",
+        )
     if settlement.linked_order_id is not None and invoice.order_id != settlement.linked_order_id:
         raise InvalidInputError(
             "select an invoice of the linked order", field_name=f"{field}.invoice_id"
+        )
+    if invoice.opening_on is not None and invoice.branch_id != settlement.branch_id:
+        raise InvalidInputError(
+            "select an opening invoice in the same branch", field_name=f"{field}.invoice_id"
         )
     return invoice
 
@@ -922,6 +987,8 @@ def _planned_allocations(
             "open_before_irr": money(open_before),
             "amount_irr": money(amount),
         }
+        if invoice.opening_on is not None:
+            item["opening_invoice"] = True
         if is_fx:
             original_open = _open_original_amount(
                 invoice, paid, settled_original.get(invoice.invoice_id, Decimal(0)), credit
@@ -1164,8 +1231,13 @@ def post(
             company_id=access.company_id,
             settlement_id=settlement.id,
             position=index + 1,
-            sales_invoice_id=uuid.UUID(item["invoice_id"]) if direction == "receipt" else None,
-            purchase_invoice_id=uuid.UUID(item["invoice_id"]) if direction == "payment" else None,
+            sales_invoice_id=uuid.UUID(item["invoice_id"])
+            if direction == "receipt" and not item.get("opening_invoice") else None,
+            purchase_invoice_id=uuid.UUID(item["invoice_id"])
+            if direction == "payment" and not item.get("opening_invoice") else None,
+            opening_invoice_id=(
+                uuid.UUID(item["invoice_id"]) if item.get("opening_invoice") else None
+            ),
             amount_irr=Decimal(item["amount_irr"]),
             original_amount=Decimal(item["original_amount"])
             if "original_amount" in item
@@ -1236,7 +1308,9 @@ def _lock_reversal_invoices(
         if checks.stages(session, check):
             raise ConflictError("reverse the active bank stages before returning the check")
     allocation = SettlementAllocation
-    target = func.coalesce(allocation.sales_invoice_id, allocation.purchase_invoice_id)
+    target = func.coalesce(
+        allocation.sales_invoice_id, allocation.purchase_invoice_id, allocation.opening_invoice_id,
+    )
     ids = list(
         session.scalars(
             select(target)
@@ -1260,6 +1334,13 @@ def _lock_reversal_invoices(
         raise PermissionDeniedError("reversal requires access to every allocated invoice")
     for invoice_id in ids:
         lock_invoice(session, settlement.company_id, invoice_id)
+    if settlement.currency_code is not None and any(
+        row.day >= settlement.settlement_date
+        for row in carrying.changes(session, settlement.company_id, set(ids), None).values()
+    ):
+        raise ConflictError(
+            "reverse the later invoice revaluation before reversing this settlement"
+        )
     if session.scalar(
         select(
             select(TradeReturn.id)
@@ -1495,6 +1576,55 @@ def _bucket(days_overdue: int | None) -> str:
     return "over_90"
 
 
+def _remaining_irr(amount: Decimal, settled: Decimal, credited: Decimal) -> Decimal:
+    with localcontext(prec=65):
+        return amount - settled - credited
+
+
+def invoice_balance(
+    session: Session,
+    access: CompanyAccess,
+    direction: Direction,
+    invoice_id: uuid.UUID,
+    *,
+    as_of: date,
+    lock: bool = False,
+) -> InvoiceBalance:
+    _require_view(access)
+    _require_counterparty_access(access, direction)
+    if lock:
+        lock_invoice(session, access.company_id, invoice_id)
+    ids = [invoice_id]
+    invoices = _invoices(session, access, direction, invoice_ids=ids, as_of=as_of)
+    if not invoices or (invoices[0].opening_on or invoices[0].invoice_date) > as_of:
+        raise NotFoundError("posted invoice not found at the selected cutoff")
+    invoice = invoices[0]
+    paid = settled_amounts(session, access.company_id, ids, direction=direction, as_of=as_of)
+    credit = credited_amounts(session, access.company_id, ids, direction=direction, as_of=as_of)
+    settled, credited = paid.get(invoice_id, Decimal(0)), credit.get(invoice_id, Decimal(0))
+    original_amount = None
+    if invoice.original_amount is not None:
+        original_settled = settled_amounts(
+            session, access.company_id, ids,
+            direction=direction, as_of=as_of, original_currency=True,
+        )
+        original_amount = _open_original_amount(
+            invoice, settled, original_settled.get(invoice_id, Decimal(0)), credited
+        )
+    return InvoiceBalance(
+        invoice.branch_id,
+        invoice.order_id,
+        invoice.counterparty_id,
+        invoice.due_date,
+        money(invoice.amount),
+        money(settled),
+        money(credited),
+        money(max(_remaining_irr(invoice.amount, settled, credited), Decimal(0))),
+        invoice.currency_code,
+        money(max(original_amount, Decimal(0))) if original_amount is not None else None,
+    )
+
+
 def open_items(
     session: Session,
     access: CompanyAccess,
@@ -1502,6 +1632,7 @@ def open_items(
     direction: Direction,
     as_of: date,
     counterparty_id: uuid.UUID | None = None,
+    branch_id: uuid.UUID | None = None,
 ) -> list[OpenItem]:
     """Invoice balances still open at ``as_of``, aged by days past their due date.
 
@@ -1511,8 +1642,11 @@ def open_items(
     _require_counterparty_access(access, direction)
     invoices = [
         invoice
-        for invoice in _invoices(session, access, direction, counterparty_id=counterparty_id)
-        if invoice.invoice_date <= as_of
+        for invoice in _invoices(
+            session, access, direction, counterparty_id=counterparty_id, branch_id=branch_id,
+            as_of=as_of,
+        )
+        if (invoice.opening_on or invoice.invoice_date) <= as_of
     ]
     ids = [invoice.invoice_id for invoice in invoices]
     settled = settled_amounts(session, access.company_id, ids, direction=direction, as_of=as_of)
@@ -1530,7 +1664,7 @@ def open_items(
     for invoice in invoices:
         paid = settled.get(invoice.invoice_id, Decimal(0))
         credit = credited.get(invoice.invoice_id, Decimal(0))
-        remaining = invoice.amount - paid - credit
+        remaining = _remaining_irr(invoice.amount, paid, credit)
         if remaining <= 0:
             continue
         open_original = _open_original_amount(

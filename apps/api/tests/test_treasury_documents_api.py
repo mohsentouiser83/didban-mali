@@ -191,6 +191,19 @@ def _assert_channel_bank_reconciliation(
         },
     ))
     matches = f"{bank_lines}/{line['id']}/matches"
+    assisted_path = f"{books.base}/reconciliation/assisted/bank-lines/{line['id']}"
+    assisted = _ok(manager.get(assisted_path))
+    assert assisted["likely_cause"] == "possible_channel_payout"
+    [evidence] = assisted["channel_evidence"]
+    assert evidence["payout"] == report(_CORRECTION_DATE)
+    assert evidence["date_distance_days"] > 0
+    assert manager.get(evidence["source_path"]).status_code == 200
+    assert assisted["match_path"] == matches
+    assert assisted["match_input"] == {
+        "journal_id": payout["journal_id"], "journal_version": payout["journal_version"],
+        "journal_position": 1, "amount_irr": "880",
+        "note": "تطبیق واریز خالص کانال پرداخت پس از بررسی مدارک",
+    }
     for amount, status, remaining in (("400", "partial", "480"), ("480", "matched", "0")):
         _ok(manager.post(
             matches,
@@ -202,6 +215,7 @@ def _assert_channel_bank_reconciliation(
         result = report(_CORRECTION_DATE)
         assert result["statement_line_ids"] == [line["id"]]
         assert (result["status"], result["unmatched_irr"]) == (status, remaining)
+    assert _ok(manager.get(assisted_path))["match_input"] is None
     assert report(_DOCUMENT_DATE)["matched_irr"] == "0"
     for position in range(1, 3):
         _ok(manager.post(f"{matches}/{position}/reverse", json={"reason": "Payout corrected"}))

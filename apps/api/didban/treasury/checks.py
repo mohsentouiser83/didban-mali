@@ -8,17 +8,19 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.ledger import journals
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.ledger.journal_references import require_branch
 from didban.persistence.check_models import Checkbook, CheckCancellation, TreasuryCheck
 from didban.persistence.journal_models import Journal
+from didban.persistence.models import ChartAccountRole
 from didban.persistence.settlement_models import Settlement, SettlementPosting
 from didban.persistence.treasury_models import TreasuryDocument
 from didban.trade import orders
@@ -63,12 +65,27 @@ class CheckRecord:
     presentment_id: uuid.UUID | None
     clearance_id: uuid.UUID | None
     cancellation_reason: str | None
+    opening_journal_id: uuid.UUID | None
 
 
 @dataclass(frozen=True)
 class Stage:
     document: TreasuryDocument
     journal_id: uuid.UUID
+
+
+@dataclass(frozen=True)
+class Recognition:
+    journal_id: uuid.UUID
+    position: int | None
+    reversed: bool
+    settlement_id: uuid.UUID | None = None
+
+
+@dataclass(frozen=True)
+class OpeningSource:
+    journal_id: uuid.UUID
+    position: int
 
 
 def _lock(session: Session, key: str) -> None:
@@ -221,6 +238,23 @@ def settled(session: Session, check: TreasuryCheck) -> tuple[Settlement, uuid.UU
     return tuple(row) if row is not None else None
 
 
+def recognition(session: Session, check: TreasuryCheck) -> Recognition | None:
+    if check.opening_journal_id is not None:
+        reversed_id = session.scalar(select(Journal.id).where(
+            Journal.company_id == check.company_id,
+            Journal.reverses_id == check.opening_journal_id,
+            Journal.posted_at.is_not(None),
+        ))
+        return Recognition(
+            check.opening_journal_id, check.opening_position, reversed_id is not None,
+        )
+    settlement = settled(session, check)
+    if settlement is None:
+        return None
+    source, journal_id, reversed_ = settlement
+    return Recognition(journal_id, None, reversed_, source.id)
+
+
 def stages(
     session: Session, check: TreasuryCheck, *, exclude_journal_id: uuid.UUID | None = None
 ) -> dict[str, Stage]:
@@ -258,7 +292,7 @@ def _status(cancellation, settlement, chain) -> Status:
         return "cancelled"
     if settlement is None:
         return "registered"
-    if settlement[2]:
+    if settlement.reversed:
         return "returned"
     if "check_clearance" in chain:
         return "cleared"
@@ -267,7 +301,7 @@ def _status(cancellation, settlement, chain) -> Status:
 
 def _record(session: Session, row: TreasuryCheck) -> CheckRecord:
     cancellation = session.get(CheckCancellation, (row.company_id, row.id))
-    settlement = settled(session, row)
+    settlement = recognition(session, row)
     chain = stages(session, row)
     presented, cleared = chain.get("check_presentment"), chain.get("check_clearance")
     return CheckRecord(
@@ -284,10 +318,11 @@ def _record(session: Session, row: TreasuryCheck) -> CheckRecord:
         row.checkbook_id,
         row.leaf_number,
         row.replaces_check_id,
-        settlement[0].id if settlement else None,
+        settlement.settlement_id if settlement else None,
         presented.document.id if presented else None,
         cleared.document.id if cleared else None,
         cancellation.reason if cancellation else None,
+        row.opening_journal_id,
     )
 
 
@@ -304,7 +339,8 @@ def list_checks(
     due_through: date | None,
     direction: Direction | None,
     offset: int,
-    limit: int,
+    limit: int | None,
+    branch_id: uuid.UUID | None = None,
 ) -> list[CheckRecord]:
     access.require("treasury", "view")
     if due_from and due_through and due_from > due_through:
@@ -312,6 +348,8 @@ def list_checks(
     query = select(TreasuryCheck).where(
         TreasuryCheck.company_id == access.company_id, *_scope(access, TreasuryCheck.branch_id)
     )
+    if branch_id is not None:
+        query = query.where(TreasuryCheck.branch_id == branch_id)
     if direction is not None:
         query = query.where(TreasuryCheck.direction == direction)
     if due_from is not None:
@@ -332,15 +370,16 @@ def create(
     *,
     values: CheckInput,
     request_key: str,
+    opening: OpeningSource | None = None,
 ) -> CheckRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury", "import" if opening is not None else "create")
     _write_branch(session, access, values.branch_id)
     key = required_text(request_key, "idempotency_key", maximum=200)
     reference = required_text(values.reference, "reference", maximum=120)
     evidence = required_text(values.evidence, "evidence", maximum=240)
     amount = service._whole_rial(values.amount_irr, "amount_irr")
-    material = digest(asdict(values))
+    material = digest((asdict(values), asdict(opening)) if opening is not None else asdict(values))
     _lock(session, f"didban.treasury.check-request:{access.company_id}:{key}")
     saved = session.scalar(
         select(TreasuryCheck).where(
@@ -353,12 +392,16 @@ def create(
             raise ConflictError("check request already exists", field_name="idempotency_key")
         return _record(session, get_row(session, access, saved.id))
     _validate_new_check(session, access, values, amount)
+    opening_version = _validate_opening(session, access, values, amount, opening)
     row = TreasuryCheck(
         id=uuid.uuid4(),
         company_id=access.company_id,
         created_by=access.actor.user_id,
         request_key=key,
         request_digest=material,
+        opening_journal_id=opening.journal_id if opening else None,
+        opening_version=opening_version,
+        opening_position=opening.position if opening else None,
         **{**asdict(values), "amount_irr": amount, "reference": reference, "evidence": evidence},
     )
     try:
@@ -371,6 +414,43 @@ def create(
         raise ConflictError("check reference, leaf or replacement already exists") from exc
     record_audit(session, access, event="treasury.check_registered", detail={"id": str(row.id)})
     return _record(session, row)
+
+
+def _validate_opening(
+    session: Session, access: CompanyAccess, values: CheckInput, amount: Decimal,
+    opening: OpeningSource | None,
+) -> int | None:
+    if opening is None:
+        return None
+    source = journals.lock_opening_source(session, access, opening.journal_id)
+    if source.revision.branch_id != values.branch_id or (
+        source.revision.document_date < values.instrument_date
+    ):
+        raise InvalidInputError(
+            "check does not match the opening journal", field_name="instrument_date",
+        )
+    role_name = "notes_receivable" if values.direction == "receipt" else "notes_payable"
+    role = session.get(ChartAccountRole, (access.company_id, role_name))
+    line = next((line for line in source.lines if line.position == opening.position), None)
+    bank_id = _checkbook(session, access, values.checkbook_id).bank_account_id if (
+        values.checkbook_id is not None
+    ) else None
+    claimed = session.scalar(select(func.coalesce(func.sum(TreasuryCheck.amount_irr), 0)).where(
+        TreasuryCheck.company_id == access.company_id,
+        TreasuryCheck.opening_journal_id == source.id,
+        TreasuryCheck.opening_position == opening.position,
+    ))
+    if (
+        line is None or role is None or line.account_id != role.account_id
+        or line.side != ("debit" if values.direction == "receipt" else "credit")
+        or values.counterparty_id not in (line.detail1_id, line.detail2_id)
+        or (bank_id is not None and bank_id not in (line.detail1_id, line.detail2_id))
+        or claimed + amount > line.amount_irr
+    ):
+        raise InvalidInputError(
+            "the opening line cannot cover this check", field_name="source_position",
+        )
+    return source.version
 
 
 def _validate_new_check(
@@ -434,8 +514,8 @@ def cancel(
         if existing.reason != clean:
             raise ConflictError("check is already cancelled", field_name="reason")
         return _record(session, row)
-    if settled(session, row) is not None:
-        raise ConflictError("return a posted check through its settlement reversal")
+    if recognition(session, row) is not None:
+        raise ConflictError("reverse the recognition of this posted check")
     session.add(
         CheckCancellation(
             company_id=access.company_id,
@@ -469,7 +549,7 @@ def require_available(
         )
     if (
         session.get(CheckCancellation, (access.company_id, row.id)) is not None
-        or settled(session, row) is not None
+        or recognition(session, row) is not None
     ):
         raise ConflictError("check is cancelled or already consumed", field_name="instrument_id")
     return row

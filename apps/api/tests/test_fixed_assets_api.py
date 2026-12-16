@@ -99,6 +99,48 @@ def _approval(draft: dict) -> dict:
     return {key: draft["journal"][key] for key in ("version", "digest")}
 
 
+def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(books: Books) -> None:
+    client, base = books.manager, books.base
+    category = _category(books)
+    asset = _created(client.post(f"{base}/fixed-assets", json=_asset_input(
+        category, _source(books, "asset sold for cash"),
+    )))
+    path = f"{base}/fixed-assets/{asset['id']}/retirement"
+    draft = _ok(client.put(path, json={
+        "version": None, "retired_on": "2026-04-20", "reason": "Asset sold",
+        "evidence": "Reviewed sale agreement and receipt", "proceeds_irr": "13000",
+        "instrument_kind": "cash_box", "instrument_id": books.cash_box_id,
+    }))
+    approval = _approval(draft)
+    posted = _ok(client.post(f"{path}/post", json=approval))
+    assert _ok(client.post(f"{path}/post", json=approval)) == posted
+    assert (posted["proceeds_irr"], posted["gain_irr"], posted["loss_irr"]) == (
+        "13000", "3000", "0",
+    )
+    assert {(line["account_code"], line["side"], line["amount_irr"])
+            for line in posted["journal"]["lines"]} == {
+        ("10101", "debit", "13000"), ("20104", "credit", "10000"), ("60303", "credit", "3000"),
+    }
+
+
+def test_linked_component_blocks_incomplete_parent_retirement(books: Books) -> None:
+    client, base = books.manager, books.base
+    category = _category(books)
+    parent = _created(client.post(f"{base}/fixed-assets", json=_asset_input(
+        category, _source(books, "parent acquisition"),
+    )))
+    component = _created(client.post(f"{base}/fixed-assets", json={
+        **_asset_input(category, _source(books, "capitalized replacement component")),
+        "code": "EQ-COMP", "parent_asset_id": parent["id"],
+    }))
+    assert component["parent_asset_id"] == parent["id"]
+    rejected = client.put(f"{base}/fixed-assets/{parent['id']}/retirement", json={
+        "version": None, "retired_on": "2026-04-20", "reason": "Asset retirement",
+        "evidence": "Reviewed cost schedule",
+    })
+    assert rejected.status_code == 409
+
+
 def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Books) -> None:
     manager = books.manager
     root = f"{books.base}/fixed-assets"

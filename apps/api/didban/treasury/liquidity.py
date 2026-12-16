@@ -408,11 +408,17 @@ def _status(
     return "verified" if anchor.balance_date == as_of else "derived_from_verification"
 
 
-def cash_position(session: Session, access: CompanyAccess, *, as_of: date) -> CashPosition:
+def cash_position(
+    session: Session, access: CompanyAccess, *, as_of: date,
+    instrument_ids: set[uuid.UUID] | None = None,
+) -> CashPosition:
     for module in ("treasury", "reports", "reconciliation", "bank_accounts", "cashboxes"):
         access.require(module, "view")
+    query = _accounts(access)
+    if instrument_ids is not None:
+        query = query.where(MasterDataRecord.id.in_(instrument_ids))
     instruments = session.scalars(
-        _accounts(access).order_by(MasterDataRecord.kind, MasterDataRecord.code)
+        query.order_by(MasterDataRecord.kind, MasterDataRecord.code)
     ).all()
     bindings = _mappings(session, access)
     ids = [row.id for row in instruments]

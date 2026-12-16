@@ -1,0 +1,410 @@
+"""Revalue open trade invoices using one effective company closing rate per currency."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import asdict, dataclass, replace
+from datetime import date
+from decimal import Decimal, localcontext
+from typing import TYPE_CHECKING, Literal
+
+from sqlalchemy import and_, select, text
+from sqlalchemy.orm import Session
+
+from didban.access.service import CompanyAccess, record_audit
+from didban.errors import ConflictError, InvalidInputError
+from didban.fx_rates import carrying
+from didban.ledger.journal_inputs import DraftInput, digest, money
+from didban.ledger.journal_references import require_branch
+from didban.persistence.currency_rate_models import CurrencyRate, FxInvoiceRevaluation
+from didban.persistence.master_data_models import CompanyCurrency
+from didban.persistence.models import ChartAccountRole
+from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable
+from didban.persistence.sales_invoice_models import SalesInvoiceReceivable
+from didban.persistence.trade_document_models import TradeDocument
+from didban.settlement.invoice_balances import has_later_settlement_effect
+from didban.trade import orders
+from didban.trade.return_evidence import LedgerLeg, original_leg, posted_revision
+
+if TYPE_CHECKING:
+    from didban.ledger.journals import JournalRecord
+
+WORKFLOW = "fx_invoice_revaluation"
+Direction = Literal["receipt", "payment"]
+
+
+@dataclass(frozen=True)
+class InvoiceSource:
+    invoice_id: uuid.UUID
+    journal_id: uuid.UUID
+    currency_code: str
+    counterparty_id: uuid.UUID
+    direction: Direction
+
+
+@dataclass(frozen=True)
+class RevaluationLine:
+    invoice_id: str
+    invoice_journal_id: str
+    direction: Direction
+    currency_code: str
+    rate_irr: str
+    rate_source: str
+    rate_version: int
+    original_open: str
+    before_irr: str
+    after_irr: str
+    delta_irr: str
+
+
+@dataclass(frozen=True)
+class Preview:
+    as_of: date
+    branch_id: uuid.UUID | None
+    digest: str
+    lines: tuple[RevaluationLine, ...]
+    limitations: tuple[str, ...]
+    scope: Literal["trade_invoices"] = "trade_invoices"
+
+
+def managed(operation: dict | None) -> bool:
+    return operation is not None and operation.get("workflow") == WORKFLOW
+
+
+def _require_view(access: CompanyAccess) -> None:
+    for module in ("treasury", "settlements", "journals", "purchasing", "sales"):
+        access.require(module, "view")
+
+
+def _sources(
+    session: Session,
+    access: CompanyAccess,
+    day: date,
+    branch_id: uuid.UUID | None,
+) -> list[InvoiceSource]:
+    sources = []
+    for model, party, direction in (
+        (SalesInvoiceReceivable, SalesInvoiceReceivable.customer_id, "receipt"),
+        (PurchaseInvoicePayable, PurchaseInvoicePayable.supplier_id, "payment"),
+    ):
+        query = (
+            select(model.invoice_id, model.journal_id, model.currency_code, party)
+            .join(
+                TradeDocument,
+                and_(
+                    TradeDocument.company_id == model.company_id,
+                    TradeDocument.id == model.invoice_id,
+                ),
+            )
+            .where(
+                model.company_id == access.company_id,
+                model.currency_code.is_not(None),
+                model.currency_code != "IRR",
+                TradeDocument.document_date <= day,
+                TradeDocument.branch_id.is_not_distinct_from(branch_id),
+            )
+        )
+        sources.extend(InvoiceSource(*entry, direction) for entry in session.execute(query))
+    return sorted(sources, key=lambda source: source.invoice_id)
+
+
+def _closing_rate(
+    session: Session,
+    company_id: uuid.UUID,
+    currency: str,
+    day: date,
+    *,
+    lock: bool,
+) -> CurrencyRate | None:
+    if lock:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"didban.fx.rate:{company_id}:{currency}:{day}"},
+        )
+    config = session.get(
+        CompanyCurrency,
+        (company_id, currency),
+        with_for_update={"read": True} if lock else None,
+        populate_existing=True,
+    )
+    if config is None:
+        return None
+    return session.scalar(
+        select(CurrencyRate)
+        .where(
+            CurrencyRate.company_id == company_id,
+            CurrencyRate.currency_code == currency,
+            CurrencyRate.effective_date == day,
+            CurrencyRate.source == config.default_rate_source,
+            CurrencyRate.is_manual.is_(False),
+        )
+        .order_by(CurrencyRate.version.desc())
+        .limit(1)
+    )
+
+
+def _plan(
+    session: Session,
+    access: CompanyAccess,
+    day: date,
+    branch_id: uuid.UUID | None,
+    *,
+    lock: bool,
+) -> tuple[Preview, DraftInput | None]:
+    from didban.settlement.service import invoice_balance, lock_invoice  # noqa: PLC0415
+
+    _require_view(access)
+    require_branch(session, access, branch_id)
+    if lock:
+        carrying.lock_invoices_book(session, access.company_id)
+    sources = _sources(session, access, day, branch_id)
+    if lock:
+        for source in sources:
+            lock_invoice(session, access.company_id, source.invoice_id)
+    latest = carrying.changes(
+        session, access.company_id, {source.invoice_id for source in sources}, None
+    )
+    rates = {
+        currency: _closing_rate(session, access.company_id, currency, day, lock=lock)
+        for currency in sorted({source.currency_code for source in sources})
+    }
+    captures = [
+        (source, invoice_balance(session, access, source.direction, source.invoice_id, as_of=day))
+        for source in sources
+    ]
+    lines, problems = [], set()
+    for source, balance in captures:
+        prior_change = latest.get(source.invoice_id)
+        if (prior_change is not None and prior_change.day > day) or has_later_settlement_effect(
+            session,
+            access.company_id,
+            source.invoice_id,
+            day,
+        ):
+            problems.add("later_fx_activity")
+            continue
+        if not int(balance.open_irr):
+            continue
+        rate = rates[source.currency_code]
+        if rate is None:
+            problems.add(f"missing_closing_rate:{source.currency_code}")
+            continue
+        if balance.open_original_amount is None:
+            problems.add("original_currency_balance_unverified")
+            continue
+        with localcontext(prec=65):
+            remaining = Decimal(balance.open_original_amount)
+            new = remaining * rate.rate_irr
+            delta = new - Decimal(balance.open_irr)
+        if new != new.to_integral_value():
+            problems.add("fractional_rial_conversion")
+        elif delta:
+            if prior_change is not None and prior_change.day == day:
+                problems.add("closing_date_already_revalued")
+                continue
+            lines.append(
+                RevaluationLine(
+                    str(source.invoice_id),
+                    str(source.journal_id),
+                    source.direction,
+                    source.currency_code,
+                    money(rate.rate_irr),
+                    rate.source,
+                    rate.version,
+                    money(remaining),
+                    balance.open_irr,
+                    money(new),
+                    money(delta),
+                )
+            )
+    prepared = Preview(
+        day,
+        branch_id,
+        digest((day, branch_id, [asdict(line) for line in lines])),
+        tuple(lines),
+        tuple(sorted(problems)),
+    )
+    if not lines or problems:
+        return prepared, None
+    draft = _journal(session, access.company_id, prepared)
+    return replace(prepared, digest=digest((prepared.digest, asdict(draft)))), draft
+
+
+def _journal(session: Session, company_id: uuid.UUID, preview: Preview) -> DraftInput:
+    legs: dict[LedgerLeg, int] = {}
+    for line in preview.lines:
+        debit_balance = line.direction == "receipt"
+        origin = posted_revision(session, company_id, uuid.UUID(line.invoice_journal_id))
+        account_role = "receivable" if debit_balance else "payable"
+        leg = original_leg(
+            session,
+            origin,
+            origin.operation.get("account_mappings", {}).get(account_role, {}).get("account_id"),
+            "debit" if debit_balance else "credit",
+        )
+        signed = int(line.delta_irr) * (1 if debit_balance else -1)
+        legs[leg] = legs.get(leg, 0) + signed
+        role = "fx_gain" if signed > 0 else "fx_loss"
+        mapped = session.get(ChartAccountRole, (company_id, role), populate_existing=True)
+        if mapped is None or mapped.account_id == leg.account_id:
+            raise InvalidInputError(
+                "map separate FX gains and losses", field_name="account_mapping"
+            )
+        exchange = LedgerLeg(mapped.account_id, None, None)
+        legs[exchange] = legs.get(exchange, 0) - signed
+    return DraftInput(
+        preview.as_of,
+        preview.branch_id,
+        "تسعیر ماندهٔ فاکتورهای ارزی",
+        tuple(
+            line
+            for leg, amount in legs.items()
+            for line in leg.whole_rial_lines(abs(amount), "debit" if amount > 0 else "credit")
+        ),
+    )
+
+
+def preview(
+    session: Session,
+    access: CompanyAccess,
+    day: date,
+    branch_id: uuid.UUID | None,
+) -> Preview:
+    result, _ = _plan(session, access, day, branch_id, lock=False)
+    return result
+
+
+def prepare(
+    session: Session,
+    access: CompanyAccess,
+    day: date,
+    branch_id: uuid.UUID | None,
+    basis_digest: str,
+) -> JournalRecord:
+    from didban.ledger import journals  # noqa: PLC0415
+
+    access = orders.lock_current_membership(session, access)
+    access.require("treasury", "create")
+    result, draft = _plan(session, access, day, branch_id, lock=True)
+    if draft is None or result.digest != basis_digest:
+        raise ConflictError(
+            "review the current closing rates and open invoice evidence", field_name="digest"
+        )
+    operation = {
+        "workflow": WORKFLOW,
+        "basis_digest": result.digest,
+        "lines": [asdict(line) for line in result.lines],
+    }
+    return journals.create_controlled_draft(
+        session,
+        access,
+        request_key=f"system:fx-invoice-revaluation:{result.digest}",
+        draft=draft,
+        operation=operation,
+    )
+
+
+def verify_posting(
+    session: Session,
+    access: CompanyAccess,
+    record: JournalRecord,
+) -> tuple[RevaluationLine, ...]:
+    if not managed(record.revision.operation):
+        return ()
+    access.require("treasury", "approve")
+    access.require("settlements", "approve")
+    result, draft = _plan(
+        session,
+        access,
+        record.revision.document_date,
+        record.revision.branch_id,
+        lock=True,
+    )
+    if (
+        draft is None
+        or record.revision.operation["basis_digest"] != result.digest
+        or [
+            (line.account_id, line.side, Decimal(line.amount), line.detail1_id, line.detail2_id)
+            for line in draft.lines
+        ]
+        != [
+            (line.account_id, line.side, line.amount_irr, line.detail1_id, line.detail2_id)
+            for line in record.lines
+        ]
+    ):
+        raise ConflictError("revaluation evidence changed since preparation", field_name="version")
+    return result.lines
+
+
+def apply_post(
+    session: Session,
+    access: CompanyAccess,
+    record: JournalRecord,
+    lines: tuple[RevaluationLine, ...],
+) -> None:
+    if not lines:
+        return
+    verify_posting(session, access, record)
+    day = record.revision.document_date
+    for line in lines:
+        invoice_id = uuid.UUID(line.invoice_id)
+        session.add(
+            FxInvoiceRevaluation(
+                company_id=access.company_id,
+                journal_id=record.id,
+                invoice_id=invoice_id,
+                sales_invoice_id=invoice_id if line.direction == "receipt" else None,
+                purchase_invoice_id=invoice_id if line.direction == "payment" else None,
+                revalued_on=day,
+                currency_code=line.currency_code,
+                rate_effective_date=day,
+                rate_version=line.rate_version,
+                rate_irr=Decimal(line.rate_irr),
+                original_open=Decimal(line.original_open),
+                before_irr=Decimal(line.before_irr),
+                after_irr=Decimal(line.after_irr),
+            )
+        )
+    session.flush()
+    record_audit(
+        session,
+        access,
+        event="treasury.fx_invoices_revalued",
+        detail={"journal_id": str(record.id), "invoice_count": len(lines)},
+    )
+
+
+def require_reversible(
+    session: Session,
+    access: CompanyAccess,
+    record: JournalRecord,
+    day: date,
+) -> None:
+    from didban.settlement.service import lock_invoice  # noqa: PLC0415
+
+    if not managed(record.revision.operation):
+        return
+    access.require("treasury", "approve")
+    access.require("settlements", "approve")
+    carrying.lock_invoices_book(session, access.company_id)
+    invoice_ids = sorted(uuid.UUID(row["invoice_id"]) for row in record.revision.operation["lines"])
+    cutoff = record.revision.document_date
+    for invoice in invoice_ids:
+        lock_invoice(session, access.company_id, invoice)
+        if has_later_settlement_effect(session, access.company_id, invoice, cutoff):
+            raise ConflictError("reverse later settlement effects before reversing the revaluation")
+    if (
+        session.scalar(
+            select(carrying.timeline.invoice_id)
+            .where(
+                carrying.timeline.company_id == access.company_id,
+                carrying.timeline.invoice_id.in_(invoice_ids),
+                carrying.timeline.revalued_on > cutoff,
+                carrying.timeline.reversal_date.is_(None),
+            )
+            .limit(1)
+        )
+        is not None
+        or day < cutoff
+    ):
+        raise ConflictError("reverse the later revaluation first")

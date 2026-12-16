@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
+from didban.treasury.liquidity import TEHRAN
 from tests import test_purchase_receipt_posting_api as receipt_api
 from tests import test_purchase_return_posting_api as return_api
 from tests import test_sales_dispatch_posting_api as dispatch_api
@@ -128,6 +130,15 @@ def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
         "scenario_available_irr",
     ) == (300, 300, 1110, 90, 1090)
 
+    before_delivery = _ok(
+        manager.get(
+            f"{budget}/variance", params={"branch_id": books.north, "as_of": "2026-12-19"}
+        )
+    )
+    assert before_delivery["as_of"] == "2026-12-19"
+    assert Decimal(before_delivery["actual_irr"]) == 0
+    _check_monthly_purchase_budget(books)
+
     _activate(books, scenario)
     approved = _variance(books)
     assert approved["original"]["version"] == 1
@@ -159,6 +170,31 @@ def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
         manager.get(f"/api/companies/{other_company}/budgets/purchases/1405/variance").status_code
         == 404
     )
+
+
+def _check_monthly_purchase_budget(books: TradeDrafts) -> None:
+    # Keep the forecast cutoff within the fixture fiscal year even when rerun later.
+    as_of = min(datetime.now(TEHRAN).date(), date(2027, 3, 20))
+    result = _ok(
+        books.manager.get(
+            f"{books.base}/financial-review/monthly",
+            params={
+                "as_of": as_of.isoformat(), "start_date": "2026-12-13",
+                "end_date": as_of.isoformat(), "branch_id": books.north,
+            },
+        )
+    )
+    controls = result["monthly_controls"]
+    reviewed = controls["purchase_budget"]
+    assert reviewed["fiscal_year"] == 1405 and reviewed["branch_id"] == books.north
+    assert controls["open_close_blockers"] is None
+    basis = _ok(books.manager.get(reviewed["source_path"]))
+    assert Decimal(reviewed["actual_irr"]) == Decimal(basis["actual_irr"])
+    assert Decimal(reviewed["committed_irr"]) == Decimal(basis["committed_irr"])
+    if as_of < date(2027, 3, 20):
+        assert reviewed["approved_version"] == 1
+        assert Decimal(reviewed["approved_limit_irr"]) == 1500
+        assert Decimal(reviewed["actual_irr"]) == (300 if as_of >= date(2026, 12, 20) else 0)
 
 
 def test_simultaneous_approvals_and_exact_budget_overrun_permission(

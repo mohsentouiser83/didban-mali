@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from typing import Final
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
@@ -15,7 +15,9 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, Side, money, required_text
 from didban.ledger.journal_references import branch_visible
-from didban.payroll import personnel
+from didban.ledger.ledger_reports import posted_lines_query
+from didban.payroll import personnel, remittances
+from didban.persistence.journal_models import JournalLine, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import ChartAccount, ChartAccountRole, FiscalMonth
 from didban.persistence.payroll_models import EmploymentAgreement, PayrollAttendance, PayrollSlip
@@ -37,12 +39,21 @@ class Components:
 
 
 @dataclass(frozen=True)
+class Termination:
+    agreement_version: int
+    last_work_day: date
+    evidence: str
+    provision_irr: str = "0"
+
+
+@dataclass(frozen=True)
 class Preparation:
     version: int | None
     components: Components
     attendance_evidence: str
     rates_evidence: str
     payment_due_date: date | None = None
+    termination: Termination | None = None
 
 
 @dataclass(frozen=True)
@@ -139,12 +150,16 @@ def _source(
     }
 
 
-def _amounts(values: Components) -> tuple[dict[str, str], tuple[tuple[str, Side, int], ...]]:
+def _amounts(
+    values: Components, *, severance_provision: int = 0,
+) -> tuple[dict[str, str], tuple[tuple[str, Side, int], ...]]:
     amounts = {key: personnel.rial(value, key) for key, value in asdict(values).items()}
     wage = sum(
         amounts[key] for key in ("base_wage_irr", "overtime_irr", "benefits_irr", "bonus_irr")
     )
     severance = amounts["severance_irr"]
+    if severance_provision > severance:
+        raise InvalidInputError("provision exceeds reviewed severance", field_name="provision_irr")
     insurance_employee = amounts["employee_insurance_irr"]
     insurance_employer = amounts["employer_insurance_irr"]
     tax = amounts["payroll_tax_irr"]
@@ -154,7 +169,8 @@ def _amounts(values: Components) -> tuple[dict[str, str], tuple[tuple[str, Side,
         raise InvalidInputError("review the gross amounts and deductions", field_name="components")
     entries: tuple[tuple[str, Side, int], ...] = (
         ("payroll_expense", "debit", wage),
-        ("severance_expense", "debit", severance),
+        ("severance_expense", "debit", severance - severance_provision),
+        ("severance_provision", "debit", severance_provision),
         ("employer_insurance", "debit", insurance_employer),
         ("payroll_payable", "credit", net),
         ("insurance_payable", "credit", insurance_employee + insurance_employer),
@@ -217,8 +233,9 @@ def _lines(
         detail2 = employee_id if account.detail2_type == "employee" else None
         if (
             not account.is_active
-            or account.normal_balance != side
+            or account.normal_balance != ("credit" if role == "severance_provision" else side)
             or (role == "payroll_payable" and detail1 is None and detail2 is None)
+            or (role == "severance_provision" and detail1 is None and detail2 is None)
         ):
             raise InvalidInputError(
                 "select payroll accounts with compatible balances and employee detail",
@@ -226,6 +243,55 @@ def _lines(
             )
         lines.append(LineInput(account.id, side, money(amount), "rial", detail1, detail2))
     return tuple(lines)
+
+
+def _termination_evidence(
+    session: Session, access: CompanyAccess, worker: MasterDataRecord, period: FiscalMonth,
+    source: dict[str, object], termination: Termination,
+) -> dict[str, object]:
+    term = session.get(
+        EmploymentAgreement, (access.company_id, worker.id, termination.agreement_version),
+    )
+    if (
+        term is None or term.effective_through != termination.last_work_day
+        or term.version not in source["agreement_versions"]
+        or not period.start_date <= termination.last_work_day <= period.end_date
+        or session.scalar(select(EmploymentAgreement.version).where(
+            EmploymentAgreement.company_id == access.company_id,
+            EmploymentAgreement.employee_id == worker.id,
+            EmploymentAgreement.effective_from > termination.last_work_day,
+            EmploymentAgreement.effective_from <= period.end_date,
+        ).limit(1)) is not None
+    ):
+        raise InvalidInputError(
+            "select the final employment agreement ending in this period",
+            field_name="termination.agreement_version",
+        )
+    return {
+        "agreement_version": term.version, "last_work_day": termination.last_work_day.isoformat(),
+        "evidence": required_text(termination.evidence, "termination.evidence", maximum=240),
+        "provision_irr": money(personnel.rial(termination.provision_irr, "provision_irr")),
+    }
+
+
+def _require_provision(
+    session: Session, access: CompanyAccess, worker: MasterDataRecord, account_id: uuid.UUID,
+    cutoff: date, amount: int, *, excluding: uuid.UUID | None = None,
+) -> None:
+    line = JournalLine
+    value = case((line.side == "credit", line.amount_irr), else_=-line.amount_irr)
+    query = posted_lines_query(
+        select(func.coalesce(func.sum(value), 0)), access, cutoff,
+    ).where(
+        line.account_id == account_id,
+        or_(line.detail1_id == worker.id, line.detail2_id == worker.id),
+        JournalVersion.branch_id.is_not_distinct_from(worker.branch_id),
+        line.journal_id != excluding if excluding is not None else True,
+    )
+    if amount > session.scalar(query):
+        raise InvalidInputError(
+            "provision exceeds the posted employee balance", field_name="provision_irr",
+        )
 
 
 def _record(slip: PayrollSlip, journal: journals.JournalRecord | None) -> PayslipRecord:
@@ -261,8 +327,12 @@ def prepare(
         raise InvalidInputError(
             "the payment due date precedes the accrual date", field_name="payment_due_date"
         )
-    amounts, entries = _amounts(review.components)
     source = _source(session, access, worker, period)
+    termination = _termination_evidence(
+        session, access, worker, period, source, review.termination,
+    ) if review.termination is not None else None
+    used_provision = int(termination["provision_irr"]) if termination else 0
+    amounts, entries = _amounts(review.components, severance_provision=used_provision)
     slip = _slip(session, access, employee_id, year, month)
     if slip is None:
         slip = PayrollSlip(
@@ -279,6 +349,11 @@ def prepare(
     if slip.branch_id != worker.branch_id:
         raise ConflictError("the payslip belongs to a different employment branch")
     mappings = _mappings(session, access, {role for role, _, amount in entries if amount})
+    if used_provision:
+        _require_provision(
+            session, access, worker, mappings["severance_provision"][0].id,
+            period.end_date, used_provision,
+        )
     operation = {
         "payroll_slip_id": str(slip.id),
         "source": source,
@@ -291,6 +366,7 @@ def prepare(
             review.payment_due_date.isoformat() if review.payment_due_date is not None else None
         ),
         "accounts": _mapping_evidence(mappings),
+        **({"termination": termination} if termination is not None else {}),
     }
     journal = journals.prepare_payroll(
         session,
@@ -329,13 +405,21 @@ def post(
         raise ConflictError("payslip version changed", field_name="version")
     if current.journal.journal.posted_at is not None:
         return current
+    remittances.lock_accrual(session, current.slip)
     worker = personnel.employee(session, access, employee_id, write=True)
     period = _month(session, access, year, month)
-    if current.evidence["source"] != _source(session, access, worker, period):
+    source = _source(session, access, worker, period)
+    if current.evidence["source"] != source:
         raise ConflictError(
             "prepare the payslip with current employment and attendance evidence",
             field_name="version",
         )
+    termination = current.evidence.get("termination")
+    if termination is not None:
+        _termination_evidence(session, access, worker, period, source, Termination(
+            termination["agreement_version"], date.fromisoformat(termination["last_work_day"]),
+            termination["evidence"], termination["provision_irr"],
+        ))
     posted = journals.post(
         session,
         access,
@@ -347,6 +431,11 @@ def post(
     accounts = current.evidence["accounts"]
     if _mapping_evidence(_mappings(session, access, set(accounts))) != accounts:
         raise ConflictError("payroll account mapping changed", field_name="version")
+    if termination is not None and (amount := int(termination["provision_irr"])):
+        _require_provision(
+            session, access, worker, uuid.UUID(accounts["severance_provision"]["account_id"]),
+            period.end_date, amount, excluding=posted.id,
+        )
     record_audit(
         session,
         access,

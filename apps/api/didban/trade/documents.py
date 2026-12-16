@@ -315,13 +315,11 @@ def list_documents(
     kind: orders.OrderKind,
     order_id: uuid.UUID,
     document_type: DocumentType,
-    limit: int,
+    limit: int | None,
     offset: int,
     warehouse_id: uuid.UUID | None,
 ) -> list[DocumentRecord]:
-    _order_for_documents(
-        session, access, kind=kind, order_id=order_id, document_type=document_type
-    )
+    _order_for_documents(session, access, kind=kind, order_id=order_id, document_type=document_type)
     scoped = _scoped_documents(access, order_id, document_type)
     if warehouse_id is not None:
         scoped = scoped.where(TradeDocument.warehouse_id == warehouse_id)
@@ -791,6 +789,112 @@ def _save_document(
     session.flush()
 
 
+def _validated_document(
+    session: Session,
+    access: CompanyAccess,
+    order: TradeOrder,
+    document_type: DocumentType,
+    draft: DraftInput,
+    lines: Sequence[_PreparedLine],
+    *,
+    key: str,
+    request_digest: str,
+    rate: CurrencyRate | None,
+    original_total: Decimal | None,
+) -> TradeDocument:
+    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
+    _validate_order_quantities(session, order, lines)
+    document = TradeDocument(
+        id=uuid.uuid4(),
+        company_id=access.company_id,
+        order_id=order.id,
+        document_type=document_type,
+        document_date=draft.document_date,
+        warehouse_id=warehouse.id,
+        warehouse_name=warehouse.name,
+        branch_id=warehouse.branch_id if warehouse.branch_id is not None else order.branch_id,
+        version=1,
+        status="draft",
+        request_key=key,
+        request_digest=request_digest,
+        created_by=access.actor.user_id,
+        currency_code=rate.currency_code if rate is not None else None,
+        rate_effective_date=rate.effective_date if rate is not None else None,
+        rate_version=rate.version if rate is not None else None,
+        rate_irr=rate.rate_irr if rate is not None else None,
+        rate_source=rate.source if rate is not None else None,
+        original_currency_amount=original_total,
+    )
+    targets = _match_targets(session, access, document, lines)
+    matching.validate_match_capacity(((line.quantity, line.matches) for line in lines), targets)
+    return document
+
+
+@dataclass(frozen=True)
+class InvoiceDraftReview:
+    content_digest: str
+    subtotal_irr: str
+    duplicate_id: uuid.UUID | None
+
+
+def review_invoice_draft(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: orders.OrderKind,
+    order_id: uuid.UUID,
+    draft: DraftInput,
+) -> InvoiceDraftReview:
+    """Check the same inputs as draft creation, without saving a business record."""
+    order = orders.get_order(session, access, kind=kind, order_id=order_id)
+    access.require(TRADE_ORDER_MODULES[kind], "create")
+    access.require("warehouses", "view")
+    lines = _prepare_lines(draft, "invoice")
+    rate, original_total = _validate_currency_rate(session, access, draft, "invoice", lines)
+    if any(line.matches for line in lines):
+        access.require("inventory", "view")
+    request_digest = _request_digest(draft, lines)
+    withdrawn = (
+        select(PurchaseInvoiceWithdrawal.invoice_id)
+        .where(
+            PurchaseInvoiceWithdrawal.company_id == access.company_id,
+            PurchaseInvoiceWithdrawal.invoice_id == TradeDocument.id,
+        )
+        .exists()
+    )
+    duplicate_id = session.scalar(
+        _scoped_documents(access, order_id, "invoice")
+        .with_only_columns(TradeDocument.id)
+        .where(TradeDocument.request_digest == request_digest, ~withdrawn)
+        .order_by(TradeDocument.created_at, TradeDocument.id)
+        .limit(1)
+    )
+    if duplicate_id is None:
+        _validated_document(
+            session,
+            access,
+            order,
+            "invoice",
+            draft,
+            lines,
+            key="review",
+            request_digest=request_digest,
+            rate=rate,
+            original_total=original_total,
+        )
+    with localcontext() as context:
+        context.prec = 65
+        subtotal = sum(
+            (
+                line.quantity * line.unit_price_irr
+                for line in lines
+                if line.unit_price_irr is not None
+            ),
+            Decimal(0),
+        )
+    return InvoiceDraftReview(digest((order_id, request_digest)), money(subtotal), duplicate_id)
+
+
 def create_draft(
     session: Session,
     access: CompanyAccess,
@@ -824,30 +928,17 @@ def create_draft(
     )
     if saved is not None:
         return _load_records(session, access, document_type, [saved])[0]
-    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
-    _validate_order_quantities(session, order, lines)
-    document = TradeDocument(
-        id=uuid.uuid4(),
-        company_id=access.company_id,
-        order_id=order.id,
-        document_type=document_type,
-        document_date=draft.document_date,
-        warehouse_id=warehouse.id,
-        warehouse_name=warehouse.name,
-        branch_id=warehouse.branch_id if warehouse.branch_id is not None else order.branch_id,
-        version=1,
-        status="draft",
-        request_key=key,
+    document = _validated_document(
+        session,
+        access,
+        order,
+        document_type,
+        draft,
+        lines,
+        key=key,
         request_digest=request_digest,
-        created_by=access.actor.user_id,
-        currency_code=rate.currency_code if rate is not None else None,
-        rate_effective_date=rate.effective_date if rate is not None else None,
-        rate_version=rate.version if rate is not None else None,
-        rate_irr=rate.rate_irr if rate is not None else None,
-        rate_source=rate.source if rate is not None else None,
-        original_currency_amount=original_total,
+        rate=rate,
+        original_total=original_total,
     )
-    targets = _match_targets(session, access, document, lines)
-    matching.validate_match_capacity(((line.quantity, line.matches) for line in lines), targets)
     _save_document(session, document, document_type, lines)
     return _load_records(session, access, document_type, [document])[0]

@@ -17,6 +17,7 @@ from didban import storage
 from didban.access import service as access_service
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fixed_assets import register as assets
 from didban.jobs.authority import REQUESTED_BY, require_job_authority
 from didban.jobs.outbox import enqueue
 from didban.jobs.registry import PermanentJobError
@@ -24,6 +25,8 @@ from didban.ledger import journals
 from didban.persistence.journal_models import Journal
 from didban.persistence.models import OutboxMessage
 from didban.reconciliation import service as reconciliation
+from didban.settlement import opening_invoices
+from didban.treasury import checks
 from didban.workbooks import workbook
 from didban.workbooks.models import WorkbookImport, WorkbookImportVersion
 from didban.workbooks.targets import TARGETS, Kind, apply_rows
@@ -55,6 +58,7 @@ class ImportView:
 class SuggestedMapping:
     source: str
     mapping: Mapping
+    model_version: str | None = None
 
 
 class WorkbookMapper(Protocol):
@@ -119,15 +123,25 @@ def _find(
     return item
 
 
-def _require_source_access(
-    session: Session, access: CompanyAccess, item: WorkbookImport
-) -> None:
+def _require_source_access(session: Session, access: CompanyAccess, item: WorkbookImport) -> None:
     if item.confirmed_at is None:
         return
     if item.kind == "bank-statements":
         reconciliation.require_workbook_access(session, access, item.id)
         return
-    if item.kind != "opening-balances":
+    if item.kind == "opening-assets":
+        for effect in _version(session, item).snapshot["effects"]:
+            assets.asset(session, access, uuid.UUID(effect["id"]))
+        return
+    if item.kind == "opening-checks":
+        for effect in _version(session, item).snapshot["effects"]:
+            checks.get(session, access, uuid.UUID(effect["id"]))
+        return
+    if item.kind == "opening-invoices":
+        for effect in _version(session, item).snapshot["effects"]:
+            opening_invoices.get(session, access, uuid.UUID(effect["id"]))
+        return
+    if item.kind not in {"opening-balances", "opening-inventory"}:
         return
     linked_id = session.scalar(
         select(Journal.id).where(
@@ -343,6 +357,7 @@ def revise(
             "sheets": current.snapshot["sheets"],
             "mapping": asdict(mapping),
             "mapping_source": "reviewed",
+            "mapping_model_version": current.snapshot.get("mapping_model_version"),
             "proposal": current.snapshot.get("proposal"),
             "mapping_warning": current.snapshot.get("mapping_warning"),
         },
@@ -415,6 +430,8 @@ def _prepare(
                     mapping_source=proposed.source,
                     proposal={"source": proposed.source, "mapping": candidate},
                 )
+                if proposed.model_version is not None:
+                    snapshot["mapping_model_version"] = proposed.model_version
             snapshot["mapping_warning"] = warning
             return "needs_mapping", snapshot
         rows = workbook.read_rows(book, fields, mapping)
@@ -429,9 +446,15 @@ def _prepare(
     return "ready", snapshot
 
 
-def process_job(
-    session: Session, payload: dict[str, Any], *, mapper: WorkbookMapper | None = None
-) -> None:
+@dataclass(frozen=True)
+class Preparation:
+    access: CompanyAccess
+    kind: Kind
+    item: WorkbookImport
+    previous: WorkbookImportVersion
+
+
+def job_target(session: Session, payload: dict[str, Any]) -> Preparation | None:
     try:
         kind = cast(Kind, payload["kind"])
         module = TARGETS[kind].module
@@ -446,13 +469,31 @@ def process_job(
         raise PermanentJobError("workbook_not_found") from exc
     previous = _version(session, item)
     if previous.status != "processing" or requested_version != previous.version:
-        return
+        return None
     access = require_job_authority(session, payload, module=module, action="import")
+    return Preparation(access, kind, item, previous)
+
+
+def finish_job(
+    session: Session,
+    target: Preparation,
+    *,
+    mapper: WorkbookMapper | None = None,
+) -> None:
+    access, kind, item, previous = target.access, target.kind, target.item, target.previous
     try:
         status, snapshot = _prepare(session, access, kind, item, previous, mapper)
     except InvalidInputError:
         status, snapshot = "failed", {**previous.snapshot, "error": "invalid_workbook"}
     _append(session, item, access.actor.user_id, status=status, snapshot=snapshot)
+
+
+def process_job(
+    session: Session, payload: dict[str, Any], *, mapper: WorkbookMapper | None = None
+) -> None:
+    target = job_target(session, payload)
+    if target is not None:
+        finish_job(session, target, mapper=mapper)
 
 
 def _stored_rows(snapshot: dict[str, Any]) -> list[Row]:

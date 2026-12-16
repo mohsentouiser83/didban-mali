@@ -7,14 +7,15 @@ from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Query, status
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.errors import NotFoundError
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
 from didban.ledger.journal_inputs import Side
-from didban.settlement import advance_applications, service
+from didban.settlement import advance_applications, payment_promises, service
+from didban.settlement.inputs import CreateSettlementRequest, FxAmount, ISODate, Version, WholeRial
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/settlements/{direction}",
@@ -26,15 +27,6 @@ advance_router = APIRouter(
 )
 
 Direction = Literal["receipt", "payment"]
-WholeRial = Annotated[str, Field(strict=True, pattern=service.VALUE_PATTERN)]
-FxAmount = Annotated[str, Field(strict=True, pattern=service.FX_VALUE_PATTERN)]
-Version = Annotated[int, Field(strict=True, ge=1)]
-Reference = Annotated[
-    str,
-    StringConstraints(
-        strict=True, strip_whitespace=True, min_length=1, max_length=service.MAX_REFERENCE
-    ),
-]
 Evidence = Annotated[
     str,
     StringConstraints(
@@ -47,57 +39,6 @@ Evidence = Annotated[
 RequestKey = Annotated[
     str, Header(alias="Idempotency-Key", min_length=1, max_length=service.MAX_REQUEST_KEY)
 ]
-
-
-def _require_iso_date(value: object) -> date:
-    if isinstance(value, str):
-        parsed = date.fromisoformat(value)
-        if value == parsed.isoformat():
-            return parsed
-    raise ValueError("use an ISO date in YYYY-MM-DD format")
-
-
-ISODate = Annotated[date, BeforeValidator(_require_iso_date)]
-
-
-class CreateSettlementRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    settlement_date: ISODate
-    branch_id: uuid.UUID | None = None
-    counterparty_id: uuid.UUID
-    purchase_order_id: uuid.UUID | None = None
-    sales_order_id: uuid.UUID | None = None
-    instrument_kind: service.InstrumentKind
-    instrument_id: uuid.UUID
-    amount_irr: WholeRial
-    currency_code: Annotated[str | None, Field(default=None, pattern=r"^[A-Za-z]{3}$")]
-    original_amount: FxAmount | None = None
-    settlement_rate_effective_date: ISODate | None = None
-    settlement_rate_version: Version | None = None
-    settlement_rate_irr: FxAmount | None = None
-    settlement_rate_source: str | None = Field(default=None, max_length=120)
-    reference: Reference
-
-    def values(self, direction: Direction) -> service.SettlementInput:
-        return service.SettlementInput(
-            direction=direction,
-            settlement_date=self.settlement_date,
-            branch_id=self.branch_id,
-            counterparty_id=self.counterparty_id,
-            purchase_order_id=self.purchase_order_id,
-            sales_order_id=self.sales_order_id,
-            instrument_kind=self.instrument_kind,
-            instrument_id=self.instrument_id,
-            amount_irr=self.amount_irr,
-            reference=self.reference,
-            currency_code=self.currency_code,
-            original_amount=self.original_amount,
-            settlement_rate_effective_date=self.settlement_rate_effective_date,
-            settlement_rate_version=self.settlement_rate_version,
-            settlement_rate_irr=self.settlement_rate_irr,
-            settlement_rate_source=self.settlement_rate_source,
-        )
 
 
 class AllocationRequest(BaseModel):
@@ -150,6 +91,7 @@ class AllocationOut(BaseModel):
     invoice_irr: str
     open_before_irr: str
     amount_irr: str
+    opening_invoice: bool = False
     original_amount: str | None = None
     carrying_rate_irr: str | None = None
     settlement_rate_irr: str | None = None
@@ -211,7 +153,7 @@ class OpenItemOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     invoice_id: uuid.UUID
-    order_id: uuid.UUID
+    order_id: uuid.UUID | None
     counterparty_id: uuid.UUID
     counterparty_name: str
     invoice_reference: str
@@ -273,6 +215,36 @@ def list_open_items(
             session, access, direction=direction, as_of=as_of, counterparty_id=counterparty_id
         )
         return [OpenItemOut.model_validate(item) for item in items]
+
+
+@router.get("/open-items/{invoice_id}/payment-promises")
+def read_payment_promises(
+    company_id: uuid.UUID,
+    direction: Direction,
+    invoice_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> tuple[payment_promises.Promise, ...]:
+    if direction != "receipt":
+        raise NotFoundError("customer payment promise not found")
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return payment_promises.history(session, access, invoice_id, offset=offset, limit=limit)
+
+
+@router.post("/open-items/{invoice_id}/payment-promises", status_code=201)
+def revise_payment_promise(
+    company_id: uuid.UUID,
+    direction: Direction,
+    invoice_id: uuid.UUID,
+    actor: CurrentActor,
+    body: payment_promises.Revision,
+    key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
+) -> payment_promises.Promise:
+    if direction != "receipt":
+        raise NotFoundError("customer payment promise not found")
+    with company_scope(actor, company_id) as (session, access):
+        return payment_promises.revise(session, access, invoice_id, key, body)
 
 
 @router.get("/{settlement_id}", response_model=SettlementOut)

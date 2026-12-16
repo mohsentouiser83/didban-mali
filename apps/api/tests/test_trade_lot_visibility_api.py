@@ -96,6 +96,34 @@ def _transfer_preview(books: TradeDrafts, item: str, lot: str) -> None:
         )
         == []
     )
+    _check_replenishment_scenarios(books, item)
+
+
+def _check_replenishment_scenarios(books: TradeDrafts, item: str) -> None:
+    manager = books.manager
+    path = f"{books.base}/financial-review/replenishment-scenarios"
+    inputs = {
+        "item_id": item,
+        "warehouse_id": books.annex,
+        "branch_id": books.north,
+        "order_date": "2026-12-23",
+        "transfer_arrival_date": "2026-12-24",
+        "purchase_unit_irr": "400",
+        "transfer_charge_irr": "40",
+    }
+    scenarios = _ok(manager.post(path, json=inputs))
+    purchase, move, pause = scenarios["options"]
+    assert purchase["modeled_new_spend_irr"] == "1600"
+    assert move["new_purchase_quantity"] == "3.25"
+    assert move["modeled_new_spend_irr"] == "1340"
+    assert move["change_in_new_spend_irr"] == "-260"
+    assert pause["below_policy_minimum_quantity_at_target_date"] == "2"
+    assert manager.get(scenarios["planning_path"]).status_code == 200
+    assert manager.get(scenarios["transfer_path"]).status_code == 200
+    assert _ok(manager.post(path, json=inputs)) == scenarios
+    missing_cost = _ok(manager.post(path, json={**inputs, "transfer_charge_irr": None}))
+    assert missing_cost["options"][1]["modeled_new_spend_irr"] is None
+    assert missing_cost["source_version"] != scenarios["source_version"]
 
 
 def test_lot_expiry_and_quantity_follow_real_purchase_and_sales_documents(

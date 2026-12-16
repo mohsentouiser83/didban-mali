@@ -114,11 +114,15 @@ def _original_debits(
     receipts = posted_inventory_debits(
         session,
         company_id,
-        {row.source_line_id for row in roots if row.movement_kind == "purchase_receipt"},
+        {
+            row.source_line_id for row in roots
+            if row.movement_kind in {"purchase_receipt", "opening"}
+        },
+        include_opening=True,
     )
     debits: dict[uuid.UUID, list[JournalLine]] = defaultdict(list)
     for issue_layer_id, movement_kind, line_id, journal_id in roots:
-        debit = receipts.get(line_id) if movement_kind == "purchase_receipt" else None
+        debit = receipts.get(line_id) if movement_kind in {"purchase_receipt", "opening"} else None
         if debit is None or debit.journal_id != journal_id:
             raise ConflictError(
                 "original inventory debit evidence is unavailable", field_name="lines"
