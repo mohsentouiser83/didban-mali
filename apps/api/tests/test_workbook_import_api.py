@@ -10,8 +10,10 @@ from zipfile import ZipFile
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import Engine, text
 
 from didban.http.app import create_app
+from didban.tax import fiscal_comparisons
 from didban.workbooks.workbook import MEDIA_TYPE
 from didban.worker.runner import run_once
 
@@ -269,6 +271,8 @@ def test_chart_template_preview_then_confirm_preserves_source_and_one_effect(
 
 def test_fiscal_workbook_records_source_observations_without_posting(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
+    monkeypatch: pytest.MonkeyPatch,
+    owner_engine: Engine,
 ) -> None:
     base, _, manager, viewer, other = companies
     path = f"{base}/imports/fiscal-invoice-observations"
@@ -292,11 +296,25 @@ def test_fiscal_workbook_records_source_observations_without_posting(
     ).status_code == 422
     assert manager.get(comparisons, params={"direction": "sale"}).json() == []
 
-    content = _standard(manager, path, fields)
+    original_compare = fiscal_comparisons.compare
+    lock_checks = []
+
+    def compare(session, access, value):
+        if value.source_row == 2:
+            with owner_engine.begin() as competing:
+                available = competing.scalar(text(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"
+                ), {"key": f"fiscal-comparison:{access.company_id}:row:{value.source_sha256}:3"})
+            lock_checks.append(available)
+        return original_compare(session, access, value)
+
+    monkeypatch.setattr(fiscal_comparisons, "compare", compare)
+    content = _standard(manager, path, fields, {**fields, "fiscal_id": "TESTSALESINV0000000002"})
     review = _upload(manager, path, content)
-    assert review["rows"][0]["errors"] == []
+    assert [row["errors"] for row in review["rows"]] == [[], []]
     assert manager.get(comparisons, params={"direction": "sale"}).json() == []
     confirmed = _confirm(manager, path, review)
+    assert lock_checks == [False, False]
     assert _confirm(manager, path, review) == confirmed
     linked = manager.get(f"{comparisons}/{confirmed['effects'][0]['id']}")
     assert linked.status_code == 200, linked.text

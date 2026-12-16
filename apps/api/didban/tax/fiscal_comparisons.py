@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
@@ -72,6 +73,13 @@ class ComparisonInput:
 def _lock(session: Session, company_id: uuid.UUID, identity: str) -> None:
     key = f"fiscal-comparison:{company_id}:{identity}"
     session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
+def lock_source_rows(
+    session: Session, company_id: uuid.UUID, source_sha256: str, rows: Iterable[int],
+) -> None:
+    for row in sorted(set(rows)):
+        _lock(session, company_id, f"row:{source_sha256}:{row}")
 
 
 def _read_access(access: CompanyAccess, direction: OrderKind) -> None:
@@ -268,7 +276,7 @@ def compare(
     observed = _observed(value)
     request = digest({**asdict(value), "observation": observed})
     row = FiscalInvoiceComparison
-    _lock(session, access.company_id, f"row:{value.source_sha256}:{value.source_row}")
+    lock_source_rows(session, access.company_id, value.source_sha256, (value.source_row,))
     existing = session.scalar(
         select(row).where(
             row.company_id == access.company_id,

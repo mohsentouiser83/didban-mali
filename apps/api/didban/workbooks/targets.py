@@ -648,6 +648,11 @@ def _fiscal_observations(
             "id": str(comparison.id), "version": comparison.version,
         }
 
+    # Reserve the file rows before comparing tax IDs. A simultaneous single-row
+    # comparison locks its source row before the tax ID as well.
+    fiscal_comparisons.lock_source_rows(
+        session, access.company_id, source_sha256, (row.row for row in rows if not row.errors),
+    )
     ordered = sorted(rows, key=lambda row: (
         (row.values["fiscal_id"] or "").translate(_ASCII_DIGITS), row.row,
     ))
