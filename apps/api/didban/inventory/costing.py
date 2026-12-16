@@ -35,6 +35,7 @@ from didban.persistence.inventory_ledger_models import (
 
 Basis = Literal["value", "quantity", "weight"]
 _P = 50
+PURCHASE_ADVANCE_SOURCE = "purchase_advance_application"
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +138,8 @@ def plan_allocations(
             "landed cost allocation after a sales return is not supported", field_name="lines"
         )
     used = _consumed_totals(session, company_id, target_ids)
-    bases = _allocation_bases(basis, targets, by_layer, used)
+    corrections = base_cost_corrections(session, company_id, target_ids)
+    bases = _allocation_bases(basis, targets, by_layer, used, corrections)
     total_basis = sum((entry[2] for entry in bases), Decimal(0))
     if total_basis <= 0:
         raise InvalidInputError("purchase cost allocation basis is empty", field_name="lines")
@@ -198,22 +200,41 @@ def _consumed_totals(
     }
 
 
+def base_cost_corrections(
+    session: Session, company_id: uuid.UUID, layer_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, Decimal]:
+    if not layer_ids:
+        return {}
+    adjustment = InventoryLayerAdjustment
+    return dict(session.execute(
+        select(adjustment.layer_id, func.sum(adjustment.remaining_share_irr))
+        .where(
+            adjustment.company_id == company_id, adjustment.layer_id.in_(layer_ids),
+            adjustment.adjustment_kind == "price_correction",
+            adjustment.source_kind == PURCHASE_ADVANCE_SOURCE,
+        )
+        .group_by(adjustment.layer_id)
+    ).tuples().all())
+
+
 def _allocation_bases(
     basis: Basis,
     targets: Sequence[CostTarget],
     by_layer: dict[uuid.UUID, tuple[InventoryCostLayer, InventoryItemProfile]],
     used: dict[uuid.UUID, tuple[Decimal, Decimal]],
-) -> list[tuple[CostTarget, InventoryCostLayer, Decimal, Decimal, Decimal]]:
+    corrections: dict[uuid.UUID, Decimal],
+) -> list[tuple[CostTarget, Decimal, Decimal, Decimal, Decimal]]:
     bases = []
     for target in targets:
         layer, profile = by_layer[target.layer_id]
         used_quantity, used_value = used.get(layer.id, (Decimal(0), Decimal(0)))
         remaining_quantity = layer.quantity - used_quantity
-        remaining_value = layer.value_irr - used_value
+        layer_cost = layer.value_irr + corrections.get(layer.id, 0)
+        remaining_value = layer_cost - used_value
         if remaining_quantity < 0 or remaining_value < 0:
             raise ConflictError("posted FIFO stock layer is inconsistent")
         if basis == "value":
-            basis_amount = layer.value_irr
+            basis_amount = layer_cost
         elif basis == "quantity":
             basis_amount = layer.quantity
         else:
@@ -225,22 +246,21 @@ def _allocation_bases(
             basis_amount = layer.quantity * profile.weight_per_base_unit
         if basis_amount <= 0:
             raise InvalidInputError("purchase cost allocation basis is empty", field_name="lines")
-        bases.append((target, layer, basis_amount, remaining_quantity, remaining_value))
+        bases.append((target, layer_cost, basis_amount, remaining_quantity, remaining_value))
     return bases
 
 
 def _allocate_amount(
     amount_irr: Decimal,
     total_basis: Decimal,
-    bases: Sequence[tuple[CostTarget, InventoryCostLayer, Decimal, Decimal, Decimal]],
+    bases: Sequence[tuple[CostTarget, Decimal, Decimal, Decimal, Decimal]],
 ) -> tuple[CostAllocation, ...]:
     allocated: list[CostAllocation] = []
     previous = Fraction(0)
     cumulative_basis = Decimal(0)
     with localcontext(prec=_P):
-        for index, (target, layer, basis_amount, remaining_quantity, remaining_value) in enumerate(
-            bases
-        ):
+        for index, line in enumerate(bases):
+            target, layer_cost, basis_amount, remaining_quantity, remaining_value = line
             cumulative_basis += basis_amount
             if index == len(bases) - 1:
                 cumulative = Fraction(int(amount_irr))
@@ -253,10 +273,10 @@ def _allocate_amount(
                 cumulative = Fraction(_round_half_up(exact))
             share = cumulative - previous
             previous = cumulative
-            remaining_share = _split_share(share, remaining_value, layer.value_irr)
+            remaining_share = _split_share(share, remaining_value, layer_cost)
             allocated.append(
                 CostAllocation(
-                    layer_id=layer.id,
+                    layer_id=target.layer_id,
                     receipt_line_id=target.receipt_line_id,
                     basis_amount=basis_amount,
                     allocated_irr=Decimal(share.numerator),
@@ -337,7 +357,9 @@ def apply_allocations(
                 posted_at=posted_at,
             )
         )
-        _update_balance_for_layer(session, company_id, allocation, posted_at)
+        update_layer_balance(
+            session, company_id, allocation.layer_id, allocation.remaining_share_irr, posted_at,
+        )
         _record_consumed_share(session, company_id, allocation, adjustment_id)
     session.flush()
     return CostApplication(document_id, tuple(allocations))
@@ -355,10 +377,11 @@ def _split_share(
     return Decimal(_round_half_up(allocated * Fraction(remaining_value) / Fraction(original_value)))
 
 
-def _update_balance_for_layer(
-    session: Session, company_id: uuid.UUID, allocation: CostAllocation, posted_at: datetime
+def update_layer_balance(
+    session: Session, company_id: uuid.UUID, layer_id: uuid.UUID,
+    change: Decimal, posted_at: datetime,
 ) -> None:
-    layer = session.get(InventoryCostLayer, allocation.layer_id)
+    layer = session.get(InventoryCostLayer, layer_id)
     if layer is None:
         raise ConflictError("purchase cost layer was not found")
     balance = session.scalar(
@@ -376,7 +399,7 @@ def _update_balance_for_layer(
     )
     if balance is None:
         raise ConflictError("purchase cost stock balance was not found")
-    balance.value_irr += allocation.remaining_share_irr
+    balance.value_irr += change
     balance.updated_at = posted_at
 
 

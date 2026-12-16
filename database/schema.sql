@@ -287,13 +287,14 @@ DECLARE
     advance_side text;
     invoice_side text;
     applied_to_invoice numeric;
-    revenue_change numeric;
+    rate_difference numeric;
+    extra_lines integer := 0;
 BEGIN
     SELECT * INTO STRICT application FROM advance_applications
     WHERE company_id = NEW.company_id AND id = NEW.advance_application_id;
     target := coalesce(application.purchase_invoice_id, application.sales_invoice_id);
     applied_to_invoice := coalesce(application.invoice_reduction_irr, application.amount_irr);
-    revenue_change := application.amount_irr - applied_to_invoice;
+    rate_difference := application.amount_irr - applied_to_invoice;
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement:' || NEW.company_id::text || ':' || application.settlement_id::text, 0
     ));
@@ -411,15 +412,23 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
+    IF application.purchase_invoice_id IS NOT NULL AND application.invoice_reduction_irr IS NOT NULL THEN
+        extra_lines := didban_purchase_advance_inventory_lines(
+            NEW.company_id, target, application.document_date, NEW.id, NEW.current_version,
+            invoice_value, rate_difference
+        );
+    ELSIF application.delivery_journal_id IS NOT NULL THEN
+        extra_lines := 1;
+    END IF;
     IF (SELECT count(*) FROM journal_lines WHERE company_id = NEW.company_id
         AND journal_id = NEW.id AND version = NEW.current_version)
-        <> (CASE WHEN application.delivery_journal_id IS NULL THEN 2 ELSE 3 END)
+        <> 2 + extra_lines
        OR EXISTS (
           SELECT 1 FROM (VALUES
                 (source_journal, advance_role, advance_side, application.amount_irr),
                 (invoice_journal, invoice_role, invoice_side, applied_to_invoice),
                 (application.delivery_journal_id, 'sales_revenue',
-                    CASE WHEN revenue_change > 0 THEN 'debit' ELSE 'credit' END, abs(revenue_change))
+                    CASE WHEN rate_difference > 0 THEN 'debit' ELSE 'credit' END, abs(rate_difference))
             ) AS expected(journal_id, account_role, side, amount)
           WHERE expected.journal_id IS NOT NULL AND NOT EXISTS (
             SELECT 1 FROM journals AS original
@@ -1700,6 +1709,38 @@ BEGIN
           AND revision.version = NEW.journal_version
     ) THEN
         RAISE EXCEPTION 'a close package may only capture posted journals of its fiscal year at creation'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_advance_effect(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_advance_effect() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.adjustment_kind <> 'price_correction' OR NEW.amount_irr <> NEW.remaining_share_irr
+       OR NEW.consumed_share_irr <> 0 OR NEW.capitalized_quantity IS NOT NULL
+       OR NOT EXISTS (
+          SELECT 1 FROM journals AS journal
+          JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+            AND revision.journal_id = journal.id AND revision.version = journal.current_version
+          JOIN advance_applications AS advance ON advance.company_id = journal.company_id
+            AND advance.id = journal.advance_application_id
+          CROSS JOIN LATERAL jsonb_to_recordset(revision.operation -> 'purchase_costs')
+            AS cost(layer_id uuid, amount_irr numeric)
+          WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+            AND journal.posted_at = NEW.posted_at AND journal.advance_application_id = NEW.source_document_id
+            AND advance.purchase_invoice_id IS NOT NULL AND advance.invoice_reduction_irr IS NOT NULL
+            AND revision.document_date = NEW.document_date
+            AND cost.layer_id = NEW.layer_id AND cost.amount_irr = NEW.amount_irr
+       ) THEN
+        RAISE EXCEPTION 'the layer correction must match the posted purchase advance'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -3288,6 +3329,130 @@ $$;
 
 
 --
+-- Name: didban_purchase_advance_inventory_lines(uuid, uuid, date, uuid, integer, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_advance_inventory_lines(company uuid, invoice_id uuid, day date, journal_id uuid, revision integer, invoice_value numeric, difference numeric) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    evidence jsonb;
+    invoice_date date;
+    expected_count integer;
+    reviewed_count integer;
+    correct_count integer;
+    total_basis numeric;
+    line_count integer;
+BEGIN
+    SELECT doc.document_date, review.operation -> 'purchase_costs'
+    INTO invoice_date, evidence
+    FROM trade_documents AS doc, journal_versions AS review
+    WHERE doc.company_id = company AND doc.id = invoice_id
+      AND review.company_id = company
+      AND review.journal_id = didban_purchase_advance_inventory_lines.journal_id
+      AND review.version = revision;
+    IF invoice_date IS DISTINCT FROM day OR jsonb_typeof(evidence) IS DISTINCT FROM 'array' THEN
+        RAISE EXCEPTION 'a historical purchase advance requires the invoice and receipt date'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    WITH receipt_matches AS (
+        SELECT layer.id, matched.receipt_line_id, moved.journal_id AS receipt_journal_id,
+               matched.quantity, matched.cleared_irr, layer.quantity AS layer_quantity,
+               layer.value_irr AS base_cost, moved.document_date,
+               sum(matched.cleared_irr) OVER ordering AS cumulative
+        FROM purchase_invoice_allocations AS matched
+        JOIN inventory_movements AS moved
+          ON moved.company_id = matched.company_id AND moved.source_line_id = matched.receipt_line_id
+          AND moved.movement_kind = 'purchase_receipt'
+        JOIN inventory_cost_layers AS layer
+          ON layer.company_id = moved.company_id AND layer.movement_id = moved.id
+        WHERE matched.company_id = company
+          AND matched.invoice_id = didban_purchase_advance_inventory_lines.invoice_id
+        WINDOW ordering AS (ORDER BY matched.invoice_line_id, matched.receipt_line_id)
+    ), verified_receipts AS (
+        SELECT receipt_matches.*,
+               base_cost + coalesce((
+                   SELECT sum(previous.amount_irr) FROM inventory_layer_adjustments AS previous
+                   WHERE previous.company_id = company AND previous.layer_id = receipt_matches.id
+                     AND previous.source_kind = 'purchase_advance_application'
+               ), 0) AS corrected_cost,
+               floor(difference * cumulative / invoice_value + 0.5)
+                 - floor(difference * (cumulative - cleared_irr) / invoice_value + 0.5) AS share
+        FROM receipt_matches
+        WHERE document_date = day AND quantity = layer_quantity AND cleared_irr = base_cost
+          AND NOT EXISTS (
+              SELECT 1 FROM inventory_layer_consumptions AS used
+              WHERE used.company_id = company AND used.layer_id = receipt_matches.id
+          )
+    ), reviewed_costs AS (
+        SELECT item.*, leg.account_id, leg.detail1_id, leg.detail2_id, leg.project_id,
+               leg.cost_center_id, leg.sales_channel_id
+        FROM jsonb_to_recordset(evidence) AS item(
+            layer_id uuid, receipt_line_id uuid, receipt_journal_id uuid, receipt_version integer,
+            receipt_position integer, amount_irr numeric, prior_cost_irr numeric
+        )
+        JOIN journals AS receipt
+          ON receipt.company_id = company AND receipt.id = item.receipt_journal_id
+          AND receipt.current_version = item.receipt_version AND receipt.posted_at IS NOT NULL
+        JOIN journal_versions AS version
+          ON version.company_id = receipt.company_id AND version.journal_id = receipt.id
+          AND version.version = receipt.current_version
+        JOIN journal_lines AS leg
+          ON leg.company_id = version.company_id AND leg.journal_id = version.journal_id
+          AND leg.version = version.version AND leg.position = item.receipt_position
+          AND leg.side = 'debit' AND NOT leg.is_replacement
+          AND leg.account_id::text = version.operation #>> '{account_mappings,inventory,account_id}'
+          AND version.operation -> 'lines' -> ((leg.position - 1) / 2) ->> 'receipt_line_id'
+              = item.receipt_line_id::text AND mod(leg.position, 2) = 1
+    ), verified_costs AS (
+        SELECT reviewed.*
+        FROM verified_receipts AS basis
+        JOIN reviewed_costs AS reviewed
+          ON reviewed.layer_id = basis.id AND reviewed.receipt_line_id = basis.receipt_line_id
+          AND reviewed.receipt_journal_id = basis.receipt_journal_id
+          AND reviewed.amount_irr = basis.share AND reviewed.prior_cost_irr = basis.corrected_cost
+        WHERE basis.share <> 0 AND basis.corrected_cost + basis.share > 0
+    ), inventory_legs AS (
+        SELECT account_id, detail1_id, detail2_id, project_id, cost_center_id, sales_channel_id,
+               sum(amount_irr) AS amount_irr
+        FROM verified_costs
+        GROUP BY account_id, detail1_id, detail2_id, project_id, cost_center_id, sales_channel_id
+    ), journal_legs AS (
+        SELECT wanted.*,
+            (SELECT sum(applied.amount_irr) FROM journal_lines AS applied
+             WHERE applied.company_id = company
+               AND applied.journal_id = didban_purchase_advance_inventory_lines.journal_id
+               AND applied.version = revision AND NOT applied.is_replacement
+               AND applied.side = CASE WHEN wanted.amount_irr > 0 THEN 'debit' ELSE 'credit' END
+               AND (applied.account_id, applied.detail1_id, applied.detail2_id, applied.project_id,
+                    applied.cost_center_id, applied.sales_channel_id) IS NOT DISTINCT FROM
+                   (wanted.account_id, wanted.detail1_id, wanted.detail2_id, wanted.project_id,
+                    wanted.cost_center_id, wanted.sales_channel_id)) AS posted_amount
+        FROM inventory_legs AS wanted
+    )
+    SELECT (SELECT count(*) FROM verified_receipts WHERE share <> 0),
+           (SELECT count(*) FROM verified_costs),
+           (SELECT sum(cleared_irr) FROM verified_receipts),
+           (SELECT sum(ceil(abs(amount_irr) / (1e24 - 1))) FROM journal_legs
+            HAVING bool_and(posted_amount IS NOT DISTINCT FROM abs(amount_irr))),
+           (SELECT count(DISTINCT id) FROM verified_receipts)
+    INTO expected_count, reviewed_count, total_basis, line_count, correct_count;
+
+    IF line_count IS NULL OR total_basis IS DISTINCT FROM invoice_value
+       OR expected_count <> jsonb_array_length(evidence) OR reviewed_count <> expected_count
+       OR correct_count <> (SELECT count(*) FROM purchase_invoice_allocations AS match
+           WHERE match.company_id = company AND match.invoice_id = didban_purchase_advance_inventory_lines.invoice_id)
+    THEN
+        RAISE EXCEPTION 'a historical purchase advance must adjust the original available inventory'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN line_count;
+END;
+$$;
+
+
+--
 -- Name: didban_require_landed_cost_destination(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3344,6 +3509,35 @@ BEGIN
         )
     THEN
         RAISE EXCEPTION 'a paired movement must conserve the outgoing layers and their costs'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_advance_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_advance_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    expected integer;
+BEGIN
+    SELECT jsonb_array_length(revision.operation -> 'purchase_costs') INTO expected
+    FROM journal_versions AS revision JOIN advance_applications AS advance
+      ON advance.company_id = NEW.company_id AND advance.id = NEW.advance_application_id
+    WHERE revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+      AND revision.version = NEW.current_version
+      AND advance.purchase_invoice_id IS NOT NULL AND advance.invoice_reduction_irr IS NOT NULL;
+    IF expected IS NOT NULL AND expected <> (
+        SELECT count(*) FROM inventory_layer_adjustments
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id
+          AND source_kind = 'purchase_advance_application'
+    ) THEN
+        RAISE EXCEPTION 'the purchase advance and its inventory corrections must post together'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
@@ -4194,7 +4388,7 @@ CREATE TABLE public.advance_applications (
     original_amount numeric,
     invoice_reduction_irr numeric,
     delivery_journal_id uuid,
-    CONSTRAINT advance_application_sale_rate_difference CHECK (((num_nonnulls(invoice_reduction_irr, delivery_journal_id) = 0) OR ((num_nonnulls(invoice_reduction_irr, delivery_journal_id) = 2) AND (sales_invoice_id IS NOT NULL) AND (original_amount IS NOT NULL) AND (invoice_reduction_irr > (0)::numeric) AND (scale(invoice_reduction_irr) = 0) AND (invoice_reduction_irr <> amount_irr)))),
+    CONSTRAINT advance_application_rate_difference CHECK ((((invoice_reduction_irr IS NULL) AND (delivery_journal_id IS NULL)) OR ((invoice_reduction_irr IS NOT NULL) AND (invoice_reduction_irr > (0)::numeric) AND (scale(invoice_reduction_irr) = 0) AND (invoice_reduction_irr <> amount_irr) AND (original_amount IS NOT NULL) AND (((purchase_invoice_id IS NOT NULL) AND (delivery_journal_id IS NULL)) OR ((sales_invoice_id IS NOT NULL) AND (delivery_journal_id IS NOT NULL)))))),
     CONSTRAINT advance_applications_check CHECK (((purchase_invoice_id IS NULL) <> (sales_invoice_id IS NULL))),
     CONSTRAINT advance_applications_original_amount_check CHECK (((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10))),
     CONSTRAINT supplier_advance_applications_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
@@ -11269,6 +11463,13 @@ CREATE INDEX inventory_movements_transit ON public.inventory_movements USING btr
 
 
 --
+-- Name: inventory_purchase_advance_layer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inventory_purchase_advance_layer ON public.inventory_layer_adjustments USING btree (company_id, journal_id, layer_id) WHERE ((source_kind)::text = 'purchase_advance_application'::text);
+
+
+--
 -- Name: inventory_reservations_active; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -11864,6 +12065,13 @@ CREATE CONSTRAINT TRIGGER inventory_paired_layers_guard AFTER INSERT ON public.i
 
 
 --
+-- Name: inventory_layer_adjustments inventory_purchase_advance_effect_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_purchase_advance_effect_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = 'purchase_advance_application'::text)) EXECUTE FUNCTION public.didban_guard_purchase_advance_effect();
+
+
+--
 -- Name: inventory_stocktakes inventory_stocktake_confirm_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -11980,6 +12188,13 @@ CREATE TRIGGER journals_payroll_accrual_guard BEFORE UPDATE ON public.journals F
 --
 
 CREATE TRIGGER journals_payroll_payment_guard BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_payroll_payment();
+
+
+--
+-- Name: journals journals_require_purchase_advance_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_advance_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.advance_application_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_advance_effects();
 
 
 --

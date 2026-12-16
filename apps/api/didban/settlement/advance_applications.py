@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
+from didban.inventory import advance_costs
 from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, digest, money, required_text
 from didban.persistence.journal_models import Journal
@@ -110,7 +111,10 @@ def _require_capacity(
     row: AdvanceApplication,
     *,
     preparing: bool = False,
-) -> tuple[SettlementPosting, PurchaseInvoicePayable | SalesInvoiceReceivable]:
+) -> tuple[
+    SettlementPosting, PurchaseInvoicePayable | SalesInvoiceReceivable,
+    tuple[advance_costs.LayerCost, ...],
+]:
     if source.currency_code is not None:
         documents.lock_order_documents(session, access.company_id, source.linked_order_id)
         carrying.lock_invoices_book(session, access.company_id)
@@ -169,7 +173,15 @@ def _require_capacity(
         raise InvalidInputError(
             "application exceeds the available advance or invoice balance", field_name="amount_irr"
         )
-    return posted, payable
+    costs = ()
+    if isinstance(payable, PurchaseInvoicePayable) and row.invoice_reduction_irr is not None:
+        access.require("inventory", "view")
+        access.require("inventory", "create" if preparing else "approve")
+        difference = int(row.amount_irr - row.invoice_reduction_irr)
+        costs = advance_costs.plan(
+            session, access, payable, row.document_date, difference,
+        )
+    return posted, payable, costs
 
 
 def _foreign_application_basis(
@@ -223,10 +235,15 @@ def _foreign_application_basis(
         )
     if source.settlement_rate_irr == invoice.carrying_rate_irr:
         return None, None
-    if delivery_journal is None:
+    if isinstance(invoice, SalesInvoiceReceivable) and delivery_journal is None:
         raise InvalidInputError(
             "different rates require billing and a single sales delivery on the application date",
             field_name="invoice_id",
+        )
+    if isinstance(invoice, PurchaseInvoicePayable) and document.document_date != row.document_date:
+        raise InvalidInputError(
+            "apply different rates on the date of the purchase invoice and receipts",
+            field_name="document_date",
         )
     with localcontext(prec=65):
         reduction = row.original_amount * invoice.carrying_rate_irr
@@ -244,6 +261,7 @@ def _draft(
     row: AdvanceApplication,
     posted: SettlementPosting,
     payable: PurchaseInvoicePayable | SalesInvoiceReceivable,
+    costs: tuple[advance_costs.LayerCost, ...],
 ) -> journals.JournalRecord:
     payment_version = posted_revision(session, access.company_id, posted.journal_id)
     invoice_version = posted_revision(session, access.company_id, payable.journal_id)
@@ -267,6 +285,7 @@ def _draft(
     reduction = int(row.invoice_reduction_irr or amount)
     lines = supplier_payable.whole_rial_lines(reduction, advance_side)
     lines.extend(advance.whole_rial_lines(amount, invoice_side))
+    lines.extend(advance_costs.journal_lines(costs))
     delivery_evidence = {}
     if row.delivery_journal_id is not None:
         access.require("sales", "create")
@@ -308,6 +327,10 @@ def _draft(
             "evidence": row.evidence,
             **delivery_evidence,
             **({
+                "invoice_reduction_irr": str(reduction),
+                "purchase_costs": [cost.evidence() for cost in costs],
+            } if costs else {}),
+            **({
                 "currency_code": source.currency_code,
                 "original_amount": money(row.original_amount),
                 "advance_rate_irr": money(source.settlement_rate_irr),
@@ -323,6 +346,8 @@ def _record(
     row: AdvanceApplication,
 ) -> ApplicationRecord:
     _invoice(session, access, source, row.invoice_id)
+    if row.purchase_invoice_id is not None and row.invoice_reduction_irr is not None:
+        access.require("inventory", "view")
     journal = journals.advance_application_detail(session, access, row.id)
     if journal is None:
         raise NotFoundError("advance application journal not found")
@@ -428,10 +453,10 @@ def create(
         request_digest=identity,
         created_by=access.actor.user_id,
     )
-    posted, payable = _require_capacity(session, access, source, row, preparing=True)
+    posted, payable, costs = _require_capacity(session, access, source, row, preparing=True)
     session.add(row)
     session.flush()
-    journal = _draft(session, access, source, row, posted, payable)
+    journal = _draft(session, access, source, row, posted, payable, costs)
     record_audit(session, access, event="advance_application.prepared", detail={"id": str(row.id)})
     return ApplicationRecord(row, journal)
 
@@ -456,11 +481,17 @@ def post(
     row, draft = record.source, record.journal
     if row.delivery_journal_id is not None:
         access.require("sales", "approve")
+    if row.purchase_invoice_id is not None and row.invoice_reduction_irr is not None:
+        access.require("inventory", "approve")
     if draft.version != version or draft.digest != approved_digest:
         raise ConflictError("journal version changed", field_name="version")
     if draft.journal.posted_at is not None:
         return record
-    _require_capacity(session, access, source, row)
+    _, _, costs = _require_capacity(session, access, source, row)
+    if costs and (draft.revision.operation or {}).get("purchase_costs") != [
+        cost.evidence() for cost in costs
+    ]:
+        raise ConflictError("the reviewed purchase cost has changed", field_name="version")
     journal = journals.post(
         session,
         access,
@@ -469,5 +500,7 @@ def post(
         approved_digest=approved_digest,
         advance_application_id=row.id,
     )
+    if costs:
+        advance_costs.apply(session, access, row.id, journal.journal, row.document_date, costs)
     record_audit(session, access, event="advance_application.posted", detail={"id": str(row.id)})
     return ApplicationRecord(row, journal)

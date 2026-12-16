@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
 from didban.errors import ConflictError, InvalidInputError
+from didban.inventory.costing import PURCHASE_ADVANCE_SOURCE, base_cost_corrections
 from didban.inventory.fifo import FifoLayer, InsufficientStockError, allocate_fifo
 from didban.persistence.inventory_ledger_models import (
     InventoryCarriedLandedCost,
@@ -162,6 +163,7 @@ class _CapitalizedCost:
 @dataclass(frozen=True, slots=True)
 class _OpenLayer:
     layer: InventoryCostLayer
+    base_value_irr: Decimal
     source_kind: str
     source_line_id: uuid.UUID
     journal_id: uuid.UUID | None
@@ -836,13 +838,16 @@ def _open_layers(
         query = query.where(InventoryMovement.source_document_id == transfer_document_id)
     rows = session.execute(query).all()
 
-    capitalized = _layer_landed_costs(session, company_id, {layer.id for layer, *_ in rows})
+    layer_ids = {layer.id for layer, *_ in rows}
+    capitalized = _layer_landed_costs(session, company_id, layer_ids)
+    corrections = base_cost_corrections(session, company_id, layer_ids)
     layers: dict[uuid.UUID, _OpenLayer] = {}
     with localcontext(prec=_PRECISION):
         for layer, source_kind, source_line_id, journal_id, used_quantity, used_value in rows:
             remaining_quantity = layer.quantity - Decimal(used_quantity)
             cost = capitalized.get(layer.id)
-            total_value = layer.value_irr + (cost.value_irr if cost else 0)
+            base_value = layer.value_irr + corrections.get(layer.id, 0)
+            total_value = base_value + (cost.value_irr if cost else 0)
             remaining_value = total_value - Decimal(used_value)
             if (
                 remaining_quantity < 0
@@ -853,7 +858,7 @@ def _open_layers(
                     and (
                         not remaining_quantity <= cost.quantity <= layer.quantity
                         or not 0 <= cost.remaining_value_irr <= remaining_value
-                        or not 0 <= Decimal(used_value) - cost.consumed_value_irr <= layer.value_irr
+                        or not 0 <= Decimal(used_value) - cost.consumed_value_irr <= base_value
                     )
                 )
             ):
@@ -861,6 +866,7 @@ def _open_layers(
             if remaining_quantity > 0:
                 layers[layer.id] = _OpenLayer(
                     layer,
+                    base_value,
                     source_kind,
                     source_line_id,
                     journal_id,
@@ -887,7 +893,9 @@ def _layer_landed_costs(
                  consumed.adjustment_id == adjustment.id, consumed.layer_id == adjustment.layer_id),
         )
         .where(adjustment.company_id == company_id, adjustment.layer_id.in_(layer_ids),
-               adjustment.remaining_share_irr != 0)
+               adjustment.remaining_share_irr != 0,
+               ~and_(adjustment.adjustment_kind == "price_correction",
+                     adjustment.source_kind == PURCHASE_ADVANCE_SOURCE))
         .group_by(adjustment.id)
     )
     result = {}
@@ -978,7 +986,8 @@ def _rounded_consumption(
     layer = entry.layer
     with localcontext(prec=_PRECISION):
         cumulative_quantity = entry.consumed_quantity + quantity
-    exact = Fraction(layer.value_irr) * Fraction(cumulative_quantity) / Fraction(layer.quantity)
+    proportion = Fraction(cumulative_quantity) / Fraction(layer.quantity)
+    exact = Fraction(entry.base_value_irr) * proportion
     landed = entry.landed_cost
     landed_exact = Fraction(0)
     if landed is not None:
