@@ -1,0 +1,218 @@
+"""Verify realized exchange differences against posted foreign invoice balances."""
+
+import pytest
+
+from tests import test_settlements_api
+from tests.test_purchase_invoice_posting_api import _invoice_evidence, _post_receipt
+from tests.test_purchase_receipt_posting_api import _approval, _ok
+from tests.test_sales_dispatch_posting_api import _DISPATCH_DATE, _sale_order
+from tests.test_sales_invoice_posting_api import _post_delivery, _review, _stock
+from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
+
+admin = test_settlements_api.admin
+drafts = test_settlements_api.drafts
+books = test_settlements_api.books
+sales_books = test_settlements_api.sales_books
+
+_RATE_SOURCE = "corporate rates"
+_TARGET_DATE = "2026-12-20"
+_PRIOR_DATE = "2026-12-19"
+
+
+def _rate(books: TradeDrafts, day: str, amount: str) -> dict:
+    return _created(books.manager.post(
+        f"{books.base}/fx-rates/USD",
+        json={
+            "effective_date": day,
+            "rate_irr": amount,
+            "source": _RATE_SOURCE,
+            "source_evidence": "test rate sheet",
+        },
+    ))
+
+
+def _confirm(books: TradeDrafts, target_date: str, rate_date: str) -> None:
+    _ok(books.manager.post(
+        f"{books.base}/fx-rates/USD/confirm",
+        json={
+            "target_date": target_date,
+            "rate_effective_date": rate_date,
+            "rate_version": 1,
+            "source": _RATE_SOURCE,
+            "evidence": "verified quoted rate",
+            "reason": "No rate for the document date",
+        },
+    ))
+
+
+def _assert_reconciled_carrying_balance(
+    books: TradeDrafts, direction: str, party: str, carrying: str
+) -> None:
+    report = _ok(books.manager.get(
+        f"{books.base}/reconciliation/counterparty-ledger/{direction}",
+        params={"through_date": _TARGET_DATE, "counterparty_id": party},
+    ))
+    assert report["subledger_irr"] == report["ledger_irr"] == carrying
+    assert report["status"] == "matched"
+
+
+def _posted_foreign_invoice(books: TradeDrafts, direction: str) -> tuple[str, str, str]:
+    if direction == "receipt":
+        _stock(books, "4", "800")
+        documents, source_line, party = _sale_order(books, "fx-sale", "2")
+        _, movement = _post_delivery(
+            books, documents, source_line, "2", "fx-dispatch", day=_DISPATCH_DATE
+        )
+        day, rate_day, rate = "2026-12-17", "2026-12-16", "400"
+        review = _review("FX-SALE")
+    else:
+        documents = books.documents
+        movement = _post_receipt(books, "fx-receipt", "2", "400")
+        source_line = books.order_lines[0]
+        party = _ok(books.manager.get(documents.removesuffix("/documents")))["counterparty_id"]
+        day, rate_day, rate = "2026-12-14", "2026-12-13", "200"
+        review = _invoice_evidence("FX-BILL")
+    _rate(books, rate_day, rate)
+    invoices = f"{documents.removesuffix('/movement')}/invoice"
+    line = _line(source_line, "2", (movement["lines"][0]["id"], "2"))
+    document = _created(_submit(
+        books.manager, invoices,
+        {
+            **_document(books.warehouse, {**line, "unit_price_currency": "1"}),
+            "document_date": day,
+            "currency_code": "USD",
+            "rate_effective_date": rate_day,
+            "rate_irr": rate,
+            "rate_version": 1,
+            "rate_source": _RATE_SOURCE,
+        },
+        "fx-invoice",
+    ))
+    path = f"{invoices}/{document['id']}/posting"
+    _reject(books.manager.put(path, json=review), "rate_version")
+    _confirm(books, day, rate_day)
+    prepared = _ok(books.manager.put(path, json=review))
+    _ok(books.manager.post(f"{path}/post", json=_approval(prepared)))
+    return document["id"], party, rate
+
+
+@pytest.mark.parametrize(
+    ("direction", "cash_side", "invoice_side", "difference", "exchange_leg"),
+    [
+        ("receipt", "debit", "credit", "50", ("60302", "credit", "50")),
+        ("payment", "credit", "debit", "-250", ("80401", "debit", "250")),
+    ],
+)
+def test_foreign_partial_settlement_keeps_rate_and_both_open_balances(
+    sales_books: TradeDrafts,
+    direction: str,
+    cash_side: str,
+    invoice_side: str,
+    difference: str,
+    exchange_leg: tuple[str, str, str],
+) -> None:
+    books = sales_books
+    manager = books.manager
+    _ok(manager.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    invoice, party, carrying = _posted_foreign_invoice(books, direction)
+    _rate(books, _PRIOR_DATE, "450")
+    instrument_kind = "cash_box" if direction == "receipt" else "bank_account"
+    instrument = _created(manager.post(
+        f"{books.base}/master-data/{instrument_kind}",
+        json={"code": "FX", "name": "USD treasury account", "currency_code": "USD"},
+    ))["id"]
+    path = f"{books.base}/settlements/{direction}"
+    body = {
+        "settlement_date": _TARGET_DATE,
+        "branch_id": books.north,
+        "counterparty_id": party,
+        "instrument_kind": instrument_kind,
+        "instrument_id": instrument,
+        "amount_irr": "450",
+        "currency_code": "USD",
+        "original_amount": "1",
+        "settlement_rate_effective_date": _PRIOR_DATE,
+        "settlement_rate_irr": "450",
+        "settlement_rate_version": 1,
+        "settlement_rate_source": _RATE_SOURCE,
+        "reference": "FX settlement",
+    }
+    _reject(_submit(manager, path, {**body, "amount_irr": "449"}, "wrong-irr"), "amount_irr")
+    _reject(
+        _submit(manager, path, {**body, "settlement_rate_version": 2}, "wrong-rate"),
+        "settlement_rate_version",
+    )
+    created = _created(_submit(manager, path, body, "first"))
+    assert _created(_submit(manager, path, body, "first")) == created
+    _reject(
+        _submit(manager, path, {**body, "settlement_rate_version": 2}, "first"),
+        "idempotency_key", status=409,
+    )
+    review_path = f"{path}/{created['id']}/posting"
+    allocation = {"invoice_id": invoice, "amount_irr": carrying, "original_amount": "1"}
+    review = {"version": None, "evidence": "FX cash voucher", "allocations": [allocation]}
+    _reject(manager.put(review_path, json=review), "settlement_rate_version")
+    _confirm(books, _TARGET_DATE, _PRIOR_DATE)
+    _reject(manager.put(review_path, json={**review, "allocations": []}), "allocations")
+    draft = _ok(manager.put(review_path, json=review))
+    assert draft["status"] == "draft"
+    assert draft["rate_confirmed_by"] and draft["rate_confirmed_at"]
+    assert draft["allocated_irr"] == carrying
+    assert draft["advance_irr"] == "0"
+    assert draft["allocations"][0]["exchange_difference_irr"] == difference
+
+    second = _created(_submit(manager, path, body, "second"))
+    second_path = f"{path}/{second['id']}/posting"
+    stale_draft = _ok(manager.put(second_path, json=review))
+    approved = _ok(manager.post(f"{review_path}/post", json=_approval(draft)))
+    assert _ok(manager.post(f"{review_path}/post", json=_approval(draft))) == approved
+    invoice_account = "10301" if direction == "receipt" else "30101"
+    instrument_account = "10101" if direction == "receipt" else "10103"
+    assert {
+        (item["account_code"], item["side"], item["amount_irr"]) for item in approved["entries"]
+    } == {
+        (instrument_account, cash_side, "450"),
+        (invoice_account, invoice_side, carrying),
+        exchange_leg,
+    }
+
+    def open_items(day: str) -> list[dict]:
+        return _ok(manager.get(
+            f"{path}/open-items", params={"as_of": day, "counterparty_id": party}
+        ))
+
+    assert open_items(_PRIOR_DATE)[0]["open_original_amount"] == "2"
+    assert [(item["open_irr"], item["open_original_amount"], item["currency_code"])
+            for item in open_items(_TARGET_DATE)] == [(carrying, "1", "USD")]
+    _assert_reconciled_carrying_balance(books, direction, party, carrying)
+    _reject(manager.post(f"{second_path}/post", json=_approval(stale_draft)), "version", status=409)
+    fresh = _ok(manager.put(second_path, json={**review, "version": stale_draft["version"]}))
+    _ok(manager.post(f"{second_path}/post", json=_approval(fresh)))
+    assert open_items(_TARGET_DATE) == []
+
+    reversal_date = "2026-12-21"
+    reversals = f"{path}/{second['id']}/reversals"
+    reversal = _created(_submit(
+        manager, reversals, {"document_date": reversal_date, "reason": "Canceled FX voucher"},
+        "reverse-fx",
+    ))
+    posted_reversal = _ok(
+        manager.post(f"{reversals}/{reversal['id']}/post", json=_approval(reversal))
+    )
+    assert {
+        (line["account_code"], line["side"], line["amount_irr"])
+        for line in posted_reversal["lines"]
+    } == {
+        (
+            line["account_code"],
+            "debit" if line["side"] == "credit" else "credit",
+            line["amount_irr"],
+        )
+        for line in approved["entries"]
+    }
+    assert open_items(_TARGET_DATE) == []
+    assert [(item["open_irr"], item["open_original_amount"])
+            for item in open_items(reversal_date)] == [(carrying, "1")]

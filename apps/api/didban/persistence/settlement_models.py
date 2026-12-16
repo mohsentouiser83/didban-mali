@@ -6,7 +6,8 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy import Computed, Date, Integer, Numeric, String
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -21,14 +22,43 @@ class Settlement(Base):
     settlement_date: Mapped[date] = mapped_column(Date)
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     counterparty_id: Mapped[uuid.UUID] = _uuid()
+    purchase_order_id: Mapped[uuid.UUID | None] = _uuid()
+    sales_order_id: Mapped[uuid.UUID | None] = _uuid()
     instrument_kind: Mapped[str] = mapped_column(String(20))
     instrument_id: Mapped[uuid.UUID] = _uuid()
+    bank_or_cash_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        Computed(
+            "CASE WHEN instrument_kind IN ('bank_account', 'cash_box') THEN instrument_id END",
+            persisted=True,
+        ),
+    )
+    treasury_channel_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        Computed(
+            "CASE WHEN instrument_kind = 'payment_channel' THEN instrument_id END", persisted=True
+        ),
+    )
+    treasury_check_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        Computed("CASE WHEN instrument_kind = 'check' THEN instrument_id END", persisted=True),
+    )
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    currency_code: Mapped[str | None] = mapped_column(String(3))
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    settlement_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    settlement_rate_effective_date: Mapped[date | None] = mapped_column(Date)
+    settlement_rate_version: Mapped[int | None] = mapped_column(Integer)
+    settlement_rate_source: Mapped[str | None] = mapped_column(String(120))
     reference: Mapped[str] = mapped_column(String(120))
     request_key: Mapped[str] = mapped_column(String(200))
     request_digest: Mapped[str] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
+
+    @property
+    def linked_order_id(self) -> uuid.UUID | None:
+        return self.purchase_order_id or self.sales_order_id
 
 
 class SettlementPosting(Base):
@@ -51,3 +81,31 @@ class SettlementAllocation(Base):
     sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    carrying_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    settlement_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    exchange_difference_irr: Mapped[Decimal | None] = mapped_column(Numeric(26, 0))
+
+
+class AdvanceApplication(Base):
+    __tablename__ = "advance_applications"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    settlement_id: Mapped[uuid.UUID] = _uuid()
+    purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    sales_invoice_id: Mapped[uuid.UUID | None] = _uuid()
+    document_date: Mapped[date] = mapped_column(Date)
+    amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    evidence: Mapped[str] = mapped_column(String(240))
+    request_key: Mapped[str] = mapped_column(String(200))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+    @property
+    def invoice_id(self) -> uuid.UUID:
+        identity = self.purchase_invoice_id or self.sales_invoice_id
+        if identity is None:
+            raise RuntimeError("an advance application requires its original invoice")
+        return identity

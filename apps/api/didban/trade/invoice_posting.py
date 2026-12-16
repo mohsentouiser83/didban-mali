@@ -8,12 +8,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Final, TypedDict, cast
+from typing import Final, Literal, TypedDict, cast
 
 from sqlalchemy import and_, func, select, text, tuple_
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess
+from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger import chart, journals
@@ -35,11 +35,13 @@ from didban.persistence.purchase_invoice_models import (
     PurchaseInvoicePayable,
 )
 from didban.persistence.trade_document_models import (
+    PurchaseInvoiceWithdrawal,
     TradeDocument,
     TradeDocumentLine,
     TradeDocumentMatch,
 )
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
+from didban.settlement.invoice_balances import outstanding
 from didban.trade import documents, orders
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
@@ -225,6 +227,7 @@ def _validated_source(
     return {
         "invoice_id": str(invoice.id),
         "order_id": str(order.id),
+        **documents.invoice_rate_evidence(session, invoice),
         "supplier_id": str(order.counterparty_id),
         "supplier_name": order.counterparty_name,
         "document_date": invoice.document_date.isoformat(),
@@ -272,7 +275,7 @@ def _match_rows(
                 PurchaseReceiptLayer.order_id == invoice.order_id,
                 PurchaseReceiptLayer.warehouse_id == invoice.warehouse_id,
                 PurchaseReceiptLayer.order_line_id == TradeDocumentMatch.order_line_id,
-                PurchaseReceiptLayer.branch_id == invoice.branch_id,
+                PurchaseReceiptLayer.branch_id.is_not_distinct_from(invoice.branch_id),
             ),
             isouter=True,
         )
@@ -346,23 +349,47 @@ def _allocated_prior(
     return dict(session.execute(query).tuples().all())
 
 
-def _planned_lines(
-    session: Session, order: TradeOrder, invoice: TradeDocument
-) -> tuple[_InvoiceLine, ...]:
+_ReceiptMatch = tuple[TradeDocumentMatch, PurchaseReceiptLayer | None, JournalVersion | None]
+
+
+@dataclass(frozen=True, slots=True)
+class _MatchingEvidence:
+    lines: list[tuple[TradeDocumentLine, TradeOrderLine]]
+    matches: dict[uuid.UUID, list[_ReceiptMatch]]
+    credits: dict[tuple[uuid.UUID, int, int], JournalLine]
+    allocated: dict[uuid.UUID, Decimal]
+
+
+def _matching_evidence(session: Session, invoice: TradeDocument) -> _MatchingEvidence:
     source_lines = documents.document_lines(session, invoice)
     matches = _match_rows(session, invoice, {line.id for line, _ in source_lines})
     credits = _receipt_credits(session, invoice.company_id, matches)
     prior = _allocated_prior(
         session, invoice.company_id, {match.movement_line_id for match, _, _ in matches}
     )
-    by_line = defaultdict(list)
+    by_line: defaultdict[uuid.UUID, list[_ReceiptMatch]] = defaultdict(list)
     for row in matches:
         by_line[row[0].invoice_line_id].append(row)
+    return _MatchingEvidence(source_lines, by_line, credits, prior)
+
+
+def _planned_lines(
+    session: Session,
+    order: TradeOrder,
+    invoice: TradeDocument,
+    *,
+    evidence: _MatchingEvidence | None = None,
+) -> tuple[_InvoiceLine, ...]:
+    evidence = evidence or _matching_evidence(session, invoice)
     sources: list[tuple[_MatchedLine, ...]] = []
     inputs: list[InvoiceLineInput] = []
-    for index, (line, order_line) in enumerate(source_lines):
+    for index, (line, order_line) in enumerate(evidence.lines):
         supplier_matches = _resolve_matches(
-            by_line[line.id], invoice, order.counterparty_id, credits, index
+            evidence.matches.get(line.id, []),
+            invoice,
+            order.counterparty_id,
+            evidence.credits,
+            index,
         )
         sources.append(supplier_matches)
         if line.unit_price_irr is None:
@@ -380,7 +407,7 @@ def _planned_lines(
                         match.quantity,
                         match.layer.quantity,
                         match.layer.value_irr,
-                        prior.get(match.layer.receipt_line_id, Decimal(0)),
+                        evidence.allocated.get(match.layer.receipt_line_id, Decimal(0)),
                     )
                     for match in supplier_matches
                 ),
@@ -390,7 +417,7 @@ def _planned_lines(
     return tuple(
         _InvoiceLine(line, order_line, line_matches, amounts)
         for (line, order_line), line_matches, amounts in zip(
-            source_lines, sources, allocations, strict=True
+            evidence.lines, sources, allocations, strict=True
         )
     )
 
@@ -524,7 +551,7 @@ def _posting_record(
         vat_basis=evidence["vat_basis"],
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         payable_irr=evidence["payable_irr"],
-        outstanding_irr=money(payable.amount_irr) if payable is not None else None,
+        outstanding_irr=money(outstanding(session, payable)) if payable is not None else None,
         posted_at=record.journal.posted_at,
         lines=evidence["lines"],
         entries=tuple(
@@ -542,6 +569,146 @@ def get_posting(
     return _posting_record(session, invoice_id, record) if record is not None else None
 
 
+@dataclass(frozen=True, slots=True)
+class ReceiptMatchReview:
+    receipt_line_id: uuid.UUID
+    requested_quantity: Decimal
+    posted_receipt_id: uuid.UUID | None
+    receipt_date: date | None
+    received_quantity: Decimal | None
+    received_value_irr: Decimal | None
+    posted_allocated_quantity: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceLineReview:
+    invoice_line_id: uuid.UUID
+    order_line_id: uuid.UUID
+    quantity: Decimal
+    ordered_quantity: Decimal
+    unit_price_irr: Decimal | None
+    order_unit_price_irr: Decimal
+    matches: tuple[ReceiptMatchReview, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MatchReview:
+    invoice_id: uuid.UUID
+    order_id: uuid.UUID
+    match_status: Literal["matched", "needs_review", "posted", "withdrawn"]
+    blocking_field: str | None
+    blocking_reason: str | None
+    lines: tuple[InvoiceLineReview, ...]
+
+
+def _review_receipt(
+    match: _ReceiptMatch,
+    allocated: dict[uuid.UUID, Decimal],
+) -> ReceiptMatchReview:
+    source, posted, revision = match
+    layer = posted if revision is not None else None
+    return ReceiptMatchReview(
+        source.movement_line_id,
+        source.quantity,
+        layer.receipt_id if layer is not None else None,
+        layer.document_date if layer is not None else None,
+        layer.quantity if layer is not None else None,
+        layer.value_irr if layer is not None else None,
+        allocated.get(layer.receipt_line_id, Decimal(0)) if layer is not None else None,
+    )
+
+
+def match_review(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    order_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+) -> MatchReview:
+    order, invoice = _invoice_source(session, access, order_id, invoice_id)
+    documents.lock_order_documents(session, access.company_id, order.id)
+    evidence = _matching_evidence(session, invoice)
+    status: Literal["matched", "needs_review", "posted", "withdrawn"] = "matched"
+    field, reason = None, None
+    key = (access.company_id, invoice.id)
+    withdrawal = session.get(PurchaseInvoiceWithdrawal, key)
+    if withdrawal is not None:
+        status, reason = "withdrawn", withdrawal.reason
+    elif session.get(PurchaseInvoicePayable, key) is not None:
+        status = "posted"
+    else:
+        try:
+            _planned_lines(session, order, invoice, evidence=evidence)
+        except InvalidInputError as exc:
+            status, field, reason = "needs_review", exc.field_name, str(exc)
+    return MatchReview(
+        invoice.id,
+        order.id,
+        status,
+        field,
+        reason,
+        tuple(
+            InvoiceLineReview(
+                line.id,
+                order_line.id,
+                line.quantity,
+                order_line.quantity,
+                line.unit_price_irr,
+                order_line.unit_price_irr,
+                tuple(
+                    _review_receipt(row, evidence.allocated)
+                    for row in evidence.matches.get(line.id, [])
+                ),
+            )
+            for line, order_line in evidence.lines
+        ),
+    )
+
+
+def withdraw(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    order_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    version: int,
+    reason: str,
+) -> PurchaseInvoiceWithdrawal:
+    access = orders.lock_current_membership(session, access)
+    access.require("purchasing", "approve")
+    order, invoice = _invoice_source(session, access, order_id, invoice_id)
+    documents.lock_order_documents(session, access.company_id, order.id)
+    if invoice.version != version:
+        raise ConflictError("purchase invoice version changed", field_name="version")
+    evidence = required_text(reason, "reason", maximum=500)
+    key = (access.company_id, invoice.id)
+    existing = session.get(PurchaseInvoiceWithdrawal, key)
+    if existing is not None:
+        if existing.withdrawn_by != access.actor.user_id or existing.reason != evidence:
+            raise ConflictError("purchase invoice was already withdrawn")
+        return existing
+    journal = journals.purchase_invoice_detail(session, access, invoice.id)
+    if journal is not None and journal.journal.posted_at is not None:
+        raise ConflictError("posted purchase invoice requires a linked correction")
+    row = PurchaseInvoiceWithdrawal(
+        company_id=access.company_id,
+        invoice_id=invoice.id,
+        reason=evidence,
+        withdrawn_by=access.actor.user_id,
+    )
+    session.add(row)
+    record_audit(
+        session, access, event="purchase_invoice.withdrawn", detail={"id": str(invoice.id)}
+    )
+    session.flush()
+    return row
+
+
+def _require_active_invoice(session: Session, invoice: TradeDocument) -> None:
+    if session.get(PurchaseInvoiceWithdrawal, (invoice.company_id, invoice.id)) is not None:
+        raise ConflictError("the purchase invoice was withdrawn", field_name="version")
+
+
 def prepare(
     session: Session,
     access: CompanyAccess,
@@ -555,6 +722,7 @@ def prepare(
     access.require("journals", "create")
     order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
     documents.lock_order_documents(session, access.company_id, order.id)
+    _require_active_invoice(session, invoice)
     current = journals.purchase_invoice_detail(session, access, invoice.id)
     if current is not None and current.journal.posted_at is not None:
         raise ConflictError("purchase invoice is already posted", field_name="version")
@@ -619,6 +787,12 @@ def _record_payable(
             reference_key=evidence["reference_key"],
             due_date=date.fromisoformat(due_date) if due_date is not None else None,
             amount_irr=Decimal(evidence["payable_irr"]),
+            currency_code=invoice.currency_code,
+            original_amount=invoice.original_currency_amount,
+            carrying_rate_irr=invoice.rate_irr,
+            rate_effective_date=invoice.rate_effective_date,
+            rate_version=invoice.rate_version,
+            rate_source=invoice.rate_source,
         )
     )
     session.flush()
@@ -652,6 +826,7 @@ def post(
     access.require("journals", "post")
     order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
     documents.lock_order_documents(session, access.company_id, order.id)
+    _require_active_invoice(session, invoice)
     record = journals.purchase_invoice_detail(session, access, invoice.id)
     if record is None:
         raise NotFoundError("invoice journal draft not found")

@@ -163,6 +163,118 @@ def test_chart_template_preview_then_confirm_preserves_source_and_one_effect(
     )
 
 
+def _bank_statement_fields(
+    manager: TestClient, base: str, *, branch_id: str | None = None
+) -> dict[str, str]:
+    bank = manager.post(
+        f"{base}/master-data/bank_account",
+        json={
+            "code": "TEST", "name": "Test bank", "currency_code": "IRR", "branch_id": branch_id
+        },
+    )
+    assert bank.status_code == 201, bank.text
+    return {
+        "bank_account_id": bank.json()["id"],
+        "date": "۱۴۰۵/۰۱/۱۵",  # noqa: RUF001
+        "calendar": "jalali",
+        "amount_irr": "۱۰۰۰",  # noqa: RUF001
+        "external_id": "000123",
+        "description": "Test deposit",
+    }
+
+
+def test_bank_workbook_confirm_links_each_statement_line_to_reviewed_source(
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+) -> None:
+    base, _, manager, viewer, other = companies
+    path = f"{base}/imports/bank-statements"
+    lines = f"{base}/reconciliation/bank-lines"
+    bank_branch = manager.post(f"{base}/branches", json={"code": "01", "name": "Bank branch"})
+    other_branch = manager.post(f"{base}/branches", json={"code": "02", "name": "Other branch"})
+    assert bank_branch.status_code == other_branch.status_code == 201
+    deposit = _bank_statement_fields(manager, base, branch_id=bank_branch.json()["id"])
+    withdrawal = {**deposit, "external_id": "000124", "amount_irr": "−۲۵۰"}  # noqa: RUF001
+    content = _standard(manager, path, deposit, withdrawal)
+    assert viewer.get(f"{path}/template").status_code == 403
+    preview = _upload(manager, path, content)
+    assert preview["status"] == "ready"
+    assert [row["errors"] for row in preview["rows"]] == [[], []]
+    assert manager.get(lines).json() == []
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    assert all(effect["resource"] == "bank_statement_line" for effect in confirmed["effects"])
+    records = sorted(manager.get(lines).json(), key=lambda record: record["source_row"])
+    assert [
+        (row["id"], row["value_date"], row["amount_irr"], row["external_id"], row["source_row"])
+        for row in records
+    ] == [
+        (confirmed["effects"][0]["id"], "2026-04-04", "1000", "000123", 2),
+        (confirmed["effects"][1]["id"], "2026-04-04", "-250", "000124", 3),
+    ]
+    assert all(row["source_workbook_id"] == preview["id"] for row in records)
+    assert all(row["source_workbook_version"] == preview["version"] for row in records)
+    source = f"{path}/{preview['id']}/source"
+    assert manager.get(source).content == content
+    assert other.get(source).status_code == 404
+    admin = _login("admin")
+    member = next(
+        row for row in admin.get(f"{base}/members").json() if row["email"] == "manager@example.com"
+    )
+    changed = admin.patch(
+        f"{base}/members/{member['membership_id']}",
+        json={
+            "version": member["version"],
+            "branch_scope": "selected",
+            "branch_ids": [other_branch.json()["id"]],
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert manager.get(source).status_code == 404
+    assert manager.get(f"{path}/{preview['id']}").status_code == 404
+    assert manager.get(lines).json() == []
+
+
+def test_bank_workbook_rechecks_duplicates_and_applies_all_rows_atomically(
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+) -> None:
+    base, _, manager, _, _ = companies
+    path = f"{base}/imports/bank-statements"
+    lines = f"{base}/reconciliation/bank-lines"
+    deposit = _bank_statement_fields(manager, base)
+    invalid = _upload(
+        manager,
+        path,
+        _standard(
+            manager,
+            path,
+            deposit,
+            {**deposit, "description": "Duplicate"},
+            {**deposit, "external_id": "fractional", "amount_irr": "12.5"},
+        ),
+    )
+    assert [row["duplicate"] for row in invalid["rows"]] == [True, True, False]
+    assert invalid["rows"][2]["errors"] == [{"field": "amount_irr", "code": "invalid_value"}]
+    earlier = {**deposit, "external_id": "000122"}
+    content = _standard(manager, path, earlier, deposit)
+    preview = _upload(manager, path, content)
+    assert [row["errors"] for row in preview["rows"]] == [[], []]
+
+    manual = manager.post(
+        lines,
+        json={
+            k: v for k, v in deposit.items() if k not in {"date", "calendar", "amount_irr"}
+        } | {"value_date": "2026-04-04", "amount_irr": "1000"},
+        headers={"Idempotency-Key": "manual-bank-line"},
+    )
+    assert manual.status_code == 201, manual.text
+    result = manager.post(f"{path}/{preview['id']}/confirm", json={"version": preview["version"]})
+    assert result.status_code == 409, result.text
+    assert [line["id"] for line in manager.get(lines).json()] == [manual.json()["id"]]
+
+    refreshed = _upload(manager, path, _standard(manager, path, deposit))
+    assert refreshed["rows"][0]["errors"] == [{"field": "external_id", "code": "duplicate"}]
+
+
 def test_external_workbook_requires_explicit_review_and_flags_duplicate_rows(
     companies: tuple[str, str, TestClient, TestClient, TestClient],
 ) -> None:

@@ -1,0 +1,105 @@
+"""Fixed asset accounting records and depreciation identities."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import Date, Integer, Numeric, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from didban.persistence.base import Base, _created, _uuid
+
+
+class FixedAssetCategory(Base):
+    __tablename__ = "fixed_asset_categories"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200))
+    cost_account_id: Mapped[uuid.UUID] = _uuid()
+    accumulated_account_id: Mapped[uuid.UUID | None] = _uuid()
+    expense_account_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class FixedAsset(Base):
+    __tablename__ = "fixed_assets"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    category_id: Mapped[uuid.UUID] = _uuid()
+    code: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(200))
+    serial_number: Mapped[str | None] = mapped_column(String(120))
+    location: Mapped[str] = mapped_column(String(200))
+    custodian: Mapped[str | None] = mapped_column(String(200))
+    branch_id: Mapped[uuid.UUID | None] = _uuid()
+    acquired_on: Mapped[date] = mapped_column(Date)
+    recognized_on: Mapped[date] = mapped_column(Date)
+    basis: Mapped[str] = mapped_column(String(10))
+    source_journal_id: Mapped[uuid.UUID] = _uuid()
+    source_version: Mapped[int] = mapped_column(Integer)
+    cost_position: Mapped[int] = mapped_column(Integer)
+    accumulated_position: Mapped[int | None] = mapped_column(Integer)
+    cost_irr: Mapped[Decimal] = mapped_column(Numeric)
+    opening_accumulated_irr: Mapped[Decimal] = mapped_column(Numeric)
+    evidence: Mapped[str] = mapped_column(String(240))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class FixedAssetService(Base):
+    __tablename__ = "fixed_asset_services"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    asset_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    in_service_on: Mapped[date] = mapped_column(Date)
+    method: Mapped[str] = mapped_column(String(15))
+    life_days: Mapped[int | None] = mapped_column(Integer)
+    residual_irr: Mapped[Decimal] = mapped_column(Numeric)
+    evidence: Mapped[str] = mapped_column(String(240))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _created()
+
+
+class FixedAssetDepreciation(Base):
+    __tablename__ = "fixed_asset_depreciations"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    fiscal_year: Mapped[int] = mapped_column(Integer)
+    fiscal_month: Mapped[int] = mapped_column(Integer)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class FixedAssetRetirement(Base):
+    __tablename__ = "fixed_asset_retirements"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    retired_on: Mapped[date] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(String(240))
+    evidence: Mapped[str] = mapped_column(String(240))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _created()
+
+
+class FixedAssetCustody(Base):
+    __tablename__ = "fixed_asset_custody"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    asset_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    moved_on: Mapped[date] = mapped_column(Date)
+    location: Mapped[str] = mapped_column(String(200))
+    custodian: Mapped[str | None] = mapped_column(String(200))
+    evidence: Mapped[str] = mapped_column(String(240))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    recorded_at: Mapped[datetime] = _created()

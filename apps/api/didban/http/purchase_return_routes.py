@@ -1,0 +1,167 @@
+"""Purchase return creation and exact-version posting."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+
+from didban.http.access_routes import company_scope
+from didban.http.journal_routes import Digest
+from didban.http.security import CurrentActor
+from didban.http.trade_order_routes import DecimalInput, ISODate, RequestKey
+from didban.trade import purchase_returns
+
+router = APIRouter(
+    prefix="/api/companies/{company_id}/stage2/purchase-returns",
+    tags=["purchase returns"],
+)
+Version = Annotated[int, Field(strict=True, ge=1)]
+
+
+class CreatePurchaseReturnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    invoice_id: uuid.UUID
+    invoice_line_id: uuid.UUID
+    receipt_line_id: uuid.UUID
+    document_date: ISODate
+    quantity: DecimalInput
+    reference: str = Field(min_length=1, max_length=120)
+    return_evidence: str = Field(min_length=1, max_length=500)
+
+
+class PreparePurchaseReturnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Version | None = None
+    supplier_claim_account_id: uuid.UUID | None = None
+
+
+class PostPurchaseReturnRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Version
+    digest: Digest
+
+
+class PurchaseReturnOut(BaseModel):
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    invoice_line_id: uuid.UUID
+    receipt_line_id: uuid.UUID
+    warehouse_id: uuid.UUID
+    branch_id: uuid.UUID | None
+    supplier_id: uuid.UUID
+    document_date: date
+    reference: str
+    quantity: Decimal
+    return_evidence: str
+    status: str
+    return_version: int
+    journal_id: uuid.UUID | None = None
+    journal_number: str | None = None
+    version: int | None = None
+    digest: str | None = None
+    payable_reduction_irr: str | None = None
+    supplier_claim_irr: str | None = None
+    inventory_cost_irr: str | None = None
+    posted_at: datetime | None = None
+
+    @classmethod
+    def from_record(cls, record: purchase_returns.ReturnRecord) -> PurchaseReturnOut:
+        source, line, journal = record.source, record.line, record.journal
+        operation = (journal.revision.operation or {}) if journal else {}
+        return cls(
+            id=source.id,
+            invoice_id=source.source_purchase_invoice_id,
+            invoice_line_id=line.source_line_id,
+            receipt_line_id=line.receipt_line_id,
+            warehouse_id=source.warehouse_id,
+            branch_id=source.branch_id,
+            supplier_id=source.counterparty_id,
+            document_date=source.document_date,
+            reference=source.reference,
+            quantity=line.quantity,
+            return_evidence=line.inspection_evidence,
+            status=source.status,
+            return_version=source.version,
+            journal_id=journal.id if journal else None,
+            journal_number=journal.journal.number if journal else None,
+            version=journal.version if journal else None,
+            digest=journal.digest if journal else None,
+            payable_reduction_irr=operation.get("payable_reduction_irr"),
+            supplier_claim_irr=operation.get("supplier_claim_irr"),
+            inventory_cost_irr=operation.get("inventory_cost_irr"),
+            posted_at=source.posted_at,
+        )
+
+
+@router.post("", status_code=201)
+def create_purchase_return(
+    company_id: uuid.UUID,
+    body: CreatePurchaseReturnRequest,
+    idempotency_key: RequestKey,
+    actor: CurrentActor,
+) -> PurchaseReturnOut:
+    with company_scope(actor, company_id) as (session, access):
+        return PurchaseReturnOut.from_record(
+            purchase_returns.create(
+                session,
+                access,
+                value=purchase_returns.ReturnInput(**body.model_dump()),
+                request_key=idempotency_key,
+            )
+        )
+
+
+@router.get("/{return_id}")
+def read_purchase_return(
+    company_id: uuid.UUID,
+    return_id: uuid.UUID,
+    actor: CurrentActor,
+) -> PurchaseReturnOut:
+    with company_scope(actor, company_id) as (session, access):
+        return PurchaseReturnOut.from_record(purchase_returns.get(session, access, return_id))
+
+
+@router.put("/{return_id}/posting")
+def prepare_purchase_return(
+    company_id: uuid.UUID,
+    return_id: uuid.UUID,
+    body: PreparePurchaseReturnRequest,
+    actor: CurrentActor,
+) -> PurchaseReturnOut:
+    with company_scope(actor, company_id) as (session, access):
+        return PurchaseReturnOut.from_record(
+            purchase_returns.prepare(
+                session,
+                access,
+                return_id=return_id,
+                version=body.version,
+                supplier_claim_account_id=body.supplier_claim_account_id,
+            )
+        )
+
+
+@router.post("/{return_id}/posting/post")
+def post_purchase_return(
+    company_id: uuid.UUID,
+    return_id: uuid.UUID,
+    body: PostPurchaseReturnRequest,
+    actor: CurrentActor,
+) -> PurchaseReturnOut:
+    with company_scope(actor, company_id) as (session, access):
+        return PurchaseReturnOut.from_record(
+            purchase_returns.post(
+                session,
+                access,
+                return_id=return_id,
+                version=body.version,
+                approved_digest=body.digest,
+            )
+        )

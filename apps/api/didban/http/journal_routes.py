@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, status
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
-from didban.ledger import journals, ledger_reports
+from didban.ledger import adjustment_evidence, journals, ledger_reports
 from didban.ledger.journal_inputs import (
     AMOUNT_PATTERN,
     MAX_LINES,
@@ -55,6 +56,8 @@ class LineRequest(_In):
     cost_center_id: uuid.UUID | None = None
     sales_channel_id: uuid.UUID | None = None
     description: Description | None = None
+    amount_currency: str | None = Field(default=None, pattern=r"^[0-9]+(\.[0-9]+)?$")
+    currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
 
 
 class ReplacementRequest(_In):
@@ -70,10 +73,49 @@ class ReplacementRequest(_In):
 class DraftRequest(ReplacementRequest):
     document_date: date | None = None
     branch_id: uuid.UUID | None = None
+    currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
+    rate_effective_date: date | None = None
+    rate_version: int | None = Field(default=None, ge=1)
+    rate_irr: str | None = Field(default=None, pattern=r"^[0-9]+(\.[0-9]+)?$")
+    rate_source: str | None = Field(default=None, min_length=1, max_length=120)
 
     def draft(self) -> DraftInput:
         value = self.replacement()
-        return DraftInput(self.document_date, self.branch_id, value.description, value.lines)
+        return DraftInput(
+            self.document_date,
+            self.branch_id,
+            value.description,
+            value.lines,
+            self.currency_code,
+            self.rate_effective_date,
+            self.rate_version,
+            Decimal(self.rate_irr) if self.rate_irr is not None else None,
+            self.rate_source,
+        )
+
+
+class AdjustmentEvidenceIn(_In):
+    kind: adjustment_evidence.AdjustmentKind
+    source_reference: str = Field(min_length=1, max_length=120)
+    basis: str = Field(min_length=1, max_length=MAX_TEXT)
+    reason: str = Field(min_length=1, max_length=MAX_TEXT)
+    covered_from: date
+    covered_through: date
+    source_journal_id: uuid.UUID | None = None
+    source_version: Version | None = None
+    source_position: Version | None = None
+
+    def evidence(self) -> adjustment_evidence.Evidence:
+        return adjustment_evidence.Evidence(**self.model_dump())
+
+
+class CreateAdjustmentRequest(DraftRequest):
+    document_date: date
+    adjustment: AdjustmentEvidenceIn
+
+
+class UpdateAdjustmentRequest(CreateAdjustmentRequest):
+    version: Version
 
 
 class CreateJournalRequest(DraftRequest):
@@ -132,6 +174,8 @@ class LineOut(_Out):
     cost_center_label: str | None
     sales_channel_label: str | None
     description: str | None
+    amount_currency: str | None
+    currency_code: str | None
 
 
 class ReplacementOut(BaseModel):
@@ -139,6 +183,21 @@ class ReplacementOut(BaseModel):
     lines: list[LineOut]
     total_debit_irr: str
     total_credit_irr: str
+
+
+class AdjustmentEvidenceOut(BaseModel):
+    kind: adjustment_evidence.AdjustmentKind
+    source_reference: str
+    basis: str
+    reason: str
+    covered_from: date
+    covered_through: date
+    source_journal_id: uuid.UUID | None
+    source_version: int | None
+    source_digest: str | None = None
+    source_position: int | None = None
+    source_amount_irr: str | None = None
+    recognized_irr: str | None = None
 
 
 class JournalOut(ReplacementOut):
@@ -154,9 +213,13 @@ class JournalOut(ReplacementOut):
     branch_id: uuid.UUID | None
     display_unit: DisplayUnit
     settings_version: int
-    policy_version: str
-    template_version: int
+    rate_effective_date: date | None
+    rate_version: int | None
+    rate_irr: str | None
+    rate_source: str | None
+    original_currency_amount: str | None
     source_id: uuid.UUID | None
+    adjustment: AdjustmentEvidenceOut | None = None
     purchase_receipt: bool
     purchase_invoice: bool
     sales_dispatch: bool
@@ -249,7 +312,7 @@ def _line_out(line) -> LineOut:
     )
 
 
-def _journal_out(record: journals.JournalRecord) -> JournalOut:
+def journal_out(record: journals.JournalRecord) -> JournalOut:
     journal, revision, lines, replacement_lines, links = (
         record.journal,
         record.revision,
@@ -268,6 +331,7 @@ def _journal_out(record: journals.JournalRecord) -> JournalOut:
             total_credit_irr=replacement_credit,
         )
     posted_revision = journal.posted_at is not None and revision.version == journal.current_version
+    adjustment = adjustment_evidence.from_operation(revision.operation)
     return JournalOut(
         id=journal.id,
         provisional_number=f"D-{journal.id}",
@@ -284,7 +348,17 @@ def _journal_out(record: journals.JournalRecord) -> JournalOut:
         settings_version=revision.settings_version,
         policy_version=revision.policy_version,
         template_version=revision.template.get("version", 0),
+        rate_effective_date=revision.rate_effective_date,
+        rate_version=revision.rate_version,
+        rate_irr=money(revision.rate_irr) if revision.rate_irr is not None else None,
+        rate_source=revision.rate_source,
+        original_currency_amount=(
+            money(revision.original_currency_amount)
+            if revision.original_currency_amount is not None
+            else None
+        ),
         source_id=journal.source_id,
+        adjustment=AdjustmentEvidenceOut.model_validate(adjustment) if adjustment else None,
         purchase_receipt=journals.is_purchase_receipt_journal(journal),
         purchase_invoice=journal.purchase_invoice_id is not None,
         sales_dispatch=journal.sales_dispatch_id is not None,
@@ -347,7 +421,7 @@ def get_journals(
             offset=offset,
             limit=limit,
         )
-        return [_journal_out(record) for record in records]
+        return [journal_out(record) for record in records]
 
 
 @router.post("", response_model=JournalOut, status_code=status.HTTP_201_CREATED)
@@ -355,7 +429,7 @@ def create_journal(
     company_id: uuid.UUID, body: CreateJournalRequest, actor: CurrentActor
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.create_draft(
                 session,
                 access,
@@ -369,7 +443,7 @@ def create_journal(
 @router.get("/{journal_id}", response_model=JournalOut)
 def get_journal(company_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(journals.journal_detail(session, access, journal_id))
+        return journal_out(journals.journal_detail(session, access, journal_id))
 
 
 @router.put("/{journal_id}", response_model=JournalOut)
@@ -380,7 +454,7 @@ def update_journal(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.update_draft(
                 session,
                 access,
@@ -407,7 +481,7 @@ def get_journal_version(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(journals.journal_detail(session, access, journal_id, version=version))
+        return journal_out(journals.journal_detail(session, access, journal_id, version=version))
 
 
 @router.post(
@@ -420,7 +494,7 @@ def copy_as_template(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.copy_as_template(
                 session,
                 access,
@@ -439,7 +513,7 @@ def post_journal(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.post(
                 session,
                 access,
@@ -460,7 +534,7 @@ def create_correction(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.create_correction(
                 session,
                 access,
@@ -485,7 +559,7 @@ def update_correction(
     actor: CurrentActor,
 ) -> JournalOut:
     with company_scope(actor, company_id) as (session, access):
-        return _journal_out(
+        return journal_out(
             journals.update_correction(
                 session,
                 access,
@@ -566,4 +640,31 @@ def get_dimension_balances(
         )
 
 
-ROUTERS: tuple[APIRouter, ...] = (router, reports)
+adjustments = APIRouter(
+    prefix="/api/companies/{company_id}/period-adjustments", tags=["period adjustments"],
+)
+
+
+@adjustments.post("", status_code=status.HTTP_201_CREATED)
+def create_period_adjustment(
+    company_id: uuid.UUID, body: CreateAdjustmentRequest, actor: CurrentActor,
+) -> JournalOut:
+    with company_scope(actor, company_id) as (session, access):
+        return journal_out(journals.create_period_adjustment(
+            session, access, draft=body.draft(), evidence=body.adjustment.evidence(),
+        ))
+
+
+@adjustments.put("/{journal_id}")
+def update_period_adjustment(
+    company_id: uuid.UUID, journal_id: uuid.UUID, body: UpdateAdjustmentRequest,
+    actor: CurrentActor,
+) -> JournalOut:
+    with company_scope(actor, company_id) as (session, access):
+        return journal_out(journals.update_period_adjustment(
+            session, access, journal_id=journal_id, version=body.version, draft=body.draft(),
+            evidence=body.adjustment.evidence(),
+        ))
+
+
+ROUTERS: tuple[APIRouter, ...] = (router, reports, adjustments)

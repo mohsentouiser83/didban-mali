@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import currencies
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.persistence.inventory_ledger_models import InventoryItemProfile
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import Branch
 
@@ -53,6 +54,7 @@ class RecordInput:
     currency_code: str | None = None
     unit: str | None = None
     is_active: bool = True
+    tracks_lots: bool = False
 
 
 def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
@@ -228,6 +230,10 @@ def create_record(
     action: Literal["create", "import"] = "create",
 ) -> MasterDataRecord:
     _require_action(access, kind, action)
+    if values.tracks_lots:
+        if kind != "item":
+            raise InvalidInputError("only items can track lots", field_name="tracks_lots")
+        access.require("inventory", "create")
     if not values.is_active:
         _require_action(access, kind, "delete")
     data = _record_data(session, access, kind, values)
@@ -248,8 +254,29 @@ def create_record(
     record = session.scalar(query)
     if record is None:
         raise _duplicate_code()
+    if kind == "item":
+        _create_item_profile(session, access, record, tracks_lots=values.tracks_lots)
     _audit_record(session, access, record, "created")
     return record
+
+
+def _create_item_profile(
+    session: Session, access: CompanyAccess, record: MasterDataRecord, *, tracks_lots: bool = False,
+) -> None:
+    """Give a new item its first inventory profile with the 0022 backfill defaults (D37)."""
+    session.add(
+        InventoryItemProfile(
+            company_id=record.company_id,
+            item_id=record.id,
+            version=1,
+            base_unit=record.unit,
+            quantity_scale=6,
+            tracks_lots=tracks_lots,
+            valuation_start_date=record.created_at.date(),
+            created_by=access.actor.user_id,
+        )
+    )
+    session.flush()
 
 
 def _editable_record(

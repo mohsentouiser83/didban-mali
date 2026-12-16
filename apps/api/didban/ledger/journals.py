@@ -9,13 +9,19 @@ from decimal import Decimal
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, case, exists, func, select, text, tuple_
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import and_, case, func, select, text, tuple_
+from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, load_access
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
-from didban.ledger import chart, periods
+from didban.ledger import (
+    adjustment_evidence,
+    chart,
+    fiscal_carryforward,
+    periods,
+    prepayment_recognition,
+)
 from didban.ledger.journal_inputs import (
     POLICY_VERSION,
     DraftInput,
@@ -39,6 +45,9 @@ from didban.ledger.journal_references import (
     resolve_lines,
     resolved_from_line,
 )
+from didban.persistence.currency_rate_models import CurrencyRate
+from didban.persistence.fiscal_close_models import FiscalCarryforward
+from didban.persistence.fixed_asset_models import FixedAsset
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import (
     ChartAccount,
@@ -51,6 +60,11 @@ from didban.persistence.models import (
     PermissionOverride,
     User,
 )
+from didban.persistence.reconciliation_models import (
+    ReconciliationMatch,
+    ReconciliationMatchReversal,
+)
+from didban.persistence.treasury_models import TreasuryChannelReceipt, TreasuryChannelReceiptVoid
 
 PriorYearTreatment = Literal["prior_period_adjustments", "current_profit_loss"]
 PRIOR_PERIOD_ROLE = "prior_period_adjustments"
@@ -58,18 +72,41 @@ PURCHASE_RECEIPT_PREFIX = "system:purchase-receipt:"
 PURCHASE_INVOICE_PREFIX = "system:purchase-invoice:"
 SALES_DISPATCH_PREFIX = "system:sales-dispatch:"
 SALES_INVOICE_PREFIX = "system:sales-invoice:"
+SALES_RETURN_PREFIX = "system:sales-return:"
+PURCHASE_RETURN_PREFIX = "system:purchase-return:"
 SETTLEMENT_PREFIX = "system:settlement:"
-TradeDocumentSource = Literal[
-    "purchase_receipt", "purchase_invoice", "sales_dispatch", "sales_invoice"
+ADVANCE_APPLICATION_PREFIX = "system:supplier-advance:"
+PURCHASE_COST_PREFIX = "system:purchase-cost:"
+STOCKTAKE_SHORTAGE_PREFIX = "system:stocktake-shortage:"
+TREASURY_DISPATCH_PREFIX = "system:treasury:dispatch:"
+TREASURY_RECEIPT_PREFIX = "system:treasury:receipt:"
+TreasuryStage = Literal["dispatch", "receipt"]
+_TREASURY_STAGES = {
+    "dispatch": (TREASURY_DISPATCH_PREFIX, Journal.treasury_dispatch_id),
+    "receipt": (TREASURY_RECEIPT_PREFIX, Journal.treasury_receipt_id),
+}
+OperationalJournalSource = Literal[
+    "purchase_receipt", "purchase_invoice", "purchase_cost", "sales_dispatch", "sales_invoice",
+    "stocktake", "sales_return", "purchase_return", "advance_application", "payroll_slip",
+    "payroll_payment", "fixed_asset_depreciation", "fixed_asset_retirement",
 ]
-_TRADE_DOCUMENT_SOURCES = {
+_OPERATIONAL_JOURNAL_SOURCES = {
     "purchase_receipt": (PURCHASE_RECEIPT_PREFIX, Journal.purchase_receipt_id),
     "purchase_invoice": (PURCHASE_INVOICE_PREFIX, Journal.purchase_invoice_id),
+    "purchase_cost": (PURCHASE_COST_PREFIX, Journal.purchase_cost_id),
     "sales_dispatch": (SALES_DISPATCH_PREFIX, Journal.sales_dispatch_id),
     "sales_invoice": (SALES_INVOICE_PREFIX, Journal.sales_invoice_id),
+    "sales_return": (SALES_RETURN_PREFIX, Journal.sales_return_id),
+    "purchase_return": (PURCHASE_RETURN_PREFIX, Journal.purchase_return_id),
+    "stocktake": (STOCKTAKE_SHORTAGE_PREFIX, Journal.stocktake_id),
+    "advance_application": (ADVANCE_APPLICATION_PREFIX, Journal.advance_application_id),
+    "payroll_slip": ("system:payroll:accrual:", Journal.payroll_slip_id),
+    "payroll_payment": ("system:payroll:payment:", Journal.payroll_payment_id),
+    "fixed_asset_depreciation": ("system:asset:depreciation:", Journal.fixed_asset_depreciation_id),
+    "fixed_asset_retirement": ("system:asset:retirement:", Journal.fixed_asset_retirement_id),
 }
 # Groups 6-8 of the commercial chart (D25) hold income, cost of sales, and expenses.
-_PROFIT_LOSS_GROUPS = ("6", "7", "8")
+_PROFIT_LOSS_GROUPS = fiscal_carryforward.PROFIT_LOSS_GROUPS
 _TEHRAN = ZoneInfo("Asia/Tehran")
 _OPENING_DATE_ERROR = "an opening journal is dated on the first day of its fiscal year"
 
@@ -80,30 +117,11 @@ def _require_single_opening(
     """D31: a fiscal year has at most one effective posted opening journal."""
     if journal.kind != "opening":
         return
-    session.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"didban.opening:{access.company_id}:{revision.fiscal_year}"},
+    fiscal_carryforward.opening_slot(session, access.company_id, revision.fiscal_year)
+    fiscal_carryforward.opening_available(session, access.company_id, revision.fiscal_year)
+    fiscal_carryforward.require_unreserved_opening(
+        session, access.company_id, revision.fiscal_year, journal.id,
     )
-    reversal = aliased(Journal)
-    effective = session.scalar(
-        select(Journal.id)
-        .join(JournalVersion, current_revision_join())
-        .where(
-            Journal.company_id == access.company_id,
-            Journal.posted_at.is_not(None),
-            Journal.kind.in_(("opening", "replacement")),
-            JournalVersion.is_opening.is_(True),
-            JournalVersion.fiscal_year == revision.fiscal_year,
-            ~exists().where(
-                reversal.company_id == Journal.company_id,
-                reversal.reverses_id == Journal.id,
-                reversal.posted_at.is_not(None),
-            ),
-        )
-        .limit(1)
-    )
-    if effective is not None:
-        raise ConflictError("the fiscal year already has an effective opening journal")
 
 
 @dataclass(frozen=True)
@@ -151,6 +169,12 @@ class PreparedRevision:
     prior_year_treatment: PriorYearTreatment | None = None
     treatment_reason: str | None = None
     operation: dict[str, object] | None = None
+    currency_code: str | None = None
+    rate_effective_date: date | None = None
+    rate_version: int | None = None
+    rate_irr: Decimal | None = None
+    rate_source: str | None = None
+    original_currency_amount: Decimal | None = None
 
 
 def _write_access(session: Session, access: CompanyAccess, *actions: str) -> CompanyAccess:
@@ -432,6 +456,44 @@ def _template_snapshot(session: Session, company_id: uuid.UUID) -> dict[str, obj
     }
 
 
+def _currency_evidence(
+    session: Session,
+    access: CompanyAccess,
+    value: DraftInput,
+    lines: tuple[ResolvedLine, ...],
+) -> tuple[str | None, date | None, int | None, Decimal | None, str | None, Decimal | None]:
+    if value.currency_code is None:
+        if any((value.rate_effective_date, value.rate_version, value.rate_irr, value.rate_source)):
+            raise InvalidInputError("rate evidence requires a currency", field_name="currency_code")
+        return None, None, None, None, None, None
+    if value.currency_code.upper() == "IRR" or not all(
+        (value.rate_effective_date, value.rate_version, value.rate_irr, value.rate_source)
+    ):
+        raise InvalidInputError(
+            "complete confirmed rate evidence is required", field_name="rate_version"
+        )
+    rate = session.get(
+        CurrencyRate,
+        (
+            access.company_id,
+            value.currency_code.upper(),
+            value.rate_effective_date,
+            value.rate_version,
+        ),
+    )
+    if rate is None or rate.rate_irr != value.rate_irr or rate.source != value.rate_source:
+        raise InvalidInputError("stored rate evidence does not match", field_name="rate_version")
+    original = sum((Decimal(line.value.amount_currency or "0") for line in lines), Decimal(0))
+    return (
+        rate.currency_code,
+        rate.effective_date,
+        rate.version,
+        rate.rate_irr,
+        rate.source,
+        original,
+    )
+
+
 def _prepare(
     session: Session,
     access: CompanyAccess,
@@ -445,7 +507,40 @@ def _prepare(
     require_branch(session, access, value.branch_id)
     description = optional_text(value.description, "description")
     lines, is_confidential = resolve_lines(session, access, value.lines, value.branch_id)
+    currency_code, rate_date, rate_version, rate_irr, rate_source, original = _currency_evidence(
+        session, access, value, lines
+    )
     settings = company_settings.ensure_settings(session, access)
+    if currency_code is None:
+        if any(line.value.amount_currency is not None for line in lines):
+            raise InvalidInputError(
+                "currency amount requires currency evidence", field_name="currency_code"
+            )
+    else:
+        if rate_irr is None:
+            raise InvalidInputError("confirmed rate is required", field_name="rate_version")
+        normalized: list[ResolvedLine] = []
+        for index, line in enumerate(lines):
+            if line.value.amount_currency is None:
+                raise InvalidInputError(
+                    "currency amount is required on every foreign-currency line",
+                    field_name=f"lines.{index}.amount_currency",
+                )
+            amount_currency = Decimal(line.value.amount_currency)
+            if amount_currency <= 0 or amount_currency * rate_irr != line.amount_irr:
+                raise InvalidInputError(
+                    "currency amount and IRR amount do not match the confirmed rate",
+                    field_name=f"lines.{index}.amount_currency",
+                )
+            normalized.append(
+                replace(
+                    line,
+                    value=replace(line.value, currency_code=currency_code),
+                    amount_currency=amount_currency,
+                    currency_code=currency_code,
+                )
+            )
+        lines = tuple(normalized)
     return PreparedRevision(
         document_date=day,
         fiscal_year=period.fiscal_year,
@@ -459,6 +554,12 @@ def _prepare(
         settings_version=settings.version,
         template=_template_snapshot(session, access.company_id),
         lines=lines,
+        currency_code=currency_code,
+        rate_effective_date=rate_date,
+        rate_version=rate_version,
+        rate_irr=rate_irr,
+        rate_source=rate_source,
+        original_currency_amount=original,
     )
 
 
@@ -471,9 +572,21 @@ def _revision_digest(journal: Journal, version: int, material: dict[str, object]
             journal.source_id
             or journal.purchase_receipt_id
             or journal.purchase_invoice_id
+            or journal.purchase_cost_id
+            or journal.stocktake_id
             or journal.sales_dispatch_id
             or journal.sales_invoice_id
-            or journal.settlement_id,
+            or journal.sales_return_id
+            or journal.purchase_return_id
+            or journal.settlement_id
+            or journal.advance_application_id
+            or journal.treasury_dispatch_id
+            or journal.treasury_receipt_id
+            or journal.treasury_document_id
+            or journal.payroll_slip_id
+            or journal.payroll_payment_id
+            or journal.fixed_asset_depreciation_id
+            or journal.fixed_asset_retirement_id,
             journal.template_origin_id,
             journal.reverses_id,
             journal.replaces_id,
@@ -522,8 +635,11 @@ def _save_revision(
             values = {
                 field.name: getattr(line, field.name)
                 for field in fields(line)
-                if field.name != "value"
+                if field.name not in ("value", "amount_currency", "currency_code")
             }
+            line_values = asdict(line.value)
+            line_values.pop("amount_currency", None)
+            line_values.pop("currency_code", None)
             session.add(
                 JournalLine(
                     company_id=access.company_id,
@@ -531,7 +647,9 @@ def _save_revision(
                     version=version,
                     is_replacement=is_replacement,
                     **values,
-                    **asdict(line.value),
+                    **line_values,
+                    amount_currency=line.amount_currency,
+                    currency_code=line.currency_code,
                 )
             )
     session.flush()
@@ -539,10 +657,11 @@ def _save_revision(
 
 
 def _request(
-    session: Session, access: CompanyAccess, request_key: str, request_hash: str
+    session: Session, access: CompanyAccess, request_key: str, request_hash: str,
+    *, allow_system: bool = False,
 ) -> tuple[str, Journal | None]:
     key = required_text(request_key, "request_key", maximum=120)
-    if key.startswith("system:"):
+    if key.startswith("system:") and not allow_system:
         raise InvalidInputError("reserved request identity", field_name="request_key")
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:request, 0))"),
@@ -572,9 +691,21 @@ def _insert_draft(
     source_id: uuid.UUID | None = None,
     purchase_receipt_id: uuid.UUID | None = None,
     purchase_invoice_id: uuid.UUID | None = None,
+    purchase_cost_id: uuid.UUID | None = None,
+    stocktake_id: uuid.UUID | None = None,
     sales_dispatch_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
+    sales_return_id: uuid.UUID | None = None,
+    purchase_return_id: uuid.UUID | None = None,
     settlement_id: uuid.UUID | None = None,
+    advance_application_id: uuid.UUID | None = None,
+    treasury_dispatch_id: uuid.UUID | None = None,
+    treasury_receipt_id: uuid.UUID | None = None,
+    treasury_document_id: uuid.UUID | None = None,
+    payroll_slip_id: uuid.UUID | None = None,
+    payroll_payment_id: uuid.UUID | None = None,
+    fixed_asset_depreciation_id: uuid.UUID | None = None,
+    fixed_asset_retirement_id: uuid.UUID | None = None,
     template_origin_id: uuid.UUID | None = None,
     reverses_id: uuid.UUID | None = None,
     replaces_id: uuid.UUID | None = None,
@@ -589,9 +720,21 @@ def _insert_draft(
         source_id=source_id,
         purchase_receipt_id=purchase_receipt_id,
         purchase_invoice_id=purchase_invoice_id,
+        purchase_cost_id=purchase_cost_id,
+        stocktake_id=stocktake_id,
         sales_dispatch_id=sales_dispatch_id,
         sales_invoice_id=sales_invoice_id,
+        sales_return_id=sales_return_id,
+        purchase_return_id=purchase_return_id,
         settlement_id=settlement_id,
+        advance_application_id=advance_application_id,
+        treasury_dispatch_id=treasury_dispatch_id,
+        treasury_receipt_id=treasury_receipt_id,
+        treasury_document_id=treasury_document_id,
+        payroll_slip_id=payroll_slip_id,
+        payroll_payment_id=payroll_payment_id,
+        fixed_asset_depreciation_id=fixed_asset_depreciation_id,
+        fixed_asset_retirement_id=fixed_asset_retirement_id,
         template_origin_id=template_origin_id,
         reverses_id=reverses_id,
         replaces_id=replaces_id,
@@ -645,19 +788,215 @@ def create_draft(
     )
 
 
+def _prepare_adjustment(
+    session: Session,
+    access: CompanyAccess,
+    draft: DraftInput,
+    evidence: adjustment_evidence.Evidence,
+) -> PreparedRevision:
+    if draft.document_date is None:
+        raise InvalidInputError("provide the journal date", field_name="document_date")
+    operation = evidence.material(draft.document_date)
+    prepared = _prepare(session, access, "manual", draft)
+    if evidence.source_journal_id is not None:
+        source = journal_detail(
+            session, access, evidence.source_journal_id, version=evidence.source_version,
+        )
+        if (
+            source.journal.posted_at is None
+            or source.version != source.journal.current_version
+            or source.revision.document_date > prepared.document_date
+            or source.revision.branch_id != prepared.branch_id
+        ):
+            raise InvalidInputError(
+                "select a posted version in the same branch dated by the adjustment",
+                field_name="source_journal_id",
+            )
+        operation["source_digest"] = source.digest
+        if evidence.kind == prepayment_recognition.KIND:
+            debit = next(
+                (line for line in source.lines if line.position == evidence.source_position), None,
+            )
+            if (
+                draft.currency_code is not None
+                or evidence.covered_from < source.revision.document_date
+            ):
+                raise InvalidInputError(
+                    "use rial and coverage beginning on or after the prepayment",
+                    field_name="covered_from",
+                )
+            operation.update(prepayment_recognition.evidence(session, debit, prepared.lines))
+        prepared = replace(
+            prepared, is_confidential=prepared.is_confidential or source.revision.is_confidential,
+        )
+    return replace(prepared, operation=operation)
+
+
+def create_period_adjustment(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    draft: DraftInput,
+    evidence: adjustment_evidence.Evidence,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "create")
+    source = required_text(evidence.source_reference, "source_reference", maximum=120)
+    identity = digest((draft.branch_id, evidence.kind, source.casefold()))
+    request_hash = digest((asdict(draft), asdict(evidence)))
+    key, saved = _request(
+        session, access, f"system:period-adjustment:{identity}", request_hash, allow_system=True,
+    )
+    if saved is not None:
+        return _record(session, access, saved)
+    prepared = _prepare_adjustment(session, access, draft, evidence)
+    journal, revision = _insert_draft(
+        session, access, request_key=key, request_hash=request_hash, kind="manual",
+        prepared=prepared,
+    )
+    return _record(session, access, journal, revision)
+
+
+def update_period_adjustment(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    journal_id: uuid.UUID,
+    version: int,
+    draft: DraftInput,
+    evidence: adjustment_evidence.Evidence,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "edit")
+    journal = _get_journal(session, access, journal_id, lock=True)
+    current = _get_revision(session, access, journal)
+    existing = adjustment_evidence.from_operation(current.operation)
+    if existing is None:
+        raise NotFoundError("period adjustment not found")
+    if journal.posted_at is not None:
+        raise ConflictError("period adjustment is already posted")
+    _check_version(current, version)
+    prepared = _prepare_adjustment(session, access, draft, evidence)
+    if (
+        prepared.branch_id != current.branch_id or evidence.kind != existing["kind"]
+        or prepared.operation["source_reference"] != existing["source_reference"]
+    ):
+        raise ConflictError(
+            "period adjustment source identity changed", field_name="source_reference",
+        )
+    if _revision_digest(journal, version, _revision_material(prepared)) == current.digest:
+        return _record(session, access, journal, current)
+    return _save_edit(session, access, journal, prepared)
+
+
+def _fiscal_assessment(session: Session, access: CompanyAccess, year: int) -> dict:
+    # Year-end controls use the ledger's read services.
+    from didban.ledger import fiscal_close_controls  # noqa: PLC0415
+
+    return fiscal_close_controls.assessment(session, access, year)
+
+
+def prepare_fiscal_close(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    year: int,
+    request_key: str,
+    reason: str,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "create")
+    fiscal_carryforward.require_access(access)
+    reason = required_text(reason, "reason")
+    request_hash = digest((fiscal_carryforward.CLOSE, year, reason))
+    key, saved = _request(session, access, request_key, request_hash)
+    if saved is not None:
+        return _record(session, access, saved)
+
+    period = fiscal_carryforward.period_for_year(session, access.company_id, year)
+    following = fiscal_carryforward.next_period(session, period)
+    if fiscal_carryforward.active_close(session, access.company_id, year) is not None:
+        raise ConflictError("a year-end closing journal is already effective")
+    plan = fiscal_carryforward.plan(session, period)
+    prepared = _prepare(
+        session, access, "closing",
+        DraftInput(period.end_date, plan.branch_id, reason, plan.closing_lines),
+    )
+    prepared = replace(
+        prepared, is_confidential=prepared.is_confidential or plan.confidential,
+        operation={
+            "workflow": fiscal_carryforward.CLOSE,
+            "source_year": year, "target_year": following.fiscal_year,
+            "source_basis_digest": plan.checksum, "reason": reason,
+            "reconciliation": _fiscal_assessment(session, access, year),
+        },
+    )
+    journal, revision = _insert_draft(
+        session, access, request_key=key, request_hash=request_hash, kind="closing",
+        prepared=prepared,
+    )
+    return _record(session, access, journal, revision)
+
+
+def _prepare_carryforward_opening(
+    session: Session, access: CompanyAccess, record: JournalRecord, period: FiscalPeriod,
+) -> PreparedRevision | None:
+    plan = fiscal_carryforward.plan(session, period)
+    if plan.checksum != record.revision.operation["source_basis_digest"]:
+        raise ConflictError("the year-end ledger basis changed", field_name="version")
+    reviewed = _fiscal_assessment(session, access, period.fiscal_year)
+    if digest(reviewed) != digest(record.revision.operation["reconciliation"]):
+        raise ConflictError("the year-end reconciliation evidence changed", field_name="version")
+    target = fiscal_carryforward.next_period(session, period)
+    fiscal_carryforward.opening_slot(session, access.company_id, target.fiscal_year)
+    fiscal_carryforward.opening_available(session, access.company_id, target.fiscal_year)
+    if not plan.opening_lines:
+        return None
+    prepared = _prepare(
+        session, access, "opening",
+        DraftInput(target.start_date, plan.branch_id, f"افتتاحیه از اختتامیهٔ {period.fiscal_year}",
+                   plan.opening_lines),
+    )
+    return replace(
+        prepared, is_confidential=prepared.is_confidential or plan.confidential,
+        operation={
+            "workflow": fiscal_carryforward.OPENING,
+            "source_year": period.fiscal_year, "closing_journal_id": str(record.id),
+            "closing_version": record.version, "closing_digest": record.digest,
+            "source_basis_digest": plan.checksum,
+        },
+    )
+
+
+def _save_carryforward(
+    session: Session, access: CompanyAccess, closing: JournalRecord,
+    opening: PreparedRevision | None,
+) -> None:
+    opening_id = None
+    if opening is not None:
+        result, _ = _insert_draft(
+            session, access, request_key=f"system:fiscal-opening:{closing.id}",
+            request_hash=closing.digest, kind="opening", prepared=opening,
+        )
+        opening_id = result.id
+    row = FiscalCarryforward(
+        company_id=access.company_id, closing_journal_id=closing.id, opening_journal_id=opening_id,
+        source_year=closing.revision.fiscal_year, target_year=closing.revision.fiscal_year + 1,
+    )
+    session.add(row)
+    session.flush()
+
+
 def is_purchase_receipt_journal(journal: Journal) -> bool:
     return journal.purchase_receipt_id is not None
 
 
-def _trade_document_journal(
+def _operational_journal(
     session: Session,
     access: CompanyAccess,
     document_id: uuid.UUID,
-    source: TradeDocumentSource,
+    source: OperationalJournalSource,
     *,
     lock: bool = False,
 ) -> Journal | None:
-    _, column = _TRADE_DOCUMENT_SOURCES[source]
+    _, column = _OPERATIONAL_JOURNAL_SOURCES[source]
     query = select(Journal).where(
         Journal.company_id == access.company_id,
         column == document_id,
@@ -671,7 +1010,7 @@ def purchase_receipt_detail(
     session: Session, access: CompanyAccess, receipt_id: uuid.UUID
 ) -> JournalRecord | None:
     access.require("journals", "view")
-    journal = _trade_document_journal(session, access, receipt_id, "purchase_receipt")
+    journal = _operational_journal(session, access, receipt_id, "purchase_receipt")
     return _record(session, access, journal) if journal is not None else None
 
 
@@ -679,7 +1018,7 @@ def purchase_invoice_detail(
     session: Session, access: CompanyAccess, invoice_id: uuid.UUID
 ) -> JournalRecord | None:
     access.require("journals", "view")
-    journal = _trade_document_journal(session, access, invoice_id, "purchase_invoice")
+    journal = _operational_journal(session, access, invoice_id, "purchase_invoice")
     return _record(session, access, journal) if journal is not None else None
 
 
@@ -687,7 +1026,7 @@ def sales_dispatch_detail(
     session: Session, access: CompanyAccess, dispatch_id: uuid.UUID
 ) -> JournalRecord | None:
     access.require("journals", "view")
-    journal = _trade_document_journal(session, access, dispatch_id, "sales_dispatch")
+    journal = _operational_journal(session, access, dispatch_id, "sales_dispatch")
     return _record(session, access, journal) if journal is not None else None
 
 
@@ -695,28 +1034,46 @@ def sales_invoice_detail(
     session: Session, access: CompanyAccess, invoice_id: uuid.UUID
 ) -> JournalRecord | None:
     access.require("journals", "view")
-    journal = _trade_document_journal(session, access, invoice_id, "sales_invoice")
+    journal = _operational_journal(session, access, invoice_id, "sales_invoice")
     return _record(session, access, journal) if journal is not None else None
 
 
-def _prepare_trade_document(
+def sales_return_detail(
+    session: Session, access: CompanyAccess, return_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, return_id, "sales_return")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def purchase_return_detail(
+    session: Session, access: CompanyAccess, return_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, return_id, "purchase_return")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def _prepare_operational_journal(
     session: Session,
     access: CompanyAccess,
     *,
     document_id: uuid.UUID,
-    source: TradeDocumentSource,
+    source: OperationalJournalSource,
     expected_version: int | None,
     draft: DraftInput,
     operation: dict[str, object],
 ) -> JournalRecord:
-    """Append a trade document revision while the caller holds its order lock."""
+    """Append an operational journal revision under its workflow lock."""
     access = _write_access(session, access, "view", "create")
-    journal = _trade_document_journal(session, access, document_id, source, lock=True)
+    journal = _operational_journal(session, access, document_id, source, lock=True)
     prepared = replace(_prepare(session, access, "manual", draft), operation=operation)
+    if source in {"payroll_slip", "payroll_payment"}:
+        prepared = replace(prepared, is_confidential=True)
     if journal is None:
         if expected_version is not None:
             raise ConflictError("journal version changed", field_name="version")
-        prefix, _ = _TRADE_DOCUMENT_SOURCES[source]
+        prefix, _ = _OPERATIONAL_JOURNAL_SOURCES[source]
         journal, revision = _insert_draft(
             session,
             access,
@@ -726,8 +1083,19 @@ def _prepare_trade_document(
             prepared=prepared,
             purchase_receipt_id=document_id if source == "purchase_receipt" else None,
             purchase_invoice_id=document_id if source == "purchase_invoice" else None,
+            purchase_cost_id=document_id if source == "purchase_cost" else None,
+            stocktake_id=document_id if source == "stocktake" else None,
             sales_dispatch_id=document_id if source == "sales_dispatch" else None,
             sales_invoice_id=document_id if source == "sales_invoice" else None,
+            sales_return_id=document_id if source == "sales_return" else None,
+            purchase_return_id=document_id if source == "purchase_return" else None,
+            advance_application_id=document_id if source == "advance_application" else None,
+            payroll_slip_id=document_id if source == "payroll_slip" else None,
+            payroll_payment_id=document_id if source == "payroll_payment" else None,
+            fixed_asset_depreciation_id=(
+                document_id if source == "fixed_asset_depreciation" else None
+            ),
+            fixed_asset_retirement_id=document_id if source == "fixed_asset_retirement" else None,
         )
         return _record(session, access, journal, revision)
 
@@ -743,6 +1111,188 @@ def _prepare_trade_document(
     return _save_edit(session, access, journal, prepared)
 
 
+def fixed_asset_depreciation_detail(
+    session: Session, access: CompanyAccess, depreciation_id: uuid.UUID,
+) -> JournalRecord | None:
+    access.require("fixed_assets", "view")
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, depreciation_id, "fixed_asset_depreciation")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_fixed_asset_depreciation(
+    session: Session, access: CompanyAccess, *, depreciation_id: uuid.UUID, draft: DraftInput,
+    operation: dict[str, object], expected_version: int | None,
+) -> JournalRecord:
+    access.require("fixed_assets", "view")
+    access.require("fixed_assets", "create")
+    return _prepare_operational_journal(
+        session, access, document_id=depreciation_id, source="fixed_asset_depreciation",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def fixed_asset_retirement_detail(
+    session: Session, access: CompanyAccess, retirement_id: uuid.UUID,
+) -> JournalRecord | None:
+    access.require("fixed_assets", "view")
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, retirement_id, "fixed_asset_retirement")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_fixed_asset_retirement(
+    session: Session, access: CompanyAccess, *, retirement_id: uuid.UUID, draft: DraftInput,
+    operation: dict[str, object], expected_version: int | None,
+) -> JournalRecord:
+    access.require("fixed_assets", "view")
+    access.require("fixed_assets", "create")
+    return _prepare_operational_journal(
+        session, access, document_id=retirement_id, source="fixed_asset_retirement",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def payroll_detail(
+    session: Session, access: CompanyAccess, slip_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("payroll", "view")
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, slip_id, "payroll_slip")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_payroll(
+    session: Session, access: CompanyAccess, *, slip_id: uuid.UUID, draft: DraftInput,
+    operation: dict[str, object], expected_version: int | None,
+) -> JournalRecord:
+    access.require("payroll", "view")
+    access.require("payroll", "create")
+    return _prepare_operational_journal(
+        session, access, document_id=slip_id, source="payroll_slip",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def payroll_payment_detail(
+    session: Session, access: CompanyAccess, payment_id: uuid.UUID,
+) -> JournalRecord | None:
+    access.require("payroll", "view")
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, payment_id, "payroll_payment")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_payroll_payment(
+    session: Session, access: CompanyAccess, *, payment_id: uuid.UUID, draft: DraftInput,
+    operation: dict[str, object], expected_version: int | None,
+) -> JournalRecord:
+    access.require("payroll", "view")
+    access.require("payroll", "create")
+    return _prepare_operational_journal(
+        session, access, document_id=payment_id, source="payroll_payment",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def purchase_cost_detail(
+    session: Session, access: CompanyAccess, cost_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, cost_id, "purchase_cost")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_sales_return(
+    session: Session, access: CompanyAccess, *, return_id: uuid.UUID,
+    expected_version: int | None, draft: DraftInput, operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_operational_journal(
+        session, access, document_id=return_id, source="sales_return",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def prepare_purchase_return(
+    session: Session, access: CompanyAccess, *, return_id: uuid.UUID,
+    expected_version: int | None, draft: DraftInput, operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_operational_journal(
+        session, access, document_id=return_id, source="purchase_return",
+        expected_version=expected_version, draft=draft, operation=operation,
+    )
+
+
+def advance_application_detail(
+    session: Session, access: CompanyAccess, application_id: uuid.UUID,
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, application_id, "advance_application")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_advance_application(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    application_id: uuid.UUID,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_operational_journal(
+        session, access, document_id=application_id, source="advance_application",
+        expected_version=None, draft=draft, operation=operation,
+    )
+
+
+def prepare_purchase_cost(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    cost_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_operational_journal(
+        session,
+        access,
+        document_id=cost_id,
+        source="purchase_cost",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
+    )
+
+
+def stocktake_detail(
+    session: Session, access: CompanyAccess, stocktake_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _operational_journal(session, access, stocktake_id, "stocktake")
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_stocktake_shortage(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    stocktake_id: uuid.UUID,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    return _prepare_operational_journal(
+        session,
+        access,
+        document_id=stocktake_id,
+        source="stocktake",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
+    )
+
+
 def prepare_purchase_receipt(
     session: Session,
     access: CompanyAccess,
@@ -752,9 +1302,14 @@ def prepare_purchase_receipt(
     draft: DraftInput,
     operation: dict[str, object],
 ) -> JournalRecord:
-    return _prepare_trade_document(
-        session, access, document_id=receipt_id, source="purchase_receipt",
-        expected_version=expected_version, draft=draft, operation=operation,
+    return _prepare_operational_journal(
+        session,
+        access,
+        document_id=receipt_id,
+        source="purchase_receipt",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
     )
 
 
@@ -767,9 +1322,14 @@ def prepare_purchase_invoice(
     draft: DraftInput,
     operation: dict[str, object],
 ) -> JournalRecord:
-    return _prepare_trade_document(
-        session, access, document_id=invoice_id, source="purchase_invoice",
-        expected_version=expected_version, draft=draft, operation=operation,
+    return _prepare_operational_journal(
+        session,
+        access,
+        document_id=invoice_id,
+        source="purchase_invoice",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
     )
 
 
@@ -782,9 +1342,14 @@ def prepare_sales_dispatch(
     draft: DraftInput,
     operation: dict[str, object],
 ) -> JournalRecord:
-    return _prepare_trade_document(
-        session, access, document_id=dispatch_id, source="sales_dispatch",
-        expected_version=expected_version, draft=draft, operation=operation,
+    return _prepare_operational_journal(
+        session,
+        access,
+        document_id=dispatch_id,
+        source="sales_dispatch",
+        expected_version=expected_version,
+        draft=draft,
+        operation=operation,
     )
 
 
@@ -797,7 +1362,7 @@ def prepare_sales_invoice(
     draft: DraftInput,
     operation: dict[str, object],
 ) -> JournalRecord:
-    return _prepare_trade_document(
+    return _prepare_operational_journal(
         session,
         access,
         document_id=invoice_id,
@@ -866,6 +1431,120 @@ def prepare_settlement(
     return _save_edit(session, access, journal, prepared)
 
 
+def _treasury_journal(
+    session: Session,
+    access: CompanyAccess,
+    transfer_id: uuid.UUID,
+    stage: TreasuryStage,
+    *,
+    lock: bool = False,
+) -> Journal | None:
+    column = _TREASURY_STAGES[stage][1]
+    query = select(Journal).where(Journal.company_id == access.company_id, column == transfer_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    return session.scalar(query)
+
+
+def treasury_detail(
+    session: Session, access: CompanyAccess, transfer_id: uuid.UUID, stage: TreasuryStage
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = _treasury_journal(session, access, transfer_id, stage)
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_treasury(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    transfer_id: uuid.UUID,
+    stage: TreasuryStage,
+    expected_version: int | None,
+    draft: DraftInput,
+    operation: dict[str, object],
+) -> JournalRecord:
+    """Append a treasury stage revision while the caller holds the transfer lock (D39)."""
+    access = _write_access(session, access, "view", "create")
+    journal = _treasury_journal(session, access, transfer_id, stage, lock=True)
+    prepared = replace(_prepare(session, access, "manual", draft), operation=operation)
+    if journal is None:
+        if expected_version is not None:
+            raise ConflictError("journal version changed", field_name="version")
+        journal, revision = _insert_draft(
+            session,
+            access,
+            request_key=f"{_TREASURY_STAGES[stage][0]}{transfer_id}",
+            request_hash=digest(operation),
+            kind="manual",
+            prepared=prepared,
+            treasury_dispatch_id=transfer_id if stage == "dispatch" else None,
+            treasury_receipt_id=transfer_id if stage == "receipt" else None,
+        )
+        return _record(session, access, journal, revision)
+
+    current = _get_revision(session, access, journal)
+    if journal.posted_at is not None:
+        raise ConflictError(f"treasury {stage} is already posted")
+    if current.digest == _revision_digest(journal, current.version, _revision_material(prepared)):
+        return _record(session, access, journal, current)
+    if expected_version is None:
+        raise ConflictError("journal version changed", field_name="version")
+    _check_version(current, expected_version)
+    access.require("journals", "edit")
+    return _save_edit(session, access, journal, prepared)
+
+
+def treasury_document_detail(
+    session: Session, access: CompanyAccess, document_id: uuid.UUID
+) -> JournalRecord | None:
+    access.require("journals", "view")
+    journal = session.scalar(
+        select(Journal).where(
+            Journal.company_id == access.company_id, Journal.treasury_document_id == document_id
+        )
+    )
+    return _record(session, access, journal) if journal is not None else None
+
+
+def prepare_treasury_document(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    document_id: uuid.UUID,
+    draft: DraftInput,
+    operation: dict[str, object],
+    expected_version: int | None,
+    is_confidential: bool = False,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "create")
+    current = treasury_document_detail(session, access, document_id)
+    normal = _prepare(session, access, "manual", draft)
+    prepared = replace(
+        normal, operation=operation, is_confidential=normal.is_confidential or is_confidential
+    )
+    if current is None:
+        if expected_version is not None:
+            raise ConflictError("journal version changed", field_name="version")
+        journal, revision = _insert_draft(
+            session, access, request_key=f"system:treasury:document:{document_id}",
+            request_hash=digest(operation), kind="manual", prepared=prepared,
+            treasury_document_id=document_id,
+        )
+        return _record(session, access, journal, revision)
+    journal = _get_journal(session, access, current.id, lock=True)
+    revision = _get_revision(session, access, journal)
+    if journal.posted_at is not None:
+        raise ConflictError("treasury document is already posted")
+    if revision.digest == _revision_digest(journal, revision.version, _revision_material(prepared)):
+        return _record(session, access, journal, revision)
+    if expected_version is None:
+        raise ConflictError("journal version changed", field_name="version")
+    _check_version(revision, expected_version)
+    access.require("journals", "edit")
+    return _save_edit(session, access, journal, prepared)
+
+
 def copy_as_template(
     session: Session,
     access: CompanyAccess,
@@ -877,6 +1556,12 @@ def copy_as_template(
     """Start an editable draft with the lines of a visible, posted journal."""
     access = _write_access(session, access, "create", "view")
     source = journal_detail(session, access, journal_id)
+    if source.journal.payroll_slip_id is not None or source.journal.payroll_payment_id is not None:
+        raise ConflictError("use the payroll workflow to prepare a payroll journal")
+    if prepayment_recognition.recognition(source.revision.operation) is not None:
+        raise ConflictError("prepare a new scheduled prepayment adjustment")
+    if fiscal_carryforward.workflow(source.revision) in fiscal_carryforward.MANAGED:
+        raise ConflictError("prepare a new year-end journal from the fiscal period")
     if source.journal.posted_at is None or source.journal.reverses_id is not None:
         raise ConflictError("a posted journal is required as a template source")
     return _create_draft(
@@ -974,8 +1659,26 @@ def update_draft(
         raise ConflictError("edit this journal from its sales dispatch")
     if journal.sales_invoice_id is not None:
         raise ConflictError("edit this journal from its sales invoice")
+    if journal.sales_return_id is not None or journal.purchase_return_id is not None:
+        raise ConflictError("edit this journal from its merchandise return")
     if journal.settlement_id is not None:
         raise ConflictError("edit this journal from its settlement")
+    if journal.advance_application_id is not None:
+        raise ConflictError("edit this journal from its advance application")
+    if journal.stocktake_id is not None:
+        raise ConflictError("edit this journal from its stocktake")
+    if journal.treasury_dispatch_id is not None or journal.treasury_receipt_id is not None:
+        raise ConflictError("edit this journal from its treasury transfer")
+    if (
+        journal.treasury_document_id is not None
+        or journal.payroll_slip_id is not None
+        or journal.payroll_payment_id is not None
+        or journal.fixed_asset_depreciation_id is not None
+        or journal.fixed_asset_retirement_id is not None
+        or adjustment_evidence.from_operation(current.operation) is not None
+        or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
+    ):
+        raise ConflictError("edit this journal from its originating workflow")
     if journal.source_id is not None:
         raise ConflictError("workbook draft preserves the confirmed imported rows")
     prepared = _prepare(session, access, journal.kind, draft)
@@ -999,6 +1702,15 @@ def _prepare_correction(
         day = document_date or original.revision.document_date
         if day != original.revision.document_date:
             raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
+    fiscal_kind = fiscal_carryforward.workflow(original.revision)
+    if fiscal_kind in (fiscal_carryforward.CLOSE, fiscal_carryforward.OPENING):
+        fiscal_carryforward.require_access(access)
+        if replacement is not None:
+            raise ConflictError("reverse the year-end journal and prepare a new close")
+        day = document_date or original.revision.document_date
+    operation = fiscal_carryforward.reverse_operation(
+        original.revision.operation, day, original.revision.document_date,
+    )
     if day < original.revision.document_date:
         raise InvalidInputError(
             "correction date precedes the original journal", field_name="document_date"
@@ -1042,6 +1754,7 @@ def _prepare_correction(
         template=_template_snapshot(session, access.company_id),
         lines=reversed_lines,
         replacement_lines=replacement_lines,
+        operation=operation,
     )
 
 
@@ -1106,20 +1819,54 @@ def _prior_year_lines(
 
 
 def _correction_original(
-    session: Session, access: CompanyAccess, journal_id: uuid.UUID
+    session: Session,
+    access: CompanyAccess,
+    journal_id: uuid.UUID,
+    *,
+    settlement_reversal_id: uuid.UUID | None = None,
+    treasury_transfer_id: uuid.UUID | None = None,
+    treasury_document_reversal_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     original_journal = _get_journal(session, access, journal_id, lock=True)
     original = _record(session, access, original_journal, include_links=False)
     if is_purchase_receipt_journal(original_journal):
         raise ConflictError("purchase receipt correction requires an inventory reversal")
-    if original_journal.purchase_invoice_id is not None:
-        raise ConflictError("purchase invoice correction requires a payable reversal")
+    if (
+        original_journal.purchase_invoice_id is not None
+        or original_journal.purchase_return_id is not None
+    ):
+        raise ConflictError("purchase document correction requires its linked reversal")
     if original_journal.sales_dispatch_id is not None:
         raise ConflictError("sales dispatch correction requires an inventory and revenue reversal")
-    if original_journal.sales_invoice_id is not None:
-        raise ConflictError("sales invoice correction requires a receivable reversal")
-    if original_journal.settlement_id is not None:
+    if (
+        original_journal.sales_invoice_id is not None
+        or original_journal.sales_return_id is not None
+    ):
+        raise ConflictError("sales document correction requires its linked reversal")
+    if original_journal.settlement_id != settlement_reversal_id:
         raise ConflictError("settlement correction requires a settlement reversal")
+    if original_journal.advance_application_id is not None:
+        raise ConflictError("advance correction requires its own reversal")
+    if original_journal.stocktake_id is not None:
+        raise ConflictError("stocktake correction requires an inventory reversal")
+    if (
+        original_journal.payroll_slip_id is not None
+        or original_journal.payroll_payment_id is not None
+    ):
+        raise ConflictError("payroll correction requires a dedicated payroll adjustment")
+    if (
+        original_journal.fixed_asset_depreciation_id is not None
+        or original_journal.fixed_asset_retirement_id is not None
+        or session.scalar(
+        select(FixedAsset.id).where(
+            FixedAsset.company_id == access.company_id, FixedAsset.source_journal_id == journal_id,
+        ).limit(1)
+        ) is not None
+    ):
+        raise ConflictError("fixed asset correction requires a linked asset adjustment")
+    _check_treasury_correction(
+        session, original_journal, treasury_transfer_id, treasury_document_reversal_id
+    )
     if original.journal.posted_at is None or original.journal.kind == "reversal":
         raise ConflictError("only a posted original or replacement can be corrected")
     if (
@@ -1134,6 +1881,97 @@ def _correction_original(
     ):
         raise ConflictError("journal already has a posted reversal")
     return original
+
+
+def _check_prepayment_post(
+    session: Session,
+    access: CompanyAccess,
+    record: JournalRecord,
+    original: JournalRecord | None,
+) -> dict | None:
+    release = prepayment_recognition.recognition(record.revision.operation)
+    day = record.revision.document_date
+    if release is not None:
+        source = _get_journal(session, access, uuid.UUID(release["source_journal_id"]), lock=True)
+        _get_revision(session, access, source)
+        prepayment_recognition.check_capacity(session, source, release, day)
+    if original is not None:
+        if prepayment_recognition.has_active_releases(session, access.company_id, original.id, day):
+            raise ConflictError("reverse posted recognition before correcting the prepayment")
+        reversed_release = prepayment_recognition.recognition(original.revision.operation)
+        if reversed_release is not None:
+            if record.replacement_lines:
+                raise ConflictError(
+                    "reverse the recognition and prepare a new scheduled adjustment",
+                )
+            source_id = uuid.UUID(reversed_release["source_journal_id"])
+            _get_journal(session, access, source_id, lock=True)
+    return release
+
+
+def _check_treasury_correction(
+    session: Session,
+    journal: Journal,
+    transfer_id: uuid.UUID | None,
+    document_id: uuid.UUID | None,
+) -> None:
+    if journal.treasury_document_id != document_id:
+        raise ConflictError("treasury document correction requires a treasury reversal")
+    if (journal.treasury_dispatch_id or journal.treasury_receipt_id) != transfer_id:
+        raise ConflictError("treasury transfer correction requires a transfer reversal")
+    receipt = session.scalar(
+        select(TreasuryChannelReceipt.id)
+        .outerjoin(
+            TreasuryChannelReceiptVoid,
+            and_(
+                TreasuryChannelReceiptVoid.company_id == TreasuryChannelReceipt.company_id,
+                TreasuryChannelReceiptVoid.receipt_id == TreasuryChannelReceipt.id,
+            ),
+        )
+        .where(
+            TreasuryChannelReceipt.company_id == journal.company_id,
+            TreasuryChannelReceipt.journal_id == journal.id,
+            TreasuryChannelReceiptVoid.receipt_id.is_(None),
+        )
+        .limit(1)
+    )
+    if receipt is not None:
+        raise ConflictError("void the channel receipt before correcting its journal")
+    if transfer_id is not None or document_id is not None:
+        _require_treasury_reconciliation_released(session, journal.company_id, journal.id)
+
+
+def _require_treasury_reconciliation_released(
+    session: Session, company_id: uuid.UUID, journal_id: uuid.UUID
+) -> None:
+    # Reconciliation adds and releases allocations under these same journal line locks.
+    for line in session.scalars(
+        select(JournalLine).where(
+            JournalLine.company_id == company_id,
+            JournalLine.journal_id == journal_id,
+            JournalLine.is_replacement.is_(False),
+        ).order_by(JournalLine.version, JournalLine.position)
+    ):
+        key = (
+            f"didban.reconciliation.line:{company_id}:{journal_id}:{line.version}:{line.position}"
+        )
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+        )
+    if session.scalar(
+        select(ReconciliationMatch.position)
+        .outerjoin(ReconciliationMatchReversal, and_(
+            ReconciliationMatchReversal.company_id == ReconciliationMatch.company_id,
+            ReconciliationMatchReversal.statement_line_id == ReconciliationMatch.statement_line_id,
+            ReconciliationMatchReversal.position == ReconciliationMatch.position,
+        ))
+        .where(
+            ReconciliationMatch.company_id == company_id,
+            ReconciliationMatch.journal_id == journal_id,
+            ReconciliationMatchReversal.position.is_(None),
+        ).limit(1)
+    ) is not None:
+        raise ConflictError("reverse the active bank reconciliation before correcting this journal")
 
 
 def create_correction(
@@ -1186,6 +2024,88 @@ def create_correction(
         kind="reversal",
         prepared=prepared,
         reverses_id=journal_id,
+    )
+    return _record(session, access, journal, revision)
+
+
+def prepare_settlement_reversal(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    settlement_id: uuid.UUID,
+    original_id: uuid.UUID,
+    document_date: date,
+    reason: str,
+    request_key: str,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "create")
+    request_hash = digest((settlement_id, original_id, document_date, reason))
+    key, saved = _request(
+        session,
+        access,
+        f"system:settlement:reverse:{original_id}:{digest(request_key)[:32]}",
+        request_hash,
+        allow_system=True,
+    )
+    if saved is not None:
+        return _record(session, access, saved)
+    original = _correction_original(
+        session, access, original_id, settlement_reversal_id=settlement_id
+    )
+    prepared = _prepare_correction(
+        session, access, original, document_date=document_date, reason=reason, replacement=None
+    )
+    journal, revision = _insert_draft(
+        session,
+        access,
+        request_key=key,
+        request_hash=request_hash,
+        kind="reversal",
+        prepared=prepared,
+        reverses_id=original_id,
+    )
+    return _record(session, access, journal, revision)
+
+
+def prepare_treasury_reversal(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    transfer_id: uuid.UUID | None = None,
+    document_id: uuid.UUID | None = None,
+    original_id: uuid.UUID,
+    document_date: date,
+    reason: str,
+    request_key: str | None = None,
+) -> JournalRecord:
+    access = _write_access(session, access, "view", "create")
+    request_hash = digest((transfer_id, document_id, original_id, document_date, reason))
+    suffix = digest(request_key)[:32] if request_key else uuid.uuid4()
+    key = f"system:treasury:reverse:{original_id}:{suffix}"
+    saved = session.scalar(select(Journal).where(
+        Journal.company_id == access.company_id, Journal.request_key == key
+    ))
+    if saved is not None:
+        if saved.request_digest != request_hash or saved.created_by != access.actor.user_id:
+            raise ConflictError(
+                "treasury reversal request is already in use", field_name="request_key"
+            )
+        return _record(session, access, saved)
+    original = _correction_original(
+        session, access, original_id, treasury_transfer_id=transfer_id,
+        treasury_document_reversal_id=document_id,
+    )
+    prepared = _prepare_correction(
+        session, access, original, document_date=document_date, reason=reason, replacement=None
+    )
+    journal, revision = _insert_draft(
+        session,
+        access,
+        request_key=key,
+        request_hash=request_hash,
+        kind="reversal",
+        prepared=prepared,
+        reverses_id=original_id,
     )
     return _record(session, access, journal, revision)
 
@@ -1277,6 +2197,38 @@ def _posting_separation(
     return settings
 
 
+def _year_end_posting_context(
+    session: Session, access: CompanyAccess, journal: Journal, revision: JournalVersion,
+    fiscal_kind: str | None,
+) -> tuple[FiscalPeriod, FiscalMonth]:
+    if fiscal_kind in fiscal_carryforward.MANAGED:
+        fiscal_carryforward.require_access(access)
+    if fiscal_kind in (fiscal_carryforward.OPENING, fiscal_carryforward.OPENING_REVERSAL):
+        fiscal_carryforward.require_opening_source(
+            session, access.company_id, journal.reverses_id or journal.id, revision.operation,
+        )
+    period, month = periods.require_open_for_commit(
+        session, access, year=revision.fiscal_year, document_date=revision.document_date,
+        exclusive_year=fiscal_kind in (
+            fiscal_carryforward.CLOSE, fiscal_carryforward.CLOSE_REVERSAL,
+        ),
+    )
+    previous_close = fiscal_carryforward.active_close(
+        session, access.company_id, period.fiscal_year,
+    )
+    if previous_close is not None:
+        if fiscal_kind != fiscal_carryforward.CLOSE_REVERSAL:
+            raise ConflictError(
+                "reverse the effective year-end closing before posting in this year",
+            )
+        fiscal_carryforward.require_unused_opening(session, previous_close)
+    _require_single_opening(session, access, journal, revision)
+    if fiscal_kind == fiscal_carryforward.CLOSE:
+        # Reserve the opening slot before acquiring the chart lock, as opening posting does.
+        fiscal_carryforward.opening_slot(session, access.company_id, period.fiscal_year + 1)
+    return period, month
+
+
 def post(
     session: Session,
     access: CompanyAccess,
@@ -1286,9 +2238,24 @@ def post(
     approved_digest: str,
     purchase_receipt_id: uuid.UUID | None = None,
     purchase_invoice_id: uuid.UUID | None = None,
+    purchase_cost_id: uuid.UUID | None = None,
+    stocktake_id: uuid.UUID | None = None,
     sales_dispatch_id: uuid.UUID | None = None,
     sales_invoice_id: uuid.UUID | None = None,
+    sales_return_id: uuid.UUID | None = None,
+    purchase_return_id: uuid.UUID | None = None,
     settlement_id: uuid.UUID | None = None,
+    advance_application_id: uuid.UUID | None = None,
+    settlement_reversal_id: uuid.UUID | None = None,
+    treasury_dispatch_id: uuid.UUID | None = None,
+    treasury_receipt_id: uuid.UUID | None = None,
+    treasury_reversal_id: uuid.UUID | None = None,
+    treasury_document_id: uuid.UUID | None = None,
+    treasury_document_reversal_id: uuid.UUID | None = None,
+    payroll_slip_id: uuid.UUID | None = None,
+    payroll_payment_id: uuid.UUID | None = None,
+    fixed_asset_depreciation_id: uuid.UUID | None = None,
+    fixed_asset_retirement_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -1297,9 +2264,27 @@ def post(
     for label, recorded, requested in (
         ("purchase receipt", journal.purchase_receipt_id, purchase_receipt_id),
         ("purchase invoice", journal.purchase_invoice_id, purchase_invoice_id),
+        ("purchase cost", journal.purchase_cost_id, purchase_cost_id),
+        ("stocktake", journal.stocktake_id, stocktake_id),
         ("sales dispatch", journal.sales_dispatch_id, sales_dispatch_id),
         ("sales invoice", journal.sales_invoice_id, sales_invoice_id),
+        ("sales return", journal.sales_return_id, sales_return_id),
+        ("purchase return", journal.purchase_return_id, purchase_return_id),
         ("settlement", journal.settlement_id, settlement_id),
+        (
+            "advance application", journal.advance_application_id,
+            advance_application_id,
+        ),
+        ("treasury dispatch", journal.treasury_dispatch_id, treasury_dispatch_id),
+        ("treasury receipt", journal.treasury_receipt_id, treasury_receipt_id),
+        ("treasury document", journal.treasury_document_id, treasury_document_id),
+        ("payroll slip", journal.payroll_slip_id, payroll_slip_id),
+        ("payroll payment", journal.payroll_payment_id, payroll_payment_id),
+        (
+            "fixed asset depreciation", journal.fixed_asset_depreciation_id,
+            fixed_asset_depreciation_id,
+        ),
+        ("fixed asset retirement", journal.fixed_asset_retirement_id, fixed_asset_retirement_id),
     ):
         if recorded != requested:
             if recorded is not None:
@@ -1310,15 +2295,27 @@ def post(
         return _record(session, access, journal, revision)
     settings = _posting_separation(session, access, journal)
     original = (
-        _correction_original(session, access, journal.reverses_id)
+        _correction_original(
+            session,
+            access,
+            journal.reverses_id,
+            settlement_reversal_id=settlement_reversal_id,
+            treasury_transfer_id=treasury_reversal_id,
+            treasury_document_reversal_id=treasury_document_reversal_id,
+        )
         if journal.reverses_id is not None
         else None
     )
-    period, month = periods.require_open_for_commit(
-        session, access, year=revision.fiscal_year, document_date=revision.document_date
-    )
-    _require_single_opening(session, access, journal, revision)
+    prepayment = _check_prepayment_post(session, access, record, original)
+    fiscal_kind = fiscal_carryforward.workflow(revision)
+    period, month = _year_end_posting_context(session, access, journal, revision, fiscal_kind)
     chart.lock_chart(session, access.company_id, for_posting=True)
+    opening = (
+        _prepare_carryforward_opening(session, access, record, period)
+        if fiscal_kind == fiscal_carryforward.CLOSE else None
+    )
+    if prepayment is not None:
+        prepayment_recognition.check_mapping(session, access.company_id, prepayment)
     require_branch(
         session,
         access,
@@ -1365,6 +2362,8 @@ def post(
     for account in accounts.values():
         account.has_postings = True
     _post_header(session, access, journal, revision, period, month, approval, posted_at)
+    if fiscal_kind == fiscal_carryforward.CLOSE:
+        _save_carryforward(session, access, record, opening)
 
     if has_replacement:
         prepared = PreparedRevision(
@@ -1397,8 +2396,14 @@ def post(
             "approval_journal_digest": revision.digest,
         }
         _post_header(
-            session, access, replacement, replacement_revision,
-            period, month, approval, posted_at,
+            session,
+            access,
+            replacement,
+            replacement_revision,
+            period,
+            month,
+            approval,
+            posted_at,
         )
     return _record(session, access, journal, revision)
 

@@ -214,6 +214,50 @@ $$;
 
 
 --
+-- Name: didban_confirm_stocktake_count(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_confirm_stocktake_count() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NOT NEW.ledger_based OR NEW.status <> 'draft' OR NEW.version <> 1 THEN
+            RAISE EXCEPTION 'new stocktakes must start as ledger-based drafts'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF OLD.status <> 'draft' OR NEW.version <> OLD.version + 1 OR NOT OLD.ledger_based
+        OR NOT EXISTS (
+            SELECT 1 FROM inventory_stocktake_lines
+            WHERE company_id = NEW.company_id AND stocktake_id = NEW.id
+        )
+    THEN
+        RAISE EXCEPTION 'only a ledger-based stocktake draft can be approved'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.status = 'adjusted' AND EXISTS (
+        SELECT 1 FROM journals
+        WHERE company_id = NEW.company_id AND stocktake_id = NEW.id
+          AND posted_by = NEW.posted_by AND posted_at = NEW.posted_at
+    ) THEN
+        RETURN NEW;
+    END IF;
+    IF NEW.status <> 'confirmed' OR EXISTS (
+        SELECT 1 FROM inventory_stocktake_lines
+        WHERE company_id = NEW.company_id AND stocktake_id = NEW.id
+          AND counted_quantity <> expected_quantity
+    ) THEN
+        RAISE EXCEPTION 'only an unchanged ledger-based count without variances can be confirmed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_current_company(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -221,6 +265,563 @@ CREATE FUNCTION public.didban_current_company() RETURNS uuid
     LANGUAGE sql STABLE
     AS $$
     SELECT NULLIF(current_setting('didban.company_id', true), '')::uuid
+$$;
+
+
+--
+-- Name: didban_guard_advance_application(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_advance_application() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    application advance_applications%ROWTYPE;
+    target uuid;
+    source_advance numeric;
+    invoice_value numeric;
+    source_journal uuid;
+    invoice_journal uuid;
+    advance_role text;
+    invoice_role text;
+    advance_side text;
+    invoice_side text;
+BEGIN
+    SELECT * INTO STRICT application FROM advance_applications
+    WHERE company_id = NEW.company_id AND id = NEW.advance_application_id;
+    target := coalesce(application.purchase_invoice_id, application.sales_invoice_id);
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement:' || NEW.company_id::text || ':' || application.settlement_id::text, 0
+    ));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement.invoice:' || NEW.company_id::text || ':' || target::text, 0
+    ));
+
+    SELECT posting.advance_irr, obligation.amount_irr, posting.journal_id, obligation.journal_id,
+           CASE source.direction WHEN 'receipt' THEN 'customer_advance' ELSE 'supplier_advance' END,
+           CASE source.direction WHEN 'receipt' THEN 'receivable' ELSE 'payable' END,
+           CASE source.direction WHEN 'receipt' THEN 'credit' ELSE 'debit' END,
+           CASE source.direction WHEN 'receipt' THEN 'debit' ELSE 'credit' END
+    INTO source_advance, invoice_value, source_journal, invoice_journal,
+         advance_role, invoice_role, advance_side, invoice_side
+    FROM settlements AS source
+    JOIN settlement_postings AS posting
+      ON posting.company_id = source.company_id AND posting.settlement_id = source.id
+    JOIN LATERAL (
+        SELECT payable.amount_irr, payable.journal_id
+        FROM purchase_invoice_payables AS payable
+        WHERE payable.company_id = source.company_id AND payable.invoice_id = application.purchase_invoice_id
+          AND source.purchase_order_id = payable.order_id AND source.counterparty_id = payable.supplier_id
+          AND (payable.currency_code IS NULL OR payable.currency_code = 'IRR')
+        UNION ALL
+        SELECT receivable.amount_irr, receivable.journal_id
+        FROM sales_invoice_receivables AS receivable
+        WHERE receivable.company_id = source.company_id AND receivable.invoice_id = application.sales_invoice_id
+          AND source.sales_order_id = receivable.order_id AND source.counterparty_id = receivable.customer_id
+          AND (receivable.currency_code IS NULL OR receivable.currency_code = 'IRR')
+    ) AS obligation ON true
+    JOIN trade_documents AS invoice ON invoice.company_id = source.company_id AND invoice.id = target
+    JOIN journal_versions AS review
+      ON review.company_id = NEW.company_id AND review.journal_id = NEW.id
+      AND review.version = NEW.current_version
+    WHERE source.company_id = NEW.company_id AND source.id = application.settlement_id
+      AND invoice.branch_id IS NOT DISTINCT FROM source.branch_id
+      AND review.branch_id IS NOT DISTINCT FROM source.branch_id
+      AND review.document_date = application.document_date
+      AND application.document_date >= greatest(source.settlement_date, invoice.document_date);
+
+    IF source_advance IS NULL OR EXISTS (
+        SELECT 1 FROM journals
+        WHERE company_id = NEW.company_id AND reverses_id = source_journal AND posted_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'application requires a posted advance and invoice of the same order'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF didban_has_later_settlement_effect(NEW.company_id, target, application.document_date)
+       OR EXISTS (
+           SELECT 1 FROM trade_returns WHERE company_id = NEW.company_id
+             AND (source_purchase_invoice_id = target OR source_invoice_id = target)
+             AND status = 'posted' AND document_date > application.document_date
+       ) THEN
+        RAISE EXCEPTION 'the invoice has a later settlement or return'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF application.amount_irr + coalesce((
+        SELECT sum(amount_irr) FROM posted_advance_applications
+        WHERE company_id = NEW.company_id AND settlement_id = application.settlement_id
+    ), 0) > source_advance OR application.amount_irr + coalesce((
+        SELECT sum(amount_irr) FROM settlement_allocation_timeline
+        WHERE company_id = NEW.company_id AND (purchase_invoice_id = target OR sales_invoice_id = target)
+          AND reversal_date IS NULL
+    ), 0) + coalesce((
+        SELECT sum(payable_reduction_irr) FROM purchase_return_postings
+        WHERE company_id = NEW.company_id AND invoice_id = application.purchase_invoice_id
+    ), 0) + coalesce((
+        SELECT sum(receivable_reduction_irr) FROM sales_return_postings
+        WHERE company_id = NEW.company_id AND invoice_id = application.sales_invoice_id
+    ), 0) > invoice_value THEN
+        RAISE EXCEPTION 'application exceeds the available advance or invoice balance'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF (SELECT count(*) FROM journal_lines WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version) <> 2
+       OR EXISTS (
+          SELECT 1 FROM (VALUES (source_journal, advance_role, advance_side),
+                                (invoice_journal, invoice_role, invoice_side))
+            AS expected(journal_id, account_role, side)
+          WHERE NOT EXISTS (
+            SELECT 1 FROM journals AS original
+            JOIN journal_versions AS witness
+              ON witness.company_id = original.company_id AND witness.journal_id = original.id
+              AND witness.version = original.current_version
+            JOIN journal_lines AS prior
+              ON prior.company_id = witness.company_id AND prior.journal_id = witness.journal_id
+              AND prior.version = witness.version
+            JOIN journal_lines AS applied
+              ON applied.company_id = original.company_id AND applied.journal_id = NEW.id
+              AND applied.version = NEW.current_version AND applied.side <> expected.side
+              AND applied.account_id = prior.account_id
+            WHERE original.company_id = NEW.company_id AND original.id = expected.journal_id
+              AND prior.side = expected.side AND NOT prior.is_replacement
+              AND prior.account_id::text = witness.operation -> 'account_mappings'
+                  -> expected.account_role ->> 'account_id'
+              AND applied.amount_irr = application.amount_irr AND NOT applied.is_replacement
+              AND (applied.detail1_id, applied.detail2_id, applied.project_id, applied.cost_center_id,
+                   applied.sales_channel_id) IS NOT DISTINCT FROM
+                  (prior.detail1_id, prior.detail2_id, prior.project_id, prior.cost_center_id,
+                   prior.sales_channel_id)
+          )
+       ) THEN
+        RAISE EXCEPTION 'an advance application must offset the original advance and invoice'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_applied_supplier_advance_reversal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_applied_supplier_advance_reversal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_id uuid;
+    application_id uuid;
+BEGIN
+    SELECT settlement_id, advance_application_id INTO source_id, application_id
+    FROM journals WHERE company_id = NEW.company_id AND id = NEW.reverses_id;
+    IF application_id IS NOT NULL THEN
+        RAISE EXCEPTION 'an advance application requires its own correction workflow'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF source_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            'didban.settlement:' || NEW.company_id::text || ':' || source_id::text, 0
+        ));
+        IF EXISTS (
+            SELECT 1 FROM posted_advance_applications
+            WHERE company_id = NEW.company_id AND settlement_id = source_id
+        ) THEN
+            RAISE EXCEPTION 'an applied advance cannot be reversed' USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_asset_journal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_asset_journal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.reverses_id IS NOT NULL AND (
+        EXISTS (SELECT 1 FROM fixed_assets WHERE company_id = NEW.company_id
+                AND source_journal_id = NEW.reverses_id)
+        OR EXISTS (SELECT 1 FROM journals WHERE company_id = NEW.company_id AND id = NEW.reverses_id
+                   AND fixed_asset_depreciation_id IS NOT NULL)
+    ) THEN
+        RAISE EXCEPTION 'a fixed asset journal requires a linked asset correction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.fixed_asset_depreciation_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM fixed_asset_depreciations AS depreciation
+        JOIN fixed_assets AS asset ON asset.company_id = depreciation.company_id AND asset.id = depreciation.asset_id
+        JOIN fiscal_months AS month ON month.company_id = depreciation.company_id
+          AND month.fiscal_year = depreciation.fiscal_year AND month.month = depreciation.fiscal_month
+        JOIN journal_versions AS revision ON revision.company_id = NEW.company_id
+          AND revision.journal_id = NEW.id AND revision.version = NEW.current_version
+        WHERE depreciation.company_id = NEW.company_id AND depreciation.id = NEW.fixed_asset_depreciation_id
+          AND revision.branch_id IS NOT DISTINCT FROM asset.branch_id AND revision.document_date = month.end_date
+          AND revision.operation->>'depreciation_id' = depreciation.id::text
+    ) THEN
+        RAISE EXCEPTION 'depreciation requires its asset, period and exact evidence'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_bank_statement_status(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_bank_statement_status() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    target uuid;
+    line_amount numeric;
+    line_status varchar(12);
+    matched numeric;
+    explained boolean;
+BEGIN
+    target := (to_jsonb(NEW) ->> CASE
+        WHEN TG_TABLE_NAME = 'bank_statement_lines' THEN 'id' ELSE 'statement_line_id' END
+    )::uuid;
+
+    SELECT amount_irr, status INTO line_amount, line_status
+    FROM bank_statement_lines
+    WHERE company_id = NEW.company_id AND id = target;
+    SELECT coalesce(sum(matched_amount_irr), 0) INTO matched
+    FROM active_reconciliation_matches
+    WHERE company_id = NEW.company_id AND statement_line_id = target;
+    SELECT EXISTS (
+        SELECT 1 FROM reconciliation_explanations
+        WHERE company_id = NEW.company_id AND statement_line_id = target
+    ) INTO explained;
+
+    IF line_status IS NULL
+        OR (line_status = 'unmatched' AND (matched <> 0 OR explained))
+        OR (line_status = 'partial'
+            AND (matched = 0 OR matched >= abs(line_amount) OR explained))
+        OR (line_status = 'matched' AND (matched <> abs(line_amount) OR explained))
+        OR (line_status = 'explained' AND (matched <> 0 OR NOT explained))
+    THEN
+        RAISE EXCEPTION 'the statement status does not match its recorded matches'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_carried_landed_cost(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_carried_landed_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM inventory_cost_layers AS layer JOIN inventory_movements AS inbound
+          ON inbound.company_id = layer.company_id AND inbound.id = layer.movement_id
+        JOIN inventory_landed_cost_consumptions AS spent
+          ON spent.company_id = inbound.company_id AND spent.movement_id = inbound.counterpart_movement_id
+          AND spent.layer_id = layer.origin_layer_id
+        WHERE layer.company_id = NEW.company_id AND layer.id = NEW.layer_id
+          AND layer.fifo_root_layer_id IS NOT NULL AND spent.adjustment_id = NEW.adjustment_id
+          AND spent.value_irr = NEW.value_irr
+    ) THEN
+        RAISE EXCEPTION 'carried landed cost must match the outgoing layer share'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_check_bank_stage(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_check_bank_stage() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source treasury_documents%ROWTYPE;
+    instrument treasury_checks%ROWTYPE;
+    settled_on date;
+    presented_on date;
+    presented_bank text;
+    cleared boolean;
+BEGIN
+    SELECT * INTO source FROM treasury_documents
+    WHERE company_id = NEW.company_id AND id = NEW.treasury_document_id
+      AND kind IN ('check_presentment', 'check_clearance');
+    IF NOT FOUND THEN
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.treasury.check:' || NEW.company_id::text || ':' || source.scope_id::text, 0
+    ));
+    SELECT * INTO instrument FROM treasury_checks
+    WHERE company_id = NEW.company_id AND id = source.scope_id;
+    SELECT settlement.settlement_date INTO settled_on FROM settlements AS settlement
+    JOIN settlement_postings AS posting
+      ON posting.company_id = settlement.company_id AND posting.settlement_id = settlement.id
+    WHERE settlement.company_id = NEW.company_id AND settlement.treasury_check_id = source.scope_id
+      AND NOT EXISTS (
+          SELECT 1 FROM journals AS reversal
+          WHERE reversal.company_id = posting.company_id AND reversal.reverses_id = posting.journal_id
+            AND reversal.posted_at IS NOT NULL
+      );
+    SELECT max(document.document_date) FILTER (WHERE document.kind = 'check_presentment'),
+           max(document.payload->>'instrument_id') FILTER (WHERE document.kind = 'check_presentment'),
+           coalesce(bool_or(document.kind = 'check_clearance'), false)
+    INTO presented_on, presented_bank, cleared
+    FROM treasury_documents AS document
+    JOIN journals AS entry
+      ON entry.company_id = document.company_id AND entry.treasury_document_id = document.id
+    WHERE document.company_id = NEW.company_id AND document.scope_id = source.scope_id
+      AND document.kind IN ('check_presentment', 'check_clearance') AND entry.posted_at IS NOT NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM journals AS reversal
+          WHERE reversal.company_id = entry.company_id AND reversal.reverses_id = entry.id
+            AND reversal.posted_at IS NOT NULL
+      );
+    IF settled_on IS NULL OR source.document_date < settled_on OR cleared
+        OR source.branch_id IS DISTINCT FROM instrument.branch_id
+        OR (source.payload->>'amount_irr')::numeric IS DISTINCT FROM instrument.amount_irr
+        OR (source.kind = 'check_presentment' AND (
+            instrument.direction <> 'receipt' OR presented_on IS NOT NULL
+        ))
+        OR (presented_on IS NOT NULL AND (
+            source.document_date < presented_on
+            OR source.payload->>'instrument_id' IS DISTINCT FROM presented_bank
+        ))
+        OR (instrument.direction = 'payment' AND NOT EXISTS (
+            SELECT 1 FROM treasury_checkbooks AS book
+            WHERE book.company_id = instrument.company_id AND book.id = instrument.checkbook_id
+              AND book.bank_account_id::text = source.payload->>'instrument_id'
+        ))
+    THEN
+        RAISE EXCEPTION 'bank stage requires effective check evidence and its exact workflow'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_check_settlement(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_check_settlement() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source settlements%ROWTYPE;
+    instrument treasury_checks%ROWTYPE;
+BEGIN
+    SELECT * INTO source FROM settlements
+    WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
+    IF source.treasury_check_id IS NULL THEN
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.treasury.check:' || NEW.company_id::text || ':' || source.treasury_check_id::text, 0
+    ));
+    SELECT * INTO instrument FROM treasury_checks
+    WHERE company_id = NEW.company_id AND id = source.treasury_check_id;
+    IF NOT FOUND OR source.direction <> instrument.direction
+        OR source.counterparty_id <> instrument.counterparty_id
+        OR source.branch_id IS DISTINCT FROM instrument.branch_id
+        OR source.amount_irr <> instrument.amount_irr
+        OR source.settlement_date < instrument.instrument_date
+        OR coalesce(source.currency_code, 'IRR') <> 'IRR'
+        OR EXISTS (
+            SELECT 1 FROM treasury_check_cancellations
+            WHERE company_id = NEW.company_id AND check_id = instrument.id
+        )
+        OR EXISTS (
+            SELECT 1 FROM settlement_postings AS prior
+            JOIN settlements AS settled
+              ON settled.company_id = prior.company_id AND settled.id = prior.settlement_id
+            WHERE settled.company_id = NEW.company_id AND settled.treasury_check_id = instrument.id
+        )
+    THEN
+        RAISE EXCEPTION 'check settlement requires one unused check and its exact obligation'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_commitment_document(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_commitment_document() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source treasury_documents%ROWTYPE;
+    commitment treasury_commitments%ROWTYPE;
+    prerequisite_date date;
+    repeated boolean;
+    installment treasury_loan_installments%ROWTYPE;
+    spent_principal numeric;
+    spent_interest numeric;
+    spent_penalty numeric;
+BEGIN
+    SELECT * INTO source FROM treasury_documents
+    WHERE company_id = NEW.company_id AND id = NEW.treasury_document_id
+      AND kind IN ('loan_draw', 'loan_payment', 'guarantee_record', 'guarantee_release');
+    IF NOT FOUND THEN
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.treasury.commitment:' || NEW.company_id::text || ':' || source.scope_id::text, 0
+    ));
+    SELECT * INTO commitment FROM treasury_commitments
+    WHERE company_id = NEW.company_id AND id = source.scope_id;
+    IF NOT FOUND OR source.branch_id IS DISTINCT FROM commitment.branch_id
+        OR source.document_date < commitment.document_date
+        OR (source.kind IN ('loan_draw', 'loan_payment')) <> (commitment.kind = 'loan')
+        OR (source.kind <> 'loan_payment'
+            AND (source.payload->>'amount_irr')::numeric IS DISTINCT FROM commitment.amount_irr)
+    THEN
+        RAISE EXCEPTION 'treasury document must match its commitment'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    WITH active AS (
+        SELECT document.kind, document.document_date, document.payload
+        FROM treasury_documents AS document
+        JOIN journals AS journal
+          ON journal.company_id = document.company_id AND journal.treasury_document_id = document.id
+        WHERE document.company_id = source.company_id AND document.scope_id = source.scope_id
+          AND journal.posted_at IS NOT NULL AND journal.id <> NEW.id
+          AND NOT EXISTS (
+              SELECT 1 FROM journals AS reversal
+              WHERE reversal.company_id = journal.company_id AND reversal.reverses_id = journal.id
+                AND reversal.posted_at IS NOT NULL
+          )
+    ) SELECT max(document_date) FILTER (WHERE kind = CASE source.kind
+                    WHEN 'loan_payment' THEN 'loan_draw' ELSE 'guarantee_record' END),
+             coalesce(bool_or(kind = source.kind), false),
+             coalesce(sum((payload->>'principal_irr')::numeric)
+                FILTER (WHERE kind = 'loan_payment'
+                     AND payload->>'installment_position' = source.payload->>'installment_position'), 0),
+             coalesce(sum((payload->>'interest_irr')::numeric)
+                FILTER (WHERE kind = 'loan_payment'
+                     AND payload->>'installment_position' = source.payload->>'installment_position'), 0),
+             coalesce(sum((payload->>'penalty_irr')::numeric)
+                FILTER (WHERE kind = 'loan_payment'
+                     AND payload->>'installment_position' = source.payload->>'installment_position'), 0)
+     INTO prerequisite_date, repeated, spent_principal, spent_interest, spent_penalty FROM active;
+    IF (source.kind <> 'loan_payment' AND repeated)
+        OR (source.kind IN ('loan_payment', 'guarantee_release')
+            AND (prerequisite_date IS NULL OR source.document_date < prerequisite_date))
+    THEN
+        RAISE EXCEPTION 'treasury commitment effects require their earlier stage'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF source.kind = 'loan_payment' THEN
+        SELECT * INTO installment FROM treasury_loan_installments
+        WHERE company_id = source.company_id AND commitment_id = source.scope_id
+          AND position = (source.payload->>'installment_position')::integer;
+        IF NOT FOUND
+            OR spent_principal + (source.payload->>'principal_irr')::numeric > installment.principal_irr
+            OR spent_interest + (source.payload->>'interest_irr')::numeric > installment.interest_irr
+            OR spent_penalty + (source.payload->>'penalty_irr')::numeric > installment.penalty_irr
+        THEN
+            RAISE EXCEPTION 'loan payment exceeds an installment component'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fiscal_carryforward(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fiscal_carryforward() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM journals AS closing
+        JOIN journal_versions AS closed_version
+          ON closed_version.company_id = closing.company_id
+         AND closed_version.journal_id = closing.id
+         AND closed_version.version = closing.current_version
+        WHERE closing.company_id = NEW.company_id AND closing.id = NEW.closing_journal_id
+          AND closing.kind = 'closing' AND closing.posted_at IS NOT NULL
+          AND closed_version.fiscal_year = NEW.source_year
+          AND closed_version.operation->>'workflow' = 'fiscal_year_close'
+          AND (NEW.opening_journal_id IS NULL OR EXISTS (
+              SELECT 1 FROM journals AS opening
+              JOIN journal_versions AS opened_version
+                ON opened_version.company_id = opening.company_id
+               AND opened_version.journal_id = opening.id
+               AND opened_version.version = opening.current_version
+              WHERE opening.company_id = NEW.company_id AND opening.id = NEW.opening_journal_id
+                AND opening.kind = 'opening' AND opening.posted_at IS NULL
+                AND opened_version.fiscal_year = NEW.target_year AND opened_version.is_opening
+                AND opened_version.operation->>'workflow' = 'fiscal_carryforward'
+                AND opened_version.operation->>'closing_journal_id' = closing.id::text
+                AND opened_version.operation->>'closing_digest' = closed_version.digest::text
+          ))
+    ) THEN
+        RAISE EXCEPTION 'a fiscal carryforward requires the approved closing and its opening draft'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fiscal_invoice_comparison(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fiscal_invoice_comparison() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.supersedes_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM fiscal_invoice_comparisons AS earlier
+        WHERE earlier.company_id = NEW.company_id AND earlier.id = NEW.supersedes_id
+          AND earlier.version = 1 AND earlier.invoice_id IS NULL
+          AND earlier.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND earlier.direction = NEW.direction AND earlier.fiscal_id = NEW.fiscal_id
+          AND earlier.subject = NEW.subject AND earlier.observed = NEW.observed
+          AND earlier.source_sha256 = NEW.source_sha256 AND earlier.source_row = NEW.source_row
+    ) THEN
+        RAISE EXCEPTION 'a fiscal comparison link must preserve its source observation'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.invoice_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM journals AS journal
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+         AND revision.version = journal.current_version
+        WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+          AND journal.posted_at IS NOT NULL AND revision.version = NEW.journal_version
+          AND revision.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND ((NEW.direction = 'purchase' AND journal.purchase_invoice_id = NEW.invoice_id) OR
+               (NEW.direction = 'sale' AND journal.sales_invoice_id = NEW.invoice_id))
+    ) THEN
+        RAISE EXCEPTION 'fiscal comparison requires the posted version of its commercial invoice'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
 $$;
 
 
@@ -264,6 +865,229 @@ BEGIN
         )
     ) THEN
         RAISE EXCEPTION 'close every month before closing the fiscal year'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fixed_asset_retirement(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fixed_asset_retirement() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    affected_asset uuid;
+    effective_retirement date;
+BEGIN
+    IF NEW.reverses_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM journals WHERE company_id = NEW.company_id AND id = NEW.reverses_id
+          AND fixed_asset_retirement_id IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a fixed asset retirement requires a linked asset correction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW.fixed_asset_retirement_id IS NOT NULL THEN
+        SELECT asset_id, retired_on INTO STRICT affected_asset, effective_retirement
+        FROM fixed_asset_retirements WHERE company_id = NEW.company_id AND id = NEW.fixed_asset_retirement_id;
+    ELSIF NEW.fixed_asset_depreciation_id IS NOT NULL THEN
+        SELECT asset_id INTO STRICT affected_asset FROM fixed_asset_depreciations
+        WHERE company_id = NEW.company_id AND id = NEW.fixed_asset_depreciation_id;
+    ELSE
+        RETURN NEW;
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.fixed_asset.activity:' || NEW.company_id::text || ':' || affected_asset::text, 0
+    ));
+    IF NEW.fixed_asset_retirement_id IS NOT NULL THEN
+        IF NOT EXISTS (
+            SELECT 1 FROM fixed_assets AS asset JOIN journal_versions AS revision
+              ON revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+              AND revision.version = NEW.current_version
+            WHERE asset.company_id = NEW.company_id AND asset.id = affected_asset
+              AND effective_retirement >= asset.recognized_on
+              AND revision.branch_id IS NOT DISTINCT FROM asset.branch_id
+              AND revision.document_date = effective_retirement
+              AND revision.operation->>'retirement_id' = NEW.fixed_asset_retirement_id::text
+        ) OR EXISTS (
+            SELECT 1 FROM fixed_asset_depreciations AS depreciation
+            JOIN journals AS journal ON journal.company_id = depreciation.company_id
+              AND journal.fixed_asset_depreciation_id = depreciation.id AND journal.posted_at IS NOT NULL
+            JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+              AND revision.journal_id = journal.id AND revision.version = journal.current_version
+            WHERE depreciation.company_id = NEW.company_id AND depreciation.asset_id = affected_asset
+              AND revision.document_date >= effective_retirement
+        ) THEN
+            RAISE EXCEPTION 'retirement requires matching evidence and no overlapping depreciation'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSIF EXISTS (
+        SELECT 1 FROM fixed_asset_retirements AS retirement
+        JOIN journals AS journal ON journal.company_id = retirement.company_id
+          AND journal.fixed_asset_retirement_id = retirement.id AND journal.posted_at IS NOT NULL
+        WHERE retirement.company_id = NEW.company_id AND retirement.asset_id = affected_asset
+    ) THEN
+        RAISE EXCEPTION 'a retired asset cannot be depreciated' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fixed_asset_retirement_edit(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fixed_asset_retirement_edit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.fixed_asset.activity:' || OLD.company_id::text || ':' || OLD.asset_id::text, 0
+    ));
+    IF EXISTS (
+        SELECT 1 FROM journals WHERE company_id = OLD.company_id
+          AND fixed_asset_retirement_id = OLD.id AND posted_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a posted fixed asset retirement is immutable' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fixed_asset_source(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fixed_asset_source() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_account uuid;
+    accumulated_account uuid;
+    source_amount numeric;
+    assigned numeric;
+BEGIN
+    SELECT category.cost_account_id, category.accumulated_account_id
+    INTO STRICT source_account, accumulated_account
+    FROM fixed_asset_categories AS category
+    WHERE category.company_id = NEW.company_id AND category.id = NEW.category_id;
+
+    PERFORM 1 FROM journals WHERE company_id = NEW.company_id AND id = NEW.source_journal_id
+      AND current_version = NEW.source_version AND posted_at IS NOT NULL AND reverses_id IS NULL
+    FOR UPDATE;
+    IF NOT FOUND OR EXISTS (
+        SELECT 1 FROM journals WHERE company_id = NEW.company_id
+          AND reverses_id = NEW.source_journal_id AND posted_at IS NOT NULL
+    ) OR NOT EXISTS (
+        SELECT 1 FROM journal_versions AS revision WHERE revision.company_id = NEW.company_id
+          AND revision.journal_id = NEW.source_journal_id AND revision.version = NEW.source_version
+          AND revision.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND revision.document_date = NEW.recognized_on AND revision.is_opening = (NEW.basis = 'opening')
+          AND NOT revision.is_confidential
+    ) THEN
+        RAISE EXCEPTION 'fixed asset requires effective posted source evidence' USING ERRCODE = 'check_violation';
+    END IF;
+
+    SELECT amount_irr INTO source_amount FROM journal_lines WHERE company_id = NEW.company_id
+      AND journal_id = NEW.source_journal_id AND version = NEW.source_version
+      AND position = NEW.cost_position AND NOT is_replacement
+      AND account_id = source_account AND side = 'debit';
+    SELECT coalesce(sum(cost_irr), 0) INTO assigned FROM fixed_assets WHERE company_id = NEW.company_id
+      AND source_journal_id = NEW.source_journal_id AND cost_position = NEW.cost_position;
+    IF source_amount IS NULL OR NEW.cost_irr + assigned > source_amount THEN
+        RAISE EXCEPTION 'fixed asset exceeds the posted cost line' USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.accumulated_position IS NOT NULL THEN
+        SELECT amount_irr INTO source_amount FROM journal_lines WHERE company_id = NEW.company_id
+          AND journal_id = NEW.source_journal_id AND version = NEW.source_version
+          AND position = NEW.accumulated_position AND NOT is_replacement
+          AND account_id = accumulated_account AND side = 'credit';
+        SELECT coalesce(sum(opening_accumulated_irr), 0) INTO assigned FROM fixed_assets
+        WHERE company_id = NEW.company_id AND source_journal_id = NEW.source_journal_id
+          AND accumulated_position = NEW.accumulated_position;
+        IF source_amount IS NULL OR NEW.opening_accumulated_irr + assigned > source_amount THEN
+            RAISE EXCEPTION 'fixed asset exceeds the opening accumulated depreciation line'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_fx_settlement_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_fx_settlement_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source settlements%ROWTYPE;
+    invoice_currency text;
+    invoice_original numeric;
+    invoice_value numeric;
+    carrying_rate numeric;
+    allocated_original numeric;
+    allocated_irr numeric;
+    target uuid := coalesce(NEW.sales_invoice_id, NEW.purchase_invoice_id);
+    direction_sign integer;
+BEGIN
+    SELECT * INTO STRICT source FROM settlements
+    WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
+    IF NEW.sales_invoice_id IS NOT NULL THEN
+        SELECT currency_code, original_amount, amount_irr, carrying_rate_irr
+        INTO invoice_currency, invoice_original, invoice_value, carrying_rate
+        FROM sales_invoice_receivables WHERE company_id = NEW.company_id AND invoice_id = target;
+    ELSE
+        SELECT currency_code, original_amount, amount_irr, carrying_rate_irr
+        INTO invoice_currency, invoice_original, invoice_value, carrying_rate
+        FROM purchase_invoice_payables WHERE company_id = NEW.company_id AND invoice_id = target;
+    END IF;
+    IF coalesce(source.currency_code, 'IRR') <> coalesce(invoice_currency, 'IRR') THEN
+        RAISE EXCEPTION 'a settlement allocation must use the invoice currency'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF source.currency_code IS NULL THEN
+        IF NEW.original_amount IS NOT NULL OR NEW.carrying_rate_irr IS NOT NULL
+            OR NEW.settlement_rate_irr IS NOT NULL OR NEW.exchange_difference_irr IS NOT NULL
+        THEN
+            RAISE EXCEPTION 'foreign allocation evidence requires a foreign settlement'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    -- The preceding source guard holds the invoice allocation lock.
+    SELECT coalesce(sum(original_amount), 0), coalesce(sum(amount_irr), 0)
+    INTO allocated_original, allocated_irr
+    FROM settlement_allocation_timeline
+    WHERE company_id = NEW.company_id AND reversal_date IS NULL
+      AND (sales_invoice_id = target OR purchase_invoice_id = target);
+
+    direction_sign := CASE source.direction WHEN 'receipt' THEN 1 ELSE -1 END;
+    IF NEW.original_amount IS NULL OR NEW.original_amount <= 0
+        OR invoice_original IS NULL OR carrying_rate IS NULL
+        OR NEW.carrying_rate_irr IS DISTINCT FROM carrying_rate
+        OR NEW.settlement_rate_irr IS DISTINCT FROM source.settlement_rate_irr
+        OR invoice_value <> invoice_original * carrying_rate
+        OR allocated_irr <> allocated_original * carrying_rate
+        OR NEW.original_amount + allocated_original > invoice_original
+        OR NEW.amount_irr <> NEW.original_amount * carrying_rate
+        OR NEW.exchange_difference_irr IS DISTINCT FROM direction_sign *
+            (NEW.original_amount * source.settlement_rate_irr - NEW.amount_irr)
+        OR NEW.original_amount + (
+            SELECT coalesce(sum(original_amount), 0) FROM settlement_allocations
+            WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id
+        ) > source.original_amount
+    THEN
+        RAISE EXCEPTION 'a foreign settlement requires exact original currency and carrying evidence'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -352,6 +1176,99 @@ $$;
 
 
 --
+-- Name: didban_guard_landed_cost_consumption(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_landed_cost_consumption() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    capitalized numeric;
+    issue_value numeric;
+BEGIN
+    SELECT CASE WHEN adjustment.layer_id = NEW.layer_id
+           THEN adjustment.remaining_share_irr ELSE carried.value_irr END INTO capitalized
+    FROM inventory_layer_adjustments AS adjustment
+    JOIN inventory_movements AS move
+      ON move.company_id = adjustment.company_id AND move.id = NEW.movement_id
+    LEFT JOIN inventory_carried_landed_costs AS carried
+      ON carried.company_id = adjustment.company_id AND carried.adjustment_id = adjustment.id
+      AND carried.layer_id = NEW.layer_id
+    WHERE adjustment.company_id = NEW.company_id AND adjustment.id = NEW.adjustment_id
+      AND adjustment.adjustment_kind = 'landed_cost' AND adjustment.capitalized_quantity IS NOT NULL
+      AND move.document_date >= adjustment.document_date
+      AND move.movement_kind IN ('sales_issue', 'adjustment_out', 'transfer_out', 'quarantine', 'release')
+    FOR UPDATE OF adjustment;
+
+    SELECT value_irr INTO issue_value FROM inventory_layer_consumptions
+    WHERE company_id = NEW.company_id AND movement_id = NEW.movement_id AND layer_id = NEW.layer_id;
+
+    IF capitalized IS NULL OR issue_value IS NULL OR NEW.value_irr > issue_value
+        OR NEW.value_irr + coalesce((
+            SELECT sum(value_irr) FROM inventory_landed_cost_consumptions
+            WHERE company_id = NEW.company_id AND adjustment_id = NEW.adjustment_id AND layer_id = NEW.layer_id
+        ), 0) > capitalized
+    THEN
+        RAISE EXCEPTION 'an issue cannot consume more than its capitalized landed cost'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_moved_inventory_layer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_moved_inventory_layer() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM inventory_movements AS inbound
+        JOIN sales_return_postings AS posting
+          ON posting.company_id = inbound.company_id AND posting.return_id = inbound.source_document_id
+          AND posting.journal_id = inbound.journal_id
+        JOIN inventory_cost_layers AS prior
+          ON prior.company_id = posting.company_id AND prior.id = posting.original_layer_id
+        WHERE inbound.company_id = NEW.company_id AND inbound.id = NEW.movement_id
+          AND inbound.movement_kind = 'sales_return'
+          AND inbound.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND inbound.lot_id IS NOT DISTINCT FROM NEW.lot_id AND inbound.stock_state = NEW.stock_state
+          AND NEW.origin_layer_id = prior.id AND NEW.fifo_root_layer_id = coalesce(prior.fifo_root_layer_id, prior.id)
+          AND NEW.received_on = inbound.document_date AND NEW.quantity = posting.quantity
+          AND NEW.value_irr = posting.restored_cost_irr
+    ) THEN
+        RETURN NEW;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM inventory_movements AS inbound
+        JOIN inventory_layer_consumptions AS issue
+          ON issue.company_id = inbound.company_id AND issue.movement_id = inbound.counterpart_movement_id
+          AND issue.layer_id = NEW.origin_layer_id
+        JOIN inventory_cost_layers AS prior ON prior.company_id = issue.company_id AND prior.id = issue.layer_id
+        WHERE inbound.company_id = NEW.company_id AND inbound.id = NEW.movement_id
+          AND inbound.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND inbound.lot_id IS NOT DISTINCT FROM NEW.lot_id AND inbound.stock_state = NEW.stock_state
+          AND NEW.fifo_root_layer_id = coalesce(prior.fifo_root_layer_id, prior.id)
+          AND NEW.received_on = prior.received_on AND NEW.quantity = issue.quantity
+          AND NEW.value_irr = issue.value_irr - coalesce((
+              SELECT sum(value_irr) FROM inventory_landed_cost_consumptions
+              WHERE company_id = issue.company_id AND movement_id = issue.movement_id
+                AND layer_id = issue.layer_id
+          ), 0)
+    ) THEN
+        RAISE EXCEPTION 'a moved layer must preserve its outgoing quantity, value and FIFO origin'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_new_journal_revision(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -366,6 +1283,294 @@ BEGIN
     FOR UPDATE;
     IF parent.posted_at IS NOT NULL OR NEW.version <> coalesce(parent.current_version, 0) + 1 THEN
         RAISE EXCEPTION 'journal revision is fixed' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_order_payment(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_order_payment() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_orders AS orders
+        WHERE orders.company_id = NEW.company_id
+          AND orders.id = coalesce(NEW.purchase_order_id, NEW.sales_order_id)
+          AND orders.kind = CASE WHEN NEW.direction = 'receipt' THEN 'sale' ELSE 'purchase' END
+          AND orders.counterparty_id = NEW.counterparty_id
+          AND orders.branch_id IS NOT DISTINCT FROM NEW.branch_id
+          AND orders.order_date <= NEW.settlement_date
+    ) THEN
+        RAISE EXCEPTION 'the settlement must match its order, counterparty and branch'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_order_payment_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_order_payment_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM settlements AS payment
+        JOIN purchase_invoice_payables AS payable
+          ON payable.company_id = payment.company_id AND payable.invoice_id = NEW.purchase_invoice_id
+        WHERE payment.company_id = NEW.company_id AND payment.id = NEW.settlement_id
+          AND payment.purchase_order_id IS NOT NULL
+          AND payable.order_id <> payment.purchase_order_id
+    ) THEN
+        RAISE EXCEPTION 'the invoice must belong to the order linked to its payment'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_order_price_evidence(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_order_price_evidence() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_orders AS orders
+        JOIN commercial_price_rules AS rule
+          ON rule.company_id = orders.company_id AND rule.id = NEW.price_rule_id
+        WHERE orders.company_id = NEW.company_id AND orders.id = NEW.order_id
+          AND orders.kind = 'sale' AND rule.item_id = NEW.item_id AND rule.status = 'active'
+          AND rule.min_quantity <= NEW.quantity AND rule.unit_price_irr = NEW.unit_price_irr
+          AND rule.valid_from <= orders.order_date
+          AND (rule.valid_to IS NULL OR rule.valid_to >= orders.order_date)
+    ) THEN
+        RAISE EXCEPTION 'a sales order price must match its effective price evidence'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_order_receipt_allocation(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_order_receipt_allocation() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM settlements AS receipt
+        JOIN sales_invoice_receivables AS receivable
+          ON receivable.company_id = receipt.company_id AND receivable.invoice_id = NEW.sales_invoice_id
+        WHERE receipt.company_id = NEW.company_id AND receipt.id = NEW.settlement_id
+          AND receipt.sales_order_id IS NOT NULL AND receivable.order_id <> receipt.sales_order_id
+    ) THEN
+        RAISE EXCEPTION 'the invoice must belong to the order linked to its receipt'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_payroll_accrual(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_payroll_accrual() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.payroll_slip_id IS NULL THEN
+        IF NEW.reverses_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM journals AS prior
+            WHERE prior.company_id = NEW.company_id AND prior.id = NEW.reverses_id
+              AND prior.payroll_slip_id IS NOT NULL
+        ) THEN
+            RAISE EXCEPTION 'a payroll accrual requires a dedicated correction'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM payroll_slips AS slip
+        JOIN fiscal_months AS month
+          ON month.company_id = slip.company_id AND month.fiscal_year = slip.fiscal_year
+          AND month.month = slip.fiscal_month
+        JOIN journal_versions AS revision
+          ON revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+          AND revision.version = NEW.current_version
+        WHERE slip.company_id = NEW.company_id AND slip.id = NEW.payroll_slip_id
+          AND revision.is_confidential AND revision.branch_id IS NOT DISTINCT FROM slip.branch_id
+          AND revision.document_date = month.end_date
+          AND revision.operation->>'payroll_slip_id' = slip.id::text
+    ) THEN
+        RAISE EXCEPTION 'payroll accrual requires its exact confidential period evidence'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_payroll_payment(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_payroll_payment() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    payment payroll_payments%ROWTYPE;
+    employee uuid;
+    total_due numeric;
+    paid numeric;
+BEGIN
+    IF NEW.payroll_payment_id IS NULL THEN
+        IF NEW.reverses_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM journals AS prior
+            WHERE prior.company_id = NEW.company_id AND prior.id = NEW.reverses_id
+              AND prior.payroll_payment_id IS NOT NULL
+        ) THEN
+            RAISE EXCEPTION 'a payroll payment requires a dedicated correction'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    SELECT * INTO STRICT payment FROM payroll_payments
+    WHERE company_id = NEW.company_id AND id = NEW.payroll_payment_id;
+    SELECT employee_id INTO STRICT employee FROM payroll_slips
+    WHERE company_id = NEW.company_id AND id = payment.slip_id;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.payroll.employee:' || NEW.company_id::text || ':' || employee::text, 0
+    ));
+
+    SELECT (source.operation #>> '{amounts,net_irr}')::numeric INTO total_due
+    FROM journals AS accrued
+    JOIN journal_versions AS source
+      ON source.company_id = accrued.company_id AND source.journal_id = accrued.id
+      AND source.version = accrued.current_version
+    JOIN journal_versions AS revision
+      ON revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+      AND revision.version = NEW.current_version
+    WHERE accrued.company_id = NEW.company_id AND accrued.payroll_slip_id = payment.slip_id
+      AND accrued.posted_at IS NOT NULL AND source.document_date <= payment.payment_date
+      AND revision.is_confidential AND revision.branch_id IS NOT DISTINCT FROM source.branch_id
+      AND revision.document_date = payment.payment_date
+      AND revision.operation->>'payroll_payment_id' = payment.id::text;
+    SELECT coalesce(sum(prior.amount_irr), 0) INTO paid
+    FROM payroll_payments AS prior
+    JOIN journals AS journal ON journal.company_id = prior.company_id
+      AND journal.payroll_payment_id = prior.id AND journal.posted_at IS NOT NULL
+    WHERE prior.company_id = NEW.company_id AND prior.slip_id = payment.slip_id;
+    IF total_due IS NULL OR paid + payment.amount_irr > total_due THEN
+        RAISE EXCEPTION 'payroll payment requires confidential evidence and sufficient accrued balance'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_period_close_package_journal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_period_close_package_journal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM period_close_packages AS package
+        JOIN journals AS journal
+          ON journal.company_id = package.company_id AND journal.id = NEW.journal_id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+         AND revision.version = journal.current_version
+        WHERE package.company_id = NEW.company_id AND package.fiscal_year = NEW.fiscal_year
+          AND package.version = NEW.package_version AND package.capture_xid = pg_current_xact_id()
+          AND journal.posted_at IS NOT NULL AND revision.fiscal_year = NEW.fiscal_year
+          AND revision.version = NEW.journal_version
+    ) THEN
+        RAISE EXCEPTION 'a close package may only capture posted journals of its fiscal year at creation'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_budget_decision(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_budget_decision() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM trade_orders AS purchase
+        JOIN purchase_budgets AS budget
+          ON budget.company_id = purchase.company_id
+         AND budget.branch_id IS NOT DISTINCT FROM purchase.branch_id
+        JOIN fiscal_periods AS period
+          ON period.company_id = budget.company_id AND period.fiscal_year = budget.fiscal_year
+        JOIN purchase_budget_versions AS revision
+          ON revision.company_id = budget.company_id AND revision.budget_id = budget.id
+        WHERE purchase.company_id = NEW.company_id AND purchase.id = NEW.order_id
+          AND purchase.kind = 'purchase' AND budget.id = NEW.budget_id
+          AND purchase.order_date BETWEEN period.start_date AND period.end_date
+          AND revision.version = NEW.budget_version
+          AND (NEW.exception_reason IS NULL OR revision.overrun_policy = 'allow_exception')
+          AND NEW.available_after_irr =
+              revision.limit_irr - NEW.actual_irr - NEW.committed_irr - NEW.order_commitment_irr
+    ) THEN
+        RAISE EXCEPTION 'purchase budget decision does not match scope, balances or policy'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_cost_line(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_cost_line() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM purchase_cost_documents AS cost
+        JOIN inventory_cost_layers AS layer
+          ON layer.company_id = cost.company_id AND layer.id = NEW.layer_id
+        JOIN inventory_movements AS movement
+          ON movement.company_id = layer.company_id AND movement.id = layer.movement_id
+        WHERE cost.company_id = NEW.company_id AND cost.id = NEW.cost_id
+          AND movement.movement_kind = 'purchase_receipt'
+          AND movement.source_line_id = NEW.receipt_line_id
+          AND movement.document_date <= cost.cost_date
+    ) THEN
+        RAISE EXCEPTION 'a purchase cost line requires an eligible receipt layer'
+            USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
 END;
@@ -399,6 +1604,105 @@ $$;
 
 
 --
+-- Name: didban_guard_purchase_invoice_withdrawal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_invoice_withdrawal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_order uuid;
+BEGIN
+    SELECT invoice.order_id INTO source_order FROM trade_documents AS invoice
+    JOIN trade_orders AS orders ON orders.company_id = invoice.company_id AND orders.id = invoice.order_id
+    WHERE invoice.company_id = NEW.company_id AND invoice.id = NEW.invoice_id
+      AND invoice.document_type = 'invoice' AND orders.kind = 'purchase';
+    IF source_order IS NULL THEN
+        RAISE EXCEPTION 'withdrawal requires a purchase invoice' USING ERRCODE = 'check_violation';
+    END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || source_order::text, 0
+    ));
+    IF EXISTS (
+        SELECT 1 FROM journals WHERE company_id = NEW.company_id
+          AND purchase_invoice_id = NEW.invoice_id AND posted_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'a posted purchase invoice requires a linked correction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_order_approval(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_order_approval() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_orders AS purchase
+        JOIN master_data_records AS warehouse
+          ON warehouse.company_id = purchase.company_id AND warehouse.id = NEW.warehouse_id
+        WHERE purchase.company_id = NEW.company_id AND purchase.id = NEW.order_id
+          AND purchase.kind = 'purchase' AND purchase.version = NEW.order_version
+          AND purchase.order_date <= NEW.expected_receipt_date
+          AND warehouse.kind = 'warehouse' AND warehouse.is_active
+          AND (warehouse.branch_id IS NULL OR warehouse.branch_id = purchase.branch_id)
+    ) THEN
+        RAISE EXCEPTION 'approval must refer to the same purchase order version and its warehouse scope'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_quote_selection(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_quote_selection() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.selected_quote_id IS NULL THEN
+        IF EXISTS (
+            SELECT 1 FROM purchase_supplier_quotes
+            WHERE company_id = NEW.company_id AND requisition_id = NEW.id
+        ) THEN
+            RAISE EXCEPTION 'a purchase requisition with quotes requires a selected quote'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSIF NOT EXISTS (
+        SELECT 1 FROM purchase_supplier_quotes AS quote
+        JOIN trade_orders AS purchase
+          ON purchase.company_id = quote.company_id AND purchase.id = NEW.purchase_order_id
+        JOIN trade_order_lines AS line
+          ON line.company_id = purchase.company_id AND line.order_id = purchase.id
+        JOIN master_data_records AS supplier
+          ON supplier.company_id = quote.company_id AND supplier.id = quote.supplier_id
+        WHERE quote.company_id = NEW.company_id AND quote.requisition_id = NEW.id
+          AND quote.id = NEW.selected_quote_id AND quote.supplier_id = purchase.counterparty_id
+          AND line.position = 1 AND line.unit_price_irr = quote.unit_price_irr
+          AND line.quantity = quote.quantity
+          AND NEW.order_date BETWEEN quote.quoted_on AND quote.valid_until
+          AND (quote.expected_delivery_date IS NULL OR quote.expected_delivery_date >= NEW.order_date)
+          AND supplier.is_active
+        FOR SHARE OF supplier
+    ) THEN
+        RAISE EXCEPTION 'the purchase draft must match an eligible selected quote'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_purchase_receipt_layer(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -422,6 +1726,235 @@ BEGIN
         RAISE EXCEPTION 'a receipt layer requires its approved source journal'
             USING ERRCODE = 'check_violation';
     END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_requisition_review(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_requisition_review() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.status <> 'pending' THEN
+            RAISE EXCEPTION 'a purchase requisition starts pending' USING ERRCODE = 'check_violation';
+        END IF;
+        RETURN NEW;
+    END IF;
+
+    IF OLD.status <> 'pending' OR NEW.status NOT IN ('converted', 'dismissed') THEN
+        RAISE EXCEPTION 'a purchase requisition can only be reviewed once'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.status = 'converted' AND NOT EXISTS (
+        SELECT 1 FROM trade_orders AS purchase
+        JOIN inventory_replenishment_policies AS policy
+          ON policy.company_id = purchase.company_id AND policy.id = NEW.policy_id
+        JOIN trade_order_lines AS line
+          ON line.company_id = purchase.company_id AND line.order_id = purchase.id
+        WHERE purchase.company_id = NEW.company_id AND purchase.id = NEW.purchase_order_id
+          AND purchase.kind = 'purchase' AND purchase.status = 'draft'
+          AND purchase.order_date = NEW.order_date AND purchase.created_by = NEW.reviewed_by
+          AND purchase.branch_id IS NOT DISTINCT FROM policy.branch_id
+          AND line.position = 1 AND line.item_id = policy.item_id AND line.quantity = NEW.quantity
+          AND NOT EXISTS (
+              SELECT 1 FROM trade_order_lines AS other
+              WHERE other.company_id = purchase.company_id AND other.order_id = purchase.id
+                AND other.position <> 1
+          )
+    ) THEN
+        RAISE EXCEPTION 'purchase draft must match the reviewed requisition'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_return_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_return_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_order uuid;
+    billed_quantity numeric;
+    billed_value numeric;
+    payable numeric;
+    returned_quantity numeric;
+    already_applied numeric;
+    paid numeric;
+    credit numeric;
+BEGIN
+    SELECT order_id INTO source_order FROM purchase_invoice_payables
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || source_order::text, 0
+    ));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
+    ));
+    SELECT billed.quantity, billed.cleared_irr, invoice.amount_irr
+    INTO billed_quantity, billed_value, payable
+    FROM purchase_invoice_allocations AS billed
+    JOIN purchase_invoice_payables AS invoice
+      ON invoice.company_id = billed.company_id AND invoice.invoice_id = billed.invoice_id
+    JOIN trade_returns AS returned
+      ON returned.company_id = invoice.company_id AND returned.source_purchase_invoice_id = invoice.invoice_id
+    JOIN trade_return_lines AS line
+      ON line.company_id = returned.company_id AND line.return_id = returned.id AND line.position = 1
+    JOIN purchase_receipt_layers AS receipt
+      ON receipt.company_id = billed.company_id AND receipt.receipt_line_id = billed.receipt_line_id
+    JOIN inventory_movements AS original
+      ON original.company_id = receipt.company_id AND original.source_line_id = receipt.receipt_line_id
+      AND original.movement_kind = 'purchase_receipt' AND original.journal_id = receipt.journal_id
+    JOIN inventory_cost_layers AS layer
+      ON layer.company_id = original.company_id AND layer.movement_id = original.id
+    JOIN journals AS entry
+      ON entry.company_id = returned.company_id AND entry.purchase_return_id = returned.id
+    WHERE billed.company_id = NEW.company_id AND billed.invoice_id = NEW.invoice_id
+      AND billed.invoice_line_id = NEW.invoice_line_id AND billed.receipt_line_id = NEW.receipt_line_id
+      AND returned.id = NEW.return_id AND returned.direction = 'purchase'
+      AND line.source_line_id = NEW.invoice_line_id AND line.receipt_line_id = NEW.receipt_line_id
+      AND line.quantity = NEW.quantity AND line.item_id = original.item_id
+      AND returned.warehouse_id = original.warehouse_id
+      AND returned.branch_id IS NOT DISTINCT FROM original.branch_id
+      AND layer.id = NEW.original_layer_id AND entry.id = NEW.journal_id AND entry.posted_at IS NOT NULL;
+    IF billed_quantity IS NULL THEN
+        RAISE EXCEPTION 'purchase return must match its posted invoice, receipt layer and final journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(quantity), 0) INTO returned_quantity FROM purchase_return_postings
+    WHERE company_id = NEW.company_id AND invoice_line_id = NEW.invoice_line_id
+      AND receipt_line_id = NEW.receipt_line_id;
+    SELECT coalesce(sum(payable_reduction_irr), 0) INTO already_applied FROM purchase_return_postings
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
+    IF didban_has_later_settlement_effect(NEW.company_id, NEW.invoice_id, (
+        SELECT document_date FROM trade_returns WHERE company_id = NEW.company_id AND id = NEW.return_id
+    )) THEN
+        RAISE EXCEPTION 'return precedes a later settlement or its reversal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(amount_irr), 0) INTO paid FROM settlement_allocation_timeline
+    WHERE company_id = NEW.company_id AND purchase_invoice_id = NEW.invoice_id AND reversal_date IS NULL;
+    credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
+                  2 * billed_quantity)
+              - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
+    IF returned_quantity + NEW.quantity > billed_quantity
+        OR NEW.payable_reduction_irr <> least(credit, greatest(0, payable - paid - already_applied))
+        OR NEW.supplier_claim_irr <> credit - NEW.payable_reduction_irr
+        OR NEW.inventory_cost_irr <> credit
+    THEN
+        RAISE EXCEPTION 'purchase return exceeds or misstates the remaining invoice or its stock cost'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_supplier_quote(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_supplier_quote() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    request_status varchar(12);
+    requested_quantity numeric;
+BEGIN
+    SELECT status, quantity INTO request_status, requested_quantity FROM purchase_requisitions
+    WHERE company_id = NEW.company_id AND id = NEW.requisition_id FOR UPDATE;
+    IF request_status IS DISTINCT FROM 'pending' OR NEW.quantity IS DISTINCT FROM requested_quantity THEN
+        RAISE EXCEPTION 'a supplier quote must cover the quantity of a pending purchase requisition'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_reconciliation_match(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_reconciliation_match() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    line_amount numeric;
+    line_account uuid;
+    line_status varchar(12);
+    journal_line_amount numeric;
+    matched_on_line numeric;
+    matched_on_journal_line numeric;
+BEGIN
+    -- Take the service's locks first, statement then journal line, so the
+    -- status and totals below cannot change underneath this insert.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.reconciliation.statement:' || NEW.company_id::text || ':'
+        || NEW.statement_line_id::text, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.reconciliation.line:' || NEW.company_id::text || ':' || NEW.journal_id::text
+        || ':' || NEW.journal_version::text || ':' || NEW.journal_position::text, 0));
+
+    SELECT statement.amount_irr, statement.bank_account_id, statement.status
+    INTO line_amount, line_account, line_status
+    FROM bank_statement_lines AS statement
+    WHERE statement.company_id = NEW.company_id AND statement.id = NEW.statement_line_id;
+
+    IF line_amount IS NULL THEN
+        RAISE EXCEPTION 'a reconciliation match requires its statement line'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF line_status = 'explained' THEN
+        RAISE EXCEPTION 'an explained statement line cannot be matched'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    SELECT line.amount_irr
+    INTO journal_line_amount
+    FROM journal_lines AS line
+    JOIN journals AS journal
+      ON journal.company_id = line.company_id AND journal.id = line.journal_id
+    WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.journal_id
+      AND line.version = NEW.journal_version AND line.position = NEW.journal_position
+      AND NOT line.is_replacement
+      AND journal.posted_at IS NOT NULL
+      AND journal.current_version = line.version
+      AND line_account IN (line.detail1_id, line.detail2_id)
+      AND line.side = CASE WHEN line_amount > 0 THEN 'debit' ELSE 'credit' END;
+
+    IF journal_line_amount IS NULL THEN
+        RAISE EXCEPTION 'a reconciliation match requires a posted journal line of the same bank account and direction'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    SELECT coalesce(sum(matched_amount_irr), 0) INTO matched_on_line
+    FROM active_reconciliation_matches
+    WHERE company_id = NEW.company_id AND statement_line_id = NEW.statement_line_id;
+    IF matched_on_line + NEW.matched_amount_irr > abs(line_amount) THEN
+        RAISE EXCEPTION 'reconciliation matches exceed the statement amount'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    SELECT coalesce(sum(matched_amount_irr), 0) INTO matched_on_journal_line
+    FROM active_reconciliation_matches
+    WHERE company_id = NEW.company_id AND journal_id = NEW.journal_id
+      AND journal_version = NEW.journal_version AND journal_position = NEW.journal_position;
+    IF matched_on_journal_line + NEW.matched_amount_irr > journal_line_amount THEN
+        RAISE EXCEPTION 'reconciliation matches exceed the journal line amount'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
     RETURN NEW;
 END;
 $$;
@@ -563,19 +2096,36 @@ $$;
 CREATE FUNCTION public.didban_guard_sales_dispatch_allocation() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
+DECLARE
+    issued_quantity numeric;
+    issued_value numeric;
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM sales_dispatch_lines AS line
-        JOIN sales_dispatch_postings AS dispatch
-          ON dispatch.company_id = line.company_id AND dispatch.dispatch_id = line.dispatch_id
-        JOIN purchase_receipt_layers AS layer
-          ON layer.company_id = line.company_id AND layer.receipt_line_id = NEW.receipt_line_id
-        WHERE line.company_id = NEW.company_id AND line.dispatch_line_id = NEW.dispatch_line_id
-          AND layer.item_id = line.item_id AND layer.warehouse_id = dispatch.warehouse_id
-          AND layer.branch_id IS NOT DISTINCT FROM dispatch.branch_id
-          AND layer.document_date <= dispatch.document_date
-    ) THEN
-        RAISE EXCEPTION 'a sales issue requires an eligible receipt layer'
+    SELECT sum(issue.quantity), sum(issue.value_irr) INTO issued_quantity, issued_value
+    FROM sales_dispatch_lines AS line
+    JOIN sales_dispatch_postings AS dispatch
+      ON dispatch.company_id = line.company_id AND dispatch.dispatch_id = line.dispatch_id
+    JOIN inventory_movements AS move
+      ON move.company_id = line.company_id AND move.source_line_id = line.dispatch_line_id
+      AND move.source_kind = 'sales_dispatch' AND move.source_document_id = dispatch.dispatch_id
+      AND move.journal_id = dispatch.journal_id AND move.warehouse_id = dispatch.warehouse_id
+      AND move.branch_id IS NOT DISTINCT FROM dispatch.branch_id
+    JOIN inventory_layer_consumptions AS issue
+      ON issue.company_id = move.company_id AND issue.movement_id = move.id
+    JOIN inventory_cost_layers AS current
+      ON current.company_id = issue.company_id AND current.id = issue.layer_id
+    JOIN inventory_cost_layers AS root
+      ON root.company_id = current.company_id AND root.id = coalesce(current.fifo_root_layer_id, current.id)
+    JOIN inventory_movements AS receipt
+      ON receipt.company_id = root.company_id AND receipt.id = root.movement_id
+    JOIN purchase_receipt_layers AS registered
+      ON registered.company_id = receipt.company_id AND registered.receipt_line_id = receipt.source_line_id
+      AND registered.journal_id = receipt.journal_id
+    WHERE line.company_id = NEW.company_id AND line.dispatch_line_id = NEW.dispatch_line_id
+      AND receipt.movement_kind = 'purchase_receipt' AND receipt.source_line_id = NEW.receipt_line_id
+      AND registered.item_id = line.item_id AND registered.document_date <= dispatch.document_date;
+
+    IF (issued_quantity, issued_value) IS DISTINCT FROM (NEW.quantity, NEW.cost_irr) THEN
+        RAISE EXCEPTION 'a sales issue requires an eligible receipt layer with matching FIFO evidence'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
@@ -747,6 +2297,131 @@ $$;
 
 
 --
+-- Name: didban_guard_sales_quote_conversion(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_quote_conversion() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM sales_quotes AS quote
+        JOIN trade_orders AS orders ON orders.company_id = quote.company_id AND orders.id = NEW.order_id
+        WHERE quote.company_id = NEW.company_id AND quote.id = NEW.quote_id AND quote.digest = NEW.quote_digest
+          AND NEW.order_date BETWEEN quote.quoted_on AND quote.valid_until
+          AND orders.kind = 'sale' AND orders.branch_id IS NOT DISTINCT FROM quote.branch_id
+          AND orders.counterparty_id = quote.customer_id AND orders.order_date = NEW.order_date
+          AND orders.created_by = NEW.approved_by
+          AND (SELECT count(*) FROM trade_order_lines
+               WHERE company_id = orders.company_id AND order_id = orders.id) = jsonb_array_length(quote.lines)
+          AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(quote.lines) WITH ORDINALITY AS offered(value, position)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM trade_order_lines AS ordered
+                  WHERE ordered.company_id = orders.company_id AND ordered.order_id = orders.id
+                    AND ordered.position = offered.position AND ordered.item_id::text = offered.value ->> 'item_id'
+                    AND ordered.quantity = (offered.value ->> 'quantity')::numeric
+                    AND ordered.unit_price_irr = (offered.value ->> 'unit_price_irr')::numeric
+                    AND ordered.price_rule_id::text IS NOT DISTINCT FROM (offered.value ->> 'price_rule_id')
+              )
+          )
+    ) THEN
+        RAISE EXCEPTION 'a sales order must match the accepted quote' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_sales_return_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_sales_return_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_order uuid;
+    original_quantity numeric;
+    original_cost numeric;
+    billed_quantity numeric;
+    billed_value numeric;
+    receivable numeric;
+    returned_quantity numeric;
+    already_applied numeric;
+    paid numeric;
+    returned_cost_quantity numeric;
+    credit numeric;
+BEGIN
+    SELECT order_id INTO source_order FROM sales_invoice_receivables
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || source_order::text, 0
+    ));
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
+    ));
+    SELECT sale.quantity, sale.value_irr, billed.quantity, billed.cleared_irr, invoice.amount_irr
+    INTO original_quantity, original_cost, billed_quantity, billed_value, receivable
+    FROM inventory_layer_consumptions AS sale
+    JOIN inventory_movements AS issue ON issue.company_id = sale.company_id AND issue.id = sale.movement_id
+    JOIN sales_invoice_allocations AS billed
+      ON billed.company_id = issue.company_id AND billed.dispatch_line_id = issue.source_line_id
+    JOIN sales_invoice_receivables AS invoice
+      ON invoice.company_id = billed.company_id AND invoice.invoice_id = billed.invoice_id
+    JOIN trade_returns AS returned
+      ON returned.company_id = invoice.company_id AND returned.source_invoice_id = invoice.invoice_id
+    JOIN trade_return_lines AS line
+      ON line.company_id = returned.company_id AND line.return_id = returned.id AND line.position = 1
+    JOIN journals AS entry ON entry.company_id = returned.company_id AND entry.sales_return_id = returned.id
+    WHERE sale.company_id = NEW.company_id AND sale.movement_id = NEW.original_movement_id
+      AND sale.layer_id = NEW.original_layer_id AND issue.movement_kind = 'sales_issue'
+      AND billed.invoice_id = NEW.invoice_id AND billed.invoice_line_id = NEW.invoice_line_id
+      AND billed.dispatch_line_id = NEW.dispatch_line_id AND returned.id = NEW.return_id
+      AND line.source_line_id = NEW.invoice_line_id AND line.dispatch_line_id = NEW.dispatch_line_id
+      AND line.quantity = NEW.quantity AND line.item_id = issue.item_id
+      AND entry.id = NEW.journal_id AND entry.posted_at IS NOT NULL;
+    IF original_quantity IS NULL THEN
+        RAISE EXCEPTION 'return posting must match its invoice, original issue and final journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(quantity), 0) INTO returned_quantity FROM sales_return_postings
+    WHERE company_id = NEW.company_id AND invoice_line_id = NEW.invoice_line_id
+      AND dispatch_line_id = NEW.dispatch_line_id;
+    SELECT coalesce(sum(quantity), 0) INTO returned_cost_quantity FROM sales_return_postings
+    WHERE company_id = NEW.company_id AND original_movement_id = NEW.original_movement_id
+      AND original_layer_id = NEW.original_layer_id;
+    SELECT coalesce(sum(receivable_reduction_irr), 0) INTO already_applied FROM sales_return_postings
+    WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
+    IF didban_has_later_settlement_effect(NEW.company_id, NEW.invoice_id, (
+        SELECT document_date FROM trade_returns WHERE company_id = NEW.company_id AND id = NEW.return_id
+    )) THEN
+        RAISE EXCEPTION 'return precedes a later settlement or its reversal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(amount_irr), 0) INTO paid FROM settlement_allocation_timeline
+    WHERE company_id = NEW.company_id AND sales_invoice_id = NEW.invoice_id AND reversal_date IS NULL;
+    credit := div(2 * billed_value * (returned_quantity + NEW.quantity) + billed_quantity,
+                  2 * billed_quantity)
+              - div(2 * billed_value * returned_quantity + billed_quantity, 2 * billed_quantity);
+    IF returned_quantity + NEW.quantity > billed_quantity
+        OR returned_cost_quantity + NEW.quantity > original_quantity
+        OR NEW.receivable_reduction_irr <> least(credit, greatest(0, receivable - paid - already_applied))
+        OR NEW.customer_credit_irr <> credit - NEW.receivable_reduction_irr
+        OR NEW.restored_cost_irr <>
+            div(2 * original_cost * (returned_cost_quantity + NEW.quantity) + original_quantity,
+                2 * original_quantity)
+            - div(2 * original_cost * returned_cost_quantity + original_quantity, 2 * original_quantity)
+    THEN
+        RAISE EXCEPTION 'sales return exceeds or misstates the remaining invoice or cost evidence'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_settlement_allocation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -762,6 +2437,7 @@ DECLARE
     invoice_date date;
     target uuid;
     previously_allocated numeric;
+    returned_credit numeric;
 BEGIN
     SELECT settlement.direction, settlement.counterparty_id, settlement.settlement_date
     INTO settled_direction, settled_counterparty, settled_date
@@ -799,11 +2475,27 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || target::text, 0
     ));
+    IF EXISTS (
+        SELECT 1 FROM settlement_allocation_timeline
+        WHERE company_id = NEW.company_id
+          AND (sales_invoice_id = target OR purchase_invoice_id = target)
+          AND reversal_date > settled_date
+    ) THEN
+        RAISE EXCEPTION 'allocation date precedes an invoice settlement reversal'
+            USING ERRCODE = 'check_violation';
+    END IF;
     SELECT coalesce(sum(amount_irr), 0) INTO previously_allocated
-    FROM settlement_allocations
-    WHERE company_id = NEW.company_id
+    FROM settlement_allocation_timeline
+    WHERE company_id = NEW.company_id AND reversal_date IS NULL
       AND (sales_invoice_id = target OR purchase_invoice_id = target);
-    IF previously_allocated + NEW.amount_irr > invoice_amount THEN
+    IF settled_direction = 'receipt' THEN
+        SELECT coalesce(sum(receivable_reduction_irr), 0) INTO returned_credit
+        FROM sales_return_postings WHERE company_id = NEW.company_id AND invoice_id = target;
+    ELSE
+        SELECT coalesce(sum(payable_reduction_irr), 0) INTO returned_credit
+        FROM purchase_return_postings WHERE company_id = NEW.company_id AND invoice_id = target;
+    END IF;
+    IF previously_allocated + returned_credit + NEW.amount_irr > invoice_amount THEN
         RAISE EXCEPTION 'settlement allocations exceed the invoice balance'
             USING ERRCODE = 'check_violation';
     END IF;
@@ -831,12 +2523,531 @@ BEGIN
           AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
           AND revision.document_date = settlement.settlement_date
           AND revision.branch_id IS NOT DISTINCT FROM settlement.branch_id
-          AND NEW.allocated_irr + NEW.advance_irr = settlement.amount_irr
+          AND (
+            (settlement.currency_code IS NULL
+                AND NEW.allocated_irr + NEW.advance_irr = settlement.amount_irr)
+            OR (settlement.currency_code IS NOT NULL AND NEW.advance_irr = 0 AND EXISTS (
+                SELECT 1 FROM currency_rates AS rate
+                JOIN master_data_records AS instrument
+                  ON instrument.company_id = settlement.company_id
+                  AND instrument.id = settlement.instrument_id
+                  AND instrument.kind = settlement.instrument_kind
+                  AND instrument.currency_code = settlement.currency_code
+                WHERE rate.company_id = settlement.company_id
+                  AND rate.currency_code = settlement.currency_code
+                  AND rate.effective_date = settlement.settlement_rate_effective_date
+                  AND rate.version = settlement.settlement_rate_version
+                  AND rate.rate_irr = settlement.settlement_rate_irr
+                  AND rate.source = settlement.settlement_rate_source
+                  AND (NOT rate.is_manual OR rate.reason IS NOT NULL)
+                  AND (rate.effective_date = settlement.settlement_date OR EXISTS (
+                      SELECT 1 FROM currency_rate_confirmations AS confirmation
+                      WHERE confirmation.company_id = rate.company_id
+                        AND confirmation.currency_code = rate.currency_code
+                        AND confirmation.target_date = settlement.settlement_date
+                        AND confirmation.rate_effective_date = rate.effective_date
+                        AND confirmation.rate_version = rate.version
+                        AND confirmation.rate_irr = rate.rate_irr
+                        AND confirmation.source = rate.source
+                        AND confirmation.id::text = revision.operation #>> '{source,rate_confirmation_id}'
+                  ))
+            ))
+          )
     ) THEN
         RAISE EXCEPTION 'a settlement posting requires its posted journal and an exact split'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_settlement_reversal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_settlement_reversal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    original settlements%ROWTYPE;
+    original_version integer;
+    reversal_date date;
+    target uuid;
+BEGIN
+    SELECT settled.* INTO original
+    FROM journals AS entry
+    JOIN settlements AS settled
+      ON settled.company_id = entry.company_id AND settled.id = entry.settlement_id
+    WHERE entry.company_id = NEW.company_id AND entry.id = NEW.reverses_id;
+    IF NOT FOUND THEN
+        RETURN NEW;
+    END IF;
+    IF (
+        coalesce(original.currency_code, 'IRR') = 'IRR'
+        AND original.instrument_kind NOT IN ('cash_box', 'check')
+    ) OR (
+        coalesce(original.currency_code, 'IRR') <> 'IRR'
+        AND original.instrument_kind NOT IN ('cash_box', 'bank_account')
+    )
+        OR NEW.request_key NOT LIKE 'system:settlement:reverse:' || NEW.reverses_id::text || ':%'
+    THEN
+        RAISE EXCEPTION 'use the dedicated reversal for this cash, check or foreign bank settlement'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF original.treasury_check_id IS NOT NULL THEN
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            'didban.treasury.check:' || original.company_id::text || ':'
+            || original.treasury_check_id::text, 0
+        ));
+        IF EXISTS (
+            SELECT 1 FROM treasury_documents AS document
+            JOIN journals AS bank_stage
+              ON bank_stage.company_id = document.company_id
+              AND bank_stage.treasury_document_id = document.id AND bank_stage.posted_at IS NOT NULL
+            WHERE document.company_id = original.company_id
+              AND document.scope_id = original.treasury_check_id
+              AND document.kind IN ('check_presentment', 'check_clearance')
+              AND NOT EXISTS (
+                  SELECT 1 FROM journals AS reversal
+                  WHERE reversal.company_id = bank_stage.company_id
+                    AND reversal.reverses_id = bank_stage.id AND reversal.posted_at IS NOT NULL
+              )
+        ) THEN
+            RAISE EXCEPTION 'a check return requires reversal of its bank stages'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    SELECT entry.current_version INTO original_version
+    FROM journals AS entry
+    JOIN settlement_postings AS posting
+      ON posting.company_id = entry.company_id AND posting.journal_id = entry.id
+    WHERE entry.company_id = NEW.company_id AND entry.id = NEW.reverses_id
+      AND entry.posted_at IS NOT NULL;
+    SELECT revision.document_date INTO reversal_date
+    FROM journal_versions AS revision
+    WHERE revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+      AND revision.version = NEW.current_version
+      AND revision.branch_id IS NOT DISTINCT FROM original.branch_id
+      AND revision.correction_reason IS NOT NULL;
+    IF original_version IS NULL OR reversal_date IS NULL OR reversal_date < original.settlement_date
+    THEN
+        RAISE EXCEPTION 'settlement reversal requires the posted original and a valid date'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    FOR target IN
+        SELECT coalesce(sales_invoice_id, purchase_invoice_id) AS invoice_id
+        FROM settlement_allocations
+        WHERE company_id = original.company_id AND settlement_id = original.id
+        ORDER BY invoice_id
+    LOOP
+        PERFORM pg_advisory_xact_lock(hashtextextended(
+            'didban.settlement.invoice:' || original.company_id::text || ':' || target::text, 0
+        ));
+        IF EXISTS (
+            SELECT 1 FROM trade_returns
+            WHERE company_id = original.company_id AND status = 'posted'
+              AND (source_invoice_id = target OR source_purchase_invoice_id = target)
+              AND document_date >= original.settlement_date
+        ) THEN
+            RAISE EXCEPTION 'a posted return depends on the original settlement'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END LOOP;
+
+    IF EXISTS (
+        WITH expected AS (
+            SELECT position, account_id, CASE side WHEN 'debit' THEN 'credit' ELSE 'debit' END AS side,
+                   amount_irr, detail1_id, detail2_id, project_id, cost_center_id, sales_channel_id
+            FROM journal_lines
+            WHERE company_id = NEW.company_id AND journal_id = NEW.reverses_id
+              AND version = original_version AND NOT is_replacement
+        ), actual AS (
+            SELECT position, account_id, side, amount_irr, detail1_id, detail2_id,
+                   project_id, cost_center_id, sales_channel_id
+            FROM journal_lines
+            WHERE company_id = NEW.company_id AND journal_id = NEW.id
+              AND version = NEW.current_version AND NOT is_replacement
+        )
+        (SELECT * FROM expected EXCEPT ALL SELECT * FROM actual)
+        UNION ALL
+        (SELECT * FROM actual EXCEPT ALL SELECT * FROM expected)
+    ) OR EXISTS (
+        SELECT 1 FROM journal_lines
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id
+          AND version = NEW.current_version AND is_replacement
+    ) THEN
+        RAISE EXCEPTION 'settlement reversal must exactly offset the original journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_trade_movement_lot(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_trade_movement_lot() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM trade_document_lines AS line
+        WHERE line.company_id = NEW.company_id AND line.id = NEW.source_line_id
+          AND line.document_id = NEW.source_document_id
+          AND line.lot_id IS DISTINCT FROM NEW.lot_id
+    ) THEN
+        RAISE EXCEPTION 'the stock movement must use the lot of its source document line'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_treasury_channel_capacity(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_treasury_channel_capacity() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    receipt_amount numeric;
+    assigned numeric;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.treasury.channel:' || NEW.company_id::text || ':' || NEW.channel_id::text, 0
+    ));
+    SELECT amount_irr INTO receipt_amount FROM treasury_channel_receipts
+    WHERE company_id = NEW.company_id AND id = NEW.receipt_id AND channel_id = NEW.channel_id;
+    SELECT coalesce(sum(amount_irr), 0) INTO assigned FROM effective_treasury_payout_allocations
+    WHERE company_id = NEW.company_id AND receipt_id = NEW.receipt_id;
+    IF TG_TABLE_NAME = 'treasury_channel_receipt_voids' THEN
+        IF assigned <> 0 THEN
+            RAISE EXCEPTION 'a paid channel receipt cannot be voided'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSE
+        IF NOT EXISTS (
+            SELECT 1 FROM treasury_documents AS document
+            JOIN journals AS journal
+              ON journal.company_id = document.company_id AND journal.treasury_document_id = document.id
+            WHERE document.company_id = NEW.company_id AND document.id = NEW.document_id
+              AND document.kind IN ('channel_payout', 'channel_shortage')
+              AND journal.posted_at IS NOT NULL
+        ) OR assigned + NEW.amount_irr > receipt_amount
+            OR EXISTS (
+                SELECT 1 FROM treasury_channel_receipt_voids
+                WHERE company_id = NEW.company_id AND receipt_id = NEW.receipt_id
+            ) THEN
+            RAISE EXCEPTION 'channel payout exceeds available receipt capacity'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_treasury_channel_receipt(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_treasury_channel_receipt() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM treasury_channels AS channel
+        JOIN journals AS journal
+          ON journal.company_id = channel.company_id AND journal.id = NEW.journal_id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+          AND revision.version = journal.current_version
+        JOIN journal_lines AS line
+          ON line.company_id = revision.company_id AND line.journal_id = revision.journal_id
+          AND line.version = revision.version AND line.position = NEW.journal_position
+          AND NOT line.is_replacement
+        WHERE channel.company_id = NEW.company_id AND channel.id = NEW.channel_id
+          AND journal.posted_at IS NOT NULL AND journal.reverses_id IS NULL
+          AND revision.version = NEW.journal_version
+          AND revision.document_date = NEW.receipt_date
+          AND revision.branch_id IS NOT DISTINCT FROM channel.branch_id
+          AND coalesce(revision.currency_code, 'IRR') = 'IRR'
+          AND line.account_id = channel.clearing_account_id
+          AND line.side = 'debit' AND line.amount_irr = NEW.amount_irr
+          AND NOT EXISTS (
+              SELECT 1 FROM journals AS reversal
+              WHERE reversal.company_id = journal.company_id AND reversal.reverses_id = journal.id
+                AND reversal.posted_at IS NOT NULL
+          )
+    ) THEN
+        RAISE EXCEPTION 'channel receipt requires an exact posted clearing debit'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_treasury_document_post(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_treasury_document_post() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    document treasury_documents%ROWTYPE;
+    revision journal_versions%ROWTYPE;
+    allocated numeric;
+BEGIN
+    SELECT * INTO document FROM treasury_documents
+    WHERE company_id = NEW.company_id AND id = NEW.treasury_document_id;
+    SELECT * INTO revision FROM journal_versions
+    WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+    IF revision.document_date <> document.document_date
+        OR revision.branch_id IS DISTINCT FROM document.branch_id THEN
+        RAISE EXCEPTION 'treasury document journal must match its source date and branch'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF document.kind IN ('channel_payout', 'channel_shortage') THEN
+        SELECT coalesce(sum(amount_irr), 0) INTO allocated FROM treasury_payout_allocations
+        WHERE company_id = NEW.company_id AND document_id = document.id;
+        IF allocated IS DISTINCT FROM (
+            (document.payload->>'amount_irr')::numeric
+            + coalesce((document.payload->>'fee_irr')::numeric, 0)
+        ) THEN
+            RAISE EXCEPTION 'channel payout requires the exact amount allocated to channel receipts'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_treasury_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_treasury_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    transfer_day date;
+    transfer_branch uuid;
+    journal_day date;
+    dispatch_day date;
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.treasury.transfer:' || NEW.company_id::text || ':' || NEW.transfer_id::text, 0
+    ));
+    SELECT transfer.transfer_date, transfer.branch_id, revision.document_date
+    INTO transfer_day, transfer_branch, journal_day
+    FROM treasury_transfers AS transfer
+    JOIN journals AS journal
+      ON journal.company_id = transfer.company_id AND journal.id = NEW.journal_id
+    JOIN journal_versions AS revision
+      ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+      AND revision.version = journal.current_version
+    WHERE transfer.company_id = NEW.company_id AND transfer.id = NEW.transfer_id
+      AND journal.posted_at IS NOT NULL
+      AND revision.branch_id IS NOT DISTINCT FROM transfer.branch_id
+      AND CASE NEW.stage
+            WHEN 'dispatch' THEN journal.treasury_dispatch_id = transfer.id
+            ELSE journal.treasury_receipt_id = transfer.id
+          END;
+
+    IF journal_day IS NULL OR journal_day IS DISTINCT FROM NEW.posting_date THEN
+        RAISE EXCEPTION 'a treasury stage requires its posted journal in the transfer branch'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    IF NEW.stage = 'dispatch' THEN
+        IF journal_day <> transfer_day THEN
+            RAISE EXCEPTION 'a treasury dispatch is dated on the transfer date'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSE
+        SELECT posting_date INTO dispatch_day FROM treasury_postings
+        WHERE company_id = NEW.company_id AND transfer_id = NEW.transfer_id
+          AND stage = 'dispatch';
+        IF dispatch_day IS NULL OR journal_day < dispatch_day THEN
+            RAISE EXCEPTION 'a treasury receipt follows its posted dispatch'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_withdrawn_purchase_invoice_posting(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_withdrawn_purchase_invoice_posting() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source_order uuid;
+BEGIN
+    SELECT order_id INTO source_order FROM trade_documents
+    WHERE company_id = NEW.company_id AND id = NEW.purchase_invoice_id;
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.trade.documents:' || NEW.company_id::text || ':' || source_order::text, 0
+    ));
+    IF EXISTS (
+        SELECT 1 FROM purchase_invoice_withdrawals
+        WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id
+    ) THEN
+        RAISE EXCEPTION 'the purchase invoice was withdrawn' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_has_later_settlement_effect(uuid, uuid, date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_has_later_settlement_effect(company uuid, invoice uuid, event_date date) RETURNS boolean
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM settlement_allocation_timeline
+        WHERE company_id = company
+          AND (sales_invoice_id = invoice OR purchase_invoice_id = invoice)
+          AND (settlement_date > event_date OR reversal_date > event_date)
+    );
+$$;
+
+
+--
+-- Name: didban_lock_reconciliation_match_reversal(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_lock_reconciliation_match_reversal() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    original reconciliation_matches%ROWTYPE;
+BEGIN
+    -- Match creation and reversal serialize on the same statement and journal line.
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.reconciliation.statement:' || NEW.company_id::text || ':'
+        || NEW.statement_line_id::text, 0));
+
+    SELECT * INTO original FROM reconciliation_matches
+    WHERE company_id = NEW.company_id AND statement_line_id = NEW.statement_line_id
+      AND position = NEW.position;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'a reconciliation reversal requires its original match'
+            USING ERRCODE = 'foreign_key_violation';
+    END IF;
+
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+        'didban.reconciliation.line:' || NEW.company_id::text || ':'
+        || original.journal_id::text || ':' || original.journal_version::text
+        || ':' || original.journal_position::text, 0));
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_require_landed_cost_destination(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_landed_cost_destination() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM inventory_movements
+        WHERE company_id = NEW.company_id AND id = NEW.movement_id
+          AND movement_kind IN ('transfer_out', 'quarantine', 'release')
+    ) AND NOT EXISTS (
+        SELECT 1 FROM inventory_movements AS inbound
+        JOIN inventory_cost_layers AS layer
+          ON layer.company_id = inbound.company_id AND layer.movement_id = inbound.id
+          AND layer.origin_layer_id = NEW.layer_id
+        JOIN inventory_carried_landed_costs AS cost
+          ON cost.company_id = layer.company_id AND cost.layer_id = layer.id
+        WHERE inbound.company_id = NEW.company_id AND inbound.counterpart_movement_id = NEW.movement_id
+          AND cost.adjustment_id = NEW.adjustment_id AND cost.value_irr = NEW.value_irr
+    ) THEN
+        RAISE EXCEPTION 'a transfer or stock-state change must carry the full landed cost share'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_paired_inventory_layers(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_paired_inventory_layers() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    quantity_value numeric;
+    carrying_value numeric;
+BEGIN
+    SELECT sum(layer.quantity), sum(layer.value_irr + coalesce(cost.value_irr, 0))
+    INTO quantity_value, carrying_value
+    FROM inventory_cost_layers AS layer LEFT JOIN inventory_carried_landed_costs AS cost
+      ON cost.company_id = layer.company_id AND cost.layer_id = layer.id
+    WHERE layer.company_id = NEW.company_id AND layer.movement_id = NEW.id
+      AND layer.fifo_root_layer_id IS NOT NULL;
+    IF (quantity_value, carrying_value) IS DISTINCT FROM (NEW.quantity, NEW.value_irr)
+        OR NOT EXISTS (
+            SELECT 1 FROM inventory_movements AS outbound
+            WHERE outbound.company_id = NEW.company_id AND outbound.id = NEW.counterpart_movement_id
+              AND (outbound.quantity, outbound.value_irr) = (NEW.quantity, NEW.value_irr)
+              AND outbound.direction = 'out' AND outbound.item_id = NEW.item_id
+              AND outbound.document_date = NEW.document_date
+        )
+    THEN
+        RAISE EXCEPTION 'a paired movement must conserve the outgoing layers and their costs'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_cost_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_cost_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    total numeric;
+    allocated numeric;
+BEGIN
+    IF NEW.purchase_cost_id IS NULL THEN
+        RETURN NULL;
+    END IF;
+    SELECT amount_irr INTO total FROM purchase_cost_documents
+    WHERE company_id = NEW.company_id AND id = NEW.purchase_cost_id;
+    SELECT coalesce(sum(allocated_irr), 0) INTO allocated FROM purchase_cost_lines
+    WHERE company_id = NEW.company_id AND cost_id = NEW.purchase_cost_id;
+    IF total IS NULL OR total IS DISTINCT FROM allocated THEN
+        RAISE EXCEPTION 'a posted purchase cost requires exact allocation lines'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
 END;
 $$;
 
@@ -918,6 +3129,48 @@ BEGIN
         )
     ) THEN
         RAISE EXCEPTION 'a posted receipt journal requires its valued receipt layers'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_return_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_return_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM purchase_return_postings AS posting
+        JOIN trade_returns AS returned
+          ON returned.company_id = posting.company_id AND returned.id = posting.return_id
+        JOIN trade_return_lines AS accepted
+          ON accepted.company_id = returned.company_id AND accepted.return_id = returned.id
+          AND accepted.position = 1
+        JOIN inventory_movements AS movement
+          ON movement.company_id = posting.company_id AND movement.source_document_id = posting.return_id
+          AND movement.movement_kind = 'purchase_return' AND movement.journal_id = posting.journal_id
+        JOIN inventory_layer_consumptions AS used
+          ON used.company_id = movement.company_id AND used.movement_id = movement.id
+        WHERE posting.company_id = NEW.company_id AND posting.journal_id = NEW.id
+          AND returned.status = 'posted' AND used.layer_id = posting.original_layer_id
+          AND movement.source_line_id = returned.id AND movement.warehouse_id = returned.warehouse_id
+          AND movement.branch_id IS NOT DISTINCT FROM returned.branch_id
+          AND movement.document_date = returned.document_date AND movement.stock_state = 'available'
+          AND movement.item_id = accepted.item_id
+          AND movement.quantity = posting.quantity AND movement.value_irr = posting.inventory_cost_irr
+          AND used.quantity = posting.quantity AND used.value_irr = posting.inventory_cost_irr
+          AND NOT EXISTS (
+              SELECT 1 FROM inventory_layer_consumptions AS other
+              WHERE other.company_id = movement.company_id AND other.movement_id = movement.id
+                AND other.layer_id <> used.layer_id
+          )
+    ) THEN
+        RAISE EXCEPTION 'a posted purchase return journal requires its payable and stock effects'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
@@ -1096,6 +3349,71 @@ $$;
 
 
 --
+-- Name: didban_require_sales_return_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_sales_return_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM sales_return_postings AS posting
+        JOIN trade_returns AS returned
+          ON returned.company_id = posting.company_id AND returned.id = posting.return_id
+        JOIN trade_return_lines AS accepted
+          ON accepted.company_id = returned.company_id AND accepted.return_id = returned.id
+          AND accepted.position = 1
+        JOIN inventory_movements AS movement
+          ON movement.company_id = posting.company_id AND movement.source_document_id = posting.return_id
+          AND movement.movement_kind = 'sales_return' AND movement.journal_id = posting.journal_id
+        JOIN inventory_cost_layers AS layer
+          ON layer.company_id = movement.company_id AND layer.movement_id = movement.id
+        WHERE posting.company_id = NEW.company_id AND posting.journal_id = NEW.id
+          AND returned.status = 'posted' AND layer.origin_layer_id = posting.original_layer_id
+          AND movement.source_line_id = returned.id AND movement.warehouse_id = returned.warehouse_id
+          AND movement.branch_id IS NOT DISTINCT FROM returned.branch_id
+          AND movement.document_date = returned.document_date AND movement.stock_state = accepted.stock_state
+          AND movement.item_id = accepted.item_id
+          AND movement.quantity = posting.quantity AND movement.value_irr = posting.restored_cost_irr
+          AND layer.quantity = posting.quantity AND layer.value_irr = posting.restored_cost_irr
+    ) THEN
+        RAISE EXCEPTION 'a posted return journal requires its receivable and stock effects'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_settlement_channel_receipt(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_settlement_channel_receipt() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source settlements%ROWTYPE;
+BEGIN
+    SELECT * INTO source FROM settlements
+    WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
+    IF source.treasury_channel_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM treasury_channel_receipts AS receipt
+        WHERE receipt.company_id = NEW.company_id
+          AND receipt.journal_id = NEW.journal_id
+          AND receipt.channel_id = source.treasury_channel_id
+          AND receipt.reference = source.reference
+          AND receipt.amount_irr = source.amount_irr
+    ) THEN
+        RAISE EXCEPTION 'channel settlement requires the exact channel receipt'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: didban_require_settlement_effects(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1103,33 +3421,193 @@ CREATE FUNCTION public.didban_require_settlement_effects() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 DECLARE
-    settled_amount numeric;
+    source settlements%ROWTYPE;
     allocated numeric;
-    advance numeric;
+    allocation_total numeric;
+    original_total numeric;
+    gains numeric;
+    losses numeric;
+    expected_total numeric;
     debit_amount numeric;
     credit_amount numeric;
 BEGIN
-    SELECT settlement.amount_irr, posting.allocated_irr, posting.advance_irr
-    INTO settled_amount, allocated, advance
-    FROM settlements AS settlement
-    JOIN settlement_postings AS posting
-      ON posting.company_id = settlement.company_id AND posting.settlement_id = settlement.id
-    WHERE settlement.company_id = NEW.company_id AND settlement.id = NEW.settlement_id
-      AND posting.journal_id = NEW.id;
+    SELECT * INTO STRICT source FROM settlements
+    WHERE company_id = NEW.company_id AND id = NEW.settlement_id;
+    SELECT allocated_irr INTO allocated FROM settlement_postings
+    WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id AND journal_id = NEW.id;
+
+    SELECT coalesce(sum(amount_irr), 0), coalesce(sum(original_amount), 0),
+           coalesce(sum(exchange_difference_irr) FILTER (WHERE exchange_difference_irr > 0), 0),
+          -coalesce(sum(exchange_difference_irr) FILTER (WHERE exchange_difference_irr < 0), 0)
+    INTO allocation_total, original_total, gains, losses
+    FROM settlement_allocations WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id;
+
+    expected_total := source.amount_irr;
+    IF source.currency_code IS NOT NULL THEN
+        IF original_total IS DISTINCT FROM source.original_amount
+            OR gains - losses <> (CASE source.direction
+                WHEN 'receipt' THEN source.amount_irr - allocated
+                ELSE allocated - source.amount_irr END)
+        THEN
+            RAISE EXCEPTION 'a foreign settlement must allocate its exact original amount and exchange difference'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        expected_total := expected_total + CASE source.direction
+            WHEN 'receipt' THEN losses ELSE gains END;
+    END IF;
+
     SELECT sum(amount_irr) FILTER (WHERE side = 'debit'), sum(amount_irr) FILTER (WHERE side = 'credit')
     INTO debit_amount, credit_amount
     FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
         AND version = NEW.current_version AND NOT is_replacement;
 
-    IF settled_amount IS NULL
-        OR settled_amount IS DISTINCT FROM debit_amount
-        OR settled_amount IS DISTINCT FROM credit_amount
-        OR allocated IS DISTINCT FROM (
-            SELECT coalesce(sum(amount_irr), 0) FROM settlement_allocations
-            WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id
-        )
+    IF allocated IS DISTINCT FROM allocation_total
+        OR debit_amount IS DISTINCT FROM expected_total OR credit_amount IS DISTINCT FROM expected_total
     THEN
         RAISE EXCEPTION 'a posted settlement journal requires its exact settlement effects'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_stocktake_shortage_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_stocktake_shortage_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    adjusted_value numeric;
+    debit_value numeric;
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM inventory_stocktakes
+        WHERE company_id = NEW.company_id AND id = NEW.stocktake_id AND status = 'adjusted'
+          AND posted_by = NEW.posted_by AND posted_at = NEW.posted_at
+    ) OR EXISTS (
+        SELECT 1
+        FROM inventory_stocktake_lines AS line
+        LEFT JOIN inventory_movements AS move
+          ON move.company_id = line.company_id AND move.source_line_id = line.id
+          AND move.source_kind = 'stocktake_shortage' AND move.journal_id = NEW.id
+        WHERE line.company_id = NEW.company_id AND line.stocktake_id = NEW.stocktake_id
+          AND (line.counted_quantity > line.expected_quantity
+               OR (line.counted_quantity < line.expected_quantity AND move.id IS NULL))
+    ) THEN
+        RAISE EXCEPTION 'a posted stocktake requires every shortage movement and no surplus'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    SELECT coalesce(sum(value_irr), 0) INTO adjusted_value
+    FROM inventory_movements
+    WHERE company_id = NEW.company_id AND journal_id = NEW.id AND source_kind = 'stocktake_shortage';
+    SELECT coalesce(sum(amount_irr), 0) INTO debit_value
+    FROM journal_lines
+    WHERE company_id = NEW.company_id AND journal_id = NEW.id
+      AND version = NEW.current_version AND side = 'debit' AND NOT is_replacement;
+    IF adjusted_value <= 0 OR adjusted_value <> debit_value THEN
+        RAISE EXCEPTION 'stocktake valuation must equal the posted journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_treasury_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_treasury_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    linked uuid := coalesce(NEW.treasury_dispatch_id, NEW.treasury_receipt_id);
+    linked_stage varchar(8) := CASE
+        WHEN NEW.treasury_dispatch_id IS NOT NULL THEN 'dispatch' ELSE 'receipt'
+    END;
+    transfer_amount numeric;
+    debit_amount numeric;
+    credit_amount numeric;
+BEGIN
+    SELECT transfer.amount_irr INTO transfer_amount
+    FROM treasury_transfers AS transfer
+    JOIN treasury_postings AS posting
+      ON posting.company_id = transfer.company_id AND posting.transfer_id = transfer.id
+    WHERE transfer.company_id = NEW.company_id AND transfer.id = linked
+      AND posting.stage = linked_stage AND posting.journal_id = NEW.id;
+    SELECT sum(amount_irr) FILTER (WHERE side = 'debit'), sum(amount_irr) FILTER (WHERE side = 'credit')
+    INTO debit_amount, credit_amount
+    FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
+        AND version = NEW.current_version AND NOT is_replacement;
+
+    IF transfer_amount IS NULL
+        OR transfer_amount IS DISTINCT FROM debit_amount
+        OR transfer_amount IS DISTINCT FROM credit_amount
+    THEN
+        RAISE EXCEPTION 'a posted treasury journal requires its exact stage effects'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_treasury_reversal_pair(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_treasury_reversal_pair() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    linked_transfer uuid;
+BEGIN
+    SELECT coalesce(treasury_dispatch_id, treasury_receipt_id) INTO linked_transfer
+    FROM journals WHERE company_id = NEW.company_id AND id = NEW.reverses_id;
+    IF linked_transfer IS NULL THEN
+        RETURN NULL;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1
+        FROM treasury_transfer_reversals AS pair
+        JOIN treasury_transfers AS transfer
+          ON transfer.company_id = pair.company_id AND transfer.id = pair.transfer_id
+        JOIN treasury_postings AS dispatch
+          ON dispatch.company_id = pair.company_id AND dispatch.transfer_id = pair.transfer_id
+          AND dispatch.stage = 'dispatch'
+        JOIN treasury_postings AS receipt
+          ON receipt.company_id = pair.company_id AND receipt.transfer_id = pair.transfer_id
+          AND receipt.stage = 'receipt'
+        JOIN journals AS reversed_dispatch
+          ON reversed_dispatch.company_id = pair.company_id
+          AND reversed_dispatch.id = pair.dispatch_reversal_id
+          AND reversed_dispatch.reverses_id = dispatch.journal_id
+          AND reversed_dispatch.posted_at IS NOT NULL
+        JOIN journals AS reversed_receipt
+          ON reversed_receipt.company_id = pair.company_id
+          AND reversed_receipt.id = pair.receipt_reversal_id
+          AND reversed_receipt.reverses_id = receipt.journal_id
+          AND reversed_receipt.posted_at IS NOT NULL
+        JOIN journal_versions AS dispatch_version
+          ON dispatch_version.company_id = pair.company_id
+          AND dispatch_version.journal_id = reversed_dispatch.id
+          AND dispatch_version.version = reversed_dispatch.current_version
+        JOIN journal_versions AS receipt_version
+          ON receipt_version.company_id = pair.company_id
+          AND receipt_version.journal_id = reversed_receipt.id
+          AND receipt_version.version = reversed_receipt.current_version
+        WHERE pair.company_id = NEW.company_id AND pair.transfer_id = linked_transfer
+          AND NEW.id IN (pair.dispatch_reversal_id, pair.receipt_reversal_id)
+          AND pair.document_date >= receipt.posting_date
+          AND dispatch_version.document_date = pair.document_date
+          AND receipt_version.document_date = pair.document_date
+          AND dispatch_version.branch_id IS NOT DISTINCT FROM transfer.branch_id
+          AND receipt_version.branch_id IS NOT DISTINCT FROM transfer.branch_id
+    ) THEN
+        RAISE EXCEPTION 'a reversed treasury transfer requires both posted stage reversals'
             USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
@@ -1185,6 +3663,69 @@ $$;
 
 
 --
+-- Name: didban_stocktake_count_line_draft(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_stocktake_count_line_draft() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM 1 FROM inventory_stocktakes
+    WHERE company_id = NEW.company_id AND id = NEW.stocktake_id
+      AND ledger_based AND status = 'draft'
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'count lines require a ledger-based stocktake draft'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_stocktake_shortage_source(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_stocktake_shortage_source() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inventory_stocktakes AS count
+        JOIN inventory_stocktake_lines AS line
+          ON line.company_id = count.company_id AND line.stocktake_id = count.id
+        JOIN journals AS journal
+          ON journal.company_id = count.company_id AND journal.stocktake_id = count.id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+          AND revision.version = journal.current_version
+        CROSS JOIN LATERAL jsonb_array_elements(revision.operation -> 'shortages') AS evidence
+        WHERE count.company_id = NEW.company_id AND count.id = NEW.source_document_id
+          AND count.ledger_based AND count.status = 'draft'
+          AND count.version::text = revision.operation ->> 'count_version'
+          AND line.id = NEW.source_line_id
+          AND evidence ->> 'line_id' = line.id::text
+          AND NEW.value_irr = (evidence ->> 'value_irr')::numeric
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+          AND NEW.document_date = count.count_date AND NEW.document_date = revision.document_date
+          AND NEW.branch_id IS NOT DISTINCT FROM count.branch_id
+          AND NEW.branch_id IS NOT DISTINCT FROM revision.branch_id
+          AND NEW.warehouse_id = count.warehouse_id AND NEW.item_id = line.item_id
+          AND NEW.lot_id IS NOT DISTINCT FROM line.lot_id AND NEW.stock_state = line.stock_state
+          AND NEW.ownership = 'owned' AND NEW.movement_kind = 'adjustment_out'
+          AND NEW.direction = 'out' AND NEW.quantity = line.expected_quantity - line.counted_quantity
+    ) THEN
+        RAISE EXCEPTION 'a shortage movement requires its exact approved count and journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1222,6 +3763,92 @@ ALTER TABLE ONLY public.access_audit_events FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: reconciliation_match_reversals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reconciliation_match_reversals (
+    company_id uuid NOT NULL,
+    statement_line_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    reason character varying(500) NOT NULL,
+    reversed_by uuid NOT NULL,
+    reversed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reconciliation_match_reversals_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.reconciliation_match_reversals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: reconciliation_matches; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reconciliation_matches (
+    company_id uuid NOT NULL,
+    statement_line_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    journal_position integer NOT NULL,
+    matched_amount_irr numeric(26,0) NOT NULL,
+    note character varying(500),
+    matched_by uuid NOT NULL,
+    matched_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reconciliation_matches_journal_position_check CHECK ((journal_position >= 1)),
+    CONSTRAINT reconciliation_matches_journal_version_check CHECK ((journal_version >= 1)),
+    CONSTRAINT reconciliation_matches_matched_amount_irr_check CHECK ((matched_amount_irr > (0)::numeric)),
+    CONSTRAINT reconciliation_matches_position_check CHECK (("position" >= 1))
+);
+
+ALTER TABLE ONLY public.reconciliation_matches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: active_reconciliation_matches; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.active_reconciliation_matches WITH (security_invoker='true') AS
+ SELECT company_id,
+    statement_line_id,
+    "position",
+    journal_id,
+    journal_version,
+    journal_position,
+    matched_amount_irr
+   FROM public.reconciliation_matches match
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.reconciliation_match_reversals reversal
+          WHERE ((reversal.company_id = match.company_id) AND (reversal.statement_line_id = match.statement_line_id) AND (reversal."position" = match."position")))));
+
+
+--
+-- Name: advance_applications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.advance_applications (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    settlement_id uuid NOT NULL,
+    purchase_invoice_id uuid,
+    document_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sales_invoice_id uuid,
+    CONSTRAINT advance_applications_check CHECK (((purchase_invoice_id IS NULL) <> (sales_invoice_id IS NULL))),
+    CONSTRAINT supplier_advance_applications_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT supplier_advance_applications_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT supplier_advance_applications_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT supplier_advance_applications_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.advance_applications FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: auth_sessions; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1234,6 +3861,37 @@ CREATE TABLE public.auth_sessions (
     expires_at timestamp with time zone NOT NULL,
     revoked_at timestamp with time zone
 );
+
+
+--
+-- Name: bank_statement_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bank_statement_lines (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    bank_account_id uuid NOT NULL,
+    bank_account_kind character varying(20) GENERATED ALWAYS AS ('bank_account'::character varying) STORED,
+    value_date date NOT NULL,
+    amount_irr numeric(26,0) NOT NULL,
+    external_id character varying(200) NOT NULL,
+    description character varying(500) NOT NULL,
+    status character varying(12) DEFAULT 'unmatched'::character varying NOT NULL,
+    request_key character varying(200) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source_workbook_id uuid,
+    source_workbook_version integer,
+    source_row integer,
+    CONSTRAINT bank_statement_lines_amount_irr_check CHECK ((amount_irr <> (0)::numeric)),
+    CONSTRAINT bank_statement_lines_description_check CHECK ((length(btrim((description)::text)) > 0)),
+    CONSTRAINT bank_statement_lines_external_id_check CHECK ((length(btrim((external_id)::text)) > 0)),
+    CONSTRAINT bank_statement_lines_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT bank_statement_lines_status_check CHECK (((status)::text = ANY ((ARRAY['unmatched'::character varying, 'partial'::character varying, 'matched'::character varying, 'explained'::character varying])::text[]))),
+    CONSTRAINT bank_statement_workbook_source_complete CHECK (((num_nonnulls(source_workbook_id, source_workbook_version, source_row) = 0) OR ((num_nonnulls(source_workbook_id, source_workbook_version, source_row) = 3) AND (source_row >= 2))))
+);
+
+ALTER TABLE ONLY public.bank_statement_lines FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1276,6 +3934,32 @@ CREATE TABLE public.branches (
 );
 
 ALTER TABLE ONLY public.branches FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: cash_balance_verifications; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cash_balance_verifications (
+    company_id uuid NOT NULL,
+    instrument_id uuid NOT NULL,
+    instrument_kind character varying(20) NOT NULL,
+    balance_date date NOT NULL,
+    version integer NOT NULL,
+    account_id uuid NOT NULL,
+    balance_irr numeric NOT NULL,
+    restricted_irr numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    verified_by uuid NOT NULL,
+    verified_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cash_balance_verifications_balance_irr_check CHECK (((abs(balance_irr) < '100000000000000000000000000'::numeric) AND (scale(balance_irr) = 0))),
+    CONSTRAINT cash_balance_verifications_check CHECK (((scale(restricted_irr) = 0) AND ((restricted_irr >= (0)::numeric) AND (restricted_irr <= GREATEST(balance_irr, (0)::numeric))))),
+    CONSTRAINT cash_balance_verifications_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT cash_balance_verifications_instrument_kind_check CHECK (((instrument_kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[]))),
+    CONSTRAINT cash_balance_verifications_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.cash_balance_verifications FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1331,6 +4015,66 @@ CREATE TABLE public.chart_accounts (
 );
 
 ALTER TABLE ONLY public.chart_accounts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: commercial_contracts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.commercial_contracts (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    counterparty_id uuid NOT NULL,
+    contract_kind character varying(40) NOT NULL,
+    valid_from date NOT NULL,
+    valid_to date,
+    terms jsonb NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: commercial_credit_limits; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.commercial_credit_limits (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    counterparty_id uuid NOT NULL,
+    limit_irr numeric NOT NULL,
+    valid_from date NOT NULL,
+    valid_to date,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT commercial_credit_limits_limit_irr_check CHECK ((limit_irr >= (0)::numeric))
+);
+
+
+--
+-- Name: commercial_price_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.commercial_price_rules (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    price_group character varying(40) NOT NULL,
+    valid_from date NOT NULL,
+    valid_to date,
+    min_quantity numeric NOT NULL,
+    unit_price_irr numeric NOT NULL,
+    margin_floor_irr numeric,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT commercial_price_rules_min_quantity_check CHECK ((min_quantity > (0)::numeric)),
+    CONSTRAINT commercial_price_rules_unit_price_irr_check CHECK ((unit_price_irr >= (0)::numeric))
+);
 
 
 --
@@ -1451,6 +4195,59 @@ ALTER TABLE ONLY public.company_settings_versions FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: currency_rate_confirmations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.currency_rate_confirmations (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    currency_code character varying(3) NOT NULL,
+    target_date date NOT NULL,
+    rate_effective_date date NOT NULL,
+    rate_version integer NOT NULL,
+    rate_irr numeric(30,10) NOT NULL,
+    proposal boolean NOT NULL,
+    source character varying(120) NOT NULL,
+    evidence character varying(500) NOT NULL,
+    reason character varying(500) NOT NULL,
+    confirmed_by uuid NOT NULL,
+    confirmed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT currency_rate_confirmations_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT currency_rate_confirmations_rate_irr_check CHECK ((rate_irr > (0)::numeric)),
+    CONSTRAINT currency_rate_confirmations_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.currency_rate_confirmations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: currency_rates; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.currency_rates (
+    company_id uuid NOT NULL,
+    currency_code character varying(3) NOT NULL,
+    effective_date date NOT NULL,
+    version integer NOT NULL,
+    rate_irr numeric(30,10) NOT NULL,
+    source character varying(120) NOT NULL,
+    source_evidence character varying(500) NOT NULL,
+    is_manual boolean DEFAULT false NOT NULL,
+    reason character varying(500),
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT currency_rates_currency_code_check CHECK (((currency_code)::text <> 'IRR'::text)),
+    CONSTRAINT currency_rates_rate_irr_check CHECK ((rate_irr > (0)::numeric)),
+    CONSTRAINT currency_rates_reason_check CHECK (((reason IS NULL) OR (length(btrim((reason)::text)) > 0))),
+    CONSTRAINT currency_rates_source_check CHECK ((length(btrim((source)::text)) > 0)),
+    CONSTRAINT currency_rates_source_evidence_check CHECK ((length(btrim((source_evidence)::text)) > 0)),
+    CONSTRAINT currency_rates_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.currency_rates FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: document_number_series; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1496,6 +4293,284 @@ CREATE TABLE public.document_templates (
 );
 
 ALTER TABLE ONLY public.document_templates FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: journals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journals (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character(64) NOT NULL,
+    kind character varying(12) NOT NULL,
+    current_version integer NOT NULL,
+    source_id uuid,
+    template_origin_id uuid,
+    reverses_id uuid,
+    replaces_id uuid,
+    number character varying(30),
+    sequence bigint,
+    posted_period_version integer,
+    approval jsonb,
+    posted_by uuid,
+    posted_at timestamp with time zone,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    posted_month_version integer,
+    purchase_receipt_id uuid,
+    purchase_invoice_id uuid,
+    sales_dispatch_id uuid,
+    sales_invoice_id uuid,
+    settlement_id uuid,
+    purchase_cost_id uuid,
+    treasury_dispatch_id uuid,
+    treasury_receipt_id uuid,
+    stocktake_id uuid,
+    treasury_document_id uuid,
+    sales_return_id uuid,
+    purchase_return_id uuid,
+    advance_application_id uuid,
+    payroll_slip_id uuid,
+    payroll_payment_id uuid,
+    fixed_asset_depreciation_id uuid,
+    fixed_asset_retirement_id uuid,
+    CONSTRAINT journals_check CHECK ((((kind)::text = 'reversal'::text) = (reverses_id IS NOT NULL))),
+    CONSTRAINT journals_check1 CHECK ((((kind)::text = 'replacement'::text) = (replaces_id IS NOT NULL))),
+    CONSTRAINT journals_check2 CHECK (((reverses_id IS DISTINCT FROM id) AND (replaces_id IS DISTINCT FROM id) AND (template_origin_id IS DISTINCT FROM id))),
+    CONSTRAINT journals_check3 CHECK (((template_origin_id IS NULL) OR ((kind)::text = 'template'::text))),
+    CONSTRAINT journals_check4 CHECK ((((number IS NULL) AND (sequence IS NULL) AND (posted_period_version IS NULL) AND (approval IS NULL) AND (posted_by IS NULL) AND (posted_at IS NULL)) OR ((number IS NOT NULL) AND (sequence IS NOT NULL) AND (posted_period_version IS NOT NULL) AND (approval IS NOT NULL) AND (posted_by IS NOT NULL) AND (posted_at IS NOT NULL)))),
+    CONSTRAINT journals_check5 CHECK (((treasury_document_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:treasury:document:'::text || (treasury_document_id)::text)) AND (num_nonnulls(source_id, purchase_receipt_id, purchase_invoice_id, purchase_cost_id, sales_dispatch_id, sales_invoice_id, settlement_id, stocktake_id, treasury_dispatch_id, treasury_receipt_id, template_origin_id, reverses_id, replaces_id) = 0)))),
+    CONSTRAINT journals_check6 CHECK (((sales_return_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:sales-return:'::text || (sales_return_id)::text))))),
+    CONSTRAINT journals_check7 CHECK (((purchase_return_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:purchase-return:'::text || (purchase_return_id)::text))))),
+    CONSTRAINT journals_check8 CHECK (((advance_application_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:supplier-advance:'::text || (advance_application_id)::text))))),
+    CONSTRAINT journals_current_version_check CHECK ((current_version >= 1)),
+    CONSTRAINT journals_fixed_asset_depreciation_request CHECK (((fixed_asset_depreciation_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:asset:depreciation:'::text || (fixed_asset_depreciation_id)::text)) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (purchase_cost_id IS NULL) AND (stocktake_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (sales_return_id IS NULL) AND (purchase_return_id IS NULL) AND (settlement_id IS NULL) AND (advance_application_id IS NULL) AND (treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL) AND (treasury_document_id IS NULL) AND (payroll_slip_id IS NULL) AND (payroll_payment_id IS NULL) AND (reverses_id IS NULL) AND (replaces_id IS NULL)))),
+    CONSTRAINT journals_fixed_asset_retirement_request CHECK (((fixed_asset_retirement_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:asset:retirement:'::text || (fixed_asset_retirement_id)::text)) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (purchase_cost_id IS NULL) AND (stocktake_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (sales_return_id IS NULL) AND (purchase_return_id IS NULL) AND (settlement_id IS NULL) AND (advance_application_id IS NULL) AND (treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL) AND (treasury_document_id IS NULL) AND (payroll_slip_id IS NULL) AND (payroll_payment_id IS NULL) AND (fixed_asset_depreciation_id IS NULL) AND (reverses_id IS NULL) AND (replaces_id IS NULL)))),
+    CONSTRAINT journals_kind_check CHECK (((kind)::text = ANY ((ARRAY['manual'::character varying, 'opening'::character varying, 'closing'::character varying, 'template'::character varying, 'reversal'::character varying, 'replacement'::character varying])::text[]))),
+    CONSTRAINT journals_month_version_only_when_posted CHECK (((posted_at IS NOT NULL) OR (posted_month_version IS NULL))),
+    CONSTRAINT journals_payroll_payment_request CHECK (((payroll_payment_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:payroll:payment:'::text || (payroll_payment_id)::text)) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (purchase_cost_id IS NULL) AND (stocktake_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (sales_return_id IS NULL) AND (purchase_return_id IS NULL) AND (settlement_id IS NULL) AND (advance_application_id IS NULL) AND (treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL) AND (treasury_document_id IS NULL) AND (payroll_slip_id IS NULL) AND (reverses_id IS NULL) AND (replaces_id IS NULL)))),
+    CONSTRAINT journals_payroll_slip_request CHECK (((payroll_slip_id IS NULL) OR (((kind)::text = 'manual'::text) AND ((request_key)::text = ('system:payroll:accrual:'::text || (payroll_slip_id)::text)) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (purchase_cost_id IS NULL) AND (stocktake_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (sales_return_id IS NULL) AND (purchase_return_id IS NULL) AND (settlement_id IS NULL) AND (advance_application_id IS NULL) AND (treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL) AND (treasury_document_id IS NULL) AND (reverses_id IS NULL) AND (replaces_id IS NULL)))),
+    CONSTRAINT journals_posted_month_version_check CHECK ((posted_month_version >= 1)),
+    CONSTRAINT journals_posted_period_version_check CHECK ((posted_period_version >= 1)),
+    CONSTRAINT journals_purchase_cost_request_identity CHECK (((purchase_cost_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (settlement_id IS NULL) AND ((request_key)::text = ('system:purchase-cost:'::text || (purchase_cost_id)::text))))),
+    CONSTRAINT journals_purchase_invoice_request_identity CHECK (((purchase_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND ((request_key)::text = ('system:purchase-invoice:'::text || (purchase_invoice_id)::text))))),
+    CONSTRAINT journals_receipt_request_identity CHECK (((purchase_receipt_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND ((request_key)::text = ('system:purchase-receipt:'::text || (purchase_receipt_id)::text))))),
+    CONSTRAINT journals_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT journals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT journals_sales_dispatch_request_identity CHECK (((sales_dispatch_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND ((request_key)::text = ('system:sales-dispatch:'::text || (sales_dispatch_id)::text))))),
+    CONSTRAINT journals_sales_invoice_request_identity CHECK (((sales_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND ((request_key)::text = ('system:sales-invoice:'::text || (sales_invoice_id)::text))))),
+    CONSTRAINT journals_sequence_check CHECK ((sequence > 0)),
+    CONSTRAINT journals_settlement_request_identity CHECK (((settlement_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND ((request_key)::text = ('system:settlement:'::text || (settlement_id)::text))))),
+    CONSTRAINT journals_stocktake_request_identity CHECK (((stocktake_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (purchase_cost_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (settlement_id IS NULL) AND (treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL) AND (template_origin_id IS NULL) AND (reverses_id IS NULL) AND (replaces_id IS NULL) AND ((request_key)::text = ('system:stocktake-shortage:'::text || (stocktake_id)::text))))),
+    CONSTRAINT journals_treasury_request_identity CHECK ((((treasury_dispatch_id IS NULL) AND (treasury_receipt_id IS NULL)) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND (settlement_id IS NULL) AND (purchase_cost_id IS NULL) AND ((treasury_dispatch_id IS NULL) <> (treasury_receipt_id IS NULL)) AND ((request_key)::text =
+CASE
+    WHEN (treasury_dispatch_id IS NOT NULL) THEN ('system:treasury:dispatch:'::text || (treasury_dispatch_id)::text)
+    ELSE ('system:treasury:receipt:'::text || (treasury_receipt_id)::text)
+END))))
+);
+
+ALTER TABLE ONLY public.journals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_documents (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(24) NOT NULL,
+    scope_id uuid NOT NULL,
+    branch_id uuid,
+    document_date date NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    payload jsonb NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_documents_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT treasury_documents_kind_check CHECK (((kind)::text = ANY ((ARRAY['cash_count'::character varying, 'bank_fee'::character varying, 'petty_funding'::character varying, 'petty_expense'::character varying, 'petty_return'::character varying, 'channel_payout'::character varying, 'channel_shortage'::character varying, 'channel_overage'::character varying, 'check_presentment'::character varying, 'check_clearance'::character varying, 'loan_draw'::character varying, 'loan_payment'::character varying, 'guarantee_record'::character varying, 'guarantee_release'::character varying])::text[]))),
+    CONSTRAINT treasury_documents_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT treasury_documents_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT treasury_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_documents FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_payout_allocations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_payout_allocations (
+    company_id uuid NOT NULL,
+    document_id uuid NOT NULL,
+    receipt_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    amount_irr numeric NOT NULL,
+    CONSTRAINT treasury_payout_allocations_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.treasury_payout_allocations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: effective_treasury_payout_allocations; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.effective_treasury_payout_allocations WITH (security_invoker='true') AS
+ SELECT allocation.company_id,
+    allocation.document_id,
+    allocation.receipt_id,
+    allocation.channel_id,
+    allocation.amount_irr,
+    document.kind
+   FROM ((public.treasury_payout_allocations allocation
+     JOIN public.treasury_documents document ON (((document.company_id = allocation.company_id) AND (document.id = allocation.document_id))))
+     JOIN public.journals original ON (((original.company_id = allocation.company_id) AND (original.treasury_document_id = allocation.document_id) AND (original.posted_at IS NOT NULL))))
+  WHERE (NOT (EXISTS ( SELECT 1
+           FROM public.journals reversal
+          WHERE ((reversal.company_id = original.company_id) AND (reversal.reverses_id = original.id) AND (reversal.posted_at IS NOT NULL)))));
+
+
+--
+-- Name: employment_agreement_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.employment_agreement_versions (
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    employee_kind character varying(20) GENERATED ALWAYS AS ('employee'::character varying) STORED,
+    version integer NOT NULL,
+    branch_id uuid,
+    reference character varying(120) NOT NULL,
+    signed_on date NOT NULL,
+    effective_from date NOT NULL,
+    effective_through date,
+    job_title character varying(200) NOT NULL,
+    workplace character varying(200) NOT NULL,
+    wage_basis character varying(10) NOT NULL,
+    base_wage_irr numeric NOT NULL,
+    working_terms character varying(1000) NOT NULL,
+    additional_terms character varying(1000),
+    evidence character varying(240) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT employment_agreement_versions_base_wage_irr_check CHECK (((base_wage_irr > (0)::numeric) AND (base_wage_irr < '1000000000000000000000000'::numeric) AND (scale(base_wage_irr) = 0))),
+    CONSTRAINT employment_agreement_versions_check CHECK ((effective_through >= effective_from)),
+    CONSTRAINT employment_agreement_versions_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT employment_agreement_versions_job_title_check CHECK ((length(btrim((job_title)::text)) > 0)),
+    CONSTRAINT employment_agreement_versions_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT employment_agreement_versions_version_check CHECK ((version > 0)),
+    CONSTRAINT employment_agreement_versions_wage_basis_check CHECK (((wage_basis)::text = ANY ((ARRAY['monthly'::character varying, 'daily'::character varying, 'hourly'::character varying, 'piecework'::character varying])::text[]))),
+    CONSTRAINT employment_agreement_versions_working_terms_check CHECK ((length(btrim((working_terms)::text)) > 0)),
+    CONSTRAINT employment_agreement_versions_workplace_check CHECK ((length(btrim((workplace)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.employment_agreement_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_carryforwards; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_carryforwards (
+    company_id uuid NOT NULL,
+    closing_journal_id uuid NOT NULL,
+    opening_journal_id uuid,
+    source_year smallint NOT NULL,
+    target_year smallint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_carryforwards_check CHECK ((target_year = (source_year + 1)))
+);
+
+ALTER TABLE ONLY public.fiscal_carryforwards FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_close_case_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_close_case_events (
+    company_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    version integer NOT NULL,
+    owner_membership_id uuid NOT NULL,
+    status character varying(12) NOT NULL,
+    note character varying(500) NOT NULL,
+    actor_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_close_case_events_check CHECK (((version > 1) OR ((status)::text = 'open'::text))),
+    CONSTRAINT fiscal_close_case_events_note_check CHECK ((length(btrim((note)::text)) > 0)),
+    CONSTRAINT fiscal_close_case_events_status_check CHECK (((status)::text = ANY ((ARRAY['open'::character varying, 'resolved'::character varying])::text[]))),
+    CONSTRAINT fiscal_close_case_events_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.fiscal_close_case_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_close_cases; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_close_cases (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    control character varying(32) NOT NULL,
+    evidence_key character varying(160) NOT NULL,
+    description character varying(500) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_close_cases_description_check CHECK ((length(btrim((description)::text)) > 0)),
+    CONSTRAINT fiscal_close_cases_evidence_key_check CHECK ((length(btrim((evidence_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.fiscal_close_cases FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fiscal_invoice_comparisons; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fiscal_invoice_comparisons (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    direction character varying(8) NOT NULL,
+    branch_id uuid,
+    fiscal_id character varying(22) NOT NULL,
+    subject character varying(12) NOT NULL,
+    reference_fiscal_id character varying(22),
+    source_sha256 character(64) NOT NULL,
+    source_row integer NOT NULL,
+    version integer NOT NULL,
+    supersedes_id uuid,
+    request_digest character(64) NOT NULL,
+    observed jsonb NOT NULL,
+    invoice_id uuid,
+    journal_id uuid,
+    journal_version integer,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fiscal_invoice_comparisons_check CHECK ((((reference_fiscal_id)::text ~ '^[A-Z0-9]{22}$'::text) AND ((reference_fiscal_id)::text <> (fiscal_id)::text))),
+    CONSTRAINT fiscal_invoice_comparisons_check1 CHECK ((((subject)::text = 'original'::text) = (reference_fiscal_id IS NULL))),
+    CONSTRAINT fiscal_invoice_comparisons_check2 CHECK ((num_nonnulls(invoice_id, journal_id, journal_version) = ANY (ARRAY[0, 3]))),
+    CONSTRAINT fiscal_invoice_comparisons_check3 CHECK (((invoice_id IS NULL) OR ((subject)::text = 'original'::text))),
+    CONSTRAINT fiscal_invoice_comparisons_check4 CHECK ((((version = 1) AND (supersedes_id IS NULL)) OR ((version = 2) AND (supersedes_id IS NOT NULL) AND (invoice_id IS NOT NULL)))),
+    CONSTRAINT fiscal_invoice_comparisons_direction_check CHECK (((direction)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
+    CONSTRAINT fiscal_invoice_comparisons_fiscal_id_check CHECK (((fiscal_id)::text ~ '^[A-Z0-9]{22}$'::text)),
+    CONSTRAINT fiscal_invoice_comparisons_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT fiscal_invoice_comparisons_source_row_check CHECK ((source_row > 0)),
+    CONSTRAINT fiscal_invoice_comparisons_source_sha256_check CHECK ((source_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT fiscal_invoice_comparisons_subject_check CHECK (((subject)::text = ANY ((ARRAY['original'::character varying, 'correction'::character varying, 'cancellation'::character varying, 'return'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1583,6 +4658,688 @@ ALTER TABLE ONLY public.fiscal_periods FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: fixed_asset_categories; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_categories (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(200) NOT NULL,
+    cost_account_id uuid NOT NULL,
+    accumulated_account_id uuid,
+    expense_account_id uuid,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_asset_categories_check CHECK (((accumulated_account_id IS NULL) = (expense_account_id IS NULL))),
+    CONSTRAINT fixed_asset_categories_check1 CHECK (((cost_account_id <> accumulated_account_id) AND (cost_account_id <> expense_account_id) AND (accumulated_account_id <> expense_account_id))),
+    CONSTRAINT fixed_asset_categories_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT fixed_asset_categories_name_check CHECK ((length(btrim((name)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.fixed_asset_categories FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fixed_asset_custody; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_custody (
+    company_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    version integer NOT NULL,
+    moved_on date NOT NULL,
+    location character varying(200) NOT NULL,
+    custodian character varying(200),
+    evidence character varying(240) NOT NULL,
+    recorded_by uuid NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_asset_custody_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_asset_custody_location_check CHECK ((length(btrim((location)::text)) > 0)),
+    CONSTRAINT fixed_asset_custody_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.fixed_asset_custody FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fixed_asset_depreciations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_depreciations (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.fixed_asset_depreciations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fixed_asset_retirements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_retirements (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    retired_on date NOT NULL,
+    reason character varying(240) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    recorded_by uuid NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_asset_retirements_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_asset_retirements_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.fixed_asset_retirements FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fixed_asset_services; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_services (
+    company_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    in_service_on date NOT NULL,
+    method character varying(15) NOT NULL,
+    life_days integer,
+    residual_irr numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    recorded_by uuid NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_asset_services_check CHECK ((((method)::text = 'straight_line'::text) = (life_days IS NOT NULL))),
+    CONSTRAINT fixed_asset_services_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_asset_services_life_days_check CHECK (((life_days >= 1) AND (life_days <= 365250))),
+    CONSTRAINT fixed_asset_services_method_check CHECK (((method)::text = ANY ((ARRAY['straight_line'::character varying, 'nondepreciable'::character varying])::text[]))),
+    CONSTRAINT fixed_asset_services_residual_irr_check CHECK (((residual_irr >= (0)::numeric) AND (residual_irr < '1000000000000000000000000'::numeric) AND (scale(residual_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.fixed_asset_services FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: fixed_assets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_assets (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    category_id uuid NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(200) NOT NULL,
+    serial_number character varying(120),
+    location character varying(200) NOT NULL,
+    custodian character varying(200),
+    branch_id uuid,
+    acquired_on date NOT NULL,
+    recognized_on date NOT NULL,
+    basis character varying(10) NOT NULL,
+    source_journal_id uuid NOT NULL,
+    source_version integer NOT NULL,
+    cost_position integer NOT NULL,
+    accumulated_position integer,
+    cost_irr numeric NOT NULL,
+    opening_accumulated_irr numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_assets_accumulated_position_check CHECK ((accumulated_position > 0)),
+    CONSTRAINT fixed_assets_basis_check CHECK (((basis)::text = ANY ((ARRAY['acquired'::character varying, 'opening'::character varying])::text[]))),
+    CONSTRAINT fixed_assets_check CHECK ((((opening_accumulated_irr >= (0)::numeric) AND (opening_accumulated_irr <= cost_irr)) AND (scale(opening_accumulated_irr) = 0))),
+    CONSTRAINT fixed_assets_check1 CHECK (((opening_accumulated_irr = (0)::numeric) = (accumulated_position IS NULL))),
+    CONSTRAINT fixed_assets_check2 CHECK ((((basis)::text = 'opening'::text) OR ((acquired_on = recognized_on) AND (opening_accumulated_irr = (0)::numeric)))),
+    CONSTRAINT fixed_assets_check3 CHECK ((acquired_on <= recognized_on)),
+    CONSTRAINT fixed_assets_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT fixed_assets_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '1000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
+    CONSTRAINT fixed_assets_cost_position_check CHECK ((cost_position > 0)),
+    CONSTRAINT fixed_assets_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_assets_location_check CHECK ((length(btrim((location)::text)) > 0)),
+    CONSTRAINT fixed_assets_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT fixed_assets_source_version_check CHECK ((source_version > 0))
+);
+
+ALTER TABLE ONLY public.fixed_assets FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_adjustment_consumptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_adjustment_consumptions (
+    company_id uuid NOT NULL,
+    adjustment_id uuid NOT NULL,
+    movement_id uuid NOT NULL,
+    direction character varying(3) GENERATED ALWAYS AS ('out'::character varying) STORED,
+    value_irr numeric NOT NULL,
+    CONSTRAINT inventory_adjustment_consumptions_value_irr_check CHECK (((value_irr <> (0)::numeric) AND (abs(value_irr) < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_adjustment_consumptions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_adjustments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    stocktake_id uuid,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    direction character varying(12) NOT NULL,
+    quantity numeric NOT NULL,
+    reason character varying(500) NOT NULL,
+    status character varying(12) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_adjustments_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+
+--
+-- Name: inventory_carried_landed_costs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_carried_landed_costs (
+    company_id uuid NOT NULL,
+    layer_id uuid NOT NULL,
+    adjustment_id uuid NOT NULL,
+    value_irr numeric NOT NULL,
+    CONSTRAINT inventory_carried_landed_costs_value_irr_check CHECK (((value_irr > (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_carried_landed_costs FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_consignments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_consignments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    status character varying(12) NOT NULL,
+    reference character varying(120) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_consignments_quantity_check CHECK ((quantity > (0)::numeric))
+);
+
+
+--
+-- Name: inventory_cost_layers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_cost_layers (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    movement_id uuid NOT NULL,
+    direction character varying(3) GENERATED ALWAYS AS ('in'::character varying) STORED,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    branch_id uuid,
+    lot_id uuid,
+    stock_state character varying(12) NOT NULL,
+    received_on date NOT NULL,
+    posting_sequence bigint NOT NULL,
+    quantity numeric NOT NULL,
+    value_irr numeric NOT NULL,
+    origin_layer_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    movement_position integer DEFAULT 1 NOT NULL,
+    fifo_root_layer_id uuid,
+    CONSTRAINT inventory_cost_layers_movement_position_check CHECK ((movement_position > 0)),
+    CONSTRAINT inventory_cost_layers_posting_sequence_check CHECK ((posting_sequence > 0)),
+    CONSTRAINT inventory_cost_layers_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT inventory_cost_layers_stock_state_check CHECK (((stock_state)::text = ANY ((ARRAY['available'::character varying, 'in_transit'::character varying, 'quarantined'::character varying])::text[]))),
+    CONSTRAINT inventory_cost_layers_value_irr_check CHECK (((value_irr >= (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_cost_layers FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_item_barcodes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_item_barcodes (
+    company_id uuid NOT NULL,
+    barcode character varying(64) NOT NULL,
+    item_id uuid NOT NULL,
+    unit character varying(40),
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_item_barcodes_barcode_check CHECK (((length(btrim((barcode)::text)) > 0) AND ((barcode)::text = btrim((barcode)::text))))
+);
+
+ALTER TABLE ONLY public.inventory_item_barcodes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_item_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_item_profiles (
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    version integer NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    base_unit character varying(40) NOT NULL,
+    quantity_scale smallint NOT NULL,
+    valuation_method character varying(10) DEFAULT 'fifo'::character varying NOT NULL,
+    tracks_lots boolean DEFAULT false NOT NULL,
+    valuation_start_date date NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    weight_per_base_unit numeric,
+    CONSTRAINT inventory_item_profiles_base_unit_check CHECK ((length(btrim((base_unit)::text)) > 0)),
+    CONSTRAINT inventory_item_profiles_quantity_scale_check CHECK (((quantity_scale >= 0) AND (quantity_scale <= 6))),
+    CONSTRAINT inventory_item_profiles_valuation_method_check CHECK (((valuation_method)::text = 'fifo'::text)),
+    CONSTRAINT inventory_item_profiles_version_check CHECK ((version >= 1)),
+    CONSTRAINT inventory_item_profiles_weight_per_base_unit_check CHECK (((weight_per_base_unit > (0)::numeric) AND (weight_per_base_unit < '1000000000000000000'::numeric)))
+);
+
+ALTER TABLE ONLY public.inventory_item_profiles FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_landed_cost_consumptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_landed_cost_consumptions (
+    company_id uuid NOT NULL,
+    movement_id uuid NOT NULL,
+    layer_id uuid NOT NULL,
+    adjustment_id uuid NOT NULL,
+    value_irr numeric NOT NULL,
+    CONSTRAINT inventory_landed_cost_consumptions_value_irr_check CHECK (((value_irr > (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_landed_cost_consumptions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_layer_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_layer_adjustments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    layer_id uuid NOT NULL,
+    adjustment_kind character varying(20) NOT NULL,
+    document_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    remaining_share_irr numeric NOT NULL,
+    consumed_share_irr numeric NOT NULL,
+    journal_id uuid NOT NULL,
+    source_kind character varying(30) NOT NULL,
+    source_document_id uuid NOT NULL,
+    posted_by uuid NOT NULL,
+    posted_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    capitalized_quantity numeric,
+    CONSTRAINT inventory_layer_adjustments_adjustment_kind_check CHECK (((adjustment_kind)::text = ANY ((ARRAY['landed_cost'::character varying, 'price_correction'::character varying])::text[]))),
+    CONSTRAINT inventory_layer_adjustments_amount_irr_check CHECK (((amount_irr <> (0)::numeric) AND (abs(amount_irr) < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT inventory_layer_adjustments_capitalized_quantity_check CHECK (((capitalized_quantity > (0)::numeric) AND (capitalized_quantity < '1000000000000000000'::numeric) AND (scale(capitalized_quantity) <= 6))),
+    CONSTRAINT inventory_layer_adjustments_check CHECK (((remaining_share_irr + consumed_share_irr) = amount_irr)),
+    CONSTRAINT inventory_layer_adjustments_consumed_share_irr_check CHECK (((abs(consumed_share_irr) < '1000000000000000000000000'::numeric) AND (scale(consumed_share_irr) = 0))),
+    CONSTRAINT inventory_layer_adjustments_remaining_share_irr_check CHECK (((abs(remaining_share_irr) < '1000000000000000000000000'::numeric) AND (scale(remaining_share_irr) = 0))),
+    CONSTRAINT inventory_layer_adjustments_source_kind_check CHECK ((length(btrim((source_kind)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.inventory_layer_adjustments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_layer_consumptions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_layer_consumptions (
+    company_id uuid NOT NULL,
+    movement_id uuid NOT NULL,
+    layer_id uuid NOT NULL,
+    direction character varying(3) GENERATED ALWAYS AS ('out'::character varying) STORED,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    value_irr numeric NOT NULL,
+    CONSTRAINT inventory_layer_consumptions_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT inventory_layer_consumptions_value_irr_check CHECK (((value_irr >= (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_layer_consumptions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_lot_serials; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_lot_serials (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    lot_code character varying(60) NOT NULL,
+    expires_on date,
+    serial_code character varying(120),
+    status character varying(12) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: inventory_lots; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_lots (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    lot_code character varying(60) NOT NULL,
+    expires_on date,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_lots_lot_code_check CHECK ((length(btrim((lot_code)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.inventory_lots FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_movements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_movements (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    posting_sequence bigint NOT NULL,
+    movement_kind character varying(20) NOT NULL,
+    direction character varying(3) NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    profile_version integer NOT NULL,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    branch_id uuid,
+    lot_id uuid,
+    stock_state character varying(12) DEFAULT 'available'::character varying NOT NULL,
+    ownership character varying(10) DEFAULT 'owned'::character varying NOT NULL,
+    owner_id uuid,
+    owner_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    document_date date NOT NULL,
+    quantity numeric NOT NULL,
+    value_irr numeric NOT NULL,
+    source_kind character varying(30) NOT NULL,
+    source_document_id uuid NOT NULL,
+    source_line_id uuid NOT NULL,
+    journal_id uuid,
+    counterpart_movement_id uuid,
+    reverses_movement_id uuid,
+    posted_by uuid NOT NULL,
+    posted_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_movements_check CHECK (((((movement_kind)::text = ANY ((ARRAY['opening'::character varying, 'purchase_receipt'::character varying, 'sales_return'::character varying, 'transfer_in'::character varying, 'adjustment_in'::character varying])::text[])) AND ((direction)::text = 'in'::text)) OR (((movement_kind)::text = ANY ((ARRAY['purchase_return'::character varying, 'sales_issue'::character varying, 'transfer_out'::character varying, 'adjustment_out'::character varying])::text[])) AND ((direction)::text = 'out'::text)) OR ((movement_kind)::text = ANY ((ARRAY['quarantine'::character varying, 'release'::character varying])::text[])))),
+    CONSTRAINT inventory_movements_check1 CHECK (((counterpart_movement_id IS NOT NULL) = (((direction)::text = 'in'::text) AND ((movement_kind)::text = ANY ((ARRAY['transfer_in'::character varying, 'quarantine'::character varying, 'release'::character varying])::text[]))))),
+    CONSTRAINT inventory_movements_check2 CHECK (((owner_id IS NOT NULL) = ((ownership)::text = 'consigned'::text))),
+    CONSTRAINT inventory_movements_check3 CHECK ((((ownership)::text = 'owned'::text) OR (value_irr = (0)::numeric))),
+    CONSTRAINT inventory_movements_check4 CHECK (((journal_id IS NULL) = (((ownership)::text = 'consigned'::text) OR ((movement_kind)::text = ANY ((ARRAY['quarantine'::character varying, 'release'::character varying])::text[]))))),
+    CONSTRAINT inventory_movements_check5 CHECK (((reverses_movement_id IS NULL) OR (reverses_movement_id <> id))),
+    CONSTRAINT inventory_movements_check6 CHECK (((counterpart_movement_id IS NULL) OR (counterpart_movement_id <> id))),
+    CONSTRAINT inventory_movements_direction_check CHECK (((direction)::text = ANY ((ARRAY['in'::character varying, 'out'::character varying])::text[]))),
+    CONSTRAINT inventory_movements_movement_kind_check CHECK (((movement_kind)::text = ANY ((ARRAY['opening'::character varying, 'purchase_receipt'::character varying, 'purchase_return'::character varying, 'sales_issue'::character varying, 'sales_return'::character varying, 'transfer_out'::character varying, 'transfer_in'::character varying, 'adjustment_in'::character varying, 'adjustment_out'::character varying, 'quarantine'::character varying, 'release'::character varying])::text[]))),
+    CONSTRAINT inventory_movements_ownership_check CHECK (((ownership)::text = ANY ((ARRAY['owned'::character varying, 'consigned'::character varying])::text[]))),
+    CONSTRAINT inventory_movements_posting_sequence_check CHECK ((posting_sequence > 0)),
+    CONSTRAINT inventory_movements_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT inventory_movements_source_kind_check CHECK ((length(btrim((source_kind)::text)) > 0)),
+    CONSTRAINT inventory_movements_stock_state_check CHECK (((stock_state)::text = ANY ((ARRAY['available'::character varying, 'in_transit'::character varying, 'quarantined'::character varying])::text[]))),
+    CONSTRAINT inventory_movements_value_irr_check CHECK (((value_irr >= (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_movements FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_posting_counters; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_posting_counters (
+    company_id uuid NOT NULL,
+    last_sequence bigint NOT NULL,
+    CONSTRAINT inventory_posting_counters_last_sequence_check CHECK ((last_sequence >= 0))
+);
+
+ALTER TABLE ONLY public.inventory_posting_counters FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_replenishment_policies; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_replenishment_policies (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    branch_id uuid,
+    minimum_quantity numeric NOT NULL,
+    maximum_quantity numeric NOT NULL,
+    lead_time_days integer NOT NULL,
+    enabled boolean NOT NULL,
+    version integer NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_replenishment_policies_check CHECK (((maximum_quantity > (0)::numeric) AND (maximum_quantity >= minimum_quantity) AND (maximum_quantity < '1000000000000000000'::numeric) AND (scale(maximum_quantity) <= 6))),
+    CONSTRAINT inventory_replenishment_policies_lead_time_days_check CHECK ((lead_time_days >= 0)),
+    CONSTRAINT inventory_replenishment_policies_minimum_quantity_check CHECK (((minimum_quantity >= (0)::numeric) AND (scale(minimum_quantity) <= 6))),
+    CONSTRAINT inventory_replenishment_policies_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.inventory_replenishment_policies FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_reservations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_reservations (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_line_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    branch_id uuid,
+    lot_id uuid,
+    quantity numeric NOT NULL,
+    consumed_quantity numeric DEFAULT 0 NOT NULL,
+    status character varying(10) DEFAULT 'active'::character varying NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_reservations_check CHECK ((consumed_quantity <= quantity)),
+    CONSTRAINT inventory_reservations_check1 CHECK ((((status)::text = 'consumed'::text) = (consumed_quantity = quantity))),
+    CONSTRAINT inventory_reservations_consumed_quantity_check CHECK (((consumed_quantity >= (0)::numeric) AND (scale(consumed_quantity) <= 6))),
+    CONSTRAINT inventory_reservations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT inventory_reservations_status_check CHECK (((status)::text = ANY ((ARRAY['active'::character varying, 'released'::character varying, 'consumed'::character varying])::text[]))),
+    CONSTRAINT inventory_reservations_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.inventory_reservations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_stock_balances; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_stock_balances (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    branch_id uuid,
+    lot_id uuid,
+    stock_state character varying(12) NOT NULL,
+    ownership character varying(10) NOT NULL,
+    quantity numeric NOT NULL,
+    value_irr numeric NOT NULL,
+    last_posting_sequence bigint NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_stock_balances_check CHECK (((quantity > (0)::numeric) OR (value_irr = (0)::numeric))),
+    CONSTRAINT inventory_stock_balances_check1 CHECK ((((ownership)::text = 'owned'::text) OR (value_irr = (0)::numeric))),
+    CONSTRAINT inventory_stock_balances_last_posting_sequence_check CHECK ((last_posting_sequence > 0)),
+    CONSTRAINT inventory_stock_balances_ownership_check CHECK (((ownership)::text = ANY ((ARRAY['owned'::character varying, 'consigned'::character varying])::text[]))),
+    CONSTRAINT inventory_stock_balances_quantity_check CHECK (((quantity >= (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT inventory_stock_balances_stock_state_check CHECK (((stock_state)::text = ANY ((ARRAY['available'::character varying, 'in_transit'::character varying, 'quarantined'::character varying])::text[]))),
+    CONSTRAINT inventory_stock_balances_value_irr_check CHECK (((value_irr >= (0)::numeric) AND (value_irr < '1000000000000000000000000'::numeric) AND (scale(value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_stock_balances FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_stocktake_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_stocktake_lines (
+    company_id uuid NOT NULL,
+    stocktake_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    item_id uuid NOT NULL,
+    lot_id uuid,
+    expected_quantity numeric NOT NULL,
+    counted_quantity numeric NOT NULL,
+    reason character varying(500),
+    stock_state character varying(12) DEFAULT 'available'::character varying NOT NULL,
+    cutoff_posting_sequence bigint,
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    CONSTRAINT inventory_stocktake_lines_counted_quantity_check CHECK ((counted_quantity >= (0)::numeric)),
+    CONSTRAINT inventory_stocktake_lines_cutoff_posting_sequence_check CHECK ((cutoff_posting_sequence > 0)),
+    CONSTRAINT inventory_stocktake_lines_expected_quantity_check CHECK ((expected_quantity >= (0)::numeric)),
+    CONSTRAINT inventory_stocktake_lines_stock_state_check CHECK (((stock_state)::text = ANY ((ARRAY['available'::character varying, 'quarantined'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.inventory_stocktake_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_stocktakes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_stocktakes (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    count_date date NOT NULL,
+    reference character varying(120) NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    posted_by uuid,
+    posted_at timestamp with time zone,
+    branch_id uuid,
+    ledger_based boolean DEFAULT false NOT NULL,
+    request_key character varying(120),
+    request_digest character varying(64),
+    CONSTRAINT stocktake_request_evidence CHECK ((((request_key IS NULL) AND (request_digest IS NULL)) OR ((request_key IS NOT NULL) AND (request_digest IS NOT NULL) AND ((request_digest)::text ~ '^[0-9a-f]{64}$'::text)))),
+    CONSTRAINT stocktake_verified_status CHECK (((NOT ledger_based) OR (((status)::text = 'draft'::text) AND (posted_by IS NULL) AND (posted_at IS NULL)) OR (((status)::text = ANY ((ARRAY['confirmed'::character varying, 'adjusted'::character varying])::text[])) AND (posted_by IS NOT NULL) AND (posted_at IS NOT NULL))))
+);
+
+ALTER TABLE ONLY public.inventory_stocktakes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_unit_conversions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_unit_conversions (
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    unit character varying(40) NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    base_quantity numeric NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_unit_conversions_base_quantity_check CHECK (((base_quantity > (0)::numeric) AND (base_quantity < '1000000000000000000'::numeric) AND (scale(base_quantity) <= 6))),
+    CONSTRAINT inventory_unit_conversions_unit_check CHECK ((length(btrim((unit)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.inventory_unit_conversions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: inventory_valuation_actions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_valuation_actions (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    warehouse_id uuid,
+    action_kind character varying(12) NOT NULL,
+    as_of date NOT NULL,
+    amount_irr numeric NOT NULL,
+    net_realizable_value_irr numeric NOT NULL,
+    evidence jsonb NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_valuation_actions_action_kind_check CHECK (((action_kind)::text = ANY ((ARRAY['write_down'::character varying, 'reversal'::character varying])::text[]))),
+    CONSTRAINT inventory_valuation_actions_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
+    CONSTRAINT inventory_valuation_actions_net_realizable_value_irr_check CHECK ((net_realizable_value_irr >= (0)::numeric))
+);
+
+
+--
+-- Name: inventory_valuation_allowances; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.inventory_valuation_allowances (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    warehouse_id uuid,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    allowance_kind character varying(12) NOT NULL,
+    as_of date NOT NULL,
+    amount_irr numeric NOT NULL,
+    net_realizable_value_irr numeric NOT NULL,
+    evidence jsonb NOT NULL,
+    journal_id uuid NOT NULL,
+    posted_by uuid NOT NULL,
+    posted_at timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT inventory_valuation_allowances_allowance_kind_check CHECK (((allowance_kind)::text = ANY ((ARRAY['write_down'::character varying, 'reversal'::character varying])::text[]))),
+    CONSTRAINT inventory_valuation_allowances_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT inventory_valuation_allowances_evidence_check CHECK ((jsonb_typeof(evidence) = 'object'::text)),
+    CONSTRAINT inventory_valuation_allowances_net_realizable_value_irr_check CHECK (((net_realizable_value_irr >= (0)::numeric) AND (net_realizable_value_irr < '1000000000000000000000000'::numeric) AND (scale(net_realizable_value_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.inventory_valuation_allowances FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: journal_lines; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1611,6 +5368,8 @@ CREATE TABLE public.journal_lines (
     project_label character varying(240),
     cost_center_label character varying(240),
     sales_channel_label character varying(240),
+    amount_currency numeric(30,10),
+    currency_code character varying(3),
     CONSTRAINT journal_lines_account_code_check CHECK (((account_code)::text ~ '^[1-9][0-9]{4}$'::text)),
     CONSTRAINT journal_lines_amount_check CHECK (((amount)::text ~ '^[0-9]{1,24}(\.[0-9])?$'::text)),
     CONSTRAINT journal_lines_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
@@ -1621,6 +5380,7 @@ CASE unit
     WHEN 'toman'::text THEN 10
     ELSE 1
 END)::numeric) = amount_irr)),
+    CONSTRAINT journal_lines_currency_evidence_check CHECK ((((amount_currency IS NULL) AND (currency_code IS NULL)) OR ((amount_currency > (0)::numeric) AND (currency_code IS NOT NULL) AND ((currency_code)::text <> 'IRR'::text)))),
     CONSTRAINT journal_lines_normal_balance_check CHECK (((normal_balance)::text = ANY ((ARRAY['debit'::character varying, 'credit'::character varying, 'either'::character varying])::text[]))),
     CONSTRAINT journal_lines_position_check CHECK (("position" >= 1)),
     CONSTRAINT journal_lines_side_check CHECK (((side)::text = ANY ((ARRAY['debit'::character varying, 'credit'::character varying])::text[]))),
@@ -1656,8 +5416,15 @@ CREATE TABLE public.journal_versions (
     prior_year_treatment character varying(30),
     treatment_reason character varying(500),
     operation jsonb,
+    currency_code character varying(3),
+    rate_effective_date date,
+    rate_version integer,
+    rate_irr numeric(30,10),
+    rate_source character varying(120),
+    original_currency_amount numeric(30,10),
     CONSTRAINT journal_versions_check CHECK (((replacement_description IS NULL) OR (correction_reason IS NOT NULL))),
     CONSTRAINT journal_versions_correction_reason_check CHECK ((length(btrim((correction_reason)::text)) > 0)),
+    CONSTRAINT journal_versions_currency_evidence_check CHECK ((((currency_code IS NULL) AND (rate_effective_date IS NULL) AND (rate_version IS NULL) AND (rate_irr IS NULL) AND (rate_source IS NULL) AND (original_currency_amount IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (rate_effective_date IS NOT NULL) AND (rate_version >= 1) AND (rate_irr > (0)::numeric) AND (rate_source IS NOT NULL) AND (original_currency_amount IS NOT NULL)))),
     CONSTRAINT journal_versions_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT journal_versions_display_unit_check CHECK (((display_unit)::text = ANY ((ARRAY['IRR'::character varying, 'IRT'::character varying])::text[]))),
     CONSTRAINT journal_versions_operation_check CHECK (((operation IS NULL) OR (jsonb_typeof(operation) = 'object'::text))),
@@ -1669,58 +5436,6 @@ CREATE TABLE public.journal_versions (
 );
 
 ALTER TABLE ONLY public.journal_versions FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: journals; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.journals (
-    id uuid NOT NULL,
-    company_id uuid NOT NULL,
-    request_key character varying(120) NOT NULL,
-    request_digest character(64) NOT NULL,
-    kind character varying(12) NOT NULL,
-    current_version integer NOT NULL,
-    source_id uuid,
-    template_origin_id uuid,
-    reverses_id uuid,
-    replaces_id uuid,
-    number character varying(30),
-    sequence bigint,
-    posted_period_version integer,
-    approval jsonb,
-    posted_by uuid,
-    posted_at timestamp with time zone,
-    created_by uuid NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    posted_month_version integer,
-    purchase_receipt_id uuid,
-    purchase_invoice_id uuid,
-    sales_dispatch_id uuid,
-    sales_invoice_id uuid,
-    settlement_id uuid,
-    CONSTRAINT journals_check CHECK ((((kind)::text = 'reversal'::text) = (reverses_id IS NOT NULL))),
-    CONSTRAINT journals_check1 CHECK ((((kind)::text = 'replacement'::text) = (replaces_id IS NOT NULL))),
-    CONSTRAINT journals_check2 CHECK (((reverses_id IS DISTINCT FROM id) AND (replaces_id IS DISTINCT FROM id) AND (template_origin_id IS DISTINCT FROM id))),
-    CONSTRAINT journals_check3 CHECK (((template_origin_id IS NULL) OR ((kind)::text = 'template'::text))),
-    CONSTRAINT journals_check4 CHECK ((((number IS NULL) AND (sequence IS NULL) AND (posted_period_version IS NULL) AND (approval IS NULL) AND (posted_by IS NULL) AND (posted_at IS NULL)) OR ((number IS NOT NULL) AND (sequence IS NOT NULL) AND (posted_period_version IS NOT NULL) AND (approval IS NOT NULL) AND (posted_by IS NOT NULL) AND (posted_at IS NOT NULL)))),
-    CONSTRAINT journals_current_version_check CHECK ((current_version >= 1)),
-    CONSTRAINT journals_kind_check CHECK (((kind)::text = ANY ((ARRAY['manual'::character varying, 'opening'::character varying, 'closing'::character varying, 'template'::character varying, 'reversal'::character varying, 'replacement'::character varying])::text[]))),
-    CONSTRAINT journals_month_version_only_when_posted CHECK (((posted_at IS NOT NULL) OR (posted_month_version IS NULL))),
-    CONSTRAINT journals_posted_month_version_check CHECK ((posted_month_version >= 1)),
-    CONSTRAINT journals_posted_period_version_check CHECK ((posted_period_version >= 1)),
-    CONSTRAINT journals_purchase_invoice_request_identity CHECK (((purchase_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND ((request_key)::text = ('system:purchase-invoice:'::text || (purchase_invoice_id)::text))))),
-    CONSTRAINT journals_receipt_request_identity CHECK (((purchase_receipt_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND ((request_key)::text = ('system:purchase-receipt:'::text || (purchase_receipt_id)::text))))),
-    CONSTRAINT journals_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT journals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
-    CONSTRAINT journals_sales_dispatch_request_identity CHECK (((sales_dispatch_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND ((request_key)::text = ('system:sales-dispatch:'::text || (sales_dispatch_id)::text))))),
-    CONSTRAINT journals_sales_invoice_request_identity CHECK (((sales_invoice_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND ((request_key)::text = ('system:sales-invoice:'::text || (sales_invoice_id)::text))))),
-    CONSTRAINT journals_sequence_check CHECK ((sequence > 0)),
-    CONSTRAINT journals_settlement_request_identity CHECK (((settlement_id IS NULL) OR (((kind)::text = 'manual'::text) AND (source_id IS NULL) AND (purchase_receipt_id IS NULL) AND (purchase_invoice_id IS NULL) AND (sales_dispatch_id IS NULL) AND (sales_invoice_id IS NULL) AND ((request_key)::text = ('system:settlement:'::text || (settlement_id)::text)))))
-);
-
-ALTER TABLE ONLY public.journals FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1792,6 +5507,23 @@ ALTER TABLE ONLY public.memberships FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: operating_cash_floor_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.operating_cash_floor_versions (
+    company_id uuid NOT NULL,
+    version integer NOT NULL,
+    floor_irr numeric,
+    set_by uuid NOT NULL,
+    set_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT operating_cash_floor_versions_floor_irr_check CHECK (((floor_irr >= (0)::numeric) AND (floor_irr < '100000000000000000000000000'::numeric) AND (scale(floor_irr) = 0))),
+    CONSTRAINT operating_cash_floor_versions_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.operating_cash_floor_versions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: organizations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1828,6 +5560,142 @@ ALTER TABLE ONLY public.outbox_messages FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: payroll_attendance_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_attendance_versions (
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    work_date date NOT NULL,
+    version integer NOT NULL,
+    agreement_version integer NOT NULL,
+    regular_minutes integer NOT NULL,
+    overtime_minutes integer NOT NULL,
+    paid_leave_minutes integer NOT NULL,
+    unpaid_leave_minutes integer NOT NULL,
+    evidence character varying(240) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_attendance_versions_check CHECK (((((regular_minutes + overtime_minutes) + paid_leave_minutes) + unpaid_leave_minutes) <= 1440)),
+    CONSTRAINT payroll_attendance_versions_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT payroll_attendance_versions_overtime_minutes_check CHECK ((overtime_minutes >= 0)),
+    CONSTRAINT payroll_attendance_versions_paid_leave_minutes_check CHECK ((paid_leave_minutes >= 0)),
+    CONSTRAINT payroll_attendance_versions_regular_minutes_check CHECK ((regular_minutes >= 0)),
+    CONSTRAINT payroll_attendance_versions_unpaid_leave_minutes_check CHECK ((unpaid_leave_minutes >= 0)),
+    CONSTRAINT payroll_attendance_versions_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.payroll_attendance_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: payroll_payments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_payments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    slip_id uuid NOT NULL,
+    instrument_id uuid NOT NULL,
+    instrument_kind character varying(20) NOT NULL,
+    payment_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    request_key character varying(160) NOT NULL,
+    request_digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT payroll_payments_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT payroll_payments_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT payroll_payments_instrument_kind_check CHECK (((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))),
+    CONSTRAINT payroll_payments_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT payroll_payments_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.payroll_payments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: payroll_slips; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.payroll_slips (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    employee_id uuid NOT NULL,
+    employee_kind character varying(20) GENERATED ALWAYS AS ('employee'::character varying) STORED,
+    branch_id uuid,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.payroll_slips FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: period_close_package_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.period_close_package_approvals (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    package_version integer NOT NULL,
+    approved_digest character(64) NOT NULL,
+    approved_by uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    role character varying(20) NOT NULL,
+    permission_source character varying(20) NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT period_close_package_approvals_permission_source_check CHECK (((permission_source)::text = ANY ((ARRAY['role_default'::character varying, 'member_override'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.period_close_package_approvals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: period_close_package_journals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.period_close_package_journals (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    package_version integer NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    category character varying(12) NOT NULL,
+    CONSTRAINT period_close_package_journals_category_check CHECK (((category)::text = ANY ((ARRAY['opening'::character varying, 'closing'::character varying, 'adjustment'::character varying, 'activity'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.period_close_package_journals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: period_close_packages; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.period_close_packages (
+    company_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    version integer NOT NULL,
+    period_version integer NOT NULL,
+    request_key character varying(120) NOT NULL,
+    digest character(64) NOT NULL,
+    snapshot jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    capture_xid xid8 DEFAULT pg_current_xact_id() NOT NULL,
+    CONSTRAINT period_close_packages_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT period_close_packages_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT period_close_packages_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.period_close_packages FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: permission_overrides; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1843,6 +5711,21 @@ CREATE TABLE public.permission_overrides (
 );
 
 ALTER TABLE ONLY public.permission_overrides FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: posted_advance_applications; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.posted_advance_applications WITH (security_invoker='true') AS
+ SELECT application.company_id,
+    application.settlement_id,
+    application.purchase_invoice_id,
+    application.sales_invoice_id,
+    application.document_date,
+    application.amount_irr
+   FROM (public.advance_applications application
+     JOIN public.journals entry ON (((entry.company_id = application.company_id) AND (entry.advance_application_id = application.id) AND (entry.posted_at IS NOT NULL))));
 
 
 --
@@ -1891,6 +5774,134 @@ ALTER TABLE ONLY public.provider_requests FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: purchase_budget_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_budget_approvals (
+    company_id uuid NOT NULL,
+    budget_id uuid NOT NULL,
+    version integer NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.purchase_budget_approvals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_budget_order_decisions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_budget_order_decisions (
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    budget_id uuid NOT NULL,
+    budget_version integer NOT NULL,
+    actual_irr numeric NOT NULL,
+    committed_irr numeric NOT NULL,
+    order_commitment_irr numeric NOT NULL,
+    available_after_irr numeric NOT NULL,
+    exception_reason character varying(500),
+    CONSTRAINT purchase_budget_order_decisions_check CHECK ((((exception_reason IS NULL) AND ((available_after_irr >= (0)::numeric) OR (order_commitment_irr = (0)::numeric))) OR ((exception_reason IS NOT NULL) AND (length(btrim((exception_reason)::text)) > 0) AND (available_after_irr < (0)::numeric) AND (order_commitment_irr > (0)::numeric)))),
+    CONSTRAINT purchase_budget_order_decisions_committed_irr_check CHECK ((committed_irr >= (0)::numeric)),
+    CONSTRAINT purchase_budget_order_decisions_order_commitment_irr_check CHECK ((order_commitment_irr >= (0)::numeric))
+);
+
+ALTER TABLE ONLY public.purchase_budget_order_decisions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_budget_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_budget_versions (
+    company_id uuid NOT NULL,
+    budget_id uuid NOT NULL,
+    version integer NOT NULL,
+    limit_irr numeric(24,0) NOT NULL,
+    overrun_policy character varying(20) NOT NULL,
+    evidence character varying(500) NOT NULL,
+    digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_budget_versions_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_budget_versions_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT purchase_budget_versions_limit_irr_check CHECK ((limit_irr >= (0)::numeric)),
+    CONSTRAINT purchase_budget_versions_overrun_policy_check CHECK (((overrun_policy)::text = ANY ((ARRAY['block'::character varying, 'allow_exception'::character varying])::text[]))),
+    CONSTRAINT purchase_budget_versions_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.purchase_budget_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_budgets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_budgets (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    branch_id uuid
+);
+
+ALTER TABLE ONLY public.purchase_budgets FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_cost_documents; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_cost_documents (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    cost_date date NOT NULL,
+    branch_id uuid,
+    counterparty_id uuid,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    basis character varying(8) NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_cost_documents_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT purchase_cost_documents_basis_check CHECK (((basis)::text = ANY ((ARRAY['value'::character varying, 'quantity'::character varying, 'weight'::character varying])::text[]))),
+    CONSTRAINT purchase_cost_documents_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT purchase_cost_documents_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_cost_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.purchase_cost_documents FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_cost_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_cost_lines (
+    company_id uuid NOT NULL,
+    cost_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    receipt_line_id uuid NOT NULL,
+    layer_id uuid NOT NULL,
+    basis_amount numeric NOT NULL,
+    allocated_irr numeric NOT NULL,
+    remaining_share_irr numeric NOT NULL,
+    consumed_share_irr numeric NOT NULL,
+    CONSTRAINT purchase_cost_lines_allocated_irr_check CHECK (((allocated_irr > (0)::numeric) AND (allocated_irr < '1000000000000000000000000'::numeric) AND (scale(allocated_irr) = 0))),
+    CONSTRAINT purchase_cost_lines_basis_amount_check CHECK (((basis_amount > (0)::numeric) AND (basis_amount < '1000000000000000000000000'::numeric))),
+    CONSTRAINT purchase_cost_lines_check CHECK (((remaining_share_irr + consumed_share_irr) = allocated_irr)),
+    CONSTRAINT purchase_cost_lines_consumed_share_irr_check CHECK (((consumed_share_irr >= (0)::numeric) AND (consumed_share_irr < '1000000000000000000000000'::numeric) AND (scale(consumed_share_irr) = 0))),
+    CONSTRAINT purchase_cost_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
+    CONSTRAINT purchase_cost_lines_remaining_share_irr_check CHECK (((remaining_share_irr >= (0)::numeric) AND (remaining_share_irr < '1000000000000000000000000'::numeric) AND (scale(remaining_share_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.purchase_cost_lines FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: purchase_invoice_allocations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1923,12 +5934,56 @@ CREATE TABLE public.purchase_invoice_payables (
     due_date date,
     amount_irr numeric NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency_code character varying(3),
+    original_amount numeric(30,10),
+    carrying_rate_irr numeric(30,10),
+    rate_effective_date date,
+    rate_version integer,
+    rate_source character varying(120),
     CONSTRAINT purchase_invoice_payables_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT purchase_invoice_payables_invoice_reference_check CHECK ((length(btrim((invoice_reference)::text)) > 0)),
-    CONSTRAINT purchase_invoice_payables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text))
+    CONSTRAINT purchase_invoice_payables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_payable_currency_evidence_check CHECK ((((currency_code IS NULL) AND (original_amount IS NULL) AND (carrying_rate_irr IS NULL) AND (rate_effective_date IS NULL) AND (rate_version IS NULL) AND (rate_source IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (carrying_rate_irr > (0)::numeric) AND (rate_effective_date IS NOT NULL) AND (rate_version >= 1) AND (rate_source IS NOT NULL))))
 );
 
 ALTER TABLE ONLY public.purchase_invoice_payables FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_invoice_withdrawals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_invoice_withdrawals (
+    company_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    reason character varying(500) NOT NULL,
+    withdrawn_by uuid NOT NULL,
+    withdrawn_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_invoice_withdrawals_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.purchase_invoice_withdrawals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_order_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_order_approvals (
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    order_version integer NOT NULL,
+    order_digest character(64) NOT NULL,
+    warehouse_id uuid NOT NULL,
+    warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
+    expected_receipt_date date NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_order_approvals_order_digest_check CHECK ((order_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_order_approvals_order_version_check CHECK ((order_version > 0))
+);
+
+ALTER TABLE ONLY public.purchase_order_approvals FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -1959,6 +6014,146 @@ ALTER TABLE ONLY public.purchase_receipt_layers FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: purchase_requisitions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_requisitions (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    policy_id uuid NOT NULL,
+    policy_version integer NOT NULL,
+    order_date date NOT NULL,
+    basis character varying(16) NOT NULL,
+    quantity numeric NOT NULL,
+    preview_digest character(64) NOT NULL,
+    evidence jsonb NOT NULL,
+    request_key character varying(120) NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    reviewed_by uuid,
+    reviewed_at timestamp with time zone,
+    resolution_digest character(64),
+    dismissal_reason character varying(500),
+    purchase_order_id uuid,
+    selected_quote_id uuid,
+    quote_comparison_digest character(64),
+    quote_selection_reason character varying(500),
+    CONSTRAINT purchase_requisitions_basis_check CHECK (((basis)::text = ANY ((ARRAY['current_stock'::character varying, 'after_transfers'::character varying])::text[]))),
+    CONSTRAINT purchase_requisitions_check CHECK (((((status)::text = 'pending'::text) AND (version = 1) AND (reviewed_by IS NULL) AND (reviewed_at IS NULL) AND (resolution_digest IS NULL) AND (dismissal_reason IS NULL) AND (purchase_order_id IS NULL)) OR (((status)::text = ANY ((ARRAY['converted'::character varying, 'dismissed'::character varying])::text[])) AND (version = 2) AND (reviewed_by IS NOT NULL) AND (reviewed_at IS NOT NULL) AND (resolution_digest IS NOT NULL) AND ((((status)::text = 'converted'::text) AND (purchase_order_id IS NOT NULL) AND (dismissal_reason IS NULL)) OR (((status)::text = 'dismissed'::text) AND (purchase_order_id IS NULL) AND (dismissal_reason IS NOT NULL) AND (length(btrim((dismissal_reason)::text)) > 0)))))),
+    CONSTRAINT purchase_requisitions_check1 CHECK ((((selected_quote_id IS NULL) AND (quote_comparison_digest IS NULL) AND (quote_selection_reason IS NULL)) OR ((selected_quote_id IS NOT NULL) AND ((status)::text = 'converted'::text) AND (quote_comparison_digest IS NOT NULL) AND (quote_comparison_digest ~ '^[0-9a-f]{64}$'::text) AND (quote_selection_reason IS NOT NULL) AND (length(btrim((quote_selection_reason)::text)) > 0)))),
+    CONSTRAINT purchase_requisitions_evidence_check CHECK ((jsonb_typeof(evidence) = 'object'::text)),
+    CONSTRAINT purchase_requisitions_policy_version_check CHECK ((policy_version > 0)),
+    CONSTRAINT purchase_requisitions_preview_digest_check CHECK ((preview_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_requisitions_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT purchase_requisitions_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT purchase_requisitions_resolution_digest_check CHECK ((resolution_digest ~ '^[0-9a-f]{64}$'::text))
+);
+
+ALTER TABLE ONLY public.purchase_requisitions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_return_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_return_postings (
+    company_id uuid NOT NULL,
+    return_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    receipt_line_id uuid NOT NULL,
+    original_layer_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    payable_reduction_irr numeric NOT NULL,
+    supplier_claim_irr numeric NOT NULL,
+    inventory_cost_irr numeric NOT NULL,
+    CONSTRAINT purchase_return_postings_check CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND (inventory_cost_irr = (payable_reduction_irr + supplier_claim_irr)))),
+    CONSTRAINT purchase_return_postings_inventory_cost_irr_check CHECK ((inventory_cost_irr > (0)::numeric)),
+    CONSTRAINT purchase_return_postings_payable_reduction_irr_check CHECK ((payable_reduction_irr >= (0)::numeric)),
+    CONSTRAINT purchase_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric))
+);
+
+ALTER TABLE ONLY public.purchase_return_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_supplier_quotes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_supplier_quotes (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    requisition_id uuid NOT NULL,
+    supplier_id uuid NOT NULL,
+    supplier_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    supplier_name character varying(200) NOT NULL,
+    reference character varying(120) NOT NULL,
+    quoted_on date NOT NULL,
+    valid_until date NOT NULL,
+    expected_delivery_date date,
+    quantity numeric NOT NULL,
+    unit_price_irr numeric NOT NULL,
+    evidence character varying(500) NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_supplier_quotes_check CHECK ((valid_until >= quoted_on)),
+    CONSTRAINT purchase_supplier_quotes_check1 CHECK ((expected_delivery_date >= quoted_on)),
+    CONSTRAINT purchase_supplier_quotes_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT purchase_supplier_quotes_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT purchase_supplier_quotes_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT purchase_supplier_quotes_request_digest_check CHECK ((request_digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_supplier_quotes_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT purchase_supplier_quotes_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6)))
+);
+
+ALTER TABLE ONLY public.purchase_supplier_quotes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: reconciliation_explanations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reconciliation_explanations (
+    company_id uuid NOT NULL,
+    statement_line_id uuid NOT NULL,
+    reason character varying(500) NOT NULL,
+    explained_by uuid NOT NULL,
+    explained_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reconciliation_explanations_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.reconciliation_explanations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: replenishment_suggestions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.replenishment_suggestions (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    warehouse_id uuid NOT NULL,
+    on_hand_quantity numeric NOT NULL,
+    reserved_quantity numeric NOT NULL,
+    in_transit_quantity numeric NOT NULL,
+    minimum_quantity numeric NOT NULL,
+    suggested_quantity numeric NOT NULL,
+    reason character varying(500) NOT NULL,
+    status character varying(12) NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.replenishment_suggestions FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: sales_dispatch_allocations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1968,7 +6163,7 @@ CREATE TABLE public.sales_dispatch_allocations (
     receipt_line_id uuid NOT NULL,
     quantity numeric NOT NULL,
     cost_irr numeric NOT NULL,
-    CONSTRAINT sales_dispatch_allocations_cost_irr_check CHECK (((cost_irr > (0)::numeric) AND (cost_irr < '1000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
+    CONSTRAINT sales_dispatch_allocations_cost_irr_check CHECK (((cost_irr >= (0)::numeric) AND (cost_irr < '1000000000000000000000000'::numeric) AND (scale(cost_irr) = 0))),
     CONSTRAINT sales_dispatch_allocations_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6)))
 );
 
@@ -2092,13 +6287,91 @@ CREATE TABLE public.sales_invoice_receivables (
     amount_irr numeric NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     billing_timing character varying(16) DEFAULT 'after_delivery'::character varying NOT NULL,
+    currency_code character varying(3),
+    original_amount numeric(30,10),
+    carrying_rate_irr numeric(30,10),
+    rate_effective_date date,
+    rate_version integer,
+    rate_source character varying(120),
     CONSTRAINT sales_invoice_billing_timing CHECK (((billing_timing)::text = ANY ((ARRAY['after_delivery'::character varying, 'before_delivery'::character varying])::text[]))),
     CONSTRAINT sales_invoice_receivables_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT sales_invoice_receivables_invoice_reference_check CHECK ((length(btrim((invoice_reference)::text)) > 0)),
-    CONSTRAINT sales_invoice_receivables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text))
+    CONSTRAINT sales_invoice_receivables_reference_key_check CHECK (((reference_key)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT sales_receivable_currency_evidence_check CHECK ((((currency_code IS NULL) AND (original_amount IS NULL) AND (carrying_rate_irr IS NULL) AND (rate_effective_date IS NULL) AND (rate_version IS NULL) AND (rate_source IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (carrying_rate_irr > (0)::numeric) AND (rate_effective_date IS NOT NULL) AND (rate_version >= 1) AND (rate_source IS NOT NULL))))
 );
 
 ALTER TABLE ONLY public.sales_invoice_receivables FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_quote_conversions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_quote_conversions (
+    company_id uuid NOT NULL,
+    quote_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    quote_digest character(64) NOT NULL,
+    order_date date NOT NULL,
+    acceptance_evidence character varying(500) NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sales_quote_conversions_acceptance_evidence_check CHECK ((length(btrim((acceptance_evidence)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.sales_quote_conversions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_quotes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_quotes (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    branch_id uuid,
+    customer_id uuid NOT NULL,
+    customer_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    quoted_on date NOT NULL,
+    valid_until date NOT NULL,
+    lines jsonb NOT NULL,
+    request_key character varying(120) NOT NULL,
+    digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT sales_quotes_check CHECK ((valid_until >= quoted_on)),
+    CONSTRAINT sales_quotes_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT sales_quotes_lines_check CHECK (((jsonb_typeof(lines) = 'array'::text) AND ((jsonb_array_length(lines) >= 1) AND (jsonb_array_length(lines) <= 100))))
+);
+
+ALTER TABLE ONLY public.sales_quotes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sales_return_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sales_return_postings (
+    company_id uuid NOT NULL,
+    return_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    dispatch_line_id uuid NOT NULL,
+    original_movement_id uuid NOT NULL,
+    original_layer_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    receivable_reduction_irr numeric NOT NULL,
+    customer_credit_irr numeric NOT NULL,
+    restored_cost_irr numeric NOT NULL,
+    CONSTRAINT sales_return_postings_check CHECK (((scale(receivable_reduction_irr) = 0) AND (scale(customer_credit_irr) = 0) AND (scale(restored_cost_irr) = 0))),
+    CONSTRAINT sales_return_postings_customer_credit_irr_check CHECK ((customer_credit_irr >= (0)::numeric)),
+    CONSTRAINT sales_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT sales_return_postings_receivable_reduction_irr_check CHECK ((receivable_reduction_irr >= (0)::numeric)),
+    CONSTRAINT sales_return_postings_restored_cost_irr_check CHECK ((restored_cost_irr >= (0)::numeric))
+);
+
+ALTER TABLE ONLY public.sales_return_postings FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2114,6 +6387,26 @@ CREATE TABLE public.schema_migrations (
 
 
 --
+-- Name: settlement_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.settlement_adjustments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    direction character varying(12) NOT NULL,
+    counterparty_id uuid NOT NULL,
+    source_invoice_id uuid,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT settlement_adjustments_amount_irr_check CHECK ((amount_irr > (0)::numeric))
+);
+
+
+--
 -- Name: settlement_allocations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2124,6 +6417,11 @@ CREATE TABLE public.settlement_allocations (
     sales_invoice_id uuid,
     purchase_invoice_id uuid,
     amount_irr numeric NOT NULL,
+    original_amount numeric(30,10),
+    carrying_rate_irr numeric(30,10),
+    settlement_rate_irr numeric(30,10),
+    exchange_difference_irr numeric(26,0),
+    CONSTRAINT settlement_allocation_fx_check CHECK ((((original_amount IS NULL) AND (carrying_rate_irr IS NULL) AND (settlement_rate_irr IS NULL) AND (exchange_difference_irr IS NULL)) OR ((original_amount > (0)::numeric) AND (carrying_rate_irr > (0)::numeric) AND (settlement_rate_irr > (0)::numeric) AND (exchange_difference_irr IS NOT NULL)))),
     CONSTRAINT settlement_allocations_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT settlement_allocations_check CHECK (((sales_invoice_id IS NULL) <> (purchase_invoice_id IS NULL))),
     CONSTRAINT settlement_allocations_position_check CHECK ((("position" >= 1) AND ("position" <= 100)))
@@ -2170,15 +6468,71 @@ CREATE TABLE public.settlements (
     request_digest character varying(64) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency_code character varying(3),
+    original_amount numeric(30,10),
+    settlement_rate_irr numeric(30,10),
+    settlement_rate_effective_date date,
+    settlement_rate_version integer,
+    settlement_rate_source character varying(120),
+    bank_or_cash_id uuid GENERATED ALWAYS AS (
+CASE
+    WHEN ((instrument_kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])) THEN instrument_id
+    ELSE NULL::uuid
+END) STORED,
+    treasury_channel_id uuid GENERATED ALWAYS AS (
+CASE
+    WHEN ((instrument_kind)::text = 'payment_channel'::text) THEN instrument_id
+    ELSE NULL::uuid
+END) STORED,
+    treasury_check_id uuid GENERATED ALWAYS AS (
+CASE
+    WHEN ((instrument_kind)::text = 'check'::text) THEN instrument_id
+    ELSE NULL::uuid
+END) STORED,
+    purchase_order_id uuid,
+    sales_order_id uuid,
     CONSTRAINT settlements_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT settlements_check CHECK (((purchase_order_id IS NULL) OR (((direction)::text = 'payment'::text) AND (currency_code IS NULL) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))))),
+    CONSTRAINT settlements_check1 CHECK (((sales_order_id IS NULL) OR (((direction)::text = 'receipt'::text) AND (currency_code IS NULL) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[])) AND (purchase_order_id IS NULL)))),
+    CONSTRAINT settlements_currency_evidence_check CHECK ((((currency_code IS NULL) AND (original_amount IS NULL) AND (settlement_rate_irr IS NULL) AND (settlement_rate_effective_date IS NULL) AND (settlement_rate_version IS NULL) AND (settlement_rate_source IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (settlement_rate_irr > (0)::numeric) AND (settlement_rate_effective_date IS NOT NULL) AND (settlement_rate_version >= 1) AND (settlement_rate_source IS NOT NULL)))),
     CONSTRAINT settlements_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
-    CONSTRAINT settlements_instrument_kind_check CHECK (((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))),
+    CONSTRAINT settlements_instrument_kind_check CHECK ((((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying, 'check'::character varying])::text[])) OR (((instrument_kind)::text = 'payment_channel'::text) AND ((direction)::text = 'receipt'::text)))),
     CONSTRAINT settlements_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
     CONSTRAINT settlements_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT settlements_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
 );
 
 ALTER TABLE ONLY public.settlements FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: settlement_allocation_timeline; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.settlement_allocation_timeline WITH (security_invoker='true') AS
+ SELECT allocation.company_id,
+    allocation.settlement_id,
+    allocation.sales_invoice_id,
+    allocation.purchase_invoice_id,
+    allocation.amount_irr,
+    settled.settlement_date,
+    revision.document_date AS reversal_date,
+    allocation.original_amount
+   FROM ((((public.settlement_allocations allocation
+     JOIN public.settlements settled ON (((settled.company_id = allocation.company_id) AND (settled.id = allocation.settlement_id))))
+     JOIN public.settlement_postings posting ON (((posting.company_id = allocation.company_id) AND (posting.settlement_id = allocation.settlement_id))))
+     LEFT JOIN public.journals reversal ON (((reversal.company_id = posting.company_id) AND (reversal.reverses_id = posting.journal_id) AND (reversal.posted_at IS NOT NULL))))
+     LEFT JOIN public.journal_versions revision ON (((revision.company_id = reversal.company_id) AND (revision.journal_id = reversal.id) AND (revision.version = reversal.current_version))))
+UNION ALL
+ SELECT posted_advance_applications.company_id,
+    posted_advance_applications.settlement_id,
+    posted_advance_applications.sales_invoice_id,
+    posted_advance_applications.purchase_invoice_id,
+    posted_advance_applications.amount_irr,
+    posted_advance_applications.document_date AS settlement_date,
+    NULL::date AS reversal_date,
+    NULL::numeric AS original_amount
+   FROM public.posted_advance_applications;
 
 
 --
@@ -2196,7 +6550,11 @@ CREATE TABLE public.trade_document_lines (
     "position" integer NOT NULL,
     quantity numeric NOT NULL,
     unit_price_irr numeric,
+    unit_price_currency numeric(30,10),
+    lot_id uuid,
     CONSTRAINT trade_document_lines_check CHECK (((unit_price_irr IS NOT NULL) = ((document_type)::text = 'invoice'::text))),
+    CONSTRAINT trade_document_lines_check1 CHECK (((lot_id IS NULL) OR ((document_type)::text = 'movement'::text))),
+    CONSTRAINT trade_document_lines_currency_price_check CHECK (((unit_price_currency IS NULL) OR (unit_price_currency >= (0)::numeric))),
     CONSTRAINT trade_document_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
     CONSTRAINT trade_document_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
     CONSTRAINT trade_document_lines_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6)))
@@ -2248,6 +6606,13 @@ CREATE TABLE public.trade_documents (
     request_digest character varying(64) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    currency_code character varying(3),
+    rate_effective_date date,
+    rate_version integer,
+    rate_irr numeric(30,10),
+    rate_source character varying(120),
+    original_currency_amount numeric(30,10),
+    CONSTRAINT trade_documents_currency_rate_fields CHECK ((((currency_code IS NULL) AND (rate_effective_date IS NULL) AND (rate_version IS NULL) AND (rate_irr IS NULL) AND (rate_source IS NULL)) OR (((document_type)::text = 'invoice'::text) AND ((currency_code)::text <> 'IRR'::text) AND (rate_effective_date IS NOT NULL) AND (rate_version >= 1) AND (rate_irr > (0)::numeric) AND (rate_source IS NOT NULL)))),
     CONSTRAINT trade_documents_document_type_check CHECK (((document_type)::text = ANY ((ARRAY['movement'::character varying, 'invoice'::character varying])::text[]))),
     CONSTRAINT trade_documents_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT trade_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
@@ -2274,6 +6639,7 @@ CREATE TABLE public.trade_order_lines (
     unit character varying(40) NOT NULL,
     quantity numeric NOT NULL,
     unit_price_irr numeric NOT NULL,
+    price_rule_id uuid,
     CONSTRAINT trade_order_lines_item_name_check CHECK ((length(btrim((item_name)::text)) > 0)),
     CONSTRAINT trade_order_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
     CONSTRAINT trade_order_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
@@ -2315,6 +6681,329 @@ ALTER TABLE ONLY public.trade_orders FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: trade_return_lines; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_return_lines (
+    company_id uuid NOT NULL,
+    return_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    item_id uuid NOT NULL,
+    source_line_id uuid,
+    quantity numeric NOT NULL,
+    unit_price_irr numeric NOT NULL,
+    dispatch_line_id uuid,
+    stock_state character varying(12),
+    inspection_evidence character varying(500),
+    receipt_line_id uuid,
+    CONSTRAINT trade_return_lines_quantity_check CHECK ((quantity > (0)::numeric)),
+    CONSTRAINT trade_return_lines_stock_state_check CHECK (((stock_state)::text = ANY ((ARRAY['available'::character varying, 'quarantined'::character varying])::text[]))),
+    CONSTRAINT trade_return_lines_unit_price_irr_check CHECK ((unit_price_irr >= (0)::numeric))
+);
+
+ALTER TABLE ONLY public.trade_return_lines FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: trade_returns; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.trade_returns (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    direction character varying(8) NOT NULL,
+    document_date date NOT NULL,
+    warehouse_id uuid NOT NULL,
+    counterparty_id uuid NOT NULL,
+    reference character varying(120) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character(64) NOT NULL,
+    status character varying(12) NOT NULL,
+    version integer NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    posted_by uuid,
+    posted_at timestamp with time zone,
+    source_invoice_id uuid,
+    branch_id uuid,
+    source_purchase_invoice_id uuid,
+    CONSTRAINT trade_returns_check CHECK (((source_invoice_id IS NULL) OR ((direction)::text = 'sale'::text))),
+    CONSTRAINT trade_returns_check1 CHECK (((source_purchase_invoice_id IS NULL) OR ((direction)::text = 'purchase'::text))),
+    CONSTRAINT trade_returns_direction_check CHECK (((direction)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
+    CONSTRAINT trade_returns_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.trade_returns FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_channel_receipt_voids; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_channel_receipt_voids (
+    company_id uuid NOT NULL,
+    receipt_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    reason character varying(240) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_channel_receipt_voids_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_channel_receipt_voids FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_channel_receipts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_channel_receipts (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    channel_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    journal_position integer NOT NULL,
+    receipt_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_channel_receipts_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '100000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT treasury_channel_receipts_journal_position_check CHECK ((journal_position >= 1)),
+    CONSTRAINT treasury_channel_receipts_journal_version_check CHECK ((journal_version >= 1)),
+    CONSTRAINT treasury_channel_receipts_reference_check CHECK ((length(btrim((reference)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_channel_receipts FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_channels; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_channels (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(10) NOT NULL,
+    code character varying(40) NOT NULL,
+    name character varying(120) NOT NULL,
+    branch_id uuid,
+    clearing_account_id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_channels_code_check CHECK ((length(btrim((code)::text)) > 0)),
+    CONSTRAINT treasury_channels_kind_check CHECK (((kind)::text = ANY ((ARRAY['pos'::character varying, 'gateway'::character varying])::text[]))),
+    CONSTRAINT treasury_channels_name_check CHECK ((length(btrim((name)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_channels FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_check_cancellations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_check_cancellations (
+    company_id uuid NOT NULL,
+    check_id uuid NOT NULL,
+    reason character varying(240) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_check_cancellations_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_check_cancellations FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_checkbooks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_checkbooks (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    bank_account_id uuid NOT NULL,
+    bank_account_kind character varying(20) GENERATED ALWAYS AS ('bank_account'::character varying) STORED,
+    branch_id uuid,
+    reference character varying(120) NOT NULL,
+    first_leaf bigint NOT NULL,
+    last_leaf bigint NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_checkbooks_check CHECK ((last_leaf >= first_leaf)),
+    CONSTRAINT treasury_checkbooks_first_leaf_check CHECK ((first_leaf > 0)),
+    CONSTRAINT treasury_checkbooks_reference_check CHECK ((length(btrim((reference)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_checkbooks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_checks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_checks (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    branch_id uuid,
+    counterparty_id uuid NOT NULL,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    checkbook_id uuid,
+    leaf_number bigint,
+    replaces_check_id uuid,
+    direction character varying(8) NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    instrument_date date NOT NULL,
+    due_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_checks_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT treasury_checks_check CHECK ((due_date >= instrument_date)),
+    CONSTRAINT treasury_checks_check1 CHECK (((((direction)::text = 'receipt'::text) AND (checkbook_id IS NULL) AND (leaf_number IS NULL)) OR (((direction)::text = 'payment'::text) AND (checkbook_id IS NOT NULL) AND (leaf_number > 0) AND (leaf_number IS NOT NULL)))),
+    CONSTRAINT treasury_checks_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
+    CONSTRAINT treasury_checks_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT treasury_checks_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT treasury_checks_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_checks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_commitments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_commitments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    kind character varying(24) NOT NULL,
+    counterparty_id uuid NOT NULL,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    bank_account_id uuid,
+    bank_kind character varying(20) GENERATED ALWAYS AS ('bank_account'::character varying) STORED,
+    branch_id uuid,
+    loan_class character varying(10),
+    document_date date NOT NULL,
+    maturity_date date NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(240) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_commitments_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT treasury_commitments_check CHECK ((maturity_date >= document_date)),
+    CONSTRAINT treasury_commitments_check1 CHECK (((((kind)::text = 'loan'::text) AND (bank_account_id IS NOT NULL) AND (loan_class IS NOT NULL) AND ((loan_class)::text = ANY ((ARRAY['short_term'::character varying, 'long_term'::character varying])::text[]))) OR (((kind)::text <> 'loan'::text) AND (loan_class IS NULL) AND (bank_account_id IS NULL)))),
+    CONSTRAINT treasury_commitments_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT treasury_commitments_kind_check CHECK (((kind)::text = ANY ((ARRAY['loan'::character varying, 'guarantee_given'::character varying, 'guarantee_received'::character varying])::text[]))),
+    CONSTRAINT treasury_commitments_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT treasury_commitments_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_commitments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_loan_installments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_loan_installments (
+    company_id uuid NOT NULL,
+    commitment_id uuid NOT NULL,
+    "position" integer NOT NULL,
+    due_date date NOT NULL,
+    principal_irr numeric NOT NULL,
+    interest_irr numeric NOT NULL,
+    penalty_irr numeric NOT NULL,
+    CONSTRAINT treasury_loan_installments_check CHECK ((((principal_irr + interest_irr) + penalty_irr) > (0)::numeric)),
+    CONSTRAINT treasury_loan_installments_interest_irr_check CHECK (((interest_irr >= (0)::numeric) AND (scale(interest_irr) = 0))),
+    CONSTRAINT treasury_loan_installments_penalty_irr_check CHECK (((penalty_irr >= (0)::numeric) AND (scale(penalty_irr) = 0))),
+    CONSTRAINT treasury_loan_installments_position_check CHECK (("position" >= 1)),
+    CONSTRAINT treasury_loan_installments_principal_irr_check CHECK (((principal_irr >= (0)::numeric) AND (scale(principal_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.treasury_loan_installments FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_postings (
+    company_id uuid NOT NULL,
+    transfer_id uuid NOT NULL,
+    stage character varying(8) NOT NULL,
+    journal_id uuid NOT NULL,
+    posting_date date NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_postings_stage_check CHECK (((stage)::text = ANY ((ARRAY['dispatch'::character varying, 'receipt'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.treasury_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_transfer_reversals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_transfer_reversals (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    transfer_id uuid NOT NULL,
+    document_date date NOT NULL,
+    reason character varying(240) NOT NULL,
+    dispatch_reversal_id uuid NOT NULL,
+    receipt_reversal_id uuid NOT NULL,
+    request_key character varying(200) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT treasury_transfer_reversals_check CHECK ((dispatch_reversal_id <> receipt_reversal_id)),
+    CONSTRAINT treasury_transfer_reversals_reason_check CHECK ((length(btrim((reason)::text)) > 0)),
+    CONSTRAINT treasury_transfer_reversals_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.treasury_transfer_reversals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: treasury_transfers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.treasury_transfers (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    transfer_date date NOT NULL,
+    branch_id uuid,
+    source_kind character varying(20) NOT NULL,
+    source_id uuid NOT NULL,
+    destination_kind character varying(20) NOT NULL,
+    destination_id uuid NOT NULL,
+    amount_irr numeric NOT NULL,
+    reference character varying(120) NOT NULL,
+    request_key character varying(200) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    replaces_transfer_id uuid,
+    CONSTRAINT treasury_transfers_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT treasury_transfers_check CHECK ((source_id <> destination_id)),
+    CONSTRAINT treasury_transfers_destination_kind_check CHECK (((destination_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[]))),
+    CONSTRAINT treasury_transfers_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT treasury_transfers_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT treasury_transfers_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT treasury_transfers_source_kind_check CHECK (((source_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[])))
+);
+
+ALTER TABLE ONLY public.treasury_transfers FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: users; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2333,6 +7022,57 @@ CREATE TABLE public.users (
     CONSTRAINT users_email_check CHECK ((((email)::text = lower(btrim((email)::text))) AND (POSITION(('@'::text) IN (email)) > 1))),
     CONSTRAINT users_failed_attempts_check CHECK ((failed_attempts >= 0))
 );
+
+
+--
+-- Name: vat_rule_approvals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.vat_rule_approvals (
+    company_id uuid NOT NULL,
+    rule_id uuid NOT NULL,
+    approved_by uuid NOT NULL,
+    approved_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.vat_rule_approvals FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: vat_rule_versions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.vat_rule_versions (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    item_id uuid NOT NULL,
+    item_kind character varying(20) GENERATED ALWAYS AS ('item'::character varying) STORED,
+    direction character varying(8) NOT NULL,
+    effective_from date NOT NULL,
+    effective_through date NOT NULL,
+    version integer NOT NULL,
+    treatment character varying(12) NOT NULL,
+    rate_percent numeric(7,4) NOT NULL,
+    source_authority character varying(160) NOT NULL,
+    source_reference character varying(240) NOT NULL,
+    source_issued_on date NOT NULL,
+    scope_evidence character varying(500) NOT NULL,
+    digest character(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT vat_rule_versions_check CHECK ((effective_through >= effective_from)),
+    CONSTRAINT vat_rule_versions_check1 CHECK ((((treatment)::text = 'taxable'::text) = (rate_percent > (0)::numeric))),
+    CONSTRAINT vat_rule_versions_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT vat_rule_versions_direction_check CHECK (((direction)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
+    CONSTRAINT vat_rule_versions_rate_percent_check CHECK (((rate_percent >= (0)::numeric) AND (rate_percent <= (100)::numeric))),
+    CONSTRAINT vat_rule_versions_scope_evidence_check CHECK ((length(btrim((scope_evidence)::text)) > 0)),
+    CONSTRAINT vat_rule_versions_source_authority_check CHECK ((length(btrim((source_authority)::text)) > 0)),
+    CONSTRAINT vat_rule_versions_source_reference_check CHECK ((length(btrim((source_reference)::text)) > 0)),
+    CONSTRAINT vat_rule_versions_treatment_check CHECK (((treatment)::text = ANY ((ARRAY['taxable'::character varying, 'exempt'::character varying, 'zero_rated'::character varying])::text[]))),
+    CONSTRAINT vat_rule_versions_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.vat_rule_versions FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2405,6 +7145,38 @@ ALTER TABLE ONLY public.auth_sessions
 
 
 --
+-- Name: bank_statement_lines bank_statement_lines_company_id_bank_account_id_external_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_company_id_bank_account_id_external_id_key UNIQUE (company_id, bank_account_id, external_id);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: branch_tax_units branch_tax_units_company_id_tax_branch_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2445,6 +7217,14 @@ ALTER TABLE ONLY public.branches
 
 
 --
+-- Name: cash_balance_verifications cash_balance_verifications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balance_verifications
+    ADD CONSTRAINT cash_balance_verifications_pkey PRIMARY KEY (company_id, instrument_id, balance_date, version);
+
+
+--
 -- Name: chart_account_roles chart_account_roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2474,6 +7254,38 @@ ALTER TABLE ONLY public.chart_accounts
 
 ALTER TABLE ONLY public.chart_accounts
     ADD CONSTRAINT chart_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: commercial_contracts commercial_contracts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_contracts
+    ADD CONSTRAINT commercial_contracts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: commercial_credit_limits commercial_credit_limits_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_credit_limits
+    ADD CONSTRAINT commercial_credit_limits_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rules_company_id_item_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rules_company_id_item_id_id_key UNIQUE (company_id, item_id, id);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rules_pkey PRIMARY KEY (id);
 
 
 --
@@ -2517,6 +7329,30 @@ ALTER TABLE ONLY public.company_settings_versions
 
 
 --
+-- Name: currency_rate_confirmations currency_rate_confirmations_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rate_confirmations
+    ADD CONSTRAINT currency_rate_confirmations_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: currency_rate_confirmations currency_rate_confirmations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rate_confirmations
+    ADD CONSTRAINT currency_rate_confirmations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: currency_rates currency_rates_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rates
+    ADD CONSTRAINT currency_rates_pkey PRIMARY KEY (company_id, currency_code, effective_date, version);
+
+
+--
 -- Name: document_number_series document_number_series_company_id_fiscal_year_prefix_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2538,6 +7374,78 @@ ALTER TABLE ONLY public.document_number_series
 
 ALTER TABLE ONLY public.document_templates
     ADD CONSTRAINT document_templates_pkey PRIMARY KEY (company_id, document_type);
+
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employment_agreement_versions
+    ADD CONSTRAINT employment_agreement_versions_pkey PRIMARY KEY (company_id, employee_id, version);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company_id_opening_journal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_company_id_opening_journal_id_key UNIQUE (company_id, opening_journal_id);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_pkey PRIMARY KEY (company_id, closing_journal_id);
+
+
+--
+-- Name: fiscal_close_case_events fiscal_close_case_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_case_events
+    ADD CONSTRAINT fiscal_close_case_events_pkey PRIMARY KEY (company_id, case_id, version);
+
+
+--
+-- Name: fiscal_close_cases fiscal_close_cases_company_id_fiscal_year_control_evidence__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_cases
+    ADD CONSTRAINT fiscal_close_cases_company_id_fiscal_year_control_evidence__key UNIQUE (company_id, fiscal_year, control, evidence_key);
+
+
+--
+-- Name: fiscal_close_cases fiscal_close_cases_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_cases
+    ADD CONSTRAINT fiscal_close_cases_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_source_sha256_source__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_source_sha256_source__key UNIQUE (company_id, source_sha256, source_row, version);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_supersedes_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_supersedes_id_key UNIQUE (company_id, supersedes_id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_pkey PRIMARY KEY (company_id, id);
 
 
 --
@@ -2581,6 +7489,478 @@ ALTER TABLE ONLY public.fiscal_periods
 
 
 --
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_code_key UNIQUE (company_id, code);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fixed_asset_custody fixed_asset_custody_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_custody
+    ADD CONSTRAINT fixed_asset_custody_pkey PRIMARY KEY (company_id, asset_id, version);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_company_id_asset_id_fiscal_year_f_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_company_id_asset_id_fiscal_year_f_key UNIQUE (company_id, asset_id, fiscal_year, fiscal_month);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_retirements
+    ADD CONSTRAINT fixed_asset_retirements_company_id_asset_id_key UNIQUE (company_id, asset_id);
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_retirements
+    ADD CONSTRAINT fixed_asset_retirements_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_retirements
+    ADD CONSTRAINT fixed_asset_retirements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fixed_asset_services fixed_asset_services_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_services
+    ADD CONSTRAINT fixed_asset_services_pkey PRIMARY KEY (company_id, asset_id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_code_key UNIQUE (company_id, code);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: fixed_assets fixed_assets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_adjustment_consumptions inventory_adjustment_consumptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustment_consumptions
+    ADD CONSTRAINT inventory_adjustment_consumptions_pkey PRIMARY KEY (company_id, adjustment_id, movement_id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_adjustment_layer_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_adjustment_layer_identity UNIQUE (company_id, layer_id, id);
+
+
+--
+-- Name: inventory_adjustments inventory_adjustments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustments
+    ADD CONSTRAINT inventory_adjustments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_carried_landed_costs inventory_carried_landed_costs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_carried_landed_costs
+    ADD CONSTRAINT inventory_carried_landed_costs_pkey PRIMARY KEY (company_id, layer_id);
+
+
+--
+-- Name: inventory_consignments inventory_consignments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_consignments
+    ADD CONSTRAINT inventory_consignments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_id_item_id_warehouse_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_id_item_id_warehouse_id_key UNIQUE (company_id, id, item_id, warehouse_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_item_barcodes inventory_item_barcodes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_barcodes
+    ADD CONSTRAINT inventory_item_barcodes_pkey PRIMARY KEY (company_id, barcode);
+
+
+--
+-- Name: inventory_item_profiles inventory_item_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_profiles
+    ADD CONSTRAINT inventory_item_profiles_pkey PRIMARY KEY (company_id, item_id, version);
+
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_consumptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_landed_cost_consumptions
+    ADD CONSTRAINT inventory_landed_cost_consumptions_pkey PRIMARY KEY (company_id, movement_id, layer_id, adjustment_id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_layer_adjustments_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_layer_adjustments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_layer_consumptions inventory_layer_consumptions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_consumptions
+    ADD CONSTRAINT inventory_layer_consumptions_pkey PRIMARY KEY (company_id, movement_id, layer_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_layer_movement_origin; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_layer_movement_origin UNIQUE (company_id, movement_id, origin_layer_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_layer_movement_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_layer_movement_position UNIQUE (company_id, movement_id, movement_position);
+
+
+--
+-- Name: inventory_lot_serials inventory_lot_serials_company_id_item_id_lot_code_serial_co_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lot_serials
+    ADD CONSTRAINT inventory_lot_serials_company_id_item_id_lot_code_serial_co_key UNIQUE (company_id, item_id, lot_code, serial_code);
+
+
+--
+-- Name: inventory_lot_serials inventory_lot_serials_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lot_serials
+    ADD CONSTRAINT inventory_lot_serials_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_lots inventory_lots_company_id_id_item_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_company_id_id_item_id_key UNIQUE (company_id, id, item_id);
+
+
+--
+-- Name: inventory_lots inventory_lots_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_lots inventory_lots_company_id_item_id_lot_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_company_id_item_id_lot_code_key UNIQUE (company_id, item_id, lot_code);
+
+
+--
+-- Name: inventory_lots inventory_lots_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_movements inventory_movement_reversed_once; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movement_reversed_once UNIQUE (company_id, reverses_movement_id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_id_direction_item_id_warehou_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_id_direction_item_id_warehou_key UNIQUE (company_id, id, direction, item_id, warehouse_id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_id_posting_sequence_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_id_posting_sequence_key UNIQUE (company_id, id, posting_sequence);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_posting_sequence_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_posting_sequence_key UNIQUE (company_id, posting_sequence);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_source_kind_source_line_id_d_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_source_kind_source_line_id_d_key UNIQUE (company_id, source_kind, source_line_id, direction);
+
+
+--
+-- Name: inventory_movements inventory_movements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_posting_counters inventory_posting_counters_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_posting_counters
+    ADD CONSTRAINT inventory_posting_counters_pkey PRIMARY KEY (company_id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policies_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policies_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policy_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policy_position UNIQUE NULLS NOT DISTINCT (company_id, warehouse_id, item_id, branch_id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balance_position; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balance_position UNIQUE NULLS NOT DISTINCT (company_id, item_id, warehouse_id, branch_id, lot_id, stock_state, ownership);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_stocktake_lines inventory_stocktake_line_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktake_lines
+    ADD CONSTRAINT inventory_stocktake_line_identity UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_stocktake_lines inventory_stocktake_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktake_lines
+    ADD CONSTRAINT inventory_stocktake_lines_pkey PRIMARY KEY (company_id, stocktake_id, "position");
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktakes_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT inventory_stocktakes_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktakes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT inventory_stocktakes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_unit_conversions inventory_unit_conversions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_unit_conversions
+    ADD CONSTRAINT inventory_unit_conversions_pkey PRIMARY KEY (company_id, item_id, unit);
+
+
+--
+-- Name: inventory_valuation_actions inventory_valuation_actions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_actions
+    ADD CONSTRAINT inventory_valuation_actions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowances_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowances_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: journal_lines journal_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2613,6 +7993,14 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_company_id_purchase_return_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_purchase_return_id_key UNIQUE (company_id, purchase_return_id);
+
+
+--
 -- Name: journals journals_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2621,11 +8009,75 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_company_id_sales_return_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_sales_return_id_key UNIQUE (company_id, sales_return_id);
+
+
+--
 -- Name: journals journals_company_id_source_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_company_id_source_id_key UNIQUE (company_id, source_id);
+
+
+--
+-- Name: journals journals_company_id_supplier_advance_application_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_supplier_advance_application_id_key UNIQUE (company_id, advance_application_id);
+
+
+--
+-- Name: journals journals_company_id_treasury_document_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_treasury_document_id_key UNIQUE (company_id, treasury_document_id);
+
+
+--
+-- Name: journals journals_one_per_fixed_asset_depreciation; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_fixed_asset_depreciation UNIQUE (company_id, fixed_asset_depreciation_id);
+
+
+--
+-- Name: journals journals_one_per_fixed_asset_retirement; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_fixed_asset_retirement UNIQUE (company_id, fixed_asset_retirement_id);
+
+
+--
+-- Name: journals journals_one_per_payroll_payment; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_payroll_payment UNIQUE (company_id, payroll_payment_id);
+
+
+--
+-- Name: journals journals_one_per_payroll_slip; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_payroll_slip UNIQUE (company_id, payroll_slip_id);
+
+
+--
+-- Name: journals journals_one_per_purchase_cost; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_purchase_cost UNIQUE (company_id, purchase_cost_id);
 
 
 --
@@ -2669,11 +8121,43 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_one_per_stocktake; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_stocktake UNIQUE (company_id, stocktake_id);
+
+
+--
+-- Name: journals journals_one_per_treasury_dispatch; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_treasury_dispatch UNIQUE (company_id, treasury_dispatch_id);
+
+
+--
+-- Name: journals journals_one_per_treasury_receipt; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_one_per_treasury_receipt UNIQUE (company_id, treasury_receipt_id);
+
+
+--
 -- Name: journals journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: journals journals_purchase_cost_identity; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_purchase_cost_identity UNIQUE (company_id, purchase_cost_id, id);
 
 
 --
@@ -2781,6 +8265,14 @@ ALTER TABLE ONLY public.memberships
 
 
 --
+-- Name: operating_cash_floor_versions operating_cash_floor_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operating_cash_floor_versions
+    ADD CONSTRAINT operating_cash_floor_versions_pkey PRIMARY KEY (company_id, version);
+
+
+--
 -- Name: organizations organizations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2794,6 +8286,102 @@ ALTER TABLE ONLY public.organizations
 
 ALTER TABLE ONLY public.outbox_messages
     ADD CONSTRAINT outbox_messages_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payroll_attendance_versions payroll_attendance_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_attendance_versions
+    ADD CONSTRAINT payroll_attendance_versions_pkey PRIMARY KEY (company_id, employee_id, work_date, version);
+
+
+--
+-- Name: payroll_payments payroll_payments_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: payroll_payments payroll_payments_company_id_slip_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_company_id_slip_id_request_key_key UNIQUE (company_id, slip_id, request_key);
+
+
+--
+-- Name: payroll_payments payroll_payments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_employee_id_fiscal_year_fiscal_mon_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_employee_id_fiscal_year_fiscal_mon_key UNIQUE (company_id, employee_id, fiscal_year, fiscal_month);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: payroll_slips payroll_slips_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: period_close_package_approvals period_close_package_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_approvals
+    ADD CONSTRAINT period_close_package_approvals_pkey PRIMARY KEY (company_id, fiscal_year, package_version);
+
+
+--
+-- Name: period_close_package_journals period_close_package_journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_journals
+    ADD CONSTRAINT period_close_package_journals_pkey PRIMARY KEY (company_id, fiscal_year, package_version, journal_id);
+
+
+--
+-- Name: period_close_packages period_close_packages_company_id_fiscal_year_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_packages
+    ADD CONSTRAINT period_close_packages_company_id_fiscal_year_request_key_key UNIQUE (company_id, fiscal_year, request_key);
+
+
+--
+-- Name: period_close_packages period_close_packages_company_id_fiscal_year_version_digest_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_packages
+    ADD CONSTRAINT period_close_packages_company_id_fiscal_year_version_digest_key UNIQUE (company_id, fiscal_year, version, digest);
+
+
+--
+-- Name: period_close_packages period_close_packages_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_packages
+    ADD CONSTRAINT period_close_packages_pkey PRIMARY KEY (company_id, fiscal_year, version);
 
 
 --
@@ -2837,6 +8425,86 @@ ALTER TABLE ONLY public.provider_requests
 
 
 --
+-- Name: purchase_budget_approvals purchase_budget_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_approvals
+    ADD CONSTRAINT purchase_budget_approvals_pkey PRIMARY KEY (company_id, budget_id, version);
+
+
+--
+-- Name: purchase_budget_order_decisions purchase_budget_order_decisions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_order_decisions
+    ADD CONSTRAINT purchase_budget_order_decisions_pkey PRIMARY KEY (company_id, order_id);
+
+
+--
+-- Name: purchase_budget_versions purchase_budget_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_versions
+    ADD CONSTRAINT purchase_budget_versions_pkey PRIMARY KEY (company_id, budget_id, version);
+
+
+--
+-- Name: purchase_budgets purchase_budgets_company_id_fiscal_year_branch_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_company_id_fiscal_year_branch_id_key UNIQUE NULLS NOT DISTINCT (company_id, fiscal_year, branch_id);
+
+
+--
+-- Name: purchase_budgets purchase_budgets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_company_id_cost_id_receipt_line_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_lines
+    ADD CONSTRAINT purchase_cost_lines_company_id_cost_id_receipt_line_id_key UNIQUE (company_id, cost_id, receipt_line_id);
+
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_lines
+    ADD CONSTRAINT purchase_cost_lines_pkey PRIMARY KEY (company_id, cost_id, "position");
+
+
+--
 -- Name: purchase_invoice_allocations purchase_invoice_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2861,11 +8529,139 @@ ALTER TABLE ONLY public.purchase_invoice_payables
 
 
 --
+-- Name: purchase_invoice_withdrawals purchase_invoice_withdrawals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_withdrawals
+    ADD CONSTRAINT purchase_invoice_withdrawals_pkey PRIMARY KEY (company_id, invoice_id);
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_approvals
+    ADD CONSTRAINT purchase_order_approvals_pkey PRIMARY KEY (company_id, order_id);
+
+
+--
 -- Name: purchase_receipt_layers purchase_receipt_layers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.purchase_receipt_layers
     ADD CONSTRAINT purchase_receipt_layers_pkey PRIMARY KEY (company_id, receipt_line_id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_purchase_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_purchase_order_id_key UNIQUE (company_id, purchase_order_id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_journal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_journal_id_key UNIQUE (company_id, journal_id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_pkey PRIMARY KEY (company_id, return_id);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_company_id_requisition_id_id_key UNIQUE (company_id, requisition_id, id);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_request__key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_company_id_requisition_id_request__key UNIQUE (company_id, requisition_id, request_key);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_supplier_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_company_id_requisition_id_supplier_key UNIQUE (company_id, requisition_id, supplier_id, reference);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reconciliation_explanations reconciliation_explanations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_explanations
+    ADD CONSTRAINT reconciliation_explanations_pkey PRIMARY KEY (company_id, statement_line_id);
+
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_match_reversals
+    ADD CONSTRAINT reconciliation_match_reversals_pkey PRIMARY KEY (company_id, statement_line_id, "position");
+
+
+--
+-- Name: reconciliation_matches reconciliation_matches_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_matches
+    ADD CONSTRAINT reconciliation_matches_pkey PRIMARY KEY (company_id, statement_line_id, "position");
+
+
+--
+-- Name: replenishment_suggestions replenishment_suggestions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.replenishment_suggestions
+    ADD CONSTRAINT replenishment_suggestions_pkey PRIMARY KEY (id);
 
 
 --
@@ -2941,11 +8737,75 @@ ALTER TABLE ONLY public.sales_invoice_receivables
 
 
 --
+-- Name: sales_quote_conversions sales_quote_conversions_company_id_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quote_conversions
+    ADD CONSTRAINT sales_quote_conversions_company_id_order_id_key UNIQUE (company_id, order_id);
+
+
+--
+-- Name: sales_quote_conversions sales_quote_conversions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quote_conversions
+    ADD CONSTRAINT sales_quote_conversions_pkey PRIMARY KEY (company_id, quote_id);
+
+
+--
+-- Name: sales_quotes sales_quotes_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: sales_quotes sales_quotes_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: sales_quotes sales_quotes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_journal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_journal_id_key UNIQUE (company_id, journal_id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_pkey PRIMARY KEY (company_id, return_id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (version);
+
+
+--
+-- Name: settlement_adjustments settlement_adjustments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_adjustments
+    ADD CONSTRAINT settlement_adjustments_pkey PRIMARY KEY (id);
 
 
 --
@@ -3013,11 +8873,51 @@ ALTER TABLE ONLY public.settlements
 
 
 --
+-- Name: settlements settlements_fx_exact_evidence; Type: CHECK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE public.settlements
+    ADD CONSTRAINT settlements_fx_exact_evidence CHECK (((currency_code IS NULL) OR (((currency_code)::text <> 'IRR'::text) AND ((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying])::text[])) AND (original_amount IS NOT NULL) AND (original_amount > (0)::numeric) AND (settlement_rate_irr IS NOT NULL) AND (settlement_rate_irr > (0)::numeric) AND (settlement_rate_effective_date IS NOT NULL) AND (settlement_rate_effective_date <= settlement_date) AND (settlement_rate_version IS NOT NULL) AND (settlement_rate_version >= 1) AND (settlement_rate_source IS NOT NULL) AND (amount_irr = (original_amount * settlement_rate_irr))))) NOT VALID;
+
+
+--
 -- Name: settlements settlements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.settlements
     ADD CONSTRAINT settlements_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: inventory_stocktakes stocktake_request_key_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT stocktake_request_key_unique UNIQUE (company_id, request_key);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_company_id_settlement_id_requ_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_company_id_settlement_id_requ_key UNIQUE (company_id, settlement_id, request_key);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_pkey PRIMARY KEY (id);
 
 
 --
@@ -3074,6 +8974,14 @@ ALTER TABLE ONLY public.trade_document_matches
 
 ALTER TABLE ONLY public.trade_document_matches
     ADD CONSTRAINT trade_document_matches_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: trade_documents trade_documents_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_documents
+    ADD CONSTRAINT trade_documents_company_id_id_key UNIQUE (company_id, id);
 
 
 --
@@ -3189,11 +9097,387 @@ ALTER TABLE ONLY public.trade_orders
 
 
 --
+-- Name: trade_return_lines trade_return_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_return_lines
+    ADD CONSTRAINT trade_return_lines_pkey PRIMARY KEY (company_id, return_id, "position");
+
+
+--
+-- Name: trade_returns trade_returns_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: trade_returns trade_returns_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: trade_returns trade_returns_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_channel_receipt_voids treasury_channel_receipt_voids_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipt_voids
+    ADD CONSTRAINT treasury_channel_receipt_voids_pkey PRIMARY KEY (company_id, receipt_id);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_channel_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_channel_id_reference_key UNIQUE (company_id, channel_id, reference);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_id_channel_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_id_channel_id_key UNIQUE (company_id, id, channel_id);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_journal_id_journal_ver_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_journal_id_journal_ver_key UNIQUE (company_id, journal_id, journal_version, journal_position);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_clearing_account_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_clearing_account_id_key UNIQUE (company_id, clearing_account_id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_kind_code_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_kind_code_key UNIQUE (company_id, kind, code);
+
+
+--
+-- Name: treasury_channels treasury_channels_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_check_cancellations treasury_check_cancellations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_check_cancellations
+    ADD CONSTRAINT treasury_check_cancellations_pkey PRIMARY KEY (company_id, check_id);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_id_bank_account_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_company_id_bank_account_id_reference_key UNIQUE (company_id, bank_account_id, reference);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_checkbook_id_leaf_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_checkbook_id_leaf_number_key UNIQUE (company_id, checkbook_id, leaf_number);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_direction_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_direction_reference_key UNIQUE (company_id, direction, reference);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_replaces_check_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_replaces_check_id_key UNIQUE (company_id, replaces_check_id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: treasury_checks treasury_checks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_kind_counterparty_id_refere_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_kind_counterparty_id_refere_key UNIQUE (company_id, kind, counterparty_id, reference);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_id_scope_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_id_scope_id_key UNIQUE (company_id, id, scope_id);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_kind_scope_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_kind_scope_id_reference_key UNIQUE (company_id, kind, scope_id, reference);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: treasury_documents treasury_documents_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_loan_installments treasury_loan_installments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_loan_installments
+    ADD CONSTRAINT treasury_loan_installments_pkey PRIMARY KEY (company_id, commitment_id, "position");
+
+
+--
+-- Name: treasury_payout_allocations treasury_payout_allocations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_payout_allocations
+    ADD CONSTRAINT treasury_payout_allocations_pkey PRIMARY KEY (company_id, document_id, receipt_id);
+
+
+--
+-- Name: treasury_postings treasury_postings_company_id_journal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_postings
+    ADD CONSTRAINT treasury_postings_company_id_journal_id_key UNIQUE (company_id, journal_id);
+
+
+--
+-- Name: treasury_postings treasury_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_postings
+    ADD CONSTRAINT treasury_postings_pkey PRIMARY KEY (company_id, transfer_id, stage);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_dispatch_reversal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_dispatch_reversal_id_key UNIQUE (dispatch_reversal_id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_receipt_reversal_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_receipt_reversal_id_key UNIQUE (receipt_reversal_id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_replaces_transfer_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_replaces_transfer_id_key UNIQUE (company_id, replaces_transfer_id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_request_key_key UNIQUE (company_id, request_key);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: users users_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.users
     ADD CONSTRAINT users_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: vat_rule_approvals vat_rule_approvals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_approvals
+    ADD CONSTRAINT vat_rule_approvals_pkey PRIMARY KEY (company_id, rule_id);
+
+
+--
+-- Name: vat_rule_versions vat_rule_versions_company_id_item_id_direction_effective_fr_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_versions
+    ADD CONSTRAINT vat_rule_versions_company_id_item_id_direction_effective_fr_key UNIQUE (company_id, item_id, direction, effective_from, version);
+
+
+--
+-- Name: vat_rule_versions vat_rule_versions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_versions
+    ADD CONSTRAINT vat_rule_versions_pkey PRIMARY KEY (company_id, id);
 
 
 --
@@ -3236,6 +9520,13 @@ CREATE INDEX access_audit_events_company ON public.access_audit_events USING btr
 
 
 --
+-- Name: advance_applications_sales_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX advance_applications_sales_invoice ON public.advance_applications USING btree (company_id, sales_invoice_id) WHERE (sales_invoice_id IS NOT NULL);
+
+
+--
 -- Name: auth_sessions_user; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3243,10 +9534,178 @@ CREATE INDEX auth_sessions_user ON public.auth_sessions USING btree (user_id);
 
 
 --
+-- Name: bank_statement_lines_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX bank_statement_lines_listing ON public.bank_statement_lines USING btree (company_id, bank_account_id, value_date DESC, id DESC);
+
+
+--
+-- Name: bank_statement_workbook_row; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX bank_statement_workbook_row ON public.bank_statement_lines USING btree (company_id, source_workbook_id, source_row) WHERE (source_workbook_id IS NOT NULL);
+
+
+--
 -- Name: chart_accounts_parent; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX chart_accounts_parent ON public.chart_accounts USING btree (company_id, parent_id);
+
+
+--
+-- Name: currency_rate_confirmations_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX currency_rate_confirmations_lookup ON public.currency_rate_confirmations USING btree (company_id, currency_code, target_date, confirmed_at DESC);
+
+
+--
+-- Name: currency_rates_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX currency_rates_lookup ON public.currency_rates USING btree (company_id, currency_code, effective_date DESC, version DESC);
+
+
+--
+-- Name: fiscal_carryforwards_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fiscal_carryforwards_source ON public.fiscal_carryforwards USING btree (company_id, source_year, created_at DESC);
+
+
+--
+-- Name: fiscal_carryforwards_target; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fiscal_carryforwards_target ON public.fiscal_carryforwards USING btree (company_id, target_year);
+
+
+--
+-- Name: fiscal_invoice_comparisons_fiscal_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fiscal_invoice_comparisons_fiscal_id ON public.fiscal_invoice_comparisons USING btree (company_id, fiscal_id);
+
+
+--
+-- Name: fiscal_invoice_comparisons_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fiscal_invoice_comparisons_invoice ON public.fiscal_invoice_comparisons USING btree (company_id, invoice_id) WHERE (invoice_id IS NOT NULL);
+
+
+--
+-- Name: fiscal_invoice_comparisons_register; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fiscal_invoice_comparisons_register ON public.fiscal_invoice_comparisons USING btree (company_id, direction, created_at DESC, id);
+
+
+--
+-- Name: fixed_assets_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX fixed_assets_source ON public.fixed_assets USING btree (company_id, source_journal_id);
+
+
+--
+-- Name: inventory_cost_layers_fifo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_cost_layers_fifo ON public.inventory_cost_layers USING btree (company_id, item_id, warehouse_id, received_on, posting_sequence);
+
+
+--
+-- Name: inventory_item_barcodes_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_item_barcodes_item ON public.inventory_item_barcodes USING btree (company_id, item_id);
+
+
+--
+-- Name: inventory_landed_cost_consumptions_adjustment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_landed_cost_consumptions_adjustment ON public.inventory_landed_cost_consumptions USING btree (company_id, adjustment_id);
+
+
+--
+-- Name: inventory_layer_adjustments_layer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_layer_adjustments_layer ON public.inventory_layer_adjustments USING btree (company_id, layer_id);
+
+
+--
+-- Name: inventory_layer_consumptions_layer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_layer_consumptions_layer ON public.inventory_layer_consumptions USING btree (company_id, layer_id);
+
+
+--
+-- Name: inventory_movement_one_counterpart; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inventory_movement_one_counterpart ON public.inventory_movements USING btree (company_id, counterpart_movement_id) WHERE (counterpart_movement_id IS NOT NULL);
+
+
+--
+-- Name: inventory_movements_journal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_journal ON public.inventory_movements USING btree (company_id, journal_id) WHERE (journal_id IS NOT NULL);
+
+
+--
+-- Name: inventory_movements_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_position ON public.inventory_movements USING btree (company_id, item_id, warehouse_id, document_date, posting_sequence);
+
+
+--
+-- Name: inventory_movements_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_source ON public.inventory_movements USING btree (company_id, source_kind, source_document_id);
+
+
+--
+-- Name: inventory_movements_transit; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_movements_transit ON public.inventory_movements USING btree (company_id, warehouse_id, stock_state, document_date) WHERE ((stock_state)::text = 'in_transit'::text);
+
+
+--
+-- Name: inventory_reservations_active; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_reservations_active ON public.inventory_reservations USING btree (company_id, item_id, warehouse_id) WHERE ((status)::text = 'active'::text);
+
+
+--
+-- Name: inventory_reservations_order_line; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_reservations_order_line ON public.inventory_reservations USING btree (company_id, order_id, order_line_id);
+
+
+--
+-- Name: inventory_stock_balances_warehouse; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_stock_balances_warehouse ON public.inventory_stock_balances USING btree (company_id, warehouse_id);
+
+
+--
+-- Name: inventory_valuation_allowances_item; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX inventory_valuation_allowances_item ON public.inventory_valuation_allowances USING btree (company_id, item_id, as_of);
 
 
 --
@@ -3261,6 +9720,20 @@ CREATE INDEX journal_lines_by_account ON public.journal_lines USING btree (compa
 --
 
 CREATE INDEX journal_versions_period ON public.journal_versions USING btree (company_id, fiscal_year, document_date);
+
+
+--
+-- Name: journal_versions_prepayment_source; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journal_versions_prepayment_source ON public.journal_versions USING btree (company_id, ((operation ->> 'source_journal_id'::text))) WHERE (((operation ->> 'workflow'::text) = 'period_adjustment'::text) AND ((operation ->> 'kind'::text) = 'prepayment_recognition'::text));
+
+
+--
+-- Name: journal_versions_reconciliation_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journal_versions_reconciliation_date ON public.journal_versions USING btree (company_id, document_date);
 
 
 --
@@ -3313,6 +9786,20 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 
 
 --
+-- Name: purchase_cost_documents_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_cost_documents_date ON public.purchase_cost_documents USING btree (company_id, cost_date, created_at);
+
+
+--
+-- Name: purchase_cost_lines_layer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_cost_lines_layer ON public.purchase_cost_lines USING btree (company_id, layer_id);
+
+
+--
 -- Name: purchase_invoice_allocations_invoice; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3324,6 +9811,13 @@ CREATE INDEX purchase_invoice_allocations_invoice ON public.purchase_invoice_all
 --
 
 CREATE INDEX purchase_invoice_allocations_receipts ON public.purchase_invoice_allocations USING btree (company_id, receipt_line_id);
+
+
+--
+-- Name: purchase_order_approvals_supply; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_order_approvals_supply ON public.purchase_order_approvals USING btree (company_id, warehouse_id, expected_receipt_date);
 
 
 --
@@ -3345,6 +9839,48 @@ CREATE INDEX purchase_receipt_layers_journal ON public.purchase_receipt_layers U
 --
 
 CREATE INDEX purchase_receipt_layers_order_capacity ON public.purchase_receipt_layers USING btree (company_id, order_id, order_line_id);
+
+
+--
+-- Name: purchase_requisitions_active_preview; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX purchase_requisitions_active_preview ON public.purchase_requisitions USING btree (company_id, policy_id, preview_digest) WHERE ((status)::text = ANY ((ARRAY['pending'::character varying, 'converted'::character varying])::text[]));
+
+
+--
+-- Name: purchase_requisitions_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_requisitions_listing ON public.purchase_requisitions USING btree (company_id, created_at DESC, id);
+
+
+--
+-- Name: purchase_requisitions_pending_policy; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX purchase_requisitions_pending_policy ON public.purchase_requisitions USING btree (company_id, policy_id) WHERE ((status)::text = 'pending'::text);
+
+
+--
+-- Name: purchase_return_postings_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_return_postings_invoice ON public.purchase_return_postings USING btree (company_id, invoice_id);
+
+
+--
+-- Name: purchase_return_postings_receipt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_return_postings_receipt ON public.purchase_return_postings USING btree (company_id, receipt_line_id);
+
+
+--
+-- Name: reconciliation_matches_journal_line; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX reconciliation_matches_journal_line ON public.reconciliation_matches USING btree (company_id, journal_id, journal_version, journal_position);
 
 
 --
@@ -3411,6 +9947,20 @@ CREATE INDEX sales_invoice_delivery_obligations_order ON public.sales_invoice_de
 
 
 --
+-- Name: sales_return_postings_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_return_postings_invoice ON public.sales_return_postings USING btree (company_id, invoice_id);
+
+
+--
+-- Name: sales_return_postings_issue; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX sales_return_postings_issue ON public.sales_return_postings USING btree (company_id, original_movement_id);
+
+
+--
 -- Name: settlement_allocations_purchase_invoice; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3439,6 +9989,20 @@ CREATE INDEX settlements_listing ON public.settlements USING btree (company_id, 
 
 
 --
+-- Name: settlements_treasury_check; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX settlements_treasury_check ON public.settlements USING btree (company_id, treasury_check_id) WHERE (treasury_check_id IS NOT NULL);
+
+
+--
+-- Name: supplier_advance_applications_invoice; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX supplier_advance_applications_invoice ON public.advance_applications USING btree (company_id, purchase_invoice_id);
+
+
+--
 -- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3460,6 +10024,62 @@ CREATE INDEX trade_orders_listing ON public.trade_orders USING btree (company_id
 
 
 --
+-- Name: trade_orders_purchase_budget_scope; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX trade_orders_purchase_budget_scope ON public.trade_orders USING btree (company_id, branch_id, order_date) WHERE ((kind)::text = 'purchase'::text);
+
+
+--
+-- Name: treasury_checks_due; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_checks_due ON public.treasury_checks USING btree (company_id, due_date, id);
+
+
+--
+-- Name: treasury_commitments_maturity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_commitments_maturity ON public.treasury_commitments USING btree (company_id, maturity_date, id);
+
+
+--
+-- Name: treasury_documents_check; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_documents_check ON public.treasury_documents USING btree (company_id, scope_id, kind) WHERE ((kind)::text = ANY ((ARRAY['check_presentment'::character varying, 'check_clearance'::character varying])::text[]));
+
+
+--
+-- Name: treasury_documents_commitment; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_documents_commitment ON public.treasury_documents USING btree (company_id, scope_id, kind) WHERE ((kind)::text = ANY ((ARRAY['loan_draw'::character varying, 'loan_payment'::character varying, 'guarantee_record'::character varying, 'guarantee_release'::character varying])::text[]));
+
+
+--
+-- Name: treasury_payout_allocations_receipt; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_payout_allocations_receipt ON public.treasury_payout_allocations USING btree (company_id, receipt_id);
+
+
+--
+-- Name: treasury_transfer_reversals_transfer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_transfer_reversals_transfer ON public.treasury_transfer_reversals USING btree (company_id, transfer_id);
+
+
+--
+-- Name: treasury_transfers_listing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX treasury_transfers_listing ON public.treasury_transfers USING btree (company_id, transfer_date DESC, created_at DESC, id DESC);
+
+
+--
 -- Name: users_email; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -3471,6 +10091,13 @@ CREATE UNIQUE INDEX users_email ON public.users USING btree (email);
 --
 
 CREATE UNIQUE INDEX workbook_imports_confirmed_source ON public.workbook_imports USING btree (company_id, kind, sha256) WHERE (confirmed_at IS NOT NULL);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_status_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER bank_statement_lines_status_guard AFTER INSERT OR UPDATE OF status ON public.bank_statement_lines DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_guard_bank_statement_status();
 
 
 --
@@ -3502,6 +10129,20 @@ CREATE TRIGGER document_number_series_guard BEFORE UPDATE ON public.document_num
 
 
 --
+-- Name: fiscal_carryforwards fiscal_carryforwards_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fiscal_carryforwards_guard BEFORE INSERT ON public.fiscal_carryforwards FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fiscal_carryforward();
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fiscal_invoice_comparisons_guard BEFORE INSERT ON public.fiscal_invoice_comparisons FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fiscal_invoice_comparison();
+
+
+--
 -- Name: fiscal_months fiscal_months_year_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3513,6 +10154,83 @@ CREATE TRIGGER fiscal_months_year_guard BEFORE INSERT OR UPDATE ON public.fiscal
 --
 
 CREATE TRIGGER fiscal_periods_month_guard BEFORE UPDATE ON public.fiscal_periods FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fiscal_year_close();
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_edit_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fixed_asset_retirements_edit_guard BEFORE UPDATE ON public.fixed_asset_retirements FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fixed_asset_retirement_edit();
+
+
+--
+-- Name: fixed_assets fixed_assets_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER fixed_assets_source_guard BEFORE INSERT ON public.fixed_assets FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fixed_asset_source();
+
+
+--
+-- Name: inventory_carried_landed_costs inventory_carried_landed_cost_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_carried_landed_cost_guard BEFORE INSERT ON public.inventory_carried_landed_costs FOR EACH ROW EXECUTE FUNCTION public.didban_guard_carried_landed_cost();
+
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_consumption_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_landed_cost_consumption_guard BEFORE INSERT ON public.inventory_landed_cost_consumptions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_landed_cost_consumption();
+
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_destination_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER inventory_landed_cost_destination_guard AFTER INSERT ON public.inventory_landed_cost_consumptions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_require_landed_cost_destination();
+
+
+--
+-- Name: inventory_cost_layers inventory_moved_layer_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_moved_layer_guard BEFORE INSERT ON public.inventory_cost_layers FOR EACH ROW WHEN ((new.fifo_root_layer_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_moved_inventory_layer();
+
+
+--
+-- Name: inventory_movements inventory_movements_trade_lot_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_movements_trade_lot_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.movement_kind)::text = ANY ((ARRAY['purchase_receipt'::character varying, 'sales_issue'::character varying])::text[]))) EXECUTE FUNCTION public.didban_guard_trade_movement_lot();
+
+
+--
+-- Name: inventory_movements inventory_paired_layers_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER inventory_paired_layers_guard AFTER INSERT ON public.inventory_movements DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.counterpart_movement_id IS NOT NULL)) EXECUTE FUNCTION public.didban_require_paired_inventory_layers();
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktake_confirm_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_stocktake_confirm_guard BEFORE INSERT OR UPDATE ON public.inventory_stocktakes FOR EACH ROW EXECUTE FUNCTION public.didban_confirm_stocktake_count();
+
+
+--
+-- Name: inventory_stocktake_lines inventory_stocktake_line_draft_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_stocktake_line_draft_guard BEFORE INSERT ON public.inventory_stocktake_lines FOR EACH ROW EXECUTE FUNCTION public.didban_stocktake_count_line_draft();
+
+
+--
+-- Name: inventory_movements inventory_stocktake_shortage_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_stocktake_shortage_source_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = 'stocktake_shortage'::text)) EXECUTE FUNCTION public.didban_stocktake_shortage_source();
 
 
 --
@@ -3530,6 +10248,90 @@ CREATE TRIGGER journal_versions_immutable BEFORE INSERT ON public.journal_versio
 
 
 --
+-- Name: journals journals_asset_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_asset_guard BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_asset_journal();
+
+
+--
+-- Name: journals journals_fixed_asset_retirement_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_fixed_asset_retirement_guard BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_fixed_asset_retirement();
+
+
+--
+-- Name: journals journals_guard_advance_application; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_advance_application BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.advance_application_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_advance_application();
+
+
+--
+-- Name: journals journals_guard_applied_advance_reversal; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_applied_advance_reversal BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.reverses_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_applied_supplier_advance_reversal();
+
+
+--
+-- Name: journals journals_guard_check_bank_stage; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_check_bank_stage BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.treasury_document_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_check_bank_stage();
+
+
+--
+-- Name: journals journals_guard_commitment_document; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_commitment_document BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.treasury_document_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_commitment_document();
+
+
+--
+-- Name: journals journals_guard_settlement_reversal; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_settlement_reversal BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.reverses_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_settlement_reversal();
+
+
+--
+-- Name: journals journals_guard_treasury_document_post; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_guard_treasury_document_post AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.treasury_document_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_treasury_document_post();
+
+
+--
+-- Name: journals journals_guard_withdrawn_purchase_invoice; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_withdrawn_purchase_invoice BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_invoice_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_withdrawn_purchase_invoice_posting();
+
+
+--
+-- Name: journals journals_payroll_accrual_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_payroll_accrual_guard BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_payroll_accrual();
+
+
+--
+-- Name: journals journals_payroll_payment_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_payroll_payment_guard BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_payroll_payment();
+
+
+--
+-- Name: journals journals_require_purchase_cost_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_cost_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_cost_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_cost_effects();
+
+
+--
 -- Name: journals journals_require_purchase_invoice_effects; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3541,6 +10343,13 @@ CREATE CONSTRAINT TRIGGER journals_require_purchase_invoice_effects AFTER UPDATE
 --
 
 CREATE CONSTRAINT TRIGGER journals_require_purchase_receipt_layers AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_receipt_layers();
+
+
+--
+-- Name: journals journals_require_purchase_return_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_return_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_return_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_return_effects();
 
 
 --
@@ -3565,10 +10374,38 @@ CREATE CONSTRAINT TRIGGER journals_require_sales_invoice_effects AFTER UPDATE ON
 
 
 --
+-- Name: journals journals_require_sales_return_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_sales_return_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.sales_return_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_sales_return_effects();
+
+
+--
 -- Name: journals journals_require_settlement_effects; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE CONSTRAINT TRIGGER journals_require_settlement_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.settlement_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_settlement_effects();
+
+
+--
+-- Name: journals journals_require_stocktake_shortage_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_stocktake_shortage_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.stocktake_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_stocktake_shortage_effects();
+
+
+--
+-- Name: journals journals_require_treasury_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_treasury_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND ((new.treasury_dispatch_id IS NOT NULL) OR (new.treasury_receipt_id IS NOT NULL)))) EXECUTE FUNCTION public.didban_require_treasury_effects();
+
+
+--
+-- Name: journals journals_require_treasury_reversal_pair; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_treasury_reversal_pair AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.reverses_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_treasury_reversal_pair();
 
 
 --
@@ -3586,10 +10423,31 @@ CREATE TRIGGER memberships_viewer_payroll_guard BEFORE UPDATE OF role ON public.
 
 
 --
+-- Name: period_close_package_journals period_close_package_journals_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER period_close_package_journals_guard BEFORE INSERT ON public.period_close_package_journals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_period_close_package_journal();
+
+
+--
 -- Name: permission_overrides permission_overrides_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER permission_overrides_payroll_guard BEFORE INSERT OR UPDATE ON public.permission_overrides FOR EACH ROW EXECUTE FUNCTION public.didban_check_payroll_override();
+
+
+--
+-- Name: purchase_budget_order_decisions purchase_budget_order_decisions_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_budget_order_decisions_guard BEFORE INSERT ON public.purchase_budget_order_decisions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_budget_decision();
+
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_cost_lines_source_guard BEFORE INSERT ON public.purchase_cost_lines FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_cost_line();
 
 
 --
@@ -3600,10 +10458,87 @@ CREATE TRIGGER purchase_invoice_payables_source_guard BEFORE INSERT ON public.pu
 
 
 --
+-- Name: purchase_invoice_withdrawals purchase_invoice_withdrawals_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_invoice_withdrawals_guard BEFORE INSERT ON public.purchase_invoice_withdrawals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_invoice_withdrawal();
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_order_approvals_guard BEFORE INSERT ON public.purchase_order_approvals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_order_approval();
+
+
+--
 -- Name: purchase_receipt_layers purchase_receipt_layers_source_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER purchase_receipt_layers_source_guard BEFORE INSERT ON public.purchase_receipt_layers FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_receipt_layer();
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_quote_selection_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_requisitions_quote_selection_guard BEFORE UPDATE ON public.purchase_requisitions FOR EACH ROW WHEN (((new.status)::text = 'converted'::text)) EXECUTE FUNCTION public.didban_guard_purchase_quote_selection();
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_review_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_requisitions_review_guard BEFORE INSERT OR UPDATE ON public.purchase_requisitions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_requisition_review();
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_return_postings_guard BEFORE INSERT ON public.purchase_return_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_return_posting();
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_pending_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_supplier_quotes_pending_guard BEFORE INSERT ON public.purchase_supplier_quotes FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_supplier_quote();
+
+
+--
+-- Name: reconciliation_explanations reconciliation_explanations_status_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER reconciliation_explanations_status_guard AFTER INSERT ON public.reconciliation_explanations DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_guard_bank_statement_status();
+
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversals_lock; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reconciliation_match_reversals_lock BEFORE INSERT ON public.reconciliation_match_reversals FOR EACH ROW EXECUTE FUNCTION public.didban_lock_reconciliation_match_reversal();
+
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversals_status_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER reconciliation_match_reversals_status_guard AFTER INSERT ON public.reconciliation_match_reversals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_guard_bank_statement_status();
+
+
+--
+-- Name: reconciliation_matches reconciliation_matches_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER reconciliation_matches_guard BEFORE INSERT ON public.reconciliation_matches FOR EACH ROW EXECUTE FUNCTION public.didban_guard_reconciliation_match();
+
+
+--
+-- Name: reconciliation_matches reconciliation_matches_status_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER reconciliation_matches_status_guard AFTER INSERT ON public.reconciliation_matches DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_guard_bank_statement_status();
 
 
 --
@@ -3656,6 +10591,34 @@ CREATE TRIGGER sales_invoice_receivables_source_guard BEFORE INSERT ON public.sa
 
 
 --
+-- Name: sales_quote_conversions sales_quote_conversions_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_quote_conversions_guard BEFORE INSERT ON public.sales_quote_conversions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_quote_conversion();
+
+
+--
+-- Name: sales_return_postings sales_return_postings_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER sales_return_postings_guard BEFORE INSERT ON public.sales_return_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_sales_return_posting();
+
+
+--
+-- Name: settlement_allocations settlement_allocations_order_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_allocations_order_guard BEFORE INSERT ON public.settlement_allocations FOR EACH ROW WHEN ((new.purchase_invoice_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_payment_allocation();
+
+
+--
+-- Name: settlement_allocations settlement_allocations_sales_order_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_allocations_sales_order_guard BEFORE INSERT ON public.settlement_allocations FOR EACH ROW WHEN ((new.sales_invoice_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_receipt_allocation();
+
+
+--
 -- Name: settlement_allocations settlement_allocations_source_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -3663,10 +10626,80 @@ CREATE TRIGGER settlement_allocations_source_guard BEFORE INSERT ON public.settl
 
 
 --
+-- Name: settlement_allocations settlement_allocations_verify_fx; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_allocations_verify_fx BEFORE INSERT ON public.settlement_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_fx_settlement_allocation();
+
+
+--
+-- Name: settlement_postings settlement_postings_check_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlement_postings_check_guard BEFORE INSERT ON public.settlement_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_check_settlement();
+
+
+--
+-- Name: settlement_postings settlement_postings_require_channel_receipt; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER settlement_postings_require_channel_receipt AFTER INSERT ON public.settlement_postings DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_require_settlement_channel_receipt();
+
+
+--
 -- Name: settlement_postings settlement_postings_source_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER settlement_postings_source_guard BEFORE INSERT ON public.settlement_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_settlement_posting();
+
+
+--
+-- Name: settlements settlements_order_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlements_order_guard BEFORE INSERT ON public.settlements FOR EACH ROW WHEN ((new.purchase_order_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_payment();
+
+
+--
+-- Name: settlements settlements_sales_order_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER settlements_sales_order_guard BEFORE INSERT ON public.settlements FOR EACH ROW WHEN ((new.sales_order_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_payment();
+
+
+--
+-- Name: trade_order_lines trade_order_lines_price_evidence_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trade_order_lines_price_evidence_guard BEFORE INSERT ON public.trade_order_lines FOR EACH ROW WHEN ((new.price_rule_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_price_evidence();
+
+
+--
+-- Name: treasury_channel_receipt_voids treasury_channel_receipt_voids_capacity; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER treasury_channel_receipt_voids_capacity BEFORE INSERT ON public.treasury_channel_receipt_voids FOR EACH ROW EXECUTE FUNCTION public.didban_guard_treasury_channel_capacity();
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_posted_evidence; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER treasury_channel_receipts_posted_evidence BEFORE INSERT ON public.treasury_channel_receipts FOR EACH ROW EXECUTE FUNCTION public.didban_guard_treasury_channel_receipt();
+
+
+--
+-- Name: treasury_payout_allocations treasury_payout_allocations_capacity; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER treasury_payout_allocations_capacity BEFORE INSERT ON public.treasury_payout_allocations FOR EACH ROW EXECUTE FUNCTION public.didban_guard_treasury_channel_capacity();
+
+
+--
+-- Name: treasury_postings treasury_postings_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER treasury_postings_source_guard BEFORE INSERT ON public.treasury_postings FOR EACH ROW EXECUTE FUNCTION public.didban_guard_treasury_posting();
 
 
 --
@@ -3694,11 +10727,51 @@ ALTER TABLE ONLY public.access_audit_events
 
 
 --
+-- Name: advance_applications advance_applications_company_id_sales_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT advance_applications_company_id_sales_invoice_id_fkey FOREIGN KEY (company_id, sales_invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
 -- Name: auth_sessions auth_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.auth_sessions
     ADD CONSTRAINT auth_sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_company_id_bank_account_id_bank_accou_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_company_id_bank_account_id_bank_accou_fkey FOREIGN KEY (company_id, bank_account_id, bank_account_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: bank_statement_lines bank_statement_lines_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_lines_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: bank_statement_lines bank_statement_workbook_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bank_statement_lines
+    ADD CONSTRAINT bank_statement_workbook_source FOREIGN KEY (company_id, source_workbook_id, source_workbook_version) REFERENCES public.workbook_import_versions(company_id, import_id, version);
 
 
 --
@@ -3723,6 +10796,38 @@ ALTER TABLE ONLY public.branch_tax_units
 
 ALTER TABLE ONLY public.branches
     ADD CONSTRAINT branches_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: cash_balance_verifications cash_balance_verifications_company_id_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balance_verifications
+    ADD CONSTRAINT cash_balance_verifications_company_id_account_id_fkey FOREIGN KEY (company_id, account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: cash_balance_verifications cash_balance_verifications_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balance_verifications
+    ADD CONSTRAINT cash_balance_verifications_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: cash_balance_verifications cash_balance_verifications_company_id_instrument_id_instru_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balance_verifications
+    ADD CONSTRAINT cash_balance_verifications_company_id_instrument_id_instru_fkey FOREIGN KEY (company_id, instrument_id, instrument_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: cash_balance_verifications cash_balance_verifications_verified_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balance_verifications
+    ADD CONSTRAINT cash_balance_verifications_verified_by_fkey FOREIGN KEY (verified_by) REFERENCES public.users(id);
 
 
 --
@@ -3771,6 +10876,54 @@ ALTER TABLE ONLY public.chart_accounts
 
 ALTER TABLE ONLY public.chart_accounts
     ADD CONSTRAINT chart_accounts_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: commercial_contracts commercial_contracts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_contracts
+    ADD CONSTRAINT commercial_contracts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: commercial_contracts commercial_contracts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_contracts
+    ADD CONSTRAINT commercial_contracts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: commercial_credit_limits commercial_credit_limits_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_credit_limits
+    ADD CONSTRAINT commercial_credit_limits_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: commercial_credit_limits commercial_credit_limits_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_credit_limits
+    ADD CONSTRAINT commercial_credit_limits_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rules_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rules_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rules_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rules_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -3854,6 +11007,54 @@ ALTER TABLE ONLY public.company_settings_versions
 
 
 --
+-- Name: currency_rate_confirmations currency_rate_confirmations_company_id_currency_code_rate__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rate_confirmations
+    ADD CONSTRAINT currency_rate_confirmations_company_id_currency_code_rate__fkey FOREIGN KEY (company_id, currency_code, rate_effective_date, rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version);
+
+
+--
+-- Name: currency_rate_confirmations currency_rate_confirmations_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rate_confirmations
+    ADD CONSTRAINT currency_rate_confirmations_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: currency_rate_confirmations currency_rate_confirmations_confirmed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rate_confirmations
+    ADD CONSTRAINT currency_rate_confirmations_confirmed_by_fkey FOREIGN KEY (confirmed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: currency_rates currency_rates_company_id_currency_code_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rates
+    ADD CONSTRAINT currency_rates_company_id_currency_code_fkey FOREIGN KEY (company_id, currency_code) REFERENCES public.company_currencies(company_id, code);
+
+
+--
+-- Name: currency_rates currency_rates_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rates
+    ADD CONSTRAINT currency_rates_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: currency_rates currency_rates_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.currency_rates
+    ADD CONSTRAINT currency_rates_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: document_number_series document_number_series_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -3883,6 +11084,158 @@ ALTER TABLE ONLY public.document_templates
 
 ALTER TABLE ONLY public.document_templates
     ADD CONSTRAINT document_templates_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employment_agreement_versions
+    ADD CONSTRAINT employment_agreement_versions_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_company_id_employee_id_emplo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employment_agreement_versions
+    ADD CONSTRAINT employment_agreement_versions_company_id_employee_id_emplo_fkey FOREIGN KEY (company_id, employee_id, employee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employment_agreement_versions
+    ADD CONSTRAINT employment_agreement_versions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.employment_agreement_versions
+    ADD CONSTRAINT employment_agreement_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company_id_closing_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_company_id_closing_journal_id_fkey FOREIGN KEY (company_id, closing_journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company_id_opening_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_company_id_opening_journal_id_fkey FOREIGN KEY (company_id, opening_journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company_id_source_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_company_id_source_year_fkey FOREIGN KEY (company_id, source_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company_id_target_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_carryforwards
+    ADD CONSTRAINT fiscal_carryforwards_company_id_target_year_fkey FOREIGN KEY (company_id, target_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: fiscal_close_case_events fiscal_close_case_events_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_case_events
+    ADD CONSTRAINT fiscal_close_case_events_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: fiscal_close_case_events fiscal_close_case_events_company_id_case_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_case_events
+    ADD CONSTRAINT fiscal_close_case_events_company_id_case_id_fkey FOREIGN KEY (company_id, case_id) REFERENCES public.fiscal_close_cases(company_id, id);
+
+
+--
+-- Name: fiscal_close_case_events fiscal_close_case_events_company_id_owner_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_case_events
+    ADD CONSTRAINT fiscal_close_case_events_company_id_owner_membership_id_fkey FOREIGN KEY (company_id, owner_membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: fiscal_close_cases fiscal_close_cases_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_cases
+    ADD CONSTRAINT fiscal_close_cases_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: fiscal_close_cases fiscal_close_cases_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_close_cases
+    ADD CONSTRAINT fiscal_close_cases_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_journal_id_journal_v_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_journal_id_journal_v_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company_id_supersedes_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_company_id_supersedes_id_fkey FOREIGN KEY (company_id, supersedes_id) REFERENCES public.fiscal_invoice_comparisons(company_id, id);
+
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fiscal_invoice_comparisons
+    ADD CONSTRAINT fiscal_invoice_comparisons_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -3931,6 +11284,734 @@ ALTER TABLE ONLY public.fiscal_period_events
 
 ALTER TABLE ONLY public.fiscal_periods
     ADD CONSTRAINT fiscal_periods_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_accumulated_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_accumulated_account_id_fkey FOREIGN KEY (company_id, accumulated_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_cost_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_cost_account_id_fkey FOREIGN KEY (company_id, cost_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_expense_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_expense_account_id_fkey FOREIGN KEY (company_id, expense_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_categories
+    ADD CONSTRAINT fixed_asset_categories_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fixed_asset_custody fixed_asset_custody_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_custody
+    ADD CONSTRAINT fixed_asset_custody_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_assets(company_id, id);
+
+
+--
+-- Name: fixed_asset_custody fixed_asset_custody_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_custody
+    ADD CONSTRAINT fixed_asset_custody_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_asset_services(company_id, asset_id);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_company_id_fiscal_year_fiscal_mo_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_company_id_fiscal_year_fiscal_mo_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_depreciations
+    ADD CONSTRAINT fixed_asset_depreciations_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_retirements
+    ADD CONSTRAINT fixed_asset_retirements_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_assets(company_id, id);
+
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_retirements
+    ADD CONSTRAINT fixed_asset_retirements_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fixed_asset_services fixed_asset_services_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_services
+    ADD CONSTRAINT fixed_asset_services_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_assets(company_id, id);
+
+
+--
+-- Name: fixed_asset_services fixed_asset_services_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_services
+    ADD CONSTRAINT fixed_asset_services_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_category_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_category_id_fkey FOREIGN KEY (company_id, category_id) REFERENCES public.fixed_asset_categories(company_id, id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: fixed_assets fixed_assets_company_id_source_journal_id_source_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_company_id_source_journal_id_source_version_fkey FOREIGN KEY (company_id, source_journal_id, source_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: fixed_assets fixed_assets_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_assets
+    ADD CONSTRAINT fixed_assets_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_adjustment_consumptions inventory_adjustment_consumptions_company_id_adjustment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustment_consumptions
+    ADD CONSTRAINT inventory_adjustment_consumptions_company_id_adjustment_id_fkey FOREIGN KEY (company_id, adjustment_id) REFERENCES public.inventory_layer_adjustments(company_id, id);
+
+
+--
+-- Name: inventory_adjustment_consumptions inventory_adjustment_consumptions_company_id_movement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustment_consumptions
+    ADD CONSTRAINT inventory_adjustment_consumptions_company_id_movement_id_fkey FOREIGN KEY (company_id, movement_id) REFERENCES public.inventory_movements(company_id, id);
+
+
+--
+-- Name: inventory_adjustments inventory_adjustments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustments
+    ADD CONSTRAINT inventory_adjustments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_adjustments inventory_adjustments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_adjustments
+    ADD CONSTRAINT inventory_adjustments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_carried_landed_costs inventory_carried_landed_costs_company_id_adjustment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_carried_landed_costs
+    ADD CONSTRAINT inventory_carried_landed_costs_company_id_adjustment_id_fkey FOREIGN KEY (company_id, adjustment_id) REFERENCES public.inventory_layer_adjustments(company_id, id);
+
+
+--
+-- Name: inventory_carried_landed_costs inventory_carried_landed_costs_company_id_layer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_carried_landed_costs
+    ADD CONSTRAINT inventory_carried_landed_costs_company_id_layer_id_fkey FOREIGN KEY (company_id, layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
+
+
+--
+-- Name: inventory_consignments inventory_consignments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_consignments
+    ADD CONSTRAINT inventory_consignments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_consignments inventory_consignments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_consignments
+    ADD CONSTRAINT inventory_consignments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_lot_id_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_lot_id_item_id_fkey FOREIGN KEY (company_id, lot_id, item_id) REFERENCES public.inventory_lots(company_id, id, item_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_movement_id_direction_ite_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_movement_id_direction_ite_fkey FOREIGN KEY (company_id, movement_id, direction, item_id, warehouse_id) REFERENCES public.inventory_movements(company_id, id, direction, item_id, warehouse_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_movement_id_posting_seque_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_movement_id_posting_seque_fkey FOREIGN KEY (company_id, movement_id, posting_sequence) REFERENCES public.inventory_movements(company_id, id, posting_sequence);
+
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_id_origin_layer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_cost_layers_company_id_origin_layer_id_fkey FOREIGN KEY (company_id, origin_layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
+
+
+--
+-- Name: inventory_item_barcodes inventory_item_barcodes_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_barcodes
+    ADD CONSTRAINT inventory_item_barcodes_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_item_barcodes inventory_item_barcodes_company_id_item_id_unit_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_barcodes
+    ADD CONSTRAINT inventory_item_barcodes_company_id_item_id_unit_fkey FOREIGN KEY (company_id, item_id, unit) REFERENCES public.inventory_unit_conversions(company_id, item_id, unit);
+
+
+--
+-- Name: inventory_item_barcodes inventory_item_barcodes_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_barcodes
+    ADD CONSTRAINT inventory_item_barcodes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_item_profiles inventory_item_profiles_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_profiles
+    ADD CONSTRAINT inventory_item_profiles_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_item_profiles inventory_item_profiles_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_item_profiles
+    ADD CONSTRAINT inventory_item_profiles_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_consump_company_id_movement_id_layer_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_landed_cost_consumptions
+    ADD CONSTRAINT inventory_landed_cost_consump_company_id_movement_id_layer_fkey FOREIGN KEY (company_id, movement_id, layer_id) REFERENCES public.inventory_layer_consumptions(company_id, movement_id, layer_id);
+
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_consumption_root; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_landed_cost_consumptions
+    ADD CONSTRAINT inventory_landed_cost_consumption_root FOREIGN KEY (company_id, adjustment_id) REFERENCES public.inventory_layer_adjustments(company_id, id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_layer_adjustments_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_company_id_layer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_layer_adjustments_company_id_layer_id_fkey FOREIGN KEY (company_id, layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
+
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_adjustments
+    ADD CONSTRAINT inventory_layer_adjustments_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_layer_consumptions inventory_layer_consumptions_company_id_layer_id_item_id_w_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_consumptions
+    ADD CONSTRAINT inventory_layer_consumptions_company_id_layer_id_item_id_w_fkey FOREIGN KEY (company_id, layer_id, item_id, warehouse_id) REFERENCES public.inventory_cost_layers(company_id, id, item_id, warehouse_id);
+
+
+--
+-- Name: inventory_layer_consumptions inventory_layer_consumptions_company_id_movement_id_direct_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_layer_consumptions
+    ADD CONSTRAINT inventory_layer_consumptions_company_id_movement_id_direct_fkey FOREIGN KEY (company_id, movement_id, direction, item_id, warehouse_id) REFERENCES public.inventory_movements(company_id, id, direction, item_id, warehouse_id);
+
+
+--
+-- Name: inventory_cost_layers inventory_layer_fifo_root; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_layer_fifo_root FOREIGN KEY (company_id, fifo_root_layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
+
+
+--
+-- Name: inventory_lot_serials inventory_lot_serials_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lot_serials
+    ADD CONSTRAINT inventory_lot_serials_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_lot_serials inventory_lot_serials_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lot_serials
+    ADD CONSTRAINT inventory_lot_serials_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_lots inventory_lots_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_lots inventory_lots_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_lots inventory_lots_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_lots
+    ADD CONSTRAINT inventory_lots_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_counterpart_movement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_counterpart_movement_id_fkey FOREIGN KEY (company_id, counterpart_movement_id) REFERENCES public.inventory_movements(company_id, id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_item_id_profile_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_item_id_profile_version_fkey FOREIGN KEY (company_id, item_id, profile_version) REFERENCES public.inventory_item_profiles(company_id, item_id, version);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_lot_id_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_lot_id_item_id_fkey FOREIGN KEY (company_id, lot_id, item_id) REFERENCES public.inventory_lots(company_id, id, item_id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_owner_id_owner_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_owner_id_owner_kind_fkey FOREIGN KEY (company_id, owner_id, owner_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_reverses_movement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_reverses_movement_id_fkey FOREIGN KEY (company_id, reverses_movement_id) REFERENCES public.inventory_movements(company_id, id);
+
+
+--
+-- Name: inventory_movements inventory_movements_company_id_warehouse_id_warehouse_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_company_id_warehouse_id_warehouse_kind_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_movements inventory_movements_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_movements
+    ADD CONSTRAINT inventory_movements_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_posting_counters inventory_posting_counters_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_posting_counters
+    ADD CONSTRAINT inventory_posting_counters_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_polic_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_polic_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_polic_company_id_warehouse_id_ware_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_polic_company_id_warehouse_id_ware_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policies_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policies_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_replenishment_policies
+    ADD CONSTRAINT inventory_replenishment_policies_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_lot_id_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_lot_id_item_id_fkey FOREIGN KEY (company_id, lot_id, item_id) REFERENCES public.inventory_lots(company_id, id, item_id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_order_id_order_line_id_i_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_order_id_order_line_id_i_fkey FOREIGN KEY (company_id, order_id, order_line_id, item_id) REFERENCES public.trade_order_lines(company_id, order_id, id, item_id);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_company_id_warehouse_id_warehouse_k_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_company_id_warehouse_id_warehouse_k_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_reservations inventory_reservations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_reservations
+    ADD CONSTRAINT inventory_reservations_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_id_lot_id_item_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_company_id_lot_id_item_id_fkey FOREIGN KEY (company_id, lot_id, item_id) REFERENCES public.inventory_lots(company_id, id, item_id);
+
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_id_warehouse_id_warehouse_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stock_balances
+    ADD CONSTRAINT inventory_stock_balances_company_id_warehouse_id_warehouse_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_stocktake_lines inventory_stocktake_lines_company_id_stocktake_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktake_lines
+    ADD CONSTRAINT inventory_stocktake_lines_company_id_stocktake_id_fkey FOREIGN KEY (company_id, stocktake_id) REFERENCES public.inventory_stocktakes(company_id, id);
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktakes_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT inventory_stocktakes_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktakes_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT inventory_stocktakes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktakes_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT inventory_stocktakes_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_unit_conversions inventory_unit_conversions_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_unit_conversions
+    ADD CONSTRAINT inventory_unit_conversions_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_unit_conversions inventory_unit_conversions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_unit_conversions
+    ADD CONSTRAINT inventory_unit_conversions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_valuation_actions inventory_valuation_actions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_actions
+    ADD CONSTRAINT inventory_valuation_actions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_valuation_actions inventory_valuation_actions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_actions
+    ADD CONSTRAINT inventory_valuation_actions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowance_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowance_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowance_company_id_warehouse_id_ware_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowance_company_id_warehouse_id_ware_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowances_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowances_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_valuation_allowances
+    ADD CONSTRAINT inventory_valuation_allowances_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
 
 
 --
@@ -4038,6 +12119,14 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_company_id_purchase_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_purchase_return_id_fkey FOREIGN KEY (company_id, purchase_return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
 -- Name: journals journals_company_id_replaces_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4054,11 +12143,35 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_company_id_sales_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_sales_return_id_fkey FOREIGN KEY (company_id, sales_return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
+-- Name: journals journals_company_id_supplier_advance_application_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_supplier_advance_application_id_fkey FOREIGN KEY (company_id, advance_application_id) REFERENCES public.advance_applications(company_id, id);
+
+
+--
 -- Name: journals journals_company_id_template_origin_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_company_id_template_origin_id_fkey FOREIGN KEY (company_id, template_origin_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: journals journals_company_id_treasury_document_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_company_id_treasury_document_id_fkey FOREIGN KEY (company_id, treasury_document_id) REFERENCES public.treasury_documents(company_id, id);
 
 
 --
@@ -4078,11 +12191,51 @@ ALTER TABLE ONLY public.journals
 
 
 --
+-- Name: journals journals_fixed_asset_depreciation_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_fixed_asset_depreciation_source FOREIGN KEY (company_id, fixed_asset_depreciation_id) REFERENCES public.fixed_asset_depreciations(company_id, id);
+
+
+--
+-- Name: journals journals_fixed_asset_retirement_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_fixed_asset_retirement_source FOREIGN KEY (company_id, fixed_asset_retirement_id) REFERENCES public.fixed_asset_retirements(company_id, id);
+
+
+--
+-- Name: journals journals_payroll_payment_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_payroll_payment_source FOREIGN KEY (company_id, payroll_payment_id) REFERENCES public.payroll_payments(company_id, id);
+
+
+--
+-- Name: journals journals_payroll_slip_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_payroll_slip_source FOREIGN KEY (company_id, payroll_slip_id) REFERENCES public.payroll_slips(company_id, id);
+
+
+--
 -- Name: journals journals_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: journals journals_purchase_cost_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_purchase_cost_source FOREIGN KEY (company_id, purchase_cost_id) REFERENCES public.purchase_cost_documents(company_id, id);
 
 
 --
@@ -4123,6 +12276,30 @@ ALTER TABLE ONLY public.journals
 
 ALTER TABLE ONLY public.journals
     ADD CONSTRAINT journals_settlement_source FOREIGN KEY (company_id, settlement_id) REFERENCES public.settlements(company_id, id);
+
+
+--
+-- Name: journals journals_stocktake_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_stocktake_source FOREIGN KEY (company_id, stocktake_id) REFERENCES public.inventory_stocktakes(company_id, id);
+
+
+--
+-- Name: journals journals_treasury_dispatch_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_treasury_dispatch_source FOREIGN KEY (company_id, treasury_dispatch_id) REFERENCES public.treasury_transfers(company_id, id);
+
+
+--
+-- Name: journals journals_treasury_receipt_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journals
+    ADD CONSTRAINT journals_treasury_receipt_source FOREIGN KEY (company_id, treasury_receipt_id) REFERENCES public.treasury_transfers(company_id, id);
 
 
 --
@@ -4198,6 +12375,166 @@ ALTER TABLE ONLY public.memberships
 
 
 --
+-- Name: operating_cash_floor_versions operating_cash_floor_versions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operating_cash_floor_versions
+    ADD CONSTRAINT operating_cash_floor_versions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: operating_cash_floor_versions operating_cash_floor_versions_set_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operating_cash_floor_versions
+    ADD CONSTRAINT operating_cash_floor_versions_set_by_fkey FOREIGN KEY (set_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_attendance_versions payroll_attendance_versions_company_id_employee_id_agreeme_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_attendance_versions
+    ADD CONSTRAINT payroll_attendance_versions_company_id_employee_id_agreeme_fkey FOREIGN KEY (company_id, employee_id, agreement_version) REFERENCES public.employment_agreement_versions(company_id, employee_id, version);
+
+
+--
+-- Name: payroll_attendance_versions payroll_attendance_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_attendance_versions
+    ADD CONSTRAINT payroll_attendance_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_payments payroll_payments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: payroll_payments payroll_payments_company_id_instrument_id_instrument_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_company_id_instrument_id_instrument_kind_fkey FOREIGN KEY (company_id, instrument_id, instrument_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: payroll_payments payroll_payments_company_id_slip_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_company_id_slip_id_fkey FOREIGN KEY (company_id, slip_id) REFERENCES public.payroll_slips(company_id, id);
+
+
+--
+-- Name: payroll_payments payroll_payments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_payments
+    ADD CONSTRAINT payroll_payments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_employee_id_employee_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_employee_id_employee_kind_fkey FOREIGN KEY (company_id, employee_id, employee_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_fiscal_year_fiscal_month_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_fiscal_year_fiscal_month_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: payroll_slips payroll_slips_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: payroll_slips payroll_slips_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.payroll_slips
+    ADD CONSTRAINT payroll_slips_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: period_close_package_approvals period_close_package_approval_company_id_fiscal_year_packa_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_approvals
+    ADD CONSTRAINT period_close_package_approval_company_id_fiscal_year_packa_fkey FOREIGN KEY (company_id, fiscal_year, package_version, approved_digest) REFERENCES public.period_close_packages(company_id, fiscal_year, version, digest);
+
+
+--
+-- Name: period_close_package_approvals period_close_package_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_approvals
+    ADD CONSTRAINT period_close_package_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: period_close_package_approvals period_close_package_approvals_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_approvals
+    ADD CONSTRAINT period_close_package_approvals_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: period_close_package_journals period_close_package_journals_company_id_fiscal_year_packa_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_journals
+    ADD CONSTRAINT period_close_package_journals_company_id_fiscal_year_packa_fkey FOREIGN KEY (company_id, fiscal_year, package_version) REFERENCES public.period_close_packages(company_id, fiscal_year, version);
+
+
+--
+-- Name: period_close_package_journals period_close_package_journals_company_id_journal_id_journa_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_package_journals
+    ADD CONSTRAINT period_close_package_journals_company_id_journal_id_journa_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: period_close_packages period_close_packages_company_id_fiscal_year_period_versio_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_packages
+    ADD CONSTRAINT period_close_packages_company_id_fiscal_year_period_versio_fkey FOREIGN KEY (company_id, fiscal_year, period_version) REFERENCES public.fiscal_period_events(company_id, fiscal_year, version);
+
+
+--
+-- Name: period_close_packages period_close_packages_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.period_close_packages
+    ADD CONSTRAINT period_close_packages_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: permission_overrides permission_overrides_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4243,6 +12580,118 @@ ALTER TABLE ONLY public.provider_requests
 
 ALTER TABLE ONLY public.provider_requests
     ADD CONSTRAINT provider_requests_requested_by_fkey FOREIGN KEY (requested_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_budget_approvals purchase_budget_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_approvals
+    ADD CONSTRAINT purchase_budget_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_budget_approvals purchase_budget_approvals_company_id_budget_id_version_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_approvals
+    ADD CONSTRAINT purchase_budget_approvals_company_id_budget_id_version_fkey FOREIGN KEY (company_id, budget_id, version) REFERENCES public.purchase_budget_versions(company_id, budget_id, version);
+
+
+--
+-- Name: purchase_budget_order_decisions purchase_budget_order_decisio_company_id_budget_id_budget__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_order_decisions
+    ADD CONSTRAINT purchase_budget_order_decisio_company_id_budget_id_budget__fkey FOREIGN KEY (company_id, budget_id, budget_version) REFERENCES public.purchase_budget_approvals(company_id, budget_id, version);
+
+
+--
+-- Name: purchase_budget_order_decisions purchase_budget_order_decisions_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_order_decisions
+    ADD CONSTRAINT purchase_budget_order_decisions_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.purchase_order_approvals(company_id, order_id);
+
+
+--
+-- Name: purchase_budget_versions purchase_budget_versions_company_id_budget_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_versions
+    ADD CONSTRAINT purchase_budget_versions_company_id_budget_id_fkey FOREIGN KEY (company_id, budget_id) REFERENCES public.purchase_budgets(company_id, id);
+
+
+--
+-- Name: purchase_budget_versions purchase_budget_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budget_versions
+    ADD CONSTRAINT purchase_budget_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_budgets purchase_budgets_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: purchase_budgets purchase_budgets_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_budgets
+    ADD CONSTRAINT purchase_budgets_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_counterparty_id_counter_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_counterparty_id_counter_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_company_id_cost_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_lines
+    ADD CONSTRAINT purchase_cost_lines_company_id_cost_id_fkey FOREIGN KEY (company_id, cost_id) REFERENCES public.purchase_cost_documents(company_id, id);
+
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_company_id_layer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_lines
+    ADD CONSTRAINT purchase_cost_lines_company_id_layer_id_fkey FOREIGN KEY (company_id, layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
 
 
 --
@@ -4302,6 +12751,54 @@ ALTER TABLE ONLY public.purchase_invoice_payables
 
 
 --
+-- Name: purchase_invoice_withdrawals purchase_invoice_withdrawals_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_withdrawals
+    ADD CONSTRAINT purchase_invoice_withdrawals_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
+-- Name: purchase_invoice_withdrawals purchase_invoice_withdrawals_withdrawn_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_invoice_withdrawals
+    ADD CONSTRAINT purchase_invoice_withdrawals_withdrawn_by_fkey FOREIGN KEY (withdrawn_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_approvals
+    ADD CONSTRAINT purchase_order_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_approvals
+    ADD CONSTRAINT purchase_order_approvals_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_approvals
+    ADD CONSTRAINT purchase_order_approvals_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_company_id_warehouse_id_warehouse_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_order_approvals
+    ADD CONSTRAINT purchase_order_approvals_company_id_warehouse_id_warehouse_fkey FOREIGN KEY (company_id, warehouse_id, warehouse_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
 -- Name: purchase_receipt_layers purchase_receipt_layers_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4339,6 +12836,174 @@ ALTER TABLE ONLY public.purchase_receipt_layers
 
 ALTER TABLE ONLY public.purchase_receipt_layers
     ADD CONSTRAINT purchase_receipt_layers_company_id_receipt_id_receipt_line_fkey FOREIGN KEY (company_id, receipt_id, receipt_line_id, order_id, movement_type, warehouse_id, order_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id, order_id, document_type, warehouse_id, order_line_id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_id_selected_quote_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_id_selected_quote_id_fkey FOREIGN KEY (company_id, id, selected_quote_id) REFERENCES public.purchase_supplier_quotes(company_id, requisition_id, id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_policy_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_policy_id_fkey FOREIGN KEY (company_id, policy_id) REFERENCES public.inventory_replenishment_policies(company_id, id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company_id_purchase_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_company_id_purchase_order_id_fkey FOREIGN KEY (company_id, purchase_order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_requisitions purchase_requisitions_reviewed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_requisitions
+    ADD CONSTRAINT purchase_requisitions_reviewed_by_fkey FOREIGN KEY (reviewed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_invoice_line_id_receip_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_invoice_line_id_receip_fkey FOREIGN KEY (company_id, invoice_line_id, receipt_line_id) REFERENCES public.purchase_invoice_allocations(company_id, invoice_line_id, receipt_line_id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_original_layer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_original_layer_id_fkey FOREIGN KEY (company_id, original_layer_id) REFERENCES public.inventory_cost_layers(company_id, id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_return_id_fkey FOREIGN KEY (company_id, return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_company_id_requisition_id_fkey FOREIGN KEY (company_id, requisition_id) REFERENCES public.purchase_requisitions(company_id, id);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_supplier_id_supplier_k_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_company_id_supplier_id_supplier_k_fkey FOREIGN KEY (company_id, supplier_id, supplier_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_supplier_quotes
+    ADD CONSTRAINT purchase_supplier_quotes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: reconciliation_explanations reconciliation_explanations_company_id_statement_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_explanations
+    ADD CONSTRAINT reconciliation_explanations_company_id_statement_line_id_fkey FOREIGN KEY (company_id, statement_line_id) REFERENCES public.bank_statement_lines(company_id, id);
+
+
+--
+-- Name: reconciliation_explanations reconciliation_explanations_explained_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_explanations
+    ADD CONSTRAINT reconciliation_explanations_explained_by_fkey FOREIGN KEY (explained_by) REFERENCES public.users(id);
+
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversal_company_id_statement_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_match_reversals
+    ADD CONSTRAINT reconciliation_match_reversal_company_id_statement_line_id_fkey FOREIGN KEY (company_id, statement_line_id, "position") REFERENCES public.reconciliation_matches(company_id, statement_line_id, "position");
+
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversals_reversed_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_match_reversals
+    ADD CONSTRAINT reconciliation_match_reversals_reversed_by_fkey FOREIGN KEY (reversed_by) REFERENCES public.users(id);
+
+
+--
+-- Name: reconciliation_matches reconciliation_matches_company_id_statement_line_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_matches
+    ADD CONSTRAINT reconciliation_matches_company_id_statement_line_id_fkey FOREIGN KEY (company_id, statement_line_id) REFERENCES public.bank_statement_lines(company_id, id);
+
+
+--
+-- Name: reconciliation_matches reconciliation_matches_matched_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reconciliation_matches
+    ADD CONSTRAINT reconciliation_matches_matched_by_fkey FOREIGN KEY (matched_by) REFERENCES public.users(id);
+
+
+--
+-- Name: replenishment_suggestions replenishment_suggestions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.replenishment_suggestions
+    ADD CONSTRAINT replenishment_suggestions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
 
 
 --
@@ -4526,6 +13191,118 @@ ALTER TABLE ONLY public.sales_invoice_receivables
 
 
 --
+-- Name: sales_quote_conversions sales_quote_conversions_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quote_conversions
+    ADD CONSTRAINT sales_quote_conversions_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: sales_quote_conversions sales_quote_conversions_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quote_conversions
+    ADD CONSTRAINT sales_quote_conversions_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: sales_quote_conversions sales_quote_conversions_company_id_quote_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quote_conversions
+    ADD CONSTRAINT sales_quote_conversions_company_id_quote_id_fkey FOREIGN KEY (company_id, quote_id) REFERENCES public.sales_quotes(company_id, id);
+
+
+--
+-- Name: sales_quotes sales_quotes_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: sales_quotes sales_quotes_company_id_customer_id_customer_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_company_id_customer_id_customer_kind_fkey FOREIGN KEY (company_id, customer_id, customer_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: sales_quotes sales_quotes_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: sales_quotes sales_quotes_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_quotes
+    ADD CONSTRAINT sales_quotes_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_invoice_line_id_dispatch__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_invoice_line_id_dispatch__fkey FOREIGN KEY (company_id, invoice_line_id, dispatch_line_id) REFERENCES public.sales_invoice_allocations(company_id, invoice_line_id, dispatch_line_id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_journal_id_fkey FOREIGN KEY (company_id, journal_id) REFERENCES public.journals(company_id, id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_original_movement_id_orig_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_original_movement_id_orig_fkey FOREIGN KEY (company_id, original_movement_id, original_layer_id) REFERENCES public.inventory_layer_consumptions(company_id, movement_id, layer_id);
+
+
+--
+-- Name: sales_return_postings sales_return_postings_company_id_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sales_return_postings
+    ADD CONSTRAINT sales_return_postings_company_id_return_id_fkey FOREIGN KEY (company_id, return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
+-- Name: settlement_adjustments settlement_adjustments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_adjustments
+    ADD CONSTRAINT settlement_adjustments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: settlement_adjustments settlement_adjustments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlement_adjustments
+    ADD CONSTRAINT settlement_adjustments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: settlement_allocations settlement_allocations_company_id_purchase_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4558,6 +13335,14 @@ ALTER TABLE ONLY public.settlement_postings
 
 
 --
+-- Name: settlements settlements_company_id_bank_or_cash_id_instrument_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_bank_or_cash_id_instrument_kind_fkey FOREIGN KEY (company_id, bank_or_cash_id, instrument_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
 -- Name: settlements settlements_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4582,11 +13367,35 @@ ALTER TABLE ONLY public.settlements
 
 
 --
--- Name: settlements settlements_company_id_instrument_id_instrument_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: settlements settlements_company_id_purchase_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.settlements
-    ADD CONSTRAINT settlements_company_id_instrument_id_instrument_kind_fkey FOREIGN KEY (company_id, instrument_id, instrument_kind) REFERENCES public.master_data_records(company_id, id, kind);
+    ADD CONSTRAINT settlements_company_id_purchase_order_id_fkey FOREIGN KEY (company_id, purchase_order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: settlements settlements_company_id_sales_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_sales_order_id_fkey FOREIGN KEY (company_id, sales_order_id) REFERENCES public.trade_orders(company_id, id);
+
+
+--
+-- Name: settlements settlements_company_id_treasury_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_treasury_channel_id_fkey FOREIGN KEY (company_id, treasury_channel_id) REFERENCES public.treasury_channels(company_id, id);
+
+
+--
+-- Name: settlements settlements_company_id_treasury_check_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_company_id_treasury_check_id_fkey FOREIGN KEY (company_id, treasury_check_id) REFERENCES public.treasury_checks(company_id, id);
 
 
 --
@@ -4598,11 +13407,59 @@ ALTER TABLE ONLY public.settlements
 
 
 --
+-- Name: settlements settlements_fx_rate_version; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.settlements
+    ADD CONSTRAINT settlements_fx_rate_version FOREIGN KEY (company_id, currency_code, settlement_rate_effective_date, settlement_rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version) NOT VALID;
+
+
+--
+-- Name: inventory_stocktakes stocktake_branch_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_stocktakes
+    ADD CONSTRAINT stocktake_branch_fk FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_company_id_invoice_id_fkey FOREIGN KEY (company_id, purchase_invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_company_id_settlement_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_company_id_settlement_id_fkey FOREIGN KEY (company_id, settlement_id) REFERENCES public.settlement_postings(company_id, settlement_id);
+
+
+--
+-- Name: advance_applications supplier_advance_applications_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.advance_applications
+    ADD CONSTRAINT supplier_advance_applications_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: trade_document_lines trade_document_lines_company_id_document_id_order_id_docum_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.trade_document_lines
     ADD CONSTRAINT trade_document_lines_company_id_document_id_order_id_docum_fkey FOREIGN KEY (company_id, document_id, order_id, document_type, warehouse_id) REFERENCES public.trade_documents(company_id, id, order_id, document_type, warehouse_id);
+
+
+--
+-- Name: trade_document_lines trade_document_lines_company_id_lot_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_document_lines_company_id_lot_id_fkey FOREIGN KEY (company_id, lot_id) REFERENCES public.inventory_lots(company_id, id);
 
 
 --
@@ -4678,6 +13535,14 @@ ALTER TABLE ONLY public.trade_order_lines
 
 
 --
+-- Name: trade_order_lines trade_order_lines_company_id_item_id_price_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_order_lines
+    ADD CONSTRAINT trade_order_lines_company_id_item_id_price_rule_id_fkey FOREIGN KEY (company_id, item_id, price_rule_id) REFERENCES public.commercial_price_rules(company_id, item_id, id);
+
+
+--
 -- Name: trade_order_lines trade_order_lines_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4715,6 +13580,478 @@ ALTER TABLE ONLY public.trade_orders
 
 ALTER TABLE ONLY public.trade_orders
     ADD CONSTRAINT trade_orders_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_return_lines trade_return_lines_company_id_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_return_lines
+    ADD CONSTRAINT trade_return_lines_company_id_return_id_fkey FOREIGN KEY (company_id, return_id) REFERENCES public.trade_returns(company_id, id);
+
+
+--
+-- Name: trade_return_lines trade_return_lines_company_id_source_line_id_dispatch_line_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_return_lines
+    ADD CONSTRAINT trade_return_lines_company_id_source_line_id_dispatch_line_fkey FOREIGN KEY (company_id, source_line_id, dispatch_line_id) REFERENCES public.sales_invoice_allocations(company_id, invoice_line_id, dispatch_line_id);
+
+
+--
+-- Name: trade_return_lines trade_return_lines_company_id_source_line_id_receipt_line__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_return_lines
+    ADD CONSTRAINT trade_return_lines_company_id_source_line_id_receipt_line__fkey FOREIGN KEY (company_id, source_line_id, receipt_line_id) REFERENCES public.purchase_invoice_allocations(company_id, invoice_line_id, receipt_line_id);
+
+
+--
+-- Name: trade_returns trade_returns_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: trade_returns trade_returns_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: trade_returns trade_returns_company_id_source_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_source_invoice_id_fkey FOREIGN KEY (company_id, source_invoice_id) REFERENCES public.sales_invoice_receivables(company_id, invoice_id);
+
+
+--
+-- Name: trade_returns trade_returns_company_id_source_purchase_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_company_id_source_purchase_invoice_id_fkey FOREIGN KEY (company_id, source_purchase_invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: trade_returns trade_returns_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_returns trade_returns_posted_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_returns
+    ADD CONSTRAINT trade_returns_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_channel_receipt_voids treasury_channel_receipt_void_company_id_receipt_id_channe_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipt_voids
+    ADD CONSTRAINT treasury_channel_receipt_void_company_id_receipt_id_channe_fkey FOREIGN KEY (company_id, receipt_id, channel_id) REFERENCES public.treasury_channel_receipts(company_id, id, channel_id);
+
+
+--
+-- Name: treasury_channel_receipt_voids treasury_channel_receipt_voids_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipt_voids
+    ADD CONSTRAINT treasury_channel_receipt_voids_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_channel_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_channel_id_fkey FOREIGN KEY (company_id, channel_id) REFERENCES public.treasury_channels(company_id, id);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_id_journal_id_journal_ve_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_company_id_journal_id_journal_ve_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channel_receipts
+    ADD CONSTRAINT treasury_channel_receipts_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_clearing_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_clearing_account_id_fkey FOREIGN KEY (company_id, clearing_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: treasury_channels treasury_channels_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_channels treasury_channels_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_channels
+    ADD CONSTRAINT treasury_channels_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_check_cancellations treasury_check_cancellations_company_id_check_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_check_cancellations
+    ADD CONSTRAINT treasury_check_cancellations_company_id_check_id_fkey FOREIGN KEY (company_id, check_id) REFERENCES public.treasury_checks(company_id, id);
+
+
+--
+-- Name: treasury_check_cancellations treasury_check_cancellations_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_check_cancellations
+    ADD CONSTRAINT treasury_check_cancellations_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_id_bank_account_id_bank_accoun_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_company_id_bank_account_id_bank_accoun_fkey FOREIGN KEY (company_id, bank_account_id, bank_account_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checkbooks
+    ADD CONSTRAINT treasury_checkbooks_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_checkbook_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_checkbook_id_fkey FOREIGN KEY (company_id, checkbook_id) REFERENCES public.treasury_checkbooks(company_id, id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_counterparty_id_counterparty_ki_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_counterparty_id_counterparty_ki_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_checks treasury_checks_company_id_replaces_check_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_company_id_replaces_check_id_fkey FOREIGN KEY (company_id, replaces_check_id) REFERENCES public.treasury_checks(company_id, id);
+
+
+--
+-- Name: treasury_checks treasury_checks_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_checks
+    ADD CONSTRAINT treasury_checks_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_bank_account_id_bank_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_bank_account_id_bank_kind_fkey FOREIGN KEY (company_id, bank_account_id, bank_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_counterparty_id_counterpar_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_counterparty_id_counterpar_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_commitments treasury_commitments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_commitments
+    ADD CONSTRAINT treasury_commitments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_documents treasury_documents_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_documents treasury_documents_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_documents_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_loan_installments treasury_loan_installments_company_id_commitment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_loan_installments
+    ADD CONSTRAINT treasury_loan_installments_company_id_commitment_id_fkey FOREIGN KEY (company_id, commitment_id) REFERENCES public.treasury_commitments(company_id, id);
+
+
+--
+-- Name: treasury_payout_allocations treasury_payout_allocations_company_id_document_id_channel_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_payout_allocations
+    ADD CONSTRAINT treasury_payout_allocations_company_id_document_id_channel_fkey FOREIGN KEY (company_id, document_id, channel_id) REFERENCES public.treasury_documents(company_id, id, scope_id);
+
+
+--
+-- Name: treasury_payout_allocations treasury_payout_allocations_company_id_receipt_id_channel__fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_payout_allocations
+    ADD CONSTRAINT treasury_payout_allocations_company_id_receipt_id_channel__fkey FOREIGN KEY (company_id, receipt_id, channel_id) REFERENCES public.treasury_channel_receipts(company_id, id, channel_id);
+
+
+--
+-- Name: treasury_postings treasury_postings_company_id_transfer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_postings
+    ADD CONSTRAINT treasury_postings_company_id_transfer_id_fkey FOREIGN KEY (company_id, transfer_id) REFERENCES public.treasury_transfers(company_id, id);
+
+
+--
+-- Name: treasury_postings treasury_postings_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_postings
+    ADD CONSTRAINT treasury_postings_journal_id_fkey FOREIGN KEY (journal_id) REFERENCES public.journals(id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_company_id_transfer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_company_id_transfer_id_fkey FOREIGN KEY (company_id, transfer_id) REFERENCES public.treasury_transfers(company_id, id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_dispatch_reversal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_dispatch_reversal_id_fkey FOREIGN KEY (dispatch_reversal_id) REFERENCES public.journals(id);
+
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_receipt_reversal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfer_reversals
+    ADD CONSTRAINT treasury_transfer_reversals_receipt_reversal_id_fkey FOREIGN KEY (receipt_reversal_id) REFERENCES public.journals(id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_destination_id_destination_k_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_destination_id_destination_k_fkey FOREIGN KEY (company_id, destination_id, destination_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_replaces_transfer_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_replaces_transfer_id_fkey FOREIGN KEY (company_id, replaces_transfer_id) REFERENCES public.treasury_transfers(company_id, id);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_company_id_source_id_source_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_company_id_source_id_source_kind_fkey FOREIGN KEY (company_id, source_id, source_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: treasury_transfers treasury_transfers_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_transfers
+    ADD CONSTRAINT treasury_transfers_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: vat_rule_approvals vat_rule_approvals_approved_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_approvals
+    ADD CONSTRAINT vat_rule_approvals_approved_by_fkey FOREIGN KEY (approved_by) REFERENCES public.users(id);
+
+
+--
+-- Name: vat_rule_approvals vat_rule_approvals_company_id_rule_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_approvals
+    ADD CONSTRAINT vat_rule_approvals_company_id_rule_id_fkey FOREIGN KEY (company_id, rule_id) REFERENCES public.vat_rule_versions(company_id, id);
+
+
+--
+-- Name: vat_rule_versions vat_rule_versions_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_versions
+    ADD CONSTRAINT vat_rule_versions_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: vat_rule_versions vat_rule_versions_company_id_item_id_item_kind_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_versions
+    ADD CONSTRAINT vat_rule_versions_company_id_item_id_item_kind_fkey FOREIGN KEY (company_id, item_id, item_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: vat_rule_versions vat_rule_versions_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.vat_rule_versions
+    ADD CONSTRAINT vat_rule_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -4771,6 +14108,25 @@ CREATE POLICY access_audit_events_company_isolation ON public.access_audit_event
 
 
 --
+-- Name: advance_applications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.advance_applications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bank_statement_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.bank_statement_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: bank_statement_lines bank_statement_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY bank_statement_lines_company_isolation ON public.bank_statement_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: branch_tax_units; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4794,6 +14150,19 @@ ALTER TABLE public.branches ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY branches_company_isolation ON public.branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: cash_balance_verifications; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.cash_balance_verifications ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: cash_balance_verifications cash_balance_verifications_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY cash_balance_verifications_company ON public.cash_balance_verifications USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -4849,6 +14218,55 @@ CREATE POLICY company_currencies_company_isolation ON public.company_currencies 
 
 
 --
+-- Name: period_close_package_approvals company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.period_close_package_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: period_close_package_journals company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.period_close_package_journals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: period_close_packages company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.period_close_packages USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_budget_approvals company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.purchase_budget_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_budget_order_decisions company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.purchase_budget_order_decisions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_budget_versions company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.purchase_budget_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_budgets company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY company_scope ON public.purchase_budgets USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: company_settings; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4875,6 +14293,32 @@ CREATE POLICY company_settings_versions_company_isolation ON public.company_sett
 
 
 --
+-- Name: currency_rate_confirmations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.currency_rate_confirmations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: currency_rate_confirmations currency_rate_confirmations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY currency_rate_confirmations_company_isolation ON public.currency_rate_confirmations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: currency_rates; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.currency_rates ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: currency_rates currency_rates_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY currency_rates_company_isolation ON public.currency_rates USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: document_number_series; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -4898,6 +14342,71 @@ ALTER TABLE public.document_templates ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY document_templates_company_isolation ON public.document_templates USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: employment_agreement_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.employment_agreement_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: employment_agreement_versions employment_agreement_versions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY employment_agreement_versions_company ON public.employment_agreement_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_carryforwards; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_carryforwards ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_carryforwards fiscal_carryforwards_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_carryforwards_company ON public.fiscal_carryforwards USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_close_case_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_close_case_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_close_case_events fiscal_close_case_events_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_close_case_events_company ON public.fiscal_close_case_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_close_cases; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_close_cases ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_close_cases fiscal_close_cases_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_close_cases_company ON public.fiscal_close_cases USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fiscal_invoice_comparisons; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fiscal_invoice_comparisons ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fiscal_invoice_comparisons fiscal_invoice_comparisons_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fiscal_invoice_comparisons_company ON public.fiscal_invoice_comparisons USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -4950,6 +14459,318 @@ ALTER TABLE public.fiscal_periods ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY fiscal_periods_company_isolation ON public.fiscal_periods USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_categories; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_categories ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_categories fixed_asset_categories_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_categories_company ON public.fixed_asset_categories USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_custody; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_custody ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_custody fixed_asset_custody_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_custody_company ON public.fixed_asset_custody USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_depreciations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_depreciations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_depreciations fixed_asset_depreciations_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_depreciations_company ON public.fixed_asset_depreciations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_retirements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_retirements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_retirements fixed_asset_retirements_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_retirements_company ON public.fixed_asset_retirements USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_services; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_services ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_services fixed_asset_services_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_services_company ON public.fixed_asset_services USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_assets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_assets ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_assets fixed_assets_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_assets_company ON public.fixed_assets USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_adjustment_consumptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_adjustment_consumptions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_adjustment_consumptions inventory_adjustment_consumptions_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_adjustment_consumptions_company_isolation ON public.inventory_adjustment_consumptions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_carried_landed_costs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_carried_landed_costs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_carried_landed_costs inventory_carried_landed_costs_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_carried_landed_costs_company ON public.inventory_carried_landed_costs USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_cost_layers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_cost_layers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_cost_layers inventory_cost_layers_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_cost_layers_company_isolation ON public.inventory_cost_layers USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_item_barcodes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_item_barcodes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_item_barcodes inventory_item_barcodes_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_item_barcodes_company_isolation ON public.inventory_item_barcodes USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_item_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_item_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_item_profiles inventory_item_profiles_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_item_profiles_company_isolation ON public.inventory_item_profiles USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_landed_cost_consumptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_landed_cost_consumptions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_landed_cost_consumptions inventory_landed_cost_consumptions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_landed_cost_consumptions_company ON public.inventory_landed_cost_consumptions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_layer_adjustments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_layer_adjustments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_layer_adjustments inventory_layer_adjustments_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_layer_adjustments_company_isolation ON public.inventory_layer_adjustments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_layer_consumptions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_layer_consumptions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_layer_consumptions inventory_layer_consumptions_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_layer_consumptions_company_isolation ON public.inventory_layer_consumptions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_lots; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_lots ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_lots inventory_lots_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_lots_company_isolation ON public.inventory_lots USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_movements; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_movements ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_movements inventory_movements_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_movements_company_isolation ON public.inventory_movements USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_posting_counters; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_posting_counters ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_posting_counters inventory_posting_counters_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_posting_counters_company_isolation ON public.inventory_posting_counters USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_replenishment_policies; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_replenishment_policies ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_replenishment_policies inventory_replenishment_policies_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_replenishment_policies_company ON public.inventory_replenishment_policies USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_reservations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_reservations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_reservations inventory_reservations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_reservations_company_isolation ON public.inventory_reservations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_stock_balances; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_stock_balances ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_stock_balances inventory_stock_balances_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_stock_balances_company_isolation ON public.inventory_stock_balances USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_stocktakes inventory_stocktake_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_stocktake_company ON public.inventory_stocktakes USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_stocktake_lines inventory_stocktake_line_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_stocktake_line_company ON public.inventory_stocktake_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_stocktake_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_stocktake_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_stocktakes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_stocktakes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_unit_conversions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_unit_conversions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_unit_conversions inventory_unit_conversions_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_unit_conversions_company_isolation ON public.inventory_unit_conversions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: inventory_valuation_allowances; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.inventory_valuation_allowances ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: inventory_valuation_allowances inventory_valuation_allowances_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY inventory_valuation_allowances_company_isolation ON public.inventory_valuation_allowances USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -5031,6 +14852,19 @@ CREATE POLICY memberships_company_isolation ON public.memberships USING ((compan
 
 
 --
+-- Name: operating_cash_floor_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.operating_cash_floor_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: operating_cash_floor_versions operating_cash_floor_versions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY operating_cash_floor_versions_company ON public.operating_cash_floor_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: outbox_messages outbox_company_isolation; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -5042,6 +14876,63 @@ CREATE POLICY outbox_company_isolation ON public.outbox_messages USING ((((compa
 --
 
 ALTER TABLE public.outbox_messages ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_attendance_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_attendance_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_attendance_versions payroll_attendance_versions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_attendance_versions_company ON public.payroll_attendance_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: payroll_payments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_payments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_payments payroll_payments_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_payments_company ON public.payroll_payments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: payroll_slips; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.payroll_slips ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: payroll_slips payroll_slips_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY payroll_slips_company ON public.payroll_slips USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: period_close_package_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.period_close_package_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: period_close_package_journals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.period_close_package_journals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: period_close_packages; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.period_close_packages ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: permission_overrides; Type: ROW SECURITY; Schema: public; Owner: -
@@ -5083,6 +14974,56 @@ ALTER TABLE public.provider_request_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.provider_requests ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: purchase_budget_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_budget_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_budget_order_decisions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_budget_order_decisions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_budget_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_budget_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_budgets; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_budgets ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_cost_documents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_cost_documents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_cost_documents purchase_cost_documents_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_cost_documents_company_isolation ON public.purchase_cost_documents USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_cost_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_cost_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_cost_lines purchase_cost_lines_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_cost_lines_company_isolation ON public.purchase_cost_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: purchase_invoice_allocations; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5109,6 +15050,32 @@ CREATE POLICY purchase_invoice_payables_company_isolation ON public.purchase_inv
 
 
 --
+-- Name: purchase_invoice_withdrawals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_invoice_withdrawals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_invoice_withdrawals purchase_invoice_withdrawals_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_invoice_withdrawals_company ON public.purchase_invoice_withdrawals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_order_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_order_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_order_approvals purchase_order_approvals_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_order_approvals_company ON public.purchase_order_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: purchase_receipt_layers; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5119,6 +15086,97 @@ ALTER TABLE public.purchase_receipt_layers ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY purchase_receipt_layers_company_isolation ON public.purchase_receipt_layers USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_requisitions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_requisitions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_requisitions purchase_requisitions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_requisitions_company ON public.purchase_requisitions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_return_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_return_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_return_postings_company ON public.purchase_return_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_supplier_quotes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_supplier_quotes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_supplier_quotes purchase_supplier_quotes_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_supplier_quotes_company ON public.purchase_supplier_quotes USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: reconciliation_explanations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reconciliation_explanations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reconciliation_explanations reconciliation_explanations_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY reconciliation_explanations_company_isolation ON public.reconciliation_explanations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: reconciliation_match_reversals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reconciliation_match_reversals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reconciliation_match_reversals reconciliation_match_reversals_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY reconciliation_match_reversals_company_isolation ON public.reconciliation_match_reversals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: reconciliation_matches; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.reconciliation_matches ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: reconciliation_matches reconciliation_matches_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY reconciliation_matches_company_isolation ON public.reconciliation_matches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: replenishment_suggestions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.replenishment_suggestions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: replenishment_suggestions replenishment_suggestions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY replenishment_suggestions_company ON public.replenishment_suggestions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -5213,6 +15271,45 @@ CREATE POLICY sales_invoice_receivables_company_isolation ON public.sales_invoic
 
 
 --
+-- Name: sales_quote_conversions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_quote_conversions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_quote_conversions sales_quote_conversions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_quote_conversions_company ON public.sales_quote_conversions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_quotes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_quotes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_quotes sales_quotes_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_quotes_company ON public.sales_quotes USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: sales_return_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sales_return_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: sales_return_postings sales_return_postings_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY sales_return_postings_company ON public.sales_return_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: settlement_allocations; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -5249,6 +15346,13 @@ ALTER TABLE public.settlements ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY settlements_company_isolation ON public.settlements USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: advance_applications supplier_advance_applications_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY supplier_advance_applications_company ON public.advance_applications USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -5314,6 +15418,227 @@ ALTER TABLE public.trade_orders ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY trade_orders_company_isolation ON public.trade_orders USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_return_lines; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_return_lines ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_return_lines trade_return_lines_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_return_lines_company ON public.trade_return_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: trade_returns; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.trade_returns ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: trade_returns trade_returns_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY trade_returns_company ON public.trade_returns USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_channel_receipt_voids; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_channel_receipt_voids ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_channel_receipt_voids treasury_channel_receipt_voids_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_channel_receipt_voids_company_scope ON public.treasury_channel_receipt_voids USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_channel_receipts; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_channel_receipts ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_channel_receipts treasury_channel_receipts_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_channel_receipts_company_scope ON public.treasury_channel_receipts USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_channels; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_channels ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_channels treasury_channels_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_channels_company_scope ON public.treasury_channels USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_check_cancellations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_check_cancellations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_check_cancellations treasury_check_cancellations_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_check_cancellations_company_scope ON public.treasury_check_cancellations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_checkbooks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_checkbooks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_checkbooks treasury_checkbooks_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_checkbooks_company_scope ON public.treasury_checkbooks USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_checks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_checks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_checks treasury_checks_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_checks_company_scope ON public.treasury_checks USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_commitments treasury_commitment_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_commitment_scope ON public.treasury_commitments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_commitments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_commitments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_documents; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_documents ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_documents treasury_documents_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_documents_company_scope ON public.treasury_documents USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_loan_installments treasury_loan_installment_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_loan_installment_scope ON public.treasury_loan_installments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_loan_installments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_loan_installments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_payout_allocations; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_payout_allocations ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_payout_allocations treasury_payout_allocations_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_payout_allocations_company_scope ON public.treasury_payout_allocations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_postings; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_postings ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_postings treasury_postings_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_postings_company_isolation ON public.treasury_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_transfer_reversals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_transfer_reversals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_transfer_reversals treasury_transfer_reversals_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_transfer_reversals_company_isolation ON public.treasury_transfer_reversals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: treasury_transfers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.treasury_transfers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: treasury_transfers treasury_transfers_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY treasury_transfers_company_isolation ON public.treasury_transfers USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: vat_rule_approvals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vat_rule_approvals ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: vat_rule_approvals vat_rule_approvals_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY vat_rule_approvals_company ON public.vat_rule_approvals USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: vat_rule_versions; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.vat_rule_versions ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: vat_rule_versions vat_rule_versions_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY vat_rule_versions_company ON public.vat_rule_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

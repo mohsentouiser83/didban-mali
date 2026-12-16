@@ -40,6 +40,8 @@ class LineInput:
     cost_center_id: uuid.UUID | None = None
     sales_channel_id: uuid.UUID | None = None
     description: str | None = None
+    amount_currency: str | None = None
+    currency_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -48,6 +50,11 @@ class DraftInput:
     branch_id: uuid.UUID | None
     description: str
     lines: tuple[LineInput, ...]
+    currency_code: str | None = None
+    rate_effective_date: date | None = None
+    rate_version: int | None = None
+    rate_irr: Decimal | None = None
+    rate_source: str | None = None
 
 
 @dataclass(frozen=True)

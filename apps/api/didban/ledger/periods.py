@@ -253,13 +253,14 @@ def change_month_lock(
 
 
 def require_open_for_commit(
-    session: Session, access: CompanyAccess, *, year: int, document_date: date
+    session: Session, access: CompanyAccess, *, year: int, document_date: date,
+    exclusive_year: bool = False,
 ) -> tuple[FiscalPeriod, FiscalMonth]:
     """Keep the fiscal year and its month open until the caller's transaction ends."""
     period = session.get(
         FiscalPeriod,
         (access.company_id, year),
-        with_for_update={"read": True},
+        with_for_update={"read": not exclusive_year},
         populate_existing=True,
     )
     if period is None or not period.start_date <= document_date <= period.end_date:

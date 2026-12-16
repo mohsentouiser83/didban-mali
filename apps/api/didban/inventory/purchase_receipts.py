@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal, localcontext
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from didban.errors import InvalidInputError
@@ -23,19 +23,24 @@ class ReceiptLayerInput:
     quantity: Decimal
     value_irr: Decimal
     ordered_quantity: Decimal
+    lot_id: UUID | None = None
+
+
+def received_quantities_query(company_id: UUID) -> Select[tuple[UUID, Decimal]]:
+    layer = PurchaseReceiptLayer
+    return (
+        select(layer.order_line_id, func.sum(layer.quantity).label("received_quantity"))
+        .where(layer.company_id == company_id)
+        .group_by(layer.order_line_id)
+    )
 
 
 def validate_purchase_receipt_capacity(
     session: Session, *, company_id: UUID, lines: Sequence[ReceiptLayerInput]
 ) -> None:
     """Check posted and proposed quantities while holding the trade order lock."""
-    query = (
-        select(PurchaseReceiptLayer.order_line_id, func.sum(PurchaseReceiptLayer.quantity))
-        .where(
-            PurchaseReceiptLayer.company_id == company_id,
-            PurchaseReceiptLayer.order_line_id.in_({line.order_line_id for line in lines}),
-        )
-        .group_by(PurchaseReceiptLayer.order_line_id)
+    query = received_quantities_query(company_id).where(
+        PurchaseReceiptLayer.order_line_id.in_({line.order_line_id for line in lines}),
     )
     received = {line_id: quantity for line_id, quantity in session.execute(query)}
     # Each input can have 18 whole digits and 6 decimal places. The extra digit

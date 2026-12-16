@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
@@ -33,6 +34,8 @@ class DocumentLineRequest(BaseModel):
     order_line_id: uuid.UUID
     quantity: DecimalInput
     unit_price_irr: DecimalInput | None = None
+    unit_price_currency: DecimalInput | None = None
+    lot_id: uuid.UUID | None = None
     matches: list[DocumentMatchRequest] = Field(
         default_factory=list, max_length=documents.MAX_MATCHES_PER_LINE
     )
@@ -42,6 +45,8 @@ class DocumentLineRequest(BaseModel):
             order_line_id=self.order_line_id,
             quantity=self.quantity,
             unit_price_irr=self.unit_price_irr,
+            unit_price_currency=self.unit_price_currency,
+            lot_id=self.lot_id,
             matches=tuple(documents.MatchInput(**match.model_dump()) for match in self.matches),
         )
 
@@ -52,12 +57,22 @@ class CreateTradeDocumentRequest(BaseModel):
     document_date: ISODate
     warehouse_id: uuid.UUID
     lines: list[DocumentLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+    currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
+    rate_effective_date: ISODate | None = None
+    rate_version: int | None = Field(default=None, ge=1)
+    rate_irr: DecimalInput | None = None
+    rate_source: str | None = Field(default=None, min_length=1, max_length=120)
 
     def draft(self) -> documents.DraftInput:
         return documents.DraftInput(
             document_date=self.document_date,
             warehouse_id=self.warehouse_id,
             lines=tuple(line.draft_line() for line in self.lines),
+            currency_code=self.currency_code,
+            rate_effective_date=self.rate_effective_date,
+            rate_version=self.rate_version,
+            rate_irr=Decimal(self.rate_irr) if self.rate_irr is not None else None,
+            rate_source=self.rate_source,
         )
 
 
@@ -79,7 +94,9 @@ class DocumentLineOut(BaseModel):
     unit: str
     quantity: str
     unit_price_irr: str | None
+    unit_price_currency: str | None
     order_unit_price_irr: str
+    lot_id: uuid.UUID | None
     matches: list[DocumentMatchOut]
 
 
@@ -94,6 +111,12 @@ class TradeDocumentOut(BaseModel):
     branch_id: uuid.UUID | None
     version: int
     status: documents.DocumentStatus
+    currency_code: str | None
+    rate_effective_date: date | None
+    rate_version: int | None
+    rate_irr: str | None
+    rate_source: str | None
+    original_currency_amount: str | None
     created_at: datetime
     lines: list[DocumentLineOut]
 

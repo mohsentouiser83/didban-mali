@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, Numeric, String
+from sqlalchemy import Date, Integer, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -24,6 +24,12 @@ class PurchaseInvoicePayable(Base):
     reference_key: Mapped[str] = mapped_column(String(64))
     due_date: Mapped[date | None] = mapped_column(Date)
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    currency_code: Mapped[str | None] = mapped_column(String(3))
+    original_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    carrying_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    rate_effective_date: Mapped[date | None] = mapped_column(Date)
+    rate_version: Mapped[int | None] = mapped_column(Integer)
+    rate_source: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = _created()
 
 
@@ -36,3 +42,19 @@ class PurchaseInvoiceAllocation(Base):
     invoice_id: Mapped[uuid.UUID] = _uuid()
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     cleared_irr: Mapped[Decimal] = mapped_column(Numeric)
+
+
+class PurchaseReturnPosting(Base):
+    __tablename__ = "purchase_return_postings"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    return_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid()
+    invoice_line_id: Mapped[uuid.UUID] = _uuid()
+    receipt_line_id: Mapped[uuid.UUID] = _uuid()
+    original_layer_id: Mapped[uuid.UUID] = _uuid()
+    journal_id: Mapped[uuid.UUID] = _uuid()
+    quantity: Mapped[Decimal] = mapped_column(Numeric)
+    payable_reduction_irr: Mapped[Decimal] = mapped_column(Numeric)
+    supplier_claim_irr: Mapped[Decimal] = mapped_column(Numeric)
+    inventory_cost_irr: Mapped[Decimal] = mapped_column(Numeric)

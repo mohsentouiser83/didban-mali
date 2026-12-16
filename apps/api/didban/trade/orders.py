@@ -18,10 +18,11 @@ from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.models import Branch, Membership, User
-from didban.persistence.trade_models import TradeOrder, TradeOrderLine
+from didban.persistence.trade_models import PurchaseOrderApproval, TradeOrder, TradeOrderLine
+from didban.trade import pricing
 
 OrderKind = Literal["purchase", "sale"]
-OrderStatus = Literal["draft"]
+OrderStatus = Literal["draft", "approved"]
 DECIMAL_PATTERN: Final = r"^[0-9]{1,18}(\.[0-9]{1,6})?$"
 MAX_LINES: Final = 100
 MAX_REQUEST_KEY: Final = 120
@@ -33,6 +34,7 @@ class OrderLineInput:
     item_id: uuid.UUID
     quantity: str
     unit_price_irr: str
+    price_rule_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,7 @@ class OrderLine:
     quantity: str
     unit_price_irr: str
     subtotal_irr: str
+    price_rule_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,7 @@ def _scope_orders(access: CompanyAccess, kind: OrderKind) -> Select[tuple[TradeO
     return statement
 
 
-def _summary(order: TradeOrder, subtotal: Decimal) -> OrderSummary:
+def _summary(order: TradeOrder, subtotal: Decimal, *, approved: bool) -> OrderSummary:
     return OrderSummary(
         id=order.id,
         kind=order.kind,
@@ -93,7 +96,7 @@ def _summary(order: TradeOrder, subtotal: Decimal) -> OrderSummary:
         counterparty_id=order.counterparty_id,
         counterparty_name=order.counterparty_name,
         version=order.version,
-        status=order.status,
+        status="approved" if approved else "draft",
         subtotal_irr=money(subtotal),
         created_at=order.created_at,
     )
@@ -112,14 +115,32 @@ def list_orders(
         .correlate(TradeOrder)
         .scalar_subquery()
     )
+    approval = PurchaseOrderApproval
+    approved = (
+        select(approval.order_id)
+        .where(
+            approval.company_id == TradeOrder.company_id,
+            approval.order_id == TradeOrder.id,
+        )
+        .exists()
+    )
     query = (
         _scope_orders(access, kind)
-        .add_columns(subtotal)
+        .add_columns(subtotal, approved)
         .order_by(TradeOrder.order_date.desc(), TradeOrder.created_at.desc(), TradeOrder.id.desc())
         .offset(offset)
         .limit(limit)
     )
-    return [_summary(order, amount) for order, amount in session.execute(query)]
+    return [
+        _summary(order, amount, approved=is_approved)
+        for order, amount, is_approved in session.execute(query)
+    ]
+
+
+def purchase_approval(session: Session, order: TradeOrder) -> PurchaseOrderApproval | None:
+    if order.kind != "purchase":
+        return None
+    return session.get(PurchaseOrderApproval, (order.company_id, order.id))
 
 
 def _record(session: Session, order: TradeOrder) -> OrderRecord:
@@ -146,9 +167,13 @@ def _record(session: Session, order: TradeOrder) -> OrderRecord:
                     quantity=money(line.quantity),
                     unit_price_irr=money(line.unit_price_irr),
                     subtotal_irr=money(line_subtotal),
+                    price_rule_id=line.price_rule_id,
                 )
             )
-    return OrderRecord(_summary(order, subtotal), tuple(lines))
+    return OrderRecord(
+        _summary(order, subtotal, approved=purchase_approval(session, order) is not None),
+        tuple(lines),
+    )
 
 
 def get_order(
@@ -210,7 +235,9 @@ def parse_decimal(raw: str, field_name: str, *, positive: bool = False) -> Decim
     return value
 
 
-def _parse_lines(draft: OrderDraftInput) -> tuple[tuple[uuid.UUID, Decimal, Decimal], ...]:
+def _parse_lines(
+    draft: OrderDraftInput,
+) -> tuple[tuple[uuid.UUID, Decimal, Decimal, uuid.UUID | None], ...]:
     if not 1 <= len(draft.lines) <= MAX_LINES:
         raise InvalidInputError(f"an order requires 1 to {MAX_LINES} lines", field_name="lines")
     return tuple(
@@ -218,6 +245,7 @@ def _parse_lines(draft: OrderDraftInput) -> tuple[tuple[uuid.UUID, Decimal, Deci
             line.item_id,
             parse_decimal(line.quantity, f"lines.{index}.quantity", positive=True),
             parse_decimal(line.unit_price_irr, f"lines.{index}.unit_price_irr"),
+            line.price_rule_id,
         )
         for index, line in enumerate(draft.lines)
     )
@@ -253,10 +281,10 @@ def _save_lines(
     session: Session,
     access: CompanyAccess,
     order: TradeOrder,
-    lines: tuple[tuple[uuid.UUID, Decimal, Decimal], ...],
+    lines: tuple[tuple[uuid.UUID, Decimal, Decimal, uuid.UUID | None], ...],
 ) -> None:
     order_lines = []
-    for index, (item_id, quantity, unit_price) in enumerate(lines):
+    for index, (item_id, quantity, unit_price, price_rule_id) in enumerate(lines):
         item = master_data.require_reference(
             session,
             access,
@@ -267,6 +295,22 @@ def _save_lines(
         )
         if item.unit is None:
             raise InvalidInputError("item unit is missing", field_name=f"lines.{index}.item_id")
+        if price_rule_id is not None:
+            field_name = f"lines.{index}.price_rule_id"
+            if order.kind != "sale":
+                raise InvalidInputError(
+                    "select a sales order for sales prices", field_name=field_name
+                )
+            pricing.require_rule(
+                session,
+                access.company_id,
+                rule_id=price_rule_id,
+                item_id=item_id,
+                order_date=order.order_date,
+                quantity=quantity,
+                unit_price_irr=unit_price,
+                field_name=field_name,
+            )
         order_lines.append(
             TradeOrderLine(
                 id=uuid.uuid4(),
@@ -278,6 +322,7 @@ def _save_lines(
                 unit=item.unit,
                 quantity=quantity,
                 unit_price_irr=unit_price,
+                price_rule_id=price_rule_id,
             )
         )
     session.add_all(order_lines)
@@ -302,7 +347,11 @@ def create_draft(
             draft.order_date,
             draft.branch_id,
             draft.counterparty_id,
-            [(item_id, money(quantity), money(price)) for item_id, quantity, price in lines],
+            [
+                (item_id, money(quantity), money(price))
+                + ((price_rule_id,) if price_rule_id is not None else ())
+                for item_id, quantity, price, price_rule_id in lines
+            ],
         )
     )
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)

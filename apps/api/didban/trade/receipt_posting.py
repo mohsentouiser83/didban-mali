@@ -8,19 +8,27 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Final, TypedDict, cast
+from typing import Final, NotRequired, TypedDict, cast
 
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
+from didban.budgets import purchases
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.inventory.ledger import (
+    StockPosition,
+    StockSource,
+    lock_stock_items,
+    post_inbound,
+    reject_later_issue,
+)
 from didban.inventory.purchase_receipts import (
     ReceiptLayerInput,
     record_purchase_receipt_layers,
     validate_purchase_receipt_capacity,
 )
-from didban.inventory.sales_stock import lock_stock_items, reject_earlier_stock_date
+from didban.inventory.sales_stock import RECEIPT_SOURCE_KIND
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, Side, money, required_text
 from didban.ledger.journal_references import require_branch
@@ -78,6 +86,7 @@ class _LineEvidence(TypedDict):
     quantity: str
     ordered_quantity: str
     value_irr: str
+    lot_id: NotRequired[str]
 
 
 class _Operation(TypedDict):
@@ -117,7 +126,7 @@ class _ValuedLine:
     unit: str
 
     def evidence(self) -> _LineEvidence:
-        return {
+        evidence: _LineEvidence = {
             "receipt_line_id": str(self.layer.receipt_line_id),
             "order_line_id": str(self.layer.order_line_id),
             "item_id": str(self.layer.item_id),
@@ -127,6 +136,9 @@ class _ValuedLine:
             "ordered_quantity": money(self.layer.ordered_quantity),
             "value_irr": money(self.layer.value_irr),
         }
+        if self.layer.lot_id is not None:
+            evidence["lot_id"] = str(self.layer.lot_id)
+        return evidence
 
 
 def _receipt_source(
@@ -231,6 +243,7 @@ def _valued_lines(
                 quantity=line.quantity,
                 value_irr=values[line.id],
                 ordered_quantity=order_line.quantity,
+                lot_id=line.lot_id,
             ),
             order_line.item_name,
             order_line.unit,
@@ -432,13 +445,26 @@ def post(
     )
     if evidence["source"] != source or evidence["lines"] != [line.evidence() for line in lines]:
         raise ConflictError("receipt review evidence changed", field_name="version")
+    purchases.lock_order_scope(session, order)
     layers = tuple(line.layer for line in lines)
     validate_purchase_receipt_capacity(session, company_id=access.company_id, lines=layers)
     item_ids = {line.item_id for line in layers}
-    lock_stock_items(session, access.company_id, receipt.warehouse_id, item_ids)
-    reject_earlier_stock_date(
-        session, access.company_id, receipt.warehouse_id, item_ids, receipt.document_date
-    )
+    warehouses = {receipt.warehouse_id}
+    approval = orders.purchase_approval(session, order)
+    if approval is not None:
+        warehouses.add(approval.warehouse_id)
+    for warehouse_id in sorted(warehouses):
+        lock_stock_items(session, access.company_id, warehouse_id, item_ids)
+    for position in dict.fromkeys(
+        StockPosition(layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id)
+        for layer in layers
+    ):
+        reject_later_issue(
+            session,
+            access.company_id,
+            position,
+            receipt.document_date,
+        )
     posted = journals.post(
         session,
         access,
@@ -458,4 +484,23 @@ def post(
     if evidence["account_mappings"] != _mapping_evidence(accounts):
         raise ConflictError("receipt posting account mapping changed", field_name="version")
     record_purchase_receipt_layers(session, receipt=receipt, lines=layers, journal_id=posted.id)
+    for layer in layers:
+        post_inbound(
+            session,
+            company_id=access.company_id,
+            kind="purchase_receipt",
+            position=StockPosition(
+                layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id
+            ),
+            source=StockSource(
+                kind=RECEIPT_SOURCE_KIND,
+                document_id=receipt.id,
+                line_id=layer.receipt_line_id,
+                document_date=receipt.document_date,
+                journal_id=posted.id,
+                posted_by=access.actor.user_id,
+            ),
+            quantity=layer.quantity,
+            value_irr=layer.value_irr,
+        )
     return _posting_record(receipt.id, posted)

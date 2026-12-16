@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
@@ -73,6 +74,7 @@ def _receipt(
     amount: str,
     *,
     direction: str = "receipt",
+    instrument_kind: str = "cash_box",
 ) -> Response:
     return client.post(
         f"{books.base}/settlements/{direction}",
@@ -80,7 +82,7 @@ def _receipt(
             "settlement_date": _SETTLEMENT_DATE,
             "branch_id": books.north,
             "counterparty_id": counterparty,
-            "instrument_kind": "cash_box",
+            "instrument_kind": instrument_kind,
             "instrument_id": cash,
             "amount_irr": amount,
             "reference": f"RCPT-{key}",
@@ -170,6 +172,132 @@ def test_receipt_allocates_within_invoice_balance_and_keeps_excess_as_advance(
     assert manager.get(f"{books.base}/settlements/payment/{created['id']}").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("direction", "amount", "side"), [("receipt", "800", "debit"), ("payment", "250", "credit")]
+)
+def test_bank_customer_receipts_and_supplier_payments_post_to_the_bank_register(
+    sales_books: TradeDrafts,
+    direction: str,
+    amount: str,
+    side: str,
+) -> None:
+    books = sales_books
+    target, party = (
+        _posted_invoice(books, "bank-receipt") if direction == "receipt" else _posted_bill(books)
+    )
+    bank = _created(
+        books.manager.post(
+            f"{books.base}/master-data/bank_account",
+            json={"code": "BANK", "name": "Treasury bank", "currency_code": "IRR"},
+        )
+    )["id"]
+    settlement = _created(
+        _receipt(
+            books.manager,
+            books,
+            f"bank-{direction}",
+            party,
+            bank,
+            amount,
+            direction=direction,
+            instrument_kind="bank_account",
+        )
+    )
+    draft = _ok(_prepare(books, settlement, (target, amount), direction=direction))
+    posted = _ok(
+        books.manager.post(
+            f"{books.base}/settlements/{direction}/{settlement['id']}/posting/post",
+            json=_approval(draft),
+        )
+    )
+    assert posted["status"] == "posted"
+    report = _ok(
+        books.manager.get(
+            f"{books.base}/treasury/activity/bank_account/{bank}",
+            params={
+                "start_date": _SETTLEMENT_DATE,
+                "end_date": _SETTLEMENT_DATE,
+                "branch_id": books.north,
+            },
+        )
+    )
+    assert report["ledger_position"][f"closing_{side}_irr"] == amount
+    assert {(row["side"], row["amount_irr"]) for row in report["rows"]} == {(side, amount)}
+
+
+def test_channel_settlement_creates_receivable_effect_and_channel_evidence_atomically(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    invoice, customer = _posted_invoice(books, "channel-receipt")
+    chart = _ok(books.manager.get(f"{books.base}/chart-of-accounts/accounts"))
+    parent = next(row["id"] for row in chart if row["code"] == "101")
+    clearing = _created(
+        books.manager.post(
+            f"{books.base}/chart-of-accounts/accounts",
+            json={
+                "level": "subsidiary",
+                "parent_id": parent,
+                "code": "10109",
+                "title": "POS clearing",
+                "normal_balance": "debit",
+            },
+        )
+    )
+    channel = _created(
+        books.manager.post(
+            f"{books.base}/treasury/channels",
+            json={
+                "kind": "pos",
+                "code": "POS-1",
+                "name": "POS counter",
+                "branch_id": books.north,
+                "clearing_account_id": clearing["id"],
+            },
+        )
+    )
+    path = f"{books.base}/settlements/receipt"
+    body = {
+        "instrument_kind": "payment_channel",
+        "instrument_id": channel["id"],
+        "counterparty_id": customer,
+        "branch_id": books.north,
+        "reference": "POS-TX1",
+        "settlement_date": _SETTLEMENT_DATE,
+        "amount_irr": "400",
+    }
+    receipt = _created(
+        books.manager.post(path, json=body, headers={"Idempotency-Key": "channel-a"})
+    )
+    draft = _ok(_prepare(books, receipt, (invoice, "400")))
+    posted = _ok(books.manager.post(f"{path}/{receipt['id']}/posting/post", json=_approval(draft)))
+    [proof] = _ok(books.manager.get(f"{books.base}/treasury/channels/{channel['id']}/receipts"))
+    assert (proof["journal_id"], proof["unsettled_irr"]) == (posted["journal_id"], "400")
+    duplicate = _created(
+        books.manager.post(
+            path,
+            json=body,
+            headers={"Idempotency-Key": "channel-b"},
+        )
+    )
+    duplicate_draft = _ok(_prepare(books, duplicate, (invoice, "400")))
+    rejected = books.manager.post(
+        f"{path}/{duplicate['id']}/posting/post",
+        json=_approval(duplicate_draft),
+    )
+    assert rejected.status_code == 409
+    open_items = _ok(
+        books.manager.get(
+            f"{path}/open-items",
+            params={
+                "as_of": _SETTLEMENT_DATE,
+                "counterparty_id": customer,
+            },
+        )
+    )
+    assert [item["open_irr"] for item in open_items] == ["400"]
+
+
 def test_payment_settles_supplier_invoice_and_keeps_excess_as_supplier_advance(
     books: TradeDrafts,
 ) -> None:
@@ -178,9 +306,7 @@ def test_payment_settles_supplier_invoice_and_keeps_excess_as_supplier_advance(
     cash = _cash_box(books)
     payments = f"{books.base}/settlements/payment"
 
-    created = _created(
-        _receipt(manager, books, "pay", supplier, cash, "300", direction="payment")
-    )
+    created = _created(_receipt(manager, books, "pay", supplier, cash, "300", direction="payment"))
     assert (created["direction"], created["status"]) == ("payment", "unprepared")
     assert manager.get(f"{books.base}/settlements/receipt/{created['id']}").status_code == 404
 

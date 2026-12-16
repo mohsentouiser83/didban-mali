@@ -256,11 +256,165 @@ def test_scope_and_concurrent_dispatches_prevent_negative_fifo_stock(
     fractional_issue, _ = _dispatch(
         books, losing_order, losing_line, "0.6", "fractional-cost", day=fractional_day
     )
-    # The last 0.1 unit comes from the 100-rial layer and costs 100/3 rial.
-    rejected = manager.put(fractional_issue, json=_evidence())
-    _reject(rejected, "lines.0.quantity")
-    assert rejected.json()["error"]["message"] == "FIFO cost does not equal a whole rial amount"
-    assert list(_allocations(books).values()) == [(Decimal("1"), Decimal("200"))]
+    # D33: the last 0.1 unit of the 0.3-unit, 100-rial layer costs round(100/3) = 33 rial.
+    fractional = _ok(manager.put(fractional_issue, json=_evidence()))
+    assert fractional["cost_irr"] == "133"
+    assert [
+        (layer["quantity"], layer["cost_irr"]) for layer in fractional["lines"][0]["layers"]
+    ] == [("0.5", "100"), ("0.1", "33")]
+    _ok(manager.post(f"{fractional_issue}/post", json=_approval(fractional)))
+    assert _ok(manager.get(fractional_issue))["status"] == "posted"
+    _assert_ledger_matches_allocations(books)
+
+
+def _assert_ledger_matches_allocations(books: TradeDrafts) -> None:
+    """The shared ledger consumes each receipt line exactly as the dispatch records do."""
+    from sqlalchemy import and_, func
+
+    from didban.persistence.database import transaction
+    from didban.persistence.inventory_ledger_models import (
+        InventoryCostLayer,
+        InventoryLayerConsumption,
+        InventoryMovement,
+    )
+    from didban.persistence.sales_dispatch_models import SalesDispatchAllocation
+
+    company_id = UUID(books.company)
+    with transaction(company_id) as session:
+        recorded = session.execute(
+            select(
+                SalesDispatchAllocation.receipt_line_id,
+                func.sum(SalesDispatchAllocation.quantity),
+                func.sum(SalesDispatchAllocation.cost_irr),
+            )
+            .where(SalesDispatchAllocation.company_id == company_id)
+            .group_by(SalesDispatchAllocation.receipt_line_id)
+        ).all()
+        ledger = session.execute(
+            select(
+                InventoryMovement.source_line_id,
+                func.sum(InventoryLayerConsumption.quantity),
+                func.sum(InventoryLayerConsumption.value_irr),
+            )
+            .join(
+                InventoryCostLayer,
+                and_(
+                    InventoryCostLayer.company_id == InventoryLayerConsumption.company_id,
+                    InventoryCostLayer.id == InventoryLayerConsumption.layer_id,
+                ),
+            )
+            .join(
+                InventoryMovement,
+                and_(
+                    InventoryMovement.company_id == InventoryCostLayer.company_id,
+                    InventoryMovement.id == InventoryCostLayer.movement_id,
+                ),
+            )
+            .where(InventoryLayerConsumption.company_id == company_id)
+            .group_by(InventoryMovement.source_line_id)
+        ).all()
+    assert recorded
+    assert {row[0]: tuple(row[1:]) for row in ledger} == {
+        row[0]: tuple(row[1:]) for row in recorded
+    }
+
+
+def test_inventory_reservation_caps_sellable_stock_and_releases_it(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    first, _ = books.order_lines
+    receipt_path, _, receipt_draft = _receipt(
+        books, "reservation-stock", _ORDER_DATE, (first, "2", "200")
+    )
+    _ok(manager.post(f"{receipt_path}/post", json=_approval(receipt_draft)))
+    item = manager.get(books.documents.removesuffix("/documents")).json()["lines"][0]["item_id"]
+    customer = _register(manager, books.base, "counterparty", "reservation-customer")
+    order = _created(
+        _submit(
+            manager,
+            f"{books.base}/trade/sale/orders",
+            {
+                "order_date": _ORDER_DATE,
+                "branch_id": books.north,
+                "counterparty_id": customer,
+                "lines": [{"item_id": item, "quantity": "2", "unit_price_irr": "400"}],
+            },
+            "reservation-order",
+        )
+    )
+    body = {
+        "order_id": order["id"],
+        "order_line_id": order["lines"][0]["id"],
+        "item_id": item,
+        "warehouse_id": books.warehouse,
+        "branch_id": books.north,
+        "quantity": "1.5",
+    }
+    create = _created(manager.post(f"{books.base}/inventory/reservations", json=body))
+    assert create["status"] == "active"
+    sellable = manager.post(f"{books.base}/inventory/sellable", json=body)
+    assert sellable.status_code == 200, sellable.text
+    assert Decimal(sellable.json()["quantity"]) == Decimal("0.5")
+    blocked = manager.post(
+        f"{books.base}/inventory/reservations",
+        json={**body, "quantity": "0.6", "order_line_id": order["lines"][0]["id"]},
+    )
+    assert blocked.status_code == 422, blocked.text
+    released = manager.post(
+        f"{books.base}/inventory/reservations/{create['id']}/release",
+        json={"version": create["version"]},
+    )
+    assert released.status_code == 200, released.text
+
+
+def test_dispatch_preserves_other_orders_reservations_and_can_use_unreserved_stock(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    receipt_path, _, receipt_draft = _receipt(
+        books, "dispatch-reservation-stock", _ORDER_DATE, (books.order_lines[0], "2", "400")
+    )
+    _ok(manager.post(f"{receipt_path}/post", json=_approval(receipt_draft)))
+    reserved_docs, reserved_line, _ = _sale_order(books, "reserved-stock", "2")
+    competing_docs, competing_line, _ = _sale_order(books, "unreserved-stock", "1")
+    competing_path, _ = _dispatch(books, competing_docs, competing_line, "1", "competing")
+    competing_draft = _ok(manager.put(competing_path, json=_evidence()))
+
+    order = _ok(manager.get(reserved_docs.removesuffix("/documents/movement")))
+    reservations = f"{books.base}/inventory/reservations"
+    reservation = _created(
+        manager.post(
+            reservations,
+            json={
+                "order_id": order["id"],
+                "order_line_id": reserved_line,
+                "item_id": order["lines"][0]["item_id"],
+                "warehouse_id": books.warehouse,
+                "branch_id": books.north,
+                "quantity": "1.5",
+            },
+        )
+    )
+    _reject(manager.put(competing_path, json=_evidence()), "lines.0.quantity")
+    _reject(
+        manager.post(f"{competing_path}/post", json=_approval(competing_draft)),
+        "lines.0.quantity",
+    )
+    assert _allocations(books) == {}
+    assert _trial(books)[_INVENTORY_ACCOUNT] == ("400", "0")
+
+    reserved_path, _ = _dispatch(books, reserved_docs, reserved_line, "1.75", "reserved")
+    reserved_draft = _ok(manager.put(reserved_path, json=_evidence()))
+    posted = _ok(manager.post(f"{reserved_path}/post", json=_approval(reserved_draft)))
+    assert (posted["revenue_irr"], posted["cost_irr"]) == ("700", "350")
+    consumed = _ok(manager.get(f"{reservations}/{reservation['id']}"))
+    assert consumed["status"] == "consumed"
+    assert Decimal(consumed["consumed_quantity"]) == Decimal("1.5")
+    assert _trial(books)[_INVENTORY_ACCOUNT] == ("50", "0")
+    assert _ok(manager.post(f"{reserved_path}/post", json=_approval(reserved_draft))) == posted
 
 
 def test_database_rolls_back_sales_journal_without_revenue_and_stock_effects(

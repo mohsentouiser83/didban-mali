@@ -1,0 +1,356 @@
+"""Reviewed monthly payslip amounts and confidential payroll accruals."""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import asdict, dataclass
+from datetime import date, timedelta
+from typing import Final
+
+from sqlalchemy import and_, select
+from sqlalchemy.orm import Session
+
+from didban.access.service import CompanyAccess, record_audit
+from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.ledger import chart, journals
+from didban.ledger.journal_inputs import DraftInput, LineInput, Side, money, required_text
+from didban.ledger.journal_references import branch_visible
+from didban.payroll import personnel
+from didban.persistence.master_data_models import MasterDataRecord
+from didban.persistence.models import ChartAccount, ChartAccountRole, FiscalMonth
+from didban.persistence.payroll_models import EmploymentAgreement, PayrollAttendance, PayrollSlip
+from didban.trade.orders import lock_current_membership
+
+MAX_LEDGER_AMOUNT: Final = 10**24
+
+
+@dataclass(frozen=True)
+class Components:
+    base_wage_irr: str
+    overtime_irr: str = "0"
+    benefits_irr: str = "0"
+    bonus_irr: str = "0"
+    severance_irr: str = "0"
+    employee_insurance_irr: str = "0"
+    employer_insurance_irr: str = "0"
+    payroll_tax_irr: str = "0"
+
+
+@dataclass(frozen=True)
+class Preparation:
+    version: int | None
+    components: Components
+    attendance_evidence: str
+    rates_evidence: str
+    payment_due_date: date | None = None
+
+
+@dataclass(frozen=True)
+class PayslipRecord:
+    slip: PayrollSlip
+    journal: journals.JournalRecord
+    evidence: dict[str, object]
+
+
+def _slip(
+    session: Session,
+    access: CompanyAccess,
+    employee_id: uuid.UUID,
+    year: int,
+    month: int,
+) -> PayrollSlip | None:
+    slip = session.scalar(
+        select(PayrollSlip).where(
+            PayrollSlip.company_id == access.company_id,
+            PayrollSlip.employee_id == employee_id,
+            PayrollSlip.fiscal_year == year,
+            PayrollSlip.fiscal_month == month,
+        )
+    )
+    if slip is not None and not branch_visible(access, slip.branch_id):
+        raise NotFoundError("payslip not found")
+    return slip
+
+
+def _month(session: Session, access: CompanyAccess, year: int, month: int) -> FiscalMonth:
+    period = session.get(FiscalMonth, (access.company_id, year, month))
+    if period is None:
+        raise NotFoundError("payroll fiscal month not found")
+    return period
+
+
+def _source(
+    session: Session,
+    access: CompanyAccess,
+    worker: MasterDataRecord,
+    period: FiscalMonth,
+) -> dict[str, object]:
+    agreement = EmploymentAgreement
+    history = list(
+        session.scalars(
+            select(agreement)
+            .where(
+                agreement.company_id == access.company_id,
+                agreement.employee_id == worker.id,
+                agreement.effective_from <= period.end_date,
+            )
+            .order_by(agreement.effective_from, agreement.version)
+        )
+    )
+    revisions = {row.effective_from: row for row in history}
+    dated_terms = list(revisions.values())
+    applicable: dict[date, int] = {}
+    day = period.start_date
+    while day <= period.end_date:
+        for term in reversed(dated_terms):
+            if term.effective_from <= day:
+                if term.effective_through is None or day <= term.effective_through:
+                    if term.branch_id != worker.branch_id:
+                        raise ConflictError("the payroll period crosses employment branches")
+                    applicable[day] = term.version
+                break
+        day += timedelta(days=1)
+    if not applicable:
+        raise InvalidInputError(
+            "the employee needs employment evidence for this month", field_name="fiscal_month"
+        )
+    entry = PayrollAttendance
+    attendance = list(
+        session.scalars(
+            personnel.attendance_query(access, worker.id, period.start_date, period.end_date)
+            .distinct(entry.work_date)
+            .order_by(entry.work_date, entry.version.desc())
+        )
+    )
+    if any(applicable.get(row.work_date) != row.agreement_version for row in attendance):
+        raise ConflictError("review attendance recorded under earlier employment terms")
+    return {
+        "employee_id": str(worker.id),
+        "employee_version": worker.version,
+        "branch_id": str(worker.branch_id) if worker.branch_id is not None else None,
+        "fiscal_year": period.fiscal_year,
+        "fiscal_month": period.month,
+        "start_date": period.start_date.isoformat(),
+        "end_date": period.end_date.isoformat(),
+        "agreement_versions": sorted(set(applicable.values())),
+        "attendance_versions": [
+            {"date": row.work_date.isoformat(), "version": row.version} for row in attendance
+        ],
+    }
+
+
+def _amounts(values: Components) -> tuple[dict[str, str], tuple[tuple[str, Side, int], ...]]:
+    amounts = {key: personnel.rial(value, key) for key, value in asdict(values).items()}
+    wage = sum(
+        amounts[key] for key in ("base_wage_irr", "overtime_irr", "benefits_irr", "bonus_irr")
+    )
+    severance = amounts["severance_irr"]
+    insurance_employee = amounts["employee_insurance_irr"]
+    insurance_employer = amounts["employer_insurance_irr"]
+    tax = amounts["payroll_tax_irr"]
+    gross = wage + severance
+    net = gross - insurance_employee - tax
+    if not 0 < gross < MAX_LEDGER_AMOUNT - insurance_employer or net < 0:
+        raise InvalidInputError("review the gross amounts and deductions", field_name="components")
+    entries: tuple[tuple[str, Side, int], ...] = (
+        ("payroll_expense", "debit", wage),
+        ("severance_expense", "debit", severance),
+        ("employer_insurance", "debit", insurance_employer),
+        ("payroll_payable", "credit", net),
+        ("insurance_payable", "credit", insurance_employee + insurance_employer),
+        ("payroll_tax_payable", "credit", tax),
+    )
+    amounts.update(gross_irr=gross, net_irr=net)
+    return {key: money(amount) for key, amount in amounts.items()}, entries
+
+
+def _mappings(
+    session: Session, access: CompanyAccess, roles: set[str]
+) -> dict[str, tuple[ChartAccount, int]]:
+    chart.lock_chart(session, access.company_id, for_posting=True)
+    mapped = {
+        row.role: (account, row.version)
+        for row, account in session.execute(
+            select(ChartAccountRole, ChartAccount)
+            .join(
+                ChartAccount,
+                and_(
+                    ChartAccount.company_id == ChartAccountRole.company_id,
+                    ChartAccount.id == ChartAccountRole.account_id,
+                ),
+            )
+            .where(
+                ChartAccountRole.company_id == access.company_id, ChartAccountRole.role.in_(roles)
+            )
+            .execution_options(populate_existing=True)
+        )
+    }
+    if mapped.keys() != roles:
+        raise InvalidInputError(
+            "configure the payroll ledger accounts", field_name="account_mapping"
+        )
+    return mapped
+
+
+def _mapping_evidence(mappings: dict[str, tuple[ChartAccount, int]]) -> dict[str, object]:
+    return {
+        role: {
+            "account_id": str(account.id),
+            "account_version": account.version,
+            "role_version": version,
+        }
+        for role, (account, version) in mappings.items()
+    }
+
+
+def _lines(
+    employee_id: uuid.UUID,
+    entries: tuple[tuple[str, Side, int], ...],
+    mappings: dict[str, tuple[ChartAccount, int]],
+) -> tuple[LineInput, ...]:
+    lines = []
+    for role, side, amount in entries:
+        if not amount:
+            continue
+        account, _ = mappings[role]
+        detail1 = employee_id if account.detail1_type == "employee" else None
+        detail2 = employee_id if account.detail2_type == "employee" else None
+        if (
+            not account.is_active
+            or account.normal_balance != side
+            or (role == "payroll_payable" and detail1 is None and detail2 is None)
+        ):
+            raise InvalidInputError(
+                "select payroll accounts with compatible balances and employee detail",
+                field_name="account_mapping",
+            )
+        lines.append(LineInput(account.id, side, money(amount), "rial", detail1, detail2))
+    return tuple(lines)
+
+
+def _record(slip: PayrollSlip, journal: journals.JournalRecord | None) -> PayslipRecord:
+    if journal is None or journal.revision.operation is None:
+        raise NotFoundError("payslip draft not found")
+    return PayslipRecord(slip, journal, journal.revision.operation)
+
+
+def get(
+    session: Session, access: CompanyAccess, employee_id: uuid.UUID, year: int, month: int
+) -> PayslipRecord:
+    access.require("payroll", "view")
+    slip = _slip(session, access, employee_id, year, month)
+    if slip is None:
+        raise NotFoundError("payslip draft not found")
+    return _record(slip, journals.payroll_detail(session, access, slip.id))
+
+
+def prepare(
+    session: Session,
+    access: CompanyAccess,
+    employee_id: uuid.UUID,
+    year: int,
+    month: int,
+    review: Preparation,
+) -> PayslipRecord:
+    access = lock_current_membership(session, access)
+    access.require("payroll", "create")
+    personnel.lock_employee(session, access, employee_id)
+    worker = personnel.employee(session, access, employee_id, write=True)
+    period = _month(session, access, year, month)
+    if review.payment_due_date is not None and review.payment_due_date < period.end_date:
+        raise InvalidInputError(
+            "the payment due date precedes the accrual date", field_name="payment_due_date"
+        )
+    amounts, entries = _amounts(review.components)
+    source = _source(session, access, worker, period)
+    slip = _slip(session, access, employee_id, year, month)
+    if slip is None:
+        slip = PayrollSlip(
+            id=uuid.uuid4(),
+            company_id=access.company_id,
+            employee_id=worker.id,
+            branch_id=worker.branch_id,
+            fiscal_year=year,
+            fiscal_month=month,
+            created_by=access.actor.user_id,
+        )
+        session.add(slip)
+        session.flush()
+    if slip.branch_id != worker.branch_id:
+        raise ConflictError("the payslip belongs to a different employment branch")
+    mappings = _mappings(session, access, {role for role, _, amount in entries if amount})
+    operation = {
+        "payroll_slip_id": str(slip.id),
+        "source": source,
+        "amounts": amounts,
+        "attendance_evidence": required_text(
+            review.attendance_evidence, "attendance_evidence", maximum=240
+        ),
+        "rates_evidence": required_text(review.rates_evidence, "rates_evidence", maximum=240),
+        "payment_due_date": (
+            review.payment_due_date.isoformat() if review.payment_due_date is not None else None
+        ),
+        "accounts": _mapping_evidence(mappings),
+    }
+    journal = journals.prepare_payroll(
+        session,
+        access,
+        slip_id=slip.id,
+        expected_version=review.version,
+        operation=operation,
+        draft=DraftInput(
+            period.end_date,
+            worker.branch_id,
+            "تعهد حقوق و دستمزد",
+            _lines(employee_id, entries, mappings),
+        ),
+    )
+    return _record(slip, journal)
+
+
+def post(
+    session: Session,
+    access: CompanyAccess,
+    employee_id: uuid.UUID,
+    year: int,
+    month: int,
+    *,
+    version: int,
+    digest: str,
+) -> PayslipRecord:
+    access = lock_current_membership(session, access)
+    access.require("payroll", "approve")
+    access.require("payroll", "post")
+    access.require("journals", "approve")
+    access.require("journals", "post")
+    personnel.lock_employee(session, access, employee_id)
+    current = get(session, access, employee_id, year, month)
+    if current.journal.version != version or current.journal.digest != digest:
+        raise ConflictError("payslip version changed", field_name="version")
+    if current.journal.journal.posted_at is not None:
+        return current
+    worker = personnel.employee(session, access, employee_id, write=True)
+    period = _month(session, access, year, month)
+    if current.evidence["source"] != _source(session, access, worker, period):
+        raise ConflictError(
+            "prepare the payslip with current employment and attendance evidence",
+            field_name="version",
+        )
+    posted = journals.post(
+        session,
+        access,
+        journal_id=current.journal.id,
+        version=version,
+        approved_digest=digest,
+        payroll_slip_id=current.slip.id,
+    )
+    accounts = current.evidence["accounts"]
+    if _mapping_evidence(_mappings(session, access, set(accounts))) != accounts:
+        raise ConflictError("payroll account mapping changed", field_name="version")
+    record_audit(
+        session,
+        access,
+        event="payroll.accrued",
+        detail={"slip_id": str(current.slip.id), "journal_id": str(posted.id), "version": version},
+    )
+    return _record(current.slip, posted)

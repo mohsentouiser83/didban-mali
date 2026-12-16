@@ -1,0 +1,282 @@
+"""VAT rule review and normalized fiscal evidence through the restricted API."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+from fastapi.testclient import TestClient
+
+from tests import test_purchase_invoice_posting_api as purchases
+from tests import test_purchase_return_posting_api as returns
+from tests import test_settlements_api as settlements
+from tests.test_access_api import _company
+from tests.test_inventory_reports_api import _north_member
+from tests.test_purchase_receipt_posting_api import _ok, _trial
+from tests.test_trade_documents_api import TradeDrafts, _created, _reject
+from tests.test_trade_orders_api import _branch
+
+admin = purchases.admin
+drafts = purchases.drafts
+books = purchases.books
+sales_books = settlements.sales_books
+
+
+def _order(books: TradeDrafts) -> dict:
+    return _ok(books.manager.get(books.documents.removesuffix("/documents")))
+
+
+def _rule(
+    books: TradeDrafts, *, amount: str = "10", direction: str = "purchase", **overrides
+) -> dict:
+    order = _order(books)
+    item_id = order["lines"][0]["item_id"]
+    root = f"{books.base}/tax/vat/items/{item_id}/{direction}/rules"
+    return _created(
+        books.manager.post(
+            root,
+            json={
+                "previous_version": 0,
+                "effective_from": "2026-12-01",
+                "effective_through": "2026-12-31",
+                "treatment": "taxable",
+                "rate_percent": amount,
+                "source_authority": "Synthetic rate authority for integration testing",
+                "source_reference": "TEST-VAT-RULE-01",
+                "source_issued_on": "2026-11-30",
+                "scope_evidence": "Versioned test policy for the selected item and invoice dates",
+                **overrides,
+            },
+        )
+    )
+
+
+def _approve_rule(books: TradeDrafts, rule: dict):
+    return books.manager.post(
+        f"{books.base}/tax/vat/rules/{rule['id']}/approve",
+        json={"digest": rule["digest"]},
+    )
+
+
+def test_dated_vat_rate_versions_apply_to_the_posted_invoice_basis(
+    books: TradeDrafts,
+    admin: TestClient,
+) -> None:
+    manager = books.manager
+    _, source, _ = returns._posted_bill(books)
+    order = _order(books)
+    preview = f"{books.base}/tax/vat/invoices/purchase/{order['id']}/{source['invoice_id']}/preview"
+    trial = _trial(books)
+    missing = _ok(manager.get(preview))
+    assert missing["basis"] == "posted_invoice_lines"
+    assert missing["basis_irr"] == "250"
+    assert missing["calculated_vat_irr"] is None
+    assert missing["lines"][0]["rule_id"] is None
+
+    original = _rule(books)
+    assert _rule(books) == original
+    assert _ok(manager.get(preview))["calculated_vat_irr"] is None
+    viewer = _north_member(admin, books, "tax-viewer", "viewer")
+    path = f"{books.base}/tax/vat/rules/{original['id']}/approve"
+    assert viewer.post(path, json={"digest": original["digest"]}).status_code == 403
+    _reject(manager.post(path, json={"digest": "0" * 64}), "digest", status=409)
+    assert _ok(_approve_rule(books, original)) == _ok(_approve_rule(books, original))
+    priced = _ok(manager.get(preview))
+    assert priced["calculated_vat_irr"] == "25"
+    assert priced["lines"][0]["rule_version"] == 1
+
+    overlapping = _rule(books, effective_from="2026-12-15", effective_through="2027-01-15")
+    _reject(_approve_rule(books, overlapping), "effective_from", status=409)
+    revised = _rule(books, amount="7.5", previous_version=1)
+    assert _ok(manager.get(preview)) == priced
+    _ok(_approve_rule(books, revised))
+    exact = _ok(manager.get(preview))
+    assert exact["calculated_vat_irr"] == "18.75"
+    assert exact["fractional_rial"] is True
+    assert exact["lines"][0]["rule_id"] == revised["id"]
+
+    exempt = _rule(books, amount="0", previous_version=2, treatment="exempt")
+    _ok(_approve_rule(books, exempt))
+    result = _ok(manager.get(preview))
+    assert result["lines"][0]["treatment"] == "exempt"
+    assert result["calculated_vat_irr"] == "0"
+    _ok(
+        _approve_rule(
+            books,
+            _rule(
+                books,
+                amount="0",
+                previous_version=3,
+                treatment="exempt",
+                effective_through="2026-12-10",
+            ),
+        )
+    )
+    assert _ok(manager.get(preview))["calculated_vat_irr"] is None
+    assert _trial(books) == trial
+
+
+def _observation(books: TradeDrafts) -> dict:
+    return {
+        "direction": "purchase",
+        "branch_id": books.north,
+        "fiscal_id": "ABC1230000000000000000",
+        "subject": "original",
+        "source_sha256": "a" * 64,
+        "source_row": 18,
+        "observation": {
+            "report_version": "Synthetic workspace export v1",
+            "document_date": "2026-12-13",
+            "net_irr": "250",
+            "vat_irr": "0",
+            "other_levies_irr": "0",
+            "gross_irr": "250",
+            "observed_status": "unknown",
+            "status_reference": "Original inquiry TEST-42",
+        },
+    }
+
+
+def test_fiscal_comparison_preserves_unlinked_evidence_and_links_an_exact_posted_version(
+    books: TradeDrafts,
+    admin: TestClient,
+) -> None:
+    manager = books.manager
+    posted_path, source, _ = returns._posted_bill(books)
+    journal = _ok(manager.get(posted_path))
+    trial = _trial(books)
+    link = {
+        "order_id": _order(books)["id"],
+        "invoice_id": source["invoice_id"],
+        "journal_version": journal["version"],
+        "journal_digest": journal["digest"],
+    }
+    root = f"{books.base}/tax/fiscal-comparisons"
+    unmatched = f"{books.base}/tax/fiscal-unmatched-invoices"
+    scope = {"direction": "purchase", "fiscal_year": 1405, "branch_id": books.north}
+    [pending] = _ok(manager.get(unmatched, params=scope))
+    assert pending["invoice_id"] == source["invoice_id"]
+    assert pending["journal_digest"] == journal["digest"]
+    evidence = _observation(books)
+    evidence["observation"]["vat_irr"] = "25"
+    evidence["observation"]["gross_irr"] = "275"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writes = [pool.submit(manager.post, root, json=evidence) for _ in range(2)]
+        first, replay = [_created(write.result()) for write in writes]
+    assert first == replay
+    assert first["invoice_id"] is None
+    assert first["snapshot"]["comparison_status"] == "unlinked"
+    link_path = f"{root}/{first['id']}/link-invoice"
+    _reject(
+        manager.post(link_path, json={**link, "journal_digest": "0" * 64}), "invoice", status=409
+    )
+    linked = _created(manager.post(link_path, json=link))
+    assert _created(manager.post(link_path, json=link)) == linked
+    assert linked["supersedes_id"] == first["id"]
+    assert linked["version"] == 2
+    assert linked["journal_id"] == journal["journal_id"]
+    assert _ok(manager.get(unmatched, params=scope)) == []
+    assert linked["observed"]["observed_status"] == "unknown"
+    assert linked["snapshot"]["comparison_status"] == "differences"
+    assert set(linked["snapshot"]["differences"]) == {"document_date", "vat_irr", "gross_irr"}
+    assert "counterparty_economic_code" in linked["snapshot"]["coverage_gaps"]
+    assert _ok(manager.get(f"{root}/{first['id']}")) == first
+    assert _ok(manager.get(root, params={"direction": "purchase"})) == [linked]
+    _reject(
+        manager.post(
+            root,
+            json={
+                **evidence,
+                "observation": {**evidence["observation"], "observed_status": "accepted"},
+            },
+        ),
+        "source_row",
+        status=409,
+    )
+
+    correction = _created(
+        manager.post(
+            root,
+            json={
+                **evidence,
+                "source_row": 19,
+                "fiscal_id": "ABC1230000000000000001",
+                "subject": "correction",
+                "reference_fiscal_id": evidence["fiscal_id"],
+                "observation": {
+                    **evidence["observation"],
+                    "reason": "Corrected the reported tax amount",
+                },
+            },
+        )
+    )
+    assert correction["snapshot"]["reference_found"] is True
+    assert correction["snapshot"]["comparison_status"] == "unlinked"
+    assert _trial(books) == trial
+
+    south = _branch(admin, books.company, "South tax unit")
+    other = _created(
+        manager.post(
+            root,
+            json={
+                **evidence,
+                "branch_id": south,
+                "source_row": 20,
+                "fiscal_id": "ABC1230000000000000002",
+            },
+        )
+    )
+    viewer = _north_member(admin, books, "fiscal-viewer", "viewer")
+    assert viewer.get(f"{root}/{other['id']}").status_code == 403
+    assert len(_ok(viewer.get(root, params={"direction": "purchase"}))) == 2
+    other_company = _company(admin, "Unrelated fiscal tenant")
+    assert (
+        manager.get(
+            f"/api/companies/{other_company}/tax/fiscal-comparisons/{linked['id']}"
+        ).status_code
+        == 404
+    )
+
+
+def test_sale_fiscal_match_keeps_observed_acceptance_separate_from_local_posting(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    invoice_id, _ = settlements._posted_invoice(books, "fiscal-out")
+    unmatched = f"{books.base}/tax/fiscal-unmatched-invoices"
+    query = {"fiscal_year": 1405, "direction": "sale"}
+    [source] = _ok(manager.get(unmatched, params=query))
+    assert source["invoice_id"] == invoice_id
+    _ok(_approve_rule(books, _rule(books, direction="sale", amount="0", treatment="zero_rated")))
+    preview = _ok(
+        manager.get(
+            f"{books.base}/tax/vat/invoices/sale/{source['order_id']}/{invoice_id}/preview",
+        )
+    )
+    assert preview["basis_irr"] == "800"
+    assert preview["lines"][0]["treatment"] == "zero_rated"
+    trial = _trial(books)
+    root = f"{books.base}/tax/fiscal-comparisons"
+    external = _observation(books)
+    external["observation"].update(
+        document_date=source["document_date"],
+        net_irr="800",
+        gross_irr="800",
+        observed_status="accepted",
+        status_reference="Observed test workspace result",
+    )
+    link = {
+        field: source[field]
+        for field in (
+            "order_id",
+            "invoice_id",
+            "journal_version",
+            "journal_digest",
+        )
+    }
+    observed = _created(manager.post(root, json={**external, "direction": "sale", "invoice": link}))
+    assert observed["snapshot"]["comparison_status"] == "matched_available_fields"
+    assert observed["observed"]["observed_status"] == "accepted"
+    assert observed["snapshot"]["journal_digest"] == source["journal_digest"]
+    assert _ok(manager.get(unmatched, params=query)) == []
+    assert _trial(books) == trial

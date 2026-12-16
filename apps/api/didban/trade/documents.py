@@ -16,10 +16,14 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates import service as fx_rates
 from didban.ledger.journal_inputs import digest, money, required_text
+from didban.persistence.currency_rate_models import CurrencyRate
+from didban.persistence.inventory_ledger_models import InventoryLot
 from didban.persistence.journal_models import Journal
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.trade_document_models import (
+    PurchaseInvoiceWithdrawal,
     TradeDocument,
     TradeDocumentLine,
     TradeDocumentMatch,
@@ -28,7 +32,7 @@ from didban.persistence.trade_models import TradeOrder, TradeOrderLine
 from didban.trade import matching, orders
 
 DocumentType = Literal["movement", "invoice"]
-DocumentStatus = Literal["draft", "posted"]
+DocumentStatus = Literal["draft", "posted", "withdrawn"]
 MAX_MATCHES_PER_LINE: Final = 100
 MAX_MATCHES_PER_DOCUMENT: Final = 1000
 
@@ -44,7 +48,9 @@ class LineInput:
     order_line_id: uuid.UUID
     quantity: str
     unit_price_irr: str | None
-    matches: tuple[MatchInput, ...]
+    unit_price_currency: str | None = None
+    matches: tuple[MatchInput, ...] = ()
+    lot_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,11 @@ class DraftInput:
     document_date: date
     warehouse_id: uuid.UUID
     lines: tuple[LineInput, ...]
+    currency_code: str | None = None
+    rate_effective_date: date | None = None
+    rate_version: int | None = None
+    rate_irr: Decimal | None = None
+    rate_source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,8 +81,10 @@ class LineRecord:
     unit: str
     quantity: str
     unit_price_irr: str | None
+    unit_price_currency: str | None
     order_unit_price_irr: str
     matches: tuple[MatchRecord, ...]
+    lot_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -84,6 +97,12 @@ class DocumentRecord:
     branch_id: uuid.UUID | None
     version: int
     status: DocumentStatus
+    original_currency_amount: str | None
+    currency_code: str | None
+    rate_effective_date: date | None
+    rate_version: int | None
+    rate_irr: str | None
+    rate_source: str | None
     created_at: datetime
     lines: tuple[LineRecord, ...]
 
@@ -93,7 +112,9 @@ class _PreparedLine:
     order_line_id: uuid.UUID
     quantity: Decimal
     unit_price_irr: Decimal | None
+    unit_price_currency: Decimal | None
     matches: tuple[tuple[uuid.UUID, Decimal], ...]
+    lot_id: uuid.UUID | None
 
 
 def _branch_visible(access: CompanyAccess, branch_id: uuid.UUID | None) -> bool:
@@ -159,7 +180,7 @@ def _visible_matches(
 
 
 def _document_record(
-    document: TradeDocument, lines: Sequence[LineRecord], *, posted: bool
+    document: TradeDocument, lines: Sequence[LineRecord], *, status: DocumentStatus
 ) -> DocumentRecord:
     return DocumentRecord(
         id=document.id,
@@ -169,7 +190,17 @@ def _document_record(
         warehouse_name=document.warehouse_name,
         branch_id=document.branch_id,
         version=document.version,
-        status="posted" if posted else "draft",
+        status=status,
+        original_currency_amount=(
+            money(document.original_currency_amount)
+            if document.original_currency_amount is not None
+            else None
+        ),
+        currency_code=document.currency_code,
+        rate_effective_date=document.rate_effective_date,
+        rate_version=document.rate_version,
+        rate_irr=money(document.rate_irr) if document.rate_irr is not None else None,
+        rate_source=document.rate_source,
         created_at=document.created_at,
         lines=tuple(lines),
     )
@@ -214,8 +245,12 @@ def _load_records(
                 unit_price_irr=money(line.unit_price_irr)
                 if line.unit_price_irr is not None
                 else None,
+                unit_price_currency=money(line.unit_price_currency)
+                if line.unit_price_currency is not None
+                else None,
                 order_unit_price_irr=money(order_line.unit_price_irr),
                 matches=tuple(matches.get(line.id, ())),
+                lot_id=line.lot_id,
             )
         )
     sources = (
@@ -234,8 +269,28 @@ def _load_records(
         for source_id in row
         if source_id is not None
     }
+    withdrawn = (
+        set(
+            session.scalars(
+                select(PurchaseInvoiceWithdrawal.invoice_id).where(
+                    PurchaseInvoiceWithdrawal.company_id == access.company_id,
+                    PurchaseInvoiceWithdrawal.invoice_id.in_(document_ids),
+                )
+            )
+        )
+        if document_type == "invoice"
+        else set()
+    )
     return [
-        _document_record(document, by_document[document.id], posted=document.id in posted)
+        _document_record(
+            document,
+            by_document[document.id],
+            status="withdrawn"
+            if document.id in withdrawn
+            else "posted"
+            if document.id in posted
+            else "draft",
+        )
         for document in documents
     ]
 
@@ -264,7 +319,9 @@ def list_documents(
     offset: int,
     warehouse_id: uuid.UUID | None,
 ) -> list[DocumentRecord]:
-    _order_for_documents(session, access, kind=kind, order_id=order_id, document_type=document_type)
+    _order_for_documents(
+        session, access, kind=kind, order_id=order_id, document_type=document_type
+    )
     scoped = _scoped_documents(access, order_id, document_type)
     if warehouse_id is not None:
         scoped = scoped.where(TradeDocument.warehouse_id == warehouse_id)
@@ -343,22 +400,50 @@ def document_lines(
     return list(session.execute(query).tuples())
 
 
-def _prepare_line(line: LineInput, index: int, document_type: DocumentType) -> _PreparedLine:
+def _prepare_line(
+    line: LineInput,
+    index: int,
+    document_type: DocumentType,
+    *,
+    currency_code: str | None,
+    rate_irr: Decimal | None,
+) -> _PreparedLine:
     path = f"lines.{index}"
     if len(line.matches) > MAX_MATCHES_PER_LINE:
         raise InvalidInputError("too many matches for this line", field_name=f"{path}.matches")
     quantity = orders.parse_decimal(line.quantity, f"{path}.quantity", positive=True)
     price_field = f"{path}.unit_price_irr"
     if document_type == "invoice":
-        if line.unit_price_irr is None:
-            raise InvalidInputError("invoice unit price is required", field_name=price_field)
-        price = orders.parse_decimal(line.unit_price_irr, price_field)
+        if line.lot_id is not None:
+            raise InvalidInputError("select lots on stock movements", field_name=f"{path}.lot_id")
+        if currency_code is not None:
+            if line.unit_price_currency is None or rate_irr is None:
+                raise InvalidInputError(
+                    "foreign invoice price and rate are required", field_name=price_field
+                )
+            price_currency = orders.parse_decimal(
+                line.unit_price_currency, f"{path}.unit_price_currency", positive=True
+            )
+            with localcontext() as context:
+                context.prec = 65
+                price = (price_currency * rate_irr).normalize()
+                if price >= Decimal("1e18") or price != price.quantize(Decimal("1e-6")):
+                    raise InvalidInputError(
+                        "converted unit price exceeds the supported rial precision",
+                        field_name=f"{path}.unit_price_currency",
+                    )
+        else:
+            if line.unit_price_irr is None:
+                raise InvalidInputError("invoice unit price is required", field_name=price_field)
+            price = orders.parse_decimal(line.unit_price_irr, price_field)
+            price_currency = None
     else:
-        if line.unit_price_irr is not None:
+        if line.unit_price_irr is not None or line.unit_price_currency is not None:
             raise InvalidInputError(
                 "movement drafts cannot specify a unit price", field_name=price_field
             )
         price = None
+        price_currency = None
     matches = tuple(
         (
             match.document_line_id,
@@ -368,7 +453,7 @@ def _prepare_line(line: LineInput, index: int, document_type: DocumentType) -> _
         )
         for match_index, match in enumerate(line.matches)
     )
-    return _PreparedLine(line.order_line_id, quantity, price, matches)
+    return _PreparedLine(line.order_line_id, quantity, price, price_currency, matches, line.lot_id)
 
 
 def _prepare_lines(draft: DraftInput, document_type: DocumentType) -> tuple[_PreparedLine, ...]:
@@ -379,8 +464,90 @@ def _prepare_lines(draft: DraftInput, document_type: DocumentType) -> tuple[_Pre
     if sum(len(line.matches) for line in draft.lines) > MAX_MATCHES_PER_DOCUMENT:
         raise InvalidInputError("too many matches for this draft", field_name="lines")
     return tuple(
-        _prepare_line(line, index, document_type) for index, line in enumerate(draft.lines)
+        _prepare_line(
+            line,
+            index,
+            document_type,
+            currency_code=draft.currency_code,
+            rate_irr=draft.rate_irr,
+        )
+        for index, line in enumerate(draft.lines)
     )
+
+
+def _validate_currency_rate(
+    session: Session,
+    access: CompanyAccess,
+    draft: DraftInput,
+    document_type: DocumentType,
+    lines: Sequence[_PreparedLine],
+) -> tuple[CurrencyRate | None, Decimal | None]:
+    if draft.currency_code is None:
+        if draft.rate_effective_date or draft.rate_version or draft.rate_irr or draft.rate_source:
+            raise InvalidInputError(
+                "currency rate fields require a foreign currency", field_name="currency_code"
+            )
+        return None, None
+    if document_type != "invoice":
+        raise InvalidInputError(
+            "only invoices may use foreign currency", field_name="currency_code"
+        )
+    if not all((draft.rate_effective_date, draft.rate_version, draft.rate_irr, draft.rate_source)):
+        raise InvalidInputError(
+            "currency, rate date, version and source are required", field_name="rate_version"
+        )
+    rate = fx_rates.require_stored_rate(
+        session,
+        access.company_id,
+        draft.currency_code.upper(),
+        draft.rate_effective_date,
+        draft.rate_version,
+        rate_irr=draft.rate_irr,
+        source=draft.rate_source,
+        target_date=draft.document_date,
+        field_name="rate_version",
+    )
+    with localcontext() as context:
+        context.prec = 65
+        original_total = sum(
+            (line.quantity * (line.unit_price_currency or Decimal(0)) for line in lines),
+            Decimal(0),
+        )
+        if original_total >= Decimal("1e20") or original_total != original_total.quantize(
+            Decimal("1e-10")
+        ):
+            raise InvalidInputError(
+                "original invoice amount exceeds its precision", field_name="lines"
+            )
+    return rate, original_total
+
+
+def invoice_rate_evidence(session: Session, invoice: TradeDocument) -> dict[str, str]:
+    if invoice.currency_code is None:
+        return {}
+    rate = fx_rates.require_stored_rate(
+        session,
+        invoice.company_id,
+        invoice.currency_code,
+        invoice.rate_effective_date,
+        invoice.rate_version,
+        rate_irr=invoice.rate_irr,
+        source=invoice.rate_source,
+        target_date=invoice.document_date,
+        field_name="rate_version",
+    )
+    confirmation = fx_rates.rate_confirmation(
+        session, rate, invoice.document_date, field_name="rate_version"
+    )
+    return {
+        "currency_code": rate.currency_code,
+        "rate_effective_date": rate.effective_date.isoformat(),
+        "rate_version": str(rate.version),
+        "rate_irr": money(rate.rate_irr),
+        "rate_source": rate.source,
+        "original_currency_amount": money(invoice.original_currency_amount),
+        **fx_rates.confirmation_evidence(confirmation),
+    }
 
 
 def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
@@ -388,13 +555,21 @@ def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
         (
             draft.document_date,
             draft.warehouse_id,
+            draft.currency_code,
+            draft.rate_effective_date,
+            draft.rate_version,
+            money(draft.rate_irr) if draft.rate_irr is not None else None,
             [
                 (
                     line.order_line_id,
                     money(line.quantity),
                     money(line.unit_price_irr) if line.unit_price_irr is not None else None,
+                    money(line.unit_price_currency)
+                    if line.unit_price_currency is not None
+                    else None,
                     [(target, money(quantity)) for target, quantity in line.matches],
                 )
+                + ((line.lot_id,) if line.lot_id is not None else ())
                 for line in lines
             ],
         )
@@ -462,21 +637,30 @@ def get_active_warehouse(
 def _validate_order_quantities(
     session: Session, order: TradeOrder, lines: Sequence[_PreparedLine]
 ) -> None:
-    query = select(TradeOrderLine.id, TradeOrderLine.quantity).where(
+    query = select(TradeOrderLine.id, TradeOrderLine.quantity, TradeOrderLine.item_id).where(
         TradeOrderLine.company_id == order.company_id,
         TradeOrderLine.order_id == order.id,
         TradeOrderLine.id.in_({line.order_line_id for line in lines}),
     )
-    ordered = dict(session.execute(query).tuples().all())
+    ordered = {
+        line_id: (quantity, item_id) for line_id, quantity, item_id in session.execute(query)
+    }
     requested: dict[uuid.UUID, Decimal] = defaultdict(Decimal)
     with localcontext() as context:
         context.prec = 28
         for index, line in enumerate(lines):
-            capacity = ordered.get(line.order_line_id)
-            if capacity is None:
+            source = ordered.get(line.order_line_id)
+            if source is None:
                 raise InvalidInputError(
                     "order line not found", field_name=f"lines.{index}.order_line_id"
                 )
+            capacity, item_id = source
+            if line.lot_id is not None:
+                lot = session.get(InventoryLot, line.lot_id)
+                if lot is None or lot.company_id != order.company_id or lot.item_id != item_id:
+                    raise InvalidInputError(
+                        "select a lot of this item", field_name=f"lines.{index}.lot_id"
+                    )
             requested[line.order_line_id] += line.quantity
             if requested[line.order_line_id] > capacity:
                 raise InvalidInputError(
@@ -509,6 +693,12 @@ def _match_targets(
             TradeDocumentLine.warehouse_id == document.warehouse_id,
             TradeDocumentLine.document_type != document.document_type,
             TradeDocumentLine.id.in_(target_ids),
+            ~select(PurchaseInvoiceWithdrawal.invoice_id)
+            .where(
+                PurchaseInvoiceWithdrawal.company_id == TradeDocument.company_id,
+                PurchaseInvoiceWithdrawal.invoice_id == TradeDocument.id,
+            )
+            .exists(),
         )
     )
     if access.branch_scope != "all":
@@ -525,7 +715,23 @@ def _match_targets(
     _, target_column = _match_columns(document.document_type)
     totals = session.execute(
         select(target_column, func.sum(TradeDocumentMatch.quantity))
-        .where(TradeDocumentMatch.company_id == access.company_id, target_column.in_(target_ids))
+        .where(
+            TradeDocumentMatch.company_id == access.company_id,
+            target_column.in_(target_ids),
+            ~select(PurchaseInvoiceWithdrawal.invoice_id)
+            .join(
+                TradeDocumentLine,
+                and_(
+                    TradeDocumentLine.company_id == PurchaseInvoiceWithdrawal.company_id,
+                    TradeDocumentLine.document_id == PurchaseInvoiceWithdrawal.invoice_id,
+                ),
+            )
+            .where(
+                TradeDocumentLine.company_id == TradeDocumentMatch.company_id,
+                TradeDocumentLine.id == TradeDocumentMatch.invoice_line_id,
+            )
+            .exists(),
+        )
         .group_by(target_column)
     )
     allocated = {target_id: total for target_id, total in totals}
@@ -552,8 +758,10 @@ def _save_document(
             document_type=document.document_type,
             warehouse_id=document.warehouse_id,
             order_line_id=line.order_line_id,
+            lot_id=line.lot_id,
             position=position,
             quantity=line.quantity,
+            unit_price_currency=line.unit_price_currency,
             unit_price_irr=line.unit_price_irr,
         )
         for position, line in enumerate(lines, start=1)
@@ -601,6 +809,7 @@ def create_draft(
     access.require(module, "create")
     access.require("warehouses", "view")
     lines = _prepare_lines(draft, document_type)
+    rate, original_total = _validate_currency_rate(session, access, draft, document_type, lines)
     if any(line.matches for line in lines):
         access.require("inventory", "view")
     key = required_text(request_key, "idempotency_key", maximum=orders.MAX_REQUEST_KEY)
@@ -631,6 +840,12 @@ def create_draft(
         request_key=key,
         request_digest=request_digest,
         created_by=access.actor.user_id,
+        currency_code=rate.currency_code if rate is not None else None,
+        rate_effective_date=rate.effective_date if rate is not None else None,
+        rate_version=rate.version if rate is not None else None,
+        rate_irr=rate.rate_irr if rate is not None else None,
+        rate_source=rate.source if rate is not None else None,
+        original_currency_amount=original_total,
     )
     targets = _match_targets(session, access, document, lines)
     matching.validate_match_capacity(((line.quantity, line.matches) for line in lines), targets)

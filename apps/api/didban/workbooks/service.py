@@ -23,6 +23,7 @@ from didban.jobs.registry import PermanentJobError
 from didban.ledger import journals
 from didban.persistence.journal_models import Journal
 from didban.persistence.models import OutboxMessage
+from didban.reconciliation import service as reconciliation
 from didban.workbooks import workbook
 from didban.workbooks.models import WorkbookImport, WorkbookImportVersion
 from didban.workbooks.targets import TARGETS, Kind, apply_rows
@@ -114,14 +115,19 @@ def _find(
     item = session.scalar(query)
     if item is None or (item.confirmed_at is None and item.requested_by != access.actor.user_id):
         raise NotFoundError("workbook import not found")
-    _require_opening_source_access(session, access, item)
+    _require_source_access(session, access, item)
     return item
 
 
-def _require_opening_source_access(
+def _require_source_access(
     session: Session, access: CompanyAccess, item: WorkbookImport
 ) -> None:
-    if item.kind != "opening-balances" or item.confirmed_at is None:
+    if item.confirmed_at is None:
+        return
+    if item.kind == "bank-statements":
+        reconciliation.require_workbook_access(session, access, item.id)
+        return
+    if item.kind != "opening-balances":
         return
     linked_id = session.scalar(
         select(Journal.id).where(
@@ -230,7 +236,7 @@ def start(
     item = session.scalar(select(WorkbookImport).filter_by(**identity))
     if item is None:
         raise RuntimeError("workbook upload was not persisted")
-    _require_opening_source_access(session, access, item)
+    _require_source_access(session, access, item)
     if created is not None:
         session.add(
             WorkbookImportVersion(
@@ -418,7 +424,7 @@ def _prepare(
             first, errors=[*first.errors, RowError(None, "duplicate")], duplicate=True
         )
     else:
-        rows, _ = apply_rows(session, access, kind, rows, item.id, preview=True)
+        rows, _ = apply_rows(session, access, kind, rows, item.id, previous.version, preview=True)
     snapshot["rows"] = [asdict(row) for row in rows]
     return "ready", snapshot
 
@@ -484,7 +490,9 @@ def confirm(
         with session.begin_nested():
             item.confirmed_at = func.now()  # type: ignore[assignment]
             session.flush()
-            checked, effects = apply_rows(session, access, kind, rows, item.id, preview=False)
+            checked, effects = apply_rows(
+                session, access, kind, rows, item.id, previous.version, preview=False
+            )
             if any(row.errors for row in checked):
                 raise ConflictError("the preview no longer matches current records")
     except IntegrityError as exc:

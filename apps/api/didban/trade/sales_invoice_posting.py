@@ -31,6 +31,7 @@ from didban.persistence.sales_invoice_models import (
 )
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentMatch
 from didban.persistence.trade_models import TradeOrder
+from didban.settlement.invoice_balances import outstanding
 from didban.trade import delivery_obligations, documents, orders
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
@@ -250,6 +251,7 @@ def _validated_source(
     return {
         "invoice_id": str(invoice.id),
         "order_id": str(order.id),
+        **documents.invoice_rate_evidence(session, invoice),
         "customer_id": str(order.counterparty_id),
         "customer_name": order.counterparty_name,
         "document_date": invoice.document_date.isoformat(),
@@ -742,7 +744,7 @@ def _posting_record(
         delivery_obligation_evidence=evidence.get("delivery_obligation_evidence"),
         undelivered_irr=undelivered_irr,
         receivable_irr=evidence["receivable_irr"],
-        outstanding_irr=money(receivable.amount_irr) if receivable is not None else None,
+        outstanding_irr=money(outstanding(session, receivable)) if receivable is not None else None,
         posted_at=record.journal.posted_at,
         lines=evidence["lines"],
         entries=tuple(
@@ -865,6 +867,12 @@ def _record_receivable(
             reference_key=evidence["reference_key"],
             due_date=date.fromisoformat(due_date) if due_date is not None else None,
             amount_irr=Decimal(evidence["receivable_irr"]),
+            currency_code=invoice.currency_code,
+            original_amount=invoice.original_currency_amount,
+            carrying_rate_irr=invoice.rate_irr,
+            rate_effective_date=invoice.rate_effective_date,
+            rate_version=invoice.rate_version,
+            rate_source=invoice.rate_source,
             billing_timing=evidence.get("billing_timing", "after_delivery"),
         )
     )

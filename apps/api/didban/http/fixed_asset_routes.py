@@ -1,0 +1,444 @@
+"""Fixed asset registration, commissioning and period depreciation API."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Query
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from didban.errors import NotFoundError
+from didban.fixed_assets import depreciation, reconciliation, register, retirements
+from didban.http.access_routes import company_scope
+from didban.http.journal_routes import Digest, JournalOut, journal_out
+from didban.http.security import CurrentActor
+from didban.http.treasury_routes import ISODate
+from didban.ledger.journal_inputs import money
+from didban.persistence.fixed_asset_models import FixedAsset
+
+router = APIRouter(prefix="/api/companies/{company_id}/fixed-assets", tags=["fixed assets"])
+
+Code = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+ShortReference = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+]
+Evidence = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+Rial = Annotated[str, Field(strict=True, pattern=register.RIAL_PATTERN)]
+Position = Annotated[int, Field(strict=True, ge=1)]
+Version = Annotated[int, Field(strict=True, ge=1)]
+Year = Annotated[int, Path(ge=1, le=9999)]
+Month = Annotated[int, Path(ge=1, le=12)]
+
+
+class CategoryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Code
+    name: Name
+    cost_account_id: uuid.UUID
+    accumulated_account_id: uuid.UUID | None = None
+    expense_account_id: uuid.UUID | None = None
+
+
+class CategoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    code: str
+    name: str
+    cost_account_id: uuid.UUID
+    accumulated_account_id: uuid.UUID | None
+    expense_account_id: uuid.UUID | None
+
+
+class AssetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: Code
+    name: Name
+    category_id: uuid.UUID
+    serial_number: ShortReference | None = None
+    location: Name
+    custodian: Name | None = None
+    acquired_on: ISODate
+    basis: register.Basis
+    source_journal_id: uuid.UUID
+    cost_position: Position
+    cost_irr: Rial
+    accumulated_position: Position | None = None
+    opening_accumulated_irr: Rial = "0"
+    evidence: Evidence
+
+
+class CommissionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    in_service_on: ISODate
+    method: register.Method
+    life_days: Annotated[int, Field(strict=True, ge=1, le=register.MAX_LIFE_DAYS)] | None = None
+    residual_irr: Rial
+    evidence: Evidence
+
+
+class CommissionOut(BaseModel):
+    id: uuid.UUID
+    in_service_on: date
+    method: register.Method
+    life_days: int | None
+    residual_irr: str
+    evidence: str
+
+
+class CustodyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Annotated[int, Field(strict=True, ge=0)]
+    moved_on: ISODate
+    location: Name
+    custodian: Name | None = None
+    evidence: Evidence
+
+
+class CustodyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    version: int
+    moved_on: date
+    location: str
+    custodian: str | None
+    evidence: str | None
+
+
+class AssetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    code: str
+    name: str
+    category_id: uuid.UUID
+    serial_number: str | None
+    location: str
+    custodian: str | None
+    branch_id: uuid.UUID | None
+    acquired_on: date
+    recognized_on: date
+    basis: register.Basis
+    source_journal_id: uuid.UUID
+    source_version: int
+    cost_position: int
+    accumulated_position: int | None
+    cost_irr: str
+    opening_accumulated_irr: str
+    evidence: str
+
+    @classmethod
+    def from_record(cls, row: FixedAsset) -> AssetOut:
+        return cls.model_validate(
+            {
+                **{
+                    name: getattr(row, name)
+                    for name in cls.model_fields
+                    if not name.endswith("_irr")
+                },
+                "cost_irr": money(row.cost_irr),
+                "opening_accumulated_irr": money(row.opening_accumulated_irr),
+            }
+        )
+
+
+class PositionOut(BaseModel):
+    asset: AssetOut
+    as_of: date | None
+    commissioning: CommissionOut | None
+    custody: CustodyOut
+    retired_on: date | None
+    accumulated_irr: str
+    carrying_irr: str
+
+
+class PrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version | None
+
+
+class PostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version
+    digest: Digest
+
+
+class DepreciationOut(BaseModel):
+    depreciation_id: uuid.UUID
+    quote: depreciation.Quote
+    journal: JournalOut
+
+
+class RetirementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version | None
+    retired_on: ISODate
+    reason: Evidence
+    evidence: Evidence
+
+
+class RetirementOut(BaseModel):
+    retirement_id: uuid.UUID
+    retired_on: date
+    reason: str
+    evidence: str
+    journal: JournalOut
+
+
+def _retirement(record: retirements.RetirementRecord) -> RetirementOut:
+    return RetirementOut(
+        retirement_id=record.item.id,
+        retired_on=record.item.retired_on,
+        reason=record.item.reason,
+        evidence=record.item.evidence,
+        journal=journal_out(record.journal),
+    )
+
+
+def _depreciation(record: depreciation.DepreciationRecord) -> DepreciationOut:
+    return DepreciationOut(
+        depreciation_id=record.depreciation_id,
+        quote=record.quote,
+        journal=journal_out(record.journal),
+    )
+
+
+def _commissioning(row: register.FixedAssetService) -> CommissionOut:
+    return CommissionOut(
+        id=row.asset_id,
+        method=row.method,
+        life_days=row.life_days,
+        in_service_on=row.in_service_on,
+        residual_irr=money(row.residual_irr),
+        evidence=row.evidence,
+    )
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def list_categories(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[CategoryOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = register.categories(session, access, offset=offset, limit=limit)
+        return [CategoryOut.model_validate(row) for row in rows]
+
+
+@router.post("/categories", response_model=CategoryOut, status_code=201)
+def create_category(
+    company_id: uuid.UUID, body: CategoryRequest, actor: CurrentActor
+) -> CategoryOut:
+    with company_scope(actor, company_id) as (session, access):
+        return CategoryOut.model_validate(
+            register.create_category(session, access, register.CategoryInput(**body.model_dump()))
+        )
+
+
+@router.get("/reconciliation", response_model=reconciliation.AssetReconciliation)
+def reconcile(
+    company_id: uuid.UUID,
+    through_date: Annotated[ISODate, Query()],
+    actor: CurrentActor,
+) -> reconciliation.AssetReconciliation:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return reconciliation.reconciliation(session, access, through_date)
+
+
+@router.get("", response_model=list[AssetOut])
+def list_assets(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[AssetOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            AssetOut.from_record(row)
+            for row in register.assets(session, access, offset=offset, limit=limit)
+        ]
+
+
+@router.post("", response_model=AssetOut, status_code=201)
+def register_asset(company_id: uuid.UUID, body: AssetRequest, actor: CurrentActor) -> AssetOut:
+    with company_scope(actor, company_id) as (session, access):
+        return AssetOut.from_record(
+            register.register(session, access, register.AssetInput(**body.model_dump()))
+        )
+
+
+@router.get("/{asset_id}", response_model=PositionOut)
+def asset_position(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    actor: CurrentActor,
+    as_of: Annotated[ISODate | None, Query()] = None,
+) -> PositionOut:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        row = register.asset(session, access, asset_id)
+        if as_of is not None and as_of < row.recognized_on:
+            raise NotFoundError("the asset was not recognized at the selected date")
+        service = register.commissioning(session, row)
+        custody = register.current_custody(session, row, as_of)
+        retirement = register.posted_retirement(session, row)
+        retired = retirement is not None and (as_of is None or retirement <= as_of)
+        amount = 0 if retired else depreciation.accumulated(session, row, through_date=as_of)
+        return PositionOut(
+            asset=AssetOut.from_record(row),
+            as_of=as_of,
+            commissioning=_commissioning(service) if service is not None else None,
+            custody=(
+                CustodyOut.model_validate(custody)
+                if custody is not None
+                else CustodyOut(
+                    version=0,
+                    moved_on=row.recognized_on,
+                    location=row.location,
+                    custodian=row.custodian,
+                    evidence=None,
+                )
+            ),
+            retired_on=retirement if retired else None,
+            accumulated_irr=money(amount),
+            carrying_irr="0" if retired else money(row.cost_irr - amount),
+        )
+
+
+@router.post("/{asset_id}/commission", response_model=CommissionOut, status_code=201)
+def commission(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    body: CommissionRequest,
+    actor: CurrentActor,
+) -> CommissionOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _commissioning(
+            register.commission(
+                session, access, asset_id, register.CommissioningInput(**body.model_dump())
+            )
+        )
+
+
+@router.get("/{asset_id}/custody", response_model=list[CustodyOut])
+def custody_history(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> list[CustodyOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            CustodyOut.model_validate(row)
+            for row in register.custody_history(
+                session, access, asset_id, offset=offset, limit=limit
+            )
+        ]
+
+
+@router.post("/{asset_id}/custody", response_model=CustodyOut, status_code=201)
+def move_custody(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    body: CustodyRequest,
+    actor: CurrentActor,
+) -> CustodyOut:
+    with company_scope(actor, company_id) as (session, access):
+        return CustodyOut.model_validate(
+            register.move_custody(
+                session, access, asset_id, register.CustodyInput(**body.model_dump())
+            )
+        )
+
+
+@router.get("/{asset_id}/depreciation/{year}/{month}/preview", response_model=depreciation.Quote)
+def preview(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    year: Year,
+    month: Month,
+    actor: CurrentActor,
+) -> depreciation.Quote:
+    with company_scope(actor, company_id) as (session, access):
+        return depreciation.preview(session, access, asset_id, year, month)
+
+
+@router.get("/{asset_id}/depreciation/{year}/{month}", response_model=DepreciationOut)
+def get_depreciation(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    year: Year,
+    month: Month,
+    actor: CurrentActor,
+) -> DepreciationOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _depreciation(depreciation.get(session, access, asset_id, year, month))
+
+
+@router.put("/{asset_id}/depreciation/{year}/{month}", response_model=DepreciationOut)
+def prepare(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    year: Year,
+    month: Month,
+    body: PrepareRequest,
+    actor: CurrentActor,
+) -> DepreciationOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _depreciation(
+            depreciation.prepare(session, access, asset_id, year, month, version=body.version)
+        )
+
+
+@router.post("/{asset_id}/depreciation/{year}/{month}/post", response_model=DepreciationOut)
+def post(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    year: Year,
+    month: Month,
+    body: PostRequest,
+    actor: CurrentActor,
+) -> DepreciationOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _depreciation(
+            depreciation.post(
+                session, access, asset_id, year, month, version=body.version, digest=body.digest
+            )
+        )
+
+
+@router.get("/{asset_id}/retirement", response_model=RetirementOut)
+def get_retirement(
+    company_id: uuid.UUID, asset_id: uuid.UUID, actor: CurrentActor
+) -> RetirementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _retirement(retirements.get(session, access, asset_id))
+
+
+@router.put("/{asset_id}/retirement", response_model=RetirementOut)
+def prepare_retirement(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    body: RetirementRequest,
+    actor: CurrentActor,
+) -> RetirementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _retirement(
+            retirements.prepare(
+                session, access, asset_id, retirements.RetirementInput(**body.model_dump())
+            )
+        )
+
+
+@router.post("/{asset_id}/retirement/post", response_model=RetirementOut)
+def post_retirement(
+    company_id: uuid.UUID,
+    asset_id: uuid.UUID,
+    body: PostRequest,
+    actor: CurrentActor,
+) -> RetirementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _retirement(
+            retirements.post(session, access, asset_id, version=body.version, digest=body.digest)
+        )

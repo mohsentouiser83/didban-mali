@@ -29,6 +29,22 @@ class TradeDocument(Base):
     request_digest: Mapped[str] = mapped_column(String(64))
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
+    currency_code: Mapped[str | None] = mapped_column(String(3))
+    rate_effective_date: Mapped[date | None] = mapped_column(Date)
+    rate_version: Mapped[int | None] = mapped_column(Integer)
+    rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    rate_source: Mapped[str | None] = mapped_column(String(120))
+    original_currency_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+
+
+class PurchaseInvoiceWithdrawal(Base):
+    __tablename__ = "purchase_invoice_withdrawals"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    invoice_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    withdrawn_by: Mapped[uuid.UUID] = _uuid()
+    withdrawn_at: Mapped[datetime] = _created()
 
 
 class TradeDocumentLine(Base):
@@ -41,9 +57,11 @@ class TradeDocumentLine(Base):
     document_type: Mapped[str] = mapped_column(String(10))
     warehouse_id: Mapped[uuid.UUID] = _uuid()
     order_line_id: Mapped[uuid.UUID] = _uuid()
+    lot_id: Mapped[uuid.UUID | None] = _uuid()
     position: Mapped[int] = mapped_column(Integer)
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     unit_price_irr: Mapped[Decimal | None] = mapped_column(Numeric)
+    unit_price_currency: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
 
 
 class TradeDocumentMatch(Base):

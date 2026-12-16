@@ -34,11 +34,15 @@ def _session_factory() -> sessionmaker[Session]:
 
 
 @contextmanager
-def transaction(company_id: uuid.UUID | None = None) -> Iterator[Session]:
+def transaction(
+    company_id: uuid.UUID | None = None, *, consistent_snapshot: bool = False
+) -> Iterator[Session]:
     """Open one database transaction, optionally scoped to one company."""
     session = _session_factory()()
     try:
         with session.begin():
+            if consistent_snapshot:
+                session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
             if company_id is not None:
                 set_company_scope(session, company_id)
             yield session

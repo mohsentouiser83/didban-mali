@@ -1,0 +1,422 @@
+"""Confidential employment, attendance, and monthly payroll accrual API."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Path, Query
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from didban.http.access_routes import company_scope
+from didban.http.journal_routes import Digest, JournalOut, journal_out
+from didban.http.security import CurrentActor
+from didban.http.treasury_routes import ISODate
+from didban.ledger.journal_inputs import money
+from didban.payroll import accruals, payments, personnel
+from didban.persistence.payroll_models import EmploymentAgreement
+
+router = APIRouter(
+    prefix="/api/companies/{company_id}/payroll/employees/{employee_id}",
+    tags=["payroll"],
+)
+
+Version = Annotated[int, Field(ge=0, strict=True)]
+DraftVersion = Annotated[int, Field(ge=1, strict=True)]
+Rial = Annotated[str, Field(strict=True, pattern=personnel.RIAL_PATTERN)]
+Minutes = Annotated[int, Field(ge=0, le=personnel.DAY_MINUTES, strict=True)]
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+Terms = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+Evidence = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+Reference = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+FiscalYear = Annotated[int, Path(ge=1, le=9999)]
+FiscalMonth = Annotated[int, Path(ge=1, le=12)]
+RequestKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=160)]
+
+
+class AgreementRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version
+    reference: Reference
+    signed_on: ISODate
+    effective_from: ISODate
+    effective_through: ISODate | None = None
+    job_title: Text
+    workplace: Text
+    wage_basis: personnel.WageBasis
+    base_wage_irr: Rial
+    working_terms: Terms
+    additional_terms: Terms | None = None
+    evidence: Evidence
+
+
+class AgreementOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    employee_id: uuid.UUID
+    branch_id: uuid.UUID | None
+    version: int
+    reference: str
+    signed_on: date
+    effective_from: date
+    effective_through: date | None
+    job_title: str
+    workplace: str
+    wage_basis: personnel.WageBasis
+    base_wage_irr: str
+    working_terms: str
+    additional_terms: str | None
+    evidence: str
+    created_by: uuid.UUID
+    created_at: datetime
+
+    @classmethod
+    def from_record(cls, row: EmploymentAgreement) -> AgreementOut:
+        return cls(
+            employee_id=row.employee_id,
+            branch_id=row.branch_id,
+            version=row.version,
+            reference=row.reference,
+            signed_on=row.signed_on,
+            effective_from=row.effective_from,
+            effective_through=row.effective_through,
+            job_title=row.job_title,
+            workplace=row.workplace,
+            wage_basis=row.wage_basis,
+            base_wage_irr=money(row.base_wage_irr),
+            working_terms=row.working_terms,
+            additional_terms=row.additional_terms,
+            evidence=row.evidence,
+            created_by=row.created_by,
+            created_at=row.created_at,
+        )
+
+
+class AttendanceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Version
+    regular_minutes: Minutes = 0
+    overtime_minutes: Minutes = 0
+    paid_leave_minutes: Minutes = 0
+    unpaid_leave_minutes: Minutes = 0
+    evidence: Evidence
+
+
+class AttendanceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    employee_id: uuid.UUID
+    work_date: date
+    version: int
+    agreement_version: int
+    regular_minutes: int
+    overtime_minutes: int
+    paid_leave_minutes: int
+    unpaid_leave_minutes: int
+    evidence: str
+    created_by: uuid.UUID
+    created_at: datetime
+
+
+class ComponentsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    base_wage_irr: Rial
+    overtime_irr: Rial = "0"
+    benefits_irr: Rial = "0"
+    bonus_irr: Rial = "0"
+    severance_irr: Rial = "0"
+    employee_insurance_irr: Rial = "0"
+    employer_insurance_irr: Rial = "0"
+    payroll_tax_irr: Rial = "0"
+
+
+class PrepareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: DraftVersion | None
+    components: ComponentsRequest
+    attendance_evidence: Evidence
+    rates_evidence: Evidence
+    payment_due_date: ISODate | None = None
+
+
+class PostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: DraftVersion
+    digest: Digest
+
+
+class PayslipOut(BaseModel):
+    id: uuid.UUID
+    employee_id: uuid.UUID
+    fiscal_year: int
+    fiscal_month: int
+    evidence: dict[str, object]
+    journal: JournalOut
+
+
+class PaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payment_date: ISODate
+    instrument_kind: payments.InstrumentKind
+    instrument_id: uuid.UUID
+    amount_irr: Rial
+    reference: Reference
+    evidence: Evidence
+
+
+class PreparePaymentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: DraftVersion
+
+
+class PaymentOut(BaseModel):
+    id: uuid.UUID
+    slip_id: uuid.UUID
+    payment_date: date
+    instrument_kind: payments.InstrumentKind
+    instrument_id: uuid.UUID
+    amount_irr: str
+    reference: str
+    evidence: str
+    journal: JournalOut
+
+
+def _payment(record: payments.PaymentRecord) -> PaymentOut:
+    row = record.payment
+    return PaymentOut(
+        id=row.id,
+        slip_id=row.slip_id,
+        payment_date=row.payment_date,
+        instrument_kind=row.instrument_kind,
+        instrument_id=row.instrument_id,
+        amount_irr=money(row.amount_irr),
+        reference=row.reference,
+        evidence=row.evidence,
+        journal=journal_out(record.journal),
+    )
+
+
+def _payslip(record: accruals.PayslipRecord) -> PayslipOut:
+    return PayslipOut(
+        id=record.slip.id,
+        employee_id=record.slip.employee_id,
+        fiscal_year=record.slip.fiscal_year,
+        fiscal_month=record.slip.fiscal_month,
+        evidence=record.evidence,
+        journal=journal_out(record.journal),
+    )
+
+
+@router.get("/agreements", response_model=list[AgreementOut])
+def get_agreements(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[AgreementOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            AgreementOut.from_record(row)
+            for row in personnel.agreements(
+                session, access, employee_id, limit=limit, offset=offset
+            )
+        ]
+
+
+@router.post("/agreements", response_model=AgreementOut, status_code=201)
+def save_agreement(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    body: AgreementRequest,
+    actor: CurrentActor,
+) -> AgreementOut:
+    with company_scope(actor, company_id) as (session, access):
+        return AgreementOut.from_record(
+            personnel.save_agreement(
+                session, access, employee_id, personnel.AgreementInput(**body.model_dump())
+            )
+        )
+
+
+@router.get("/attendance", response_model=list[AttendanceOut])
+def get_attendance(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    actor: CurrentActor,
+    start_date: Annotated[ISODate, Query()],
+    end_date: Annotated[ISODate, Query()],
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[AttendanceOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = personnel.attendance(
+            session, access, employee_id, start_date, end_date, offset=offset, limit=limit
+        )
+        return [AttendanceOut.model_validate(row) for row in rows]
+
+
+@router.put("/attendance/{work_date}", response_model=AttendanceOut)
+def save_attendance(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    work_date: ISODate,
+    body: AttendanceRequest,
+    actor: CurrentActor,
+) -> AttendanceOut:
+    with company_scope(actor, company_id) as (session, access):
+        return AttendanceOut.model_validate(
+            personnel.save_attendance(
+                session,
+                access,
+                employee_id,
+                work_date,
+                personnel.AttendanceInput(**body.model_dump()),
+            )
+        )
+
+
+@router.get("/payslips/{year}/{month}", response_model=PayslipOut)
+def get_payslip(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    actor: CurrentActor,
+) -> PayslipOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payslip(accruals.get(session, access, employee_id, year, month))
+
+
+@router.put("/payslips/{year}/{month}", response_model=PayslipOut)
+def prepare_payslip(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    body: PrepareRequest,
+    actor: CurrentActor,
+) -> PayslipOut:
+    review = accruals.Preparation(
+        body.version,
+        accruals.Components(**body.components.model_dump()),
+        body.attendance_evidence,
+        body.rates_evidence,
+        body.payment_due_date,
+    )
+    with company_scope(actor, company_id) as (session, access):
+        return _payslip(accruals.prepare(session, access, employee_id, year, month, review))
+
+
+@router.post("/payslips/{year}/{month}/post", response_model=PayslipOut)
+def post_payslip(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    body: PostRequest,
+    actor: CurrentActor,
+) -> PayslipOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payslip(
+            accruals.post(
+                session, access, employee_id, year, month, version=body.version, digest=body.digest
+            )
+        )
+
+
+@router.get("/payslips/{year}/{month}/payments", response_model=list[PaymentOut])
+def get_payments(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+) -> list[PaymentOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            _payment(row)
+            for row in payments.list_payments(
+                session,
+                access,
+                employee_id,
+                year,
+                month,
+                offset=offset,
+                limit=limit,
+            )
+        ]
+
+
+@router.post("/payslips/{year}/{month}/payments", response_model=PaymentOut, status_code=201)
+def create_payment(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    body: PaymentRequest,
+    request_key: RequestKey,
+    actor: CurrentActor,
+) -> PaymentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payment(
+            payments.create(
+                session,
+                access,
+                employee_id,
+                year,
+                month,
+                request_key=request_key,
+                values=payments.PaymentInput(**body.model_dump()),
+            )
+        )
+
+
+@router.put("/payslips/{year}/{month}/payments/{payment_id}", response_model=PaymentOut)
+def prepare_payment(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    payment_id: uuid.UUID,
+    body: PreparePaymentRequest,
+    actor: CurrentActor,
+) -> PaymentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payment(
+            payments.prepare(
+                session,
+                access,
+                employee_id,
+                year,
+                month,
+                payment_id=payment_id,
+                version=body.version,
+            )
+        )
+
+
+@router.post("/payslips/{year}/{month}/payments/{payment_id}/post", response_model=PaymentOut)
+def post_payment(
+    company_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    year: FiscalYear,
+    month: FiscalMonth,
+    payment_id: uuid.UUID,
+    body: PostRequest,
+    actor: CurrentActor,
+) -> PaymentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _payment(
+            payments.post(
+                session,
+                access,
+                employee_id,
+                year,
+                month,
+                payment_id=payment_id,
+                version=body.version,
+                approved_digest=body.digest,
+            )
+        )

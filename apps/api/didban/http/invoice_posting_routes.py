@@ -101,6 +101,58 @@ class InvoicePostingOut(BaseModel):
     entries: list[InvoicePostingEntryOut]
 
 
+class WithdrawInvoiceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: Version
+    reason: Annotated[str, StringConstraints(min_length=1, max_length=500)]
+
+
+class InvoiceWithdrawalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    invoice_id: uuid.UUID
+    reason: str
+    withdrawn_by: uuid.UUID
+    withdrawn_at: datetime
+
+
+@router.get("/match-review")
+def review_invoice_matches(
+    company_id: uuid.UUID,
+    order_id: uuid.UUID,
+    document_id: uuid.UUID,
+    actor: CurrentActor,
+) -> invoice_posting.MatchReview:
+    with company_scope(actor, company_id) as (session, access):
+        return invoice_posting.match_review(
+            session,
+            access,
+            order_id=order_id,
+            invoice_id=document_id,
+        )
+
+
+@router.post("/withdraw")
+def withdraw_invoice(
+    company_id: uuid.UUID,
+    order_id: uuid.UUID,
+    document_id: uuid.UUID,
+    body: WithdrawInvoiceRequest,
+    actor: CurrentActor,
+) -> InvoiceWithdrawalOut:
+    with company_scope(actor, company_id) as (session, access):
+        record = invoice_posting.withdraw(
+            session,
+            access,
+            order_id=order_id,
+            invoice_id=document_id,
+            version=body.version,
+            reason=body.reason,
+        )
+        return InvoiceWithdrawalOut.model_validate(record)
+
+
 @router.get("", response_model=InvoicePostingOut | None)
 def get_invoice_posting(
     company_id: uuid.UUID, order_id: uuid.UUID, document_id: uuid.UUID, actor: CurrentActor

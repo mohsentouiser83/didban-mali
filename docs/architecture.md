@@ -106,7 +106,7 @@ Adding each movement type as its own special case would split the cardex, valuat
 | `item_barcodes` | Barcodes, unique per company, each mapped to an item and unit. |
 | `stock_lots` | Lot or serial identity per item with optional manufacture and expiry dates. A serial item has quantity one per serial. |
 
-The existing free-text `unit` becomes the base unit of the profile during migration. A quantity finer than the item's precision is rejected with a field error.
+The existing free-text `unit` becomes the base unit of the profile during migration, and the migrated profile gets a quantity precision of 6 decimal places so that no currently accepted quantity is rejected. An administrator may lower an item's precision afterwards (approved December 14, 2026, under D32). A quantity finer than the item's precision is rejected with a field error.
 
 ### Stock movement ledger
 
@@ -162,7 +162,7 @@ The existing free-text `unit` becomes the base unit of the profile during migrat
 
 ### Balances, locking, and backdating
 
-- `stock_balances` holds the current quantity and value per company, warehouse, item, lot, stock state, and ownership. It is updated in the posting transaction and is fully rebuildable from movements and layers. A verification check compares the two.
+- `stock_balances` holds the current quantity and value per company, warehouse, branch, item, lot, stock state, and ownership. The branch is part of the stock position, so FIFO layers are consumed only within the same warehouse and branch (approved December 14, 2026, under D32). It is updated in the posting transaction and is fully rebuildable from movements and layers. A verification check compares the two.
 - Writers lock the affected stock positions in a stable order before reading layers, as the current advisory lock does, so concurrent issues from different documents serialize.
 - A receipt or issue dated before a later posted issue for the same stock position is rejected. The error identifies the blocking document by number and date. Corrections use a linked reversal and replacement dated in an open period, and posted consumptions are not recalculated (D34).
 

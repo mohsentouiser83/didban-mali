@@ -184,8 +184,10 @@ class AuditOut(_Out):
 
 
 @contextmanager
-def company_scope(actor: Actor, company_id: uuid.UUID) -> Iterator[tuple[Session, CompanyAccess]]:
-    with transaction() as session:
+def company_scope(
+    actor: Actor, company_id: uuid.UUID, *, consistent_snapshot: bool = False
+) -> Iterator[tuple[Session, CompanyAccess]]:
+    with transaction(consistent_snapshot=consistent_snapshot) as session:
         yield session, service.load_access(session, actor, company_id)
 
 

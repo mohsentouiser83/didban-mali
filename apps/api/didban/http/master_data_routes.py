@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Path, status
@@ -11,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from didban.company import currencies, master_data
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
+from didban.inventory import profiles
 
 router = APIRouter(prefix="/api/companies/{company_id}/master-data", tags=["master data"])
 CurrencyCode = Annotated[str, Path(pattern=r"^[a-zA-Z]{3}$")]
@@ -47,6 +50,26 @@ class RecordOut(BaseModel):
     unit: str | None
 
 
+class InventoryProfileOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    item_id: uuid.UUID
+    version: int
+    base_unit: str
+    quantity_scale: int
+    valuation_method: str
+    tracks_lots: bool
+    valuation_start_date: date
+    weight_per_base_unit: str | None
+
+
+class InventoryWeightRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, ge=1)
+    weight_per_base_unit: Decimal = Field(gt=0)
+
+
 class RecordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -55,6 +78,10 @@ class RecordRequest(BaseModel):
     branch_id: uuid.UUID | None = None
     currency_code: str | None = Field(default=None, pattern=r"^[a-zA-Z]{3}$")
     unit: str | None = Field(default=None, min_length=1, max_length=40)
+
+
+class RecordCreateRequest(RecordRequest):
+    tracks_lots: bool = Field(default=False, strict=True)
 
 
 class RecordEditRequest(RecordRequest):
@@ -86,6 +113,37 @@ def set_currency(
         return CurrencyOut.model_validate(config)
 
 
+@router.put("/item/{record_id}/inventory-profile/weight", response_model=InventoryProfileOut)
+def set_inventory_weight(
+    company_id: uuid.UUID,
+    record_id: uuid.UUID,
+    body: InventoryWeightRequest,
+    actor: CurrentActor,
+) -> InventoryProfileOut:
+    with company_scope(actor, company_id) as (session, access):
+        profile = profiles.set_weight(
+            session,
+            access,
+            item_id=record_id,
+            version=body.version,
+            weight_per_base_unit=body.weight_per_base_unit,
+        )
+        return InventoryProfileOut(
+            item_id=profile.item_id,
+            version=profile.version,
+            base_unit=profile.base_unit,
+            quantity_scale=profile.quantity_scale,
+            valuation_method=profile.valuation_method,
+            tracks_lots=profile.tracks_lots,
+            valuation_start_date=profile.valuation_start_date,
+            weight_per_base_unit=(
+                str(profile.weight_per_base_unit)
+                if profile.weight_per_base_unit is not None
+                else None
+            ),
+        )
+
+
 @router.get("/{kind}", response_model=list[RecordOut])
 def list_records(
     company_id: uuid.UUID,
@@ -100,7 +158,10 @@ def list_records(
 
 @router.post("/{kind}", response_model=RecordOut, status_code=status.HTTP_201_CREATED)
 def create_record(
-    company_id: uuid.UUID, kind: master_data.RecordKind, body: RecordRequest, actor: CurrentActor
+    company_id: uuid.UUID,
+    kind: master_data.RecordKind,
+    body: RecordCreateRequest,
+    actor: CurrentActor,
 ) -> RecordOut:
     with company_scope(actor, company_id) as (session, access):
         record = master_data.create_record(

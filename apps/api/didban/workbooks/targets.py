@@ -24,6 +24,7 @@ from didban.errors import (
 )
 from didban.ledger import chart
 from didban.persistence.models import Branch, ChartAccount
+from didban.reconciliation import service as reconciliation
 from didban.workbooks.workbook import Field, Row, RowError
 
 Kind = Literal[
@@ -35,6 +36,7 @@ Kind = Literal[
     "cashboxes",
     "dimensions",
     "opening-balances",
+    "bank-statements",
 ]
 
 _ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
@@ -94,6 +96,17 @@ TARGETS: dict[Kind, Target] = {
     ),
     "cashboxes": Target("cashboxes", (_CODE, _NAME, _BRANCH, _CURRENCY, _ACTIVE), "cash_box"),
     "dimensions": Target("dimensions", (Field("kind", "نوع بُعد"), _CODE, _NAME, _ACTIVE)),
+    "bank-statements": Target(
+        "reconciliation",
+        (
+            Field("bank_account_id", "شناسهٔ حساب بانکی"),
+            Field("date", "تاریخ گردش", cell_type="date"),
+            Field("calendar", "تقویم تاریخ", required=False),
+            Field("amount_irr", "مبلغ علامت‌دار (ریال)", cell_type="amount"),
+            Field("external_id", "شناسهٔ تراکنش بانکی"),
+            Field("description", "شرح تراکنش"),
+        ),
+    ),
     "opening-balances": Target(
         "journals",
         (
@@ -266,7 +279,7 @@ def _record_writer(
 
 def _row_error(row: Row, exc: AccessError) -> Row:
     if isinstance(exc, ConflictError):
-        code = "duplicate" if exc.field_name == "code" else "conflict"
+        code = "duplicate" if exc.field_name in {"code", "external_id"} else "conflict"
     elif isinstance(exc, PermissionDeniedError):
         code = "forbidden"
     elif isinstance(exc, NotFoundError):
@@ -307,6 +320,17 @@ def _resources(
     ordered = (
         sorted(rows, key=lambda row: len(row.values["code"] or "")) if kind == "chart" else rows
     )
+    return _write_rows(session, rows, ordered, writer, preview=preview)
+
+
+def _write_rows(
+    session: Session,
+    rows: list[Row],
+    ordered: list[Row],
+    writer: Callable[[Row], Effect],
+    *,
+    preview: bool,
+) -> tuple[list[Row], list[Effect]]:
     effects: list[Effect] = []
     checked: dict[int, Row] = {}
     transaction = session.begin_nested()
@@ -331,6 +355,72 @@ def _resources(
     return [checked[row.row] for row in rows], sorted(
         effects, key=lambda effect: effect["row"] or 0
     )
+
+
+def _bank_statements(
+    session: Session,
+    access: CompanyAccess,
+    rows: list[Row],
+    import_id: uuid.UUID,
+    version: int,
+    *,
+    preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    inputs: dict[int, reconciliation.StatementInput] = {}
+    checked: list[Row] = []
+    for original in rows:
+        row = original
+        if not row.errors:
+            values = row.values
+            try:
+                bank_id = _identifier(values["bank_account_id"], "bank_account_id")
+                if bank_id is None:
+                    raise InvalidInputError("select a bank account", field_name="bank_account_id")
+                inputs[row.row] = reconciliation.StatementInput(
+                    bank_account_id=bank_id,
+                    value_date=_financial_date(values["date"] or "", values["calendar"]),
+                    amount_irr=(
+                        (values["amount_irr"] or "")
+                        .translate(_ASCII_DIGITS)
+                        .replace("\N{MINUS SIGN}", "-")
+                    ),
+                    external_id=values["external_id"] or "",
+                    description=values["description"] or "",
+                )
+            except AccessError as exc:
+                row = _row_error(row, exc)
+        checked.append(row)
+
+    identities = {
+        number: (values.bank_account_id.int, values.external_id)
+        for number, values in inputs.items()
+    }
+    counts = Counter(identities.values())
+    checked = [
+        replace(row, errors=[RowError("external_id", "duplicate")], duplicate=True)
+        if counts[identities.get(row.row, (0, ""))] > 1
+        else row
+        for row in checked
+    ]
+
+    def write(row: Row) -> Effect:
+        record = reconciliation.create(
+            session,
+            access,
+            request_key=f"bank-workbook:{uuid.uuid4()}",
+            values=inputs[row.row],
+            source=reconciliation.WorkbookSource(import_id, version, row.row),
+        )
+        return {
+            "row": row.row,
+            "resource": "bank_statement_line",
+            "id": str(record.id),
+            "version": 1,
+        }
+
+    # Concurrent workbooks take conflicting bank transaction keys in the same order.
+    ordered = sorted(checked, key=lambda row: identities.get(row.row, (0, "")))
+    return _write_rows(session, checked, ordered, write, preview=preview)
 
 
 def _financial_date(value: str, calendar: str | None) -> date:
@@ -506,10 +596,13 @@ def apply_rows(
     kind: Kind,
     rows: list[Row],
     import_id: uuid.UUID,
+    version: int,
     *,
     preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
     access.require(TARGETS[kind].module, "import")
     if kind == "opening-balances":
         return _opening(session, access, rows, import_id, preview=preview)
+    if kind == "bank-statements":
+        return _bank_statements(session, access, rows, import_id, version, preview=preview)
     return _resources(session, access, kind, rows, preview=preview)

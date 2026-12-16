@@ -142,7 +142,13 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT, UPDATE ON chart_account_roles TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_periods TO {quoted}",
         f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_periods TO {quoted}",
-        f"GRANT SELECT, INSERT ON fiscal_period_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_period_events, fiscal_carryforwards TO {quoted}",
+        f"GRANT SELECT, INSERT ON fiscal_close_cases, fiscal_close_case_events TO {quoted}",
+        f"GRANT SELECT ON period_close_packages TO {quoted}",
+        "GRANT INSERT (company_id, fiscal_year, version, period_version, request_key, digest, "
+        f"snapshot, created_by) ON period_close_packages TO {quoted}",
+        f"GRANT SELECT, INSERT ON period_close_package_journals, "
+        f"period_close_package_approvals TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_months TO {quoted}",
         f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_months TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_month_events TO {quoted}",
@@ -153,8 +159,20 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "
         f"ON master_data_records TO {quoted}",
         f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",
-        f"GRANT SELECT, INSERT ON trade_documents, trade_document_lines, "
+        f"GRANT SELECT, INSERT ON purchase_order_approvals TO {quoted}",
+        f"GRANT SELECT, INSERT ON vat_rule_versions, vat_rule_approvals, "
+        f"fiscal_invoice_comparisons TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_budgets, purchase_budget_versions, "
+        f"purchase_budget_approvals, purchase_budget_order_decisions TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_requisitions TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_supplier_quotes TO {quoted}",
+        f"GRANT SELECT, INSERT ON sales_quotes, sales_quote_conversions TO {quoted}",
+        f"GRANT UPDATE (status, version, reviewed_by, reviewed_at, resolution_digest, "
+        f"dismissal_reason, purchase_order_id, selected_quote_id, quote_comparison_digest, "
+        f"quote_selection_reason) ON purchase_requisitions TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON trade_documents, trade_document_lines, "
         f"trade_document_matches TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_invoice_withdrawals TO {quoted}",
         f"GRANT SELECT, INSERT ON journals TO {quoted}",
         "GRANT UPDATE (current_version, number, sequence, posted_period_version, "
         "posted_month_version, "
@@ -172,6 +190,68 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         # Settlement requests and their posted effects are append-only.
         f"GRANT SELECT, INSERT ON settlements, settlement_postings, "
         f"settlement_allocations TO {quoted}",
+        f"GRANT SELECT ON settlement_allocation_timeline TO {quoted}",
+        f"GRANT SELECT, INSERT ON advance_applications TO {quoted}",
+        f"GRANT SELECT ON posted_advance_applications TO {quoted}",
+        # Bank statement intake and reconciliation are append-only.
+        f"GRANT SELECT, INSERT ON bank_statement_lines, reconciliation_matches, "
+        f"reconciliation_match_reversals, reconciliation_explanations TO {quoted}",
+        f"GRANT SELECT ON active_reconciliation_matches TO {quoted}",
+        f"GRANT UPDATE (status) ON bank_statement_lines TO {quoted}",
+        # D20 rates are immutable evidence; confirmations are append-only.
+        f"GRANT SELECT, INSERT ON currency_rates, currency_rate_confirmations TO {quoted}",
+        f"GRANT SELECT, INSERT ON treasury_transfers, treasury_postings, "
+        f"treasury_transfer_reversals TO {quoted}",
+        f"GRANT SELECT, INSERT ON treasury_documents, treasury_channels, "
+        f"treasury_channel_receipts, treasury_channel_receipt_voids, "
+        f"treasury_payout_allocations TO {quoted}",
+        f"GRANT SELECT ON effective_treasury_payout_allocations TO {quoted}",
+        f"GRANT SELECT, INSERT ON treasury_checkbooks, treasury_checks, "
+        f"treasury_check_cancellations TO {quoted}",
+        f"GRANT SELECT, INSERT ON treasury_commitments, treasury_loan_installments TO {quoted}",
+        f"GRANT SELECT, INSERT ON cash_balance_verifications, "
+        f"operating_cash_floor_versions TO {quoted}",
+        f"GRANT SELECT, INSERT ON employment_agreement_versions, payroll_attendance_versions, "
+        f"payroll_slips, payroll_payments TO {quoted}",
+        f"GRANT SELECT, INSERT ON fixed_asset_categories, fixed_assets, fixed_asset_services, "
+        f"fixed_asset_depreciations, fixed_asset_retirements, fixed_asset_custody TO {quoted}",
+        f"GRANT UPDATE (retired_on, reason, evidence) ON fixed_asset_retirements TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_cost_documents, purchase_cost_lines TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_item_profiles, inventory_unit_conversions, "
+        f"inventory_lots, inventory_movements, inventory_cost_layers, "
+        f"inventory_layer_consumptions, inventory_adjustment_consumptions, "
+        f"inventory_landed_cost_consumptions, inventory_carried_landed_costs, "
+        f"inventory_valuation_allowances TO {quoted}",
+        f"GRANT UPDATE (weight_per_base_unit) ON inventory_item_profiles TO {quoted}",
+        f"GRANT SELECT, INSERT, DELETE ON inventory_item_barcodes TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_posting_counters TO {quoted}",
+        f"GRANT UPDATE (last_sequence) ON inventory_posting_counters TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_layer_adjustments TO {quoted}",
+        f"GRANT UPDATE (remaining_share_irr, consumed_share_irr) "
+        f"ON inventory_layer_adjustments TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_reservations TO {quoted}",
+        f"GRANT UPDATE (consumed_quantity, status, version, updated_at) "
+        f"ON inventory_reservations TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_stock_balances TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON "
+        f"inventory_adjustments, inventory_valuation_actions, settlement_adjustments "
+        f"TO {quoted}",
+        f"REVOKE UPDATE ON trade_returns FROM {quoted}",
+        f"GRANT SELECT, INSERT ON trade_returns, sales_return_postings TO {quoted}",
+        f"GRANT SELECT, INSERT ON purchase_return_postings TO {quoted}",
+        f"GRANT UPDATE (status, version, posted_by, posted_at) ON trade_returns TO {quoted}",
+        f"REVOKE UPDATE ON inventory_stocktakes FROM {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_stocktakes TO {quoted}",
+        f"GRANT UPDATE (status, version, posted_by, posted_at) ON inventory_stocktakes TO {quoted}",
+        f"GRANT SELECT, INSERT ON trade_return_lines, inventory_stocktake_lines, "
+        f"inventory_lot_serials, inventory_consignments, commercial_contracts, "
+        f"commercial_price_rules, commercial_credit_limits, replenishment_suggestions "
+        f"TO {quoted}",
+        f"GRANT SELECT, INSERT ON inventory_replenishment_policies TO {quoted}",
+        f"GRANT UPDATE (minimum_quantity, maximum_quantity, lead_time_days, enabled, version, "
+        f"updated_by, updated_at) ON inventory_replenishment_policies TO {quoted}",
+        f"GRANT UPDATE (quantity, value_irr, last_posting_sequence, updated_at) "
+        f"ON inventory_stock_balances TO {quoted}",
         f"GRANT SELECT, INSERT ON workbook_imports, workbook_import_versions TO {quoted}",
         f"GRANT UPDATE (current_version, confirmed_at) ON workbook_imports TO {quoted}",
         f"GRANT SELECT, INSERT ON provider_requests, provider_request_events TO {quoted}",

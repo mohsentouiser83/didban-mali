@@ -11,13 +11,16 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Final, NotRequired, TypedDict, cast
 
-from sqlalchemy import and_, func, select, tuple_
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.inventory.ledger import StockPosition, StockSource, post_outbound
+from didban.inventory.reservations import consume_for_order_line
 from didban.inventory.sales_stock import (
+    DISPATCH_SOURCE_KIND,
     SalesStockAllocation,
     SalesStockLineInput,
     plan_sales_dispatch,
@@ -33,9 +36,13 @@ from didban.ledger.journal_inputs import (
 )
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import get_accounts, require_branch
-from didban.ledger.receipt_evidence import posted_receipt_entry
-from didban.persistence.inventory_models import PurchaseReceiptLayer
-from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
+from didban.ledger.landed_cost_evidence import (
+    LandedCostEvidence,
+    landed_cost_evidence,
+    posted_landed_cost_debits,
+)
+from didban.ledger.receipt_evidence import posted_inventory_debits
+from didban.persistence.journal_models import JournalLine
 from didban.persistence.models import ChartAccount, ChartAccountRole, Company
 from didban.persistence.sales_dispatch_models import (
     SalesDispatchAllocation,
@@ -102,6 +109,8 @@ class _LayerEvidence(TypedDict):
     received_on: str
     quantity: str
     cost_irr: str
+    moved_layer_id: NotRequired[str]
+    landed_cost: NotRequired[LandedCostEvidence]
 
 
 class _InvoiceMatchEvidence(TypedDict):
@@ -125,6 +134,7 @@ class _LineEvidence(TypedDict):
     cost_irr: str
     layers: list[_LayerEvidence]
     invoice_matches: NotRequired[list[_InvoiceMatchEvidence]]
+    lot_id: NotRequired[str]
 
 
 class _Operation(TypedDict):
@@ -172,9 +182,10 @@ class PostingRecord:
 class _PlannedLayer:
     allocation: SalesStockAllocation
     inventory_debit: JournalLine
+    landed_cost_debit: JournalLine | None
 
     def evidence(self) -> _LayerEvidence:
-        return {
+        evidence: _LayerEvidence = {
             "receipt_line_id": str(self.allocation.receipt_line_id),
             "receipt_journal_id": str(self.inventory_debit.journal_id),
             "receipt_journal_version": self.inventory_debit.version,
@@ -183,6 +194,13 @@ class _PlannedLayer:
             "quantity": money(self.allocation.quantity),
             "cost_irr": money(self.allocation.value_irr),
         }
+        if self.allocation.moved:
+            evidence["moved_layer_id"] = str(self.allocation.layer_id)
+        if self.allocation.landed_cost is not None and self.landed_cost_debit is not None:
+            evidence["landed_cost"] = landed_cost_evidence(
+                self.allocation.landed_cost, self.landed_cost_debit
+            )
+        return evidence
 
 
 @dataclass(frozen=True)
@@ -202,7 +220,7 @@ class _PlannedLine:
         return sum(match.relieved_irr for match in self.invoice_matches)
 
     def evidence(self) -> _LineEvidence:
-        return {
+        evidence: _LineEvidence = {
             "dispatch_line_id": str(self.line.id),
             "order_line_id": str(self.order_line.id),
             "item_id": str(self.order_line.item_id),
@@ -225,6 +243,9 @@ class _PlannedLine:
                 for match in self.invoice_matches
             ],
         }
+        if self.line.lot_id is not None:
+            evidence["lot_id"] = str(self.line.lot_id)
+        return evidence
 
 
 @dataclass(frozen=True)
@@ -314,58 +335,6 @@ def _validated_source(
     }
 
 
-def _receipt_inventory_debits(
-    session: Session, dispatch: TradeDocument, allocations: Sequence[SalesStockAllocation]
-) -> dict[uuid.UUID, JournalLine]:
-    query = (
-        select(PurchaseReceiptLayer, JournalVersion)
-        .join(
-            Journal,
-            and_(
-                Journal.company_id == PurchaseReceiptLayer.company_id,
-                Journal.id == PurchaseReceiptLayer.journal_id,
-                Journal.purchase_receipt_id == PurchaseReceiptLayer.receipt_id,
-                Journal.posted_at.is_not(None),
-            ),
-        )
-        .join(
-            JournalVersion,
-            and_(
-                JournalVersion.company_id == Journal.company_id,
-                JournalVersion.journal_id == Journal.id,
-                JournalVersion.version == Journal.current_version,
-            ),
-        )
-        .where(
-            PurchaseReceiptLayer.company_id == dispatch.company_id,
-            PurchaseReceiptLayer.warehouse_id == dispatch.warehouse_id,
-            PurchaseReceiptLayer.branch_id == dispatch.branch_id,
-            PurchaseReceiptLayer.receipt_line_id.in_(
-                {allocation.receipt_line_id for allocation in allocations}
-            ),
-        )
-    )
-    sources = session.execute(query).all()
-    versions = {(revision.journal_id, revision.version) for _, revision in sources}
-    debits = {
-        (line.journal_id, line.version, line.position): line
-        for line in session.scalars(
-            select(JournalLine).where(
-                JournalLine.company_id == dispatch.company_id,
-                tuple_(JournalLine.journal_id, JournalLine.version).in_(versions),
-                JournalLine.side == "debit",
-                JournalLine.is_replacement.is_(False),
-            )
-        )
-    }
-    recorded = {}
-    for layer, revision in sources:
-        debit = posted_receipt_entry(layer, revision, debits, "debit")
-        if debit is not None:
-            recorded[layer.receipt_line_id] = debit
-    return recorded
-
-
 def _planned_lines(
     session: Session, order: TradeOrder, dispatch: TradeDocument
 ) -> tuple[_PlannedLine, ...]:
@@ -378,13 +347,23 @@ def _planned_lines(
         document_date=dispatch.document_date,
         lines=tuple(
             SalesStockLineInput(
-                line.id, order_line.id, order_line.item_id, line.quantity, order_line.quantity
+                line.id, order_line.id, order_line.item_id, line.quantity, order_line.quantity,
+                line.lot_id,
             )
             for line, order_line in source_lines
         ),
     )
     fulfilled = plan_invoice_fulfillment(session, order, dispatch, source_lines)
-    historical_debits = _receipt_inventory_debits(session, dispatch, allocations)
+    historical_debits = posted_inventory_debits(
+        session,
+        dispatch.company_id,
+        {allocation.receipt_line_id for allocation in allocations},
+    )
+    landed_debits = posted_landed_cost_debits(
+        session, dispatch.company_id,
+        {allocation.landed_cost.adjustment_id for allocation in allocations
+         if allocation.landed_cost is not None},
+    )
     by_line = defaultdict(list)
     for allocation in allocations:
         by_line[allocation.dispatch_line_id].append(allocation)
@@ -404,7 +383,18 @@ def _planned_lines(
                     "receipt inventory debit evidence is unavailable",
                     field_name=f"lines.{index}.quantity",
                 )
-            layers.append(_PlannedLayer(allocation, debit))
+            landed_debit = None
+            if allocation.landed_cost is not None:
+                landed_debit = landed_debits.get(allocation.landed_cost.adjustment_id)
+                if (
+                    landed_debit is None
+                    or landed_debit.journal_id != allocation.landed_cost.journal_id
+                ):
+                    raise InvalidInputError(
+                        "posted landed cost debit evidence is unavailable",
+                        field_name=f"lines.{index}.quantity",
+                    )
+            layers.append(_PlannedLayer(allocation, debit, landed_debit))
         planned = _PlannedLine(
             line, order_line, revenue.numerator, tuple(layers), fulfilled[line.id]
         )
@@ -436,7 +426,13 @@ def _account_mappings(
         )
     )
     sales_ids = {mapping.account_id for mapping in roles}
-    historical_ids = {layer.inventory_debit.account_id for line in lines for layer in line.layers}
+    historical_ids = {
+        debit.account_id
+        for line in lines
+        for layer in line.layers
+        for debit in (layer.inventory_debit, layer.landed_cost_debit)
+        if debit is not None
+    }
     obligation_ids = {match.credit.account_id for line in lines for match in line.invoice_matches}
     accounts = get_accounts(session, access, sales_ids | historical_ids | obligation_ids)
     if len(sales_ids) != len(roles_needed) or (historical_ids | obligation_ids) & sales_ids:
@@ -519,7 +515,12 @@ def _journal_lines(
             obligations[match.credit] += match.relieved_irr
         for layer in line.layers:
             key = LedgerLeg.from_line(layer.inventory_debit)
-            historical[key] += int(layer.allocation.value_irr)
+            amount = int(layer.allocation.value_irr)
+            if layer.allocation.landed_cost is not None and layer.landed_cost_debit is not None:
+                landed = int(layer.allocation.landed_cost.value_irr)
+                historical[LedgerLeg.from_line(layer.landed_cost_debit)] += landed
+                amount -= landed
+            historical[key] += amount
     for key, amount in obligations.items():
         result.extend(key.whole_rial_lines(amount, "debit"))
     for key, amount in historical.items():
@@ -696,17 +697,24 @@ def _record_dispatch(
         for line in evidence["lines"]
     )
     session.flush()
-    session.add_all(
-        SalesDispatchAllocation(
-            company_id=dispatch.company_id,
-            dispatch_line_id=uuid.UUID(line["dispatch_line_id"]),
-            receipt_line_id=uuid.UUID(layer["receipt_line_id"]),
-            quantity=Decimal(layer["quantity"]),
-            cost_irr=Decimal(layer["cost_irr"]),
+    for line in evidence["lines"]:
+        totals: dict[str, tuple[Decimal, Decimal]] = {}
+        for layer in line["layers"]:
+            receipt = layer["receipt_line_id"]
+            quantity, value = totals.get(receipt, (Decimal(0), Decimal(0)))
+            totals[receipt] = (
+                quantity + Decimal(layer["quantity"]), value + Decimal(layer["cost_irr"])
+            )
+        session.add_all(
+            SalesDispatchAllocation(
+                company_id=dispatch.company_id,
+                dispatch_line_id=uuid.UUID(line["dispatch_line_id"]),
+                receipt_line_id=uuid.UUID(receipt),
+                quantity=quantity,
+                cost_irr=value,
+            )
+            for receipt, (quantity, value) in totals.items()
         )
-        for line in evidence["lines"]
-        for layer in line["layers"]
-    )
     session.add_all(
         SalesInvoiceDeliveryAllocation(
             company_id=dispatch.company_id,
@@ -770,5 +778,62 @@ def post(
         ) from None
     if evidence["account_mappings"] != accounts.evidence():
         raise ConflictError("dispatch posting account mapping changed", field_name="version")
+    _post_stock_issues(session, access, dispatch, posted.id, lines)
     _record_dispatch(session, order, dispatch, posted.id, evidence)
     return _posting_record(session, dispatch.id, posted)
+
+
+def _post_stock_issues(
+    session: Session,
+    access: CompanyAccess,
+    dispatch: TradeDocument,
+    journal_id: uuid.UUID,
+    lines: Sequence[_PlannedLine],
+) -> None:
+    """Post each line to the inventory ledger and require the approved FIFO consumption."""
+    for line in lines:
+        position = StockPosition(
+            line.order_line.item_id, dispatch.warehouse_id, dispatch.branch_id, line.line.lot_id
+        )
+        quantity = line.line.quantity
+        issued = post_outbound(
+            session,
+            company_id=access.company_id,
+            kind="sales_issue",
+            position=position,
+            source=StockSource(
+                kind=DISPATCH_SOURCE_KIND,
+                document_id=dispatch.id,
+                line_id=line.line.id,
+                document_date=dispatch.document_date,
+                journal_id=journal_id,
+                posted_by=access.actor.user_id,
+            ),
+            quantity=quantity,
+        )
+        consume_for_order_line(
+            session,
+            company_id=access.company_id,
+            order_line_id=line.order_line.id,
+            position=position,
+            quantity=quantity,
+        )
+        consumed = [
+            (
+                entry.layer_id, entry.source_line_id, entry.quantity, entry.value_irr,
+                entry.landed_cost,
+            )
+            for entry in issued.consumptions
+        ]
+        approved = [
+            (
+                layer.allocation.layer_id,
+                layer.allocation.receipt_line_id,
+                layer.allocation.quantity,
+                layer.allocation.value_irr,
+                layer.allocation.landed_cost,
+            )
+            for layer in line.layers
+        ]
+        if consumed != approved or issued.value_irr != line.cost_irr:
+            raise ConflictError("dispatch stock or review evidence changed", field_name="version")

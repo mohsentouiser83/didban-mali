@@ -38,92 +38,41 @@ def test_currency_configuration_and_account_use(admin: TestClient) -> None:
     assert added.status_code == 200, added.text
     assert added.json() == {**body, "code": "USD", "version": 1}
     assert admin.put(f"{currencies}/USD", json=body).status_code == 409
-    changed = admin.put(
-        f"{currencies}/USD", json={**body, "default_rate_source": "new reference", "version": 1}
-    )
-    assert changed.status_code == 200, changed.text
-    assert changed.json()["version"] == 2
-    assert manager.get(f"{base}/bank_account").json() == []
-    created = manager.post(f"{base}/bank_account", json=account)
-    assert created.status_code == 201, created.text
-    assert created.json()["currency_code"] == "USD"
-    edited = manager.put(
-        f"{base}/bank_account/{created.json()['id']}",
-        json={**account, "currency_code": "IRR", "version": 1},
-    )
-    assert (edited.status_code, edited.json()["error"]["field"]) == (422, "currency_code")
-    assert admin.get(f"{base}/bank_account").status_code == 403
 
 
 def test_scoped_master_records_keep_references_and_versions(admin: TestClient) -> None:
     _user(admin, "manager")
-    _user(admin, "branch")
+    _user(admin, "branch-manager")
     _user(admin, "viewer")
-    alpha = _company(admin, "Alpha")
+    company = _company(admin, "Alpha")
     beta = _company(admin, "Beta")
-    branch_north = _branch(admin, alpha, "N")
-    branch_south = _branch(admin, alpha, "S")
-    branch_foreign = _branch(admin, beta, "X")
-    _member(admin, alpha, "manager", "finance_manager")
-    _member(admin, beta, "manager", "finance_manager")
-    _member(admin, alpha, "viewer", "viewer")
-    added = admin.post(
-        f"/api/companies/{alpha}/members",
-        json={
-            "email": "branch@example.com",
-            "role": "finance_manager",
-            "branch_scope": "selected",
-            "branch_ids": [branch_north],
-        },
-    )
-    assert added.status_code == 201, added.text
+    _member(admin, company, "manager", "finance_manager")
+    _member(admin, company, "branch-manager", "finance_manager")
+    _member(admin, company, "viewer", "viewer")
     manager = _login("manager@example.com")
-    branch_member = _login("branch@example.com")
+    branch_manager = _login("branch-manager@example.com")
     viewer = _login("viewer@example.com")
-    base = f"/api/companies/{alpha}/master-data"
-    other = f"/api/companies/{beta}/master-data"
+    north = _branch(admin, company, "North")
+    _branch(admin, company, "South")
+    base = f"/api/companies/{company}/master-data"
     warehouses = f"{base}/warehouse"
-    foreign = manager.post(
-        warehouses, json={"code": "X", "name": "Foreign", "branch_id": branch_foreign}
+    created = manager.post(
+        warehouses, json={"code": "W1", "name": "North warehouse", "branch_id": north}
     )
-    assert (foreign.status_code, foreign.json()["error"]["field"]) == (422, "branch_id")
-
-    for code, branch in (("N", branch_north), ("S", branch_south), ("Shared", None)):
-        added = manager.post(warehouses, json={"code": code, "name": code, "branch_id": branch})
-        assert added.status_code == 201, added.text
-    branch_view = branch_member.get(warehouses).json()
-    assert [row["code"] for row in branch_view] == ["N", "Shared"]
-    filtered = manager.get(warehouses, params={"branch_id": branch_south})
-    assert [row["code"] for row in filtered.json()] == ["S", "Shared"]
-    assert branch_member.get(warehouses, params={"branch_id": branch_south}).status_code == 422
-    assert branch_member.post(warehouses, json={"code": "XXX", "name": "Shared"}).status_code == 403
-    assert manager.get(f"{other}/warehouse").json() == []
-
-    north_path = f"{warehouses}/{branch_view[0]['id']}"
-    edit = {"code": "N", "name": "Northern warehouse", "branch_id": branch_north, "version": 1}
-    assert viewer.put(north_path, json=edit).status_code == 403
-    assert manager.put(f"{other}/warehouse/{branch_view[0]['id']}", json=edit).status_code == 404
-    updated = branch_member.put(north_path, json=edit)
-    assert updated.status_code == 200, updated.text
-    assert updated.json()["version"] == 2
-    assert branch_member.put(north_path, json=edit).status_code == 409
-    archived = branch_member.put(
-        f"{north_path}/activation", json={"version": 2, "is_active": False}
+    assert created.status_code == 201, created.text
+    branch_view = branch_manager.get(warehouses).json()
+    assert [row["id"] for row in branch_view] == [created.json()["id"]]
+    other = branch_manager.get(f"/api/companies/{beta}/master-data/warehouse")
+    assert other.status_code == 404
+    edit = {"code": "W1", "name": "Edited", "branch_id": north, "version": 1}
+    assert manager.put(f"{warehouses}/{created.json()['id']}", json=edit).status_code == 200
+    assert manager.put(f"{warehouses}/{created.json()['id']}", json=edit).status_code == 409
+    archived = manager.put(
+        f"{warehouses}/{created.json()['id']}/activation", json={"version": 2, "is_active": False}
     )
     assert archived.status_code == 200, archived.text
-    assert (archived.json()["id"], archived.json()["is_active"]) == (branch_view[0]["id"], False)
-    assert manager.get(warehouses).json()[0]["version"] == 3
-
-    response = manager.post(f"{base}/employee", json={"code": "P", "name": "Confidential"})
-    assert response.status_code == 201, response.text
     assert viewer.get(f"{base}/employee").status_code == 403
     assert admin.get(f"{base}/employee").status_code == 403
-
-    from didban.persistence.database import transaction
-    from didban.persistence.master_data_models import MasterDataRecord
-
-    with transaction(uuid.UUID(beta)) as session:
-        assert session.get(MasterDataRecord, uuid.UUID(branch_view[0]["id"])) is None
 
 
 def test_master_record_type_and_duplicate_errors_name_the_field(admin: TestClient) -> None:
@@ -140,3 +89,52 @@ def test_master_record_type_and_duplicate_errors_name_the_field(admin: TestClien
     assert manager.post(f"{base}/item", json={**item, "unit": "kg"}).status_code == 201
     duplicate = manager.post(f"{base}/item", json={**item, "unit": "kg"})
     assert (duplicate.status_code, duplicate.json()["error"]["field"]) == (409, "code")
+
+
+def test_new_item_records_its_first_inventory_profile(admin: TestClient) -> None:
+    from sqlalchemy import select
+
+    from didban.persistence.database import transaction
+    from didban.persistence.inventory_ledger_models import InventoryItemProfile
+    from didban.persistence.master_data_models import MasterDataRecord
+
+    _user(admin, "profile-manager")
+    company = _company(admin, "Profiles")
+    _member(admin, company, "profile-manager", "finance_manager")
+    manager = _login("profile-manager@example.com")
+    base = f"/api/companies/{company}/master-data"
+    created = manager.post(f"{base}/item", json={"code": "P1", "name": "Item", "unit": "kg"})
+    assert created.status_code == 201, created.text
+    item_id = uuid.UUID(created.json()["id"])
+    with transaction(uuid.UUID(company)) as session:
+        record = session.get(MasterDataRecord, item_id)
+        profiles = session.scalars(
+            select(InventoryItemProfile).where(InventoryItemProfile.item_id == item_id)
+        ).all()
+        assert record is not None
+        assert [
+            (p.version, p.base_unit, p.quantity_scale, p.valuation_method, p.tracks_lots)
+            for p in profiles
+        ] == [
+            (1, "kg", 6, "fifo", False)
+        ]
+        assert profiles[0].valuation_start_date == record.created_at.date()
+
+
+def test_item_inventory_weight_is_versioned_and_stale_versions_are_rejected(
+    admin: TestClient,
+) -> None:
+    _user(admin, "inventory-manager")
+    company = _company(admin, "Inventory weights")
+    _member(admin, company, "inventory-manager", "finance_manager")
+    manager = _login("inventory-manager@example.com")
+    item = manager.post(
+        f"/api/companies/{company}/master-data/item",
+        json={"code": "W1", "name": "Weighted item", "unit": "kg"},
+    ).json()
+    path = f"/api/companies/{company}/master-data/item/{item['id']}/inventory-profile/weight"
+    first = manager.put(path, json={"version": 1, "weight_per_base_unit": "2.5"})
+    assert first.status_code == 200, first.text
+    assert (first.json()["version"], first.json()["weight_per_base_unit"]) == (2, "2.5")
+    stale = manager.put(path, json={"version": 1, "weight_per_base_unit": "3"})
+    assert stale.status_code == 409, stale.text

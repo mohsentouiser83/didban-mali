@@ -8,13 +8,14 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, localcontext
 from typing import Literal
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import Select, and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
 from didban.company import service as company_settings
 from didban.company.fiscal import fiscal_year_of
 from didban.errors import InvalidInputError, NotFoundError
+from didban.ledger.fiscal_carryforward import is_carried_opening
 from didban.ledger.journal_inputs import POLICY_VERSION, money
 from didban.ledger.journal_references import require_branch
 from didban.ledger.journals import allowed_revisions, current_revision_join
@@ -173,7 +174,11 @@ def _basis(
     )
 
 
-def _posted(query, access: CompanyAccess, basis: Basis, *, start: date):
+def posted_lines_query(
+    query: Select, access: CompanyAccess, through_date: date, *,
+    include_carried_openings: bool = False,
+) -> Select:
+    """Apply the ledger's current posted revision and visibility scope."""
     result = (
         query.select_from(JournalLine)
         .join(
@@ -189,9 +194,17 @@ def _posted(query, access: CompanyAccess, basis: Basis, *, start: date):
             Journal.company_id == access.company_id,
             Journal.posted_at.is_not(None),
             JournalLine.is_replacement.is_(False),
-            JournalVersion.document_date.between(start, basis.end_date),
+            JournalVersion.document_date <= through_date,
             *allowed_revisions(access),
         )
+    )
+    return result if include_carried_openings else result.where(~is_carried_opening())
+
+
+def _posted(query, access: CompanyAccess, basis: Basis, *, start: date):
+    result = posted_lines_query(query, access, basis.end_date, include_carried_openings=True).where(
+        JournalVersion.document_date >= start,
+        ~is_carried_opening() | (JournalVersion.document_date == basis.first_fiscal_start),
     )
     if basis.branch_id is not None:
         result = result.where(JournalVersion.branch_id == basis.branch_id)
@@ -211,6 +224,8 @@ def trial_balance(
     filters: Filters,
     *,
     permission: ReportPermission = "view",
+    account_id: uuid.UUID | None = None,
+    detail_id: uuid.UUID | None = None,
 ) -> LedgerResult[TrialRow]:
     basis = _basis(session, access, filters, permission)
     opening = or_(
@@ -248,11 +263,17 @@ def trial_balance(
         )
         .order_by(ChartAccount.code)
     )
+    if account_id is not None:
+        query = query.where(JournalLine.account_id == account_id)
+    if detail_id is not None:
+        query = query.where(
+            or_(JournalLine.detail1_id == detail_id, JournalLine.detail2_id == detail_id)
+        )
     rows = []
     with localcontext() as context:
         context.prec = 65
         for (
-            account_id,
+            row_account_id,
             code,
             title,
             normal_balance,
@@ -265,7 +286,7 @@ def trial_balance(
             closing_balance = opening_balance + debit - credit
             rows.append(
                 TrialRow(
-                    account_id=account_id,
+                    account_id=row_account_id,
                     account_code=code,
                     account_title=title,
                     normal_balance=normal_balance or "either",
@@ -290,6 +311,7 @@ def activity(
     offset: int,
     limit: int | None,
     permission: ReportPermission = "view",
+    detail_id: uuid.UUID | None = None,
 ) -> LedgerResult[ActivityRow]:
     basis = _basis(session, access, filters, permission)
     query = _posted(
@@ -306,6 +328,10 @@ def activity(
             query = query.where(JournalLine.account_id == account.id)
         else:
             query = query.where(JournalLine.account_code.startswith(account.code))
+    if detail_id is not None:
+        query = query.where(
+            or_(JournalLine.detail1_id == detail_id, JournalLine.detail2_id == detail_id)
+        )
     result = session.execute(query.offset(offset).limit(limit))
     return LedgerResult(
         basis,

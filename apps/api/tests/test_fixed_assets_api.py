@@ -1,0 +1,255 @@
+"""Posted acquisition evidence and exact period depreciation for fixed assets."""
+
+from __future__ import annotations
+
+from tests.test_journals_api import _OPENING_DATE, _PERIOD, Books, _created, _ok, _post, books
+from tests.test_trade_documents_api import _reject
+
+__all__ = ["books"]
+
+
+def _category(books: Books) -> dict:
+    return _created(
+        books.manager.post(
+            f"{books.base}/fixed-assets/categories",
+            json={
+                "code": "EQ",
+                "name": "Equipment",
+                "cost_account_id": books.chart["20104"],
+                "accumulated_account_id": books.chart["20203"],
+                "expense_account_id": books.chart["80206"],
+            },
+        )
+    )
+
+
+def _source(books: Books, key: str, *, opening: bool = False) -> dict:
+    journal = books.draft(key, "10000", opening=opening)
+    journal["lines"] = [
+        {
+            "account_id": books.chart["20104"],
+            "side": "debit",
+            "amount": "10000",
+            "unit": "rial",
+        }
+    ]
+    if opening:
+        journal["lines"].extend(
+            [
+                {
+                    "account_id": books.chart["20203"],
+                    "side": "credit",
+                    "amount": "2000",
+                    "unit": "rial",
+                },
+                {
+                    "account_id": books.chart["50402"],
+                    "side": "credit",
+                    "amount": "8000",
+                    "unit": "rial",
+                },
+            ]
+        )
+    else:
+        journal["lines"].append(
+            {
+                "account_id": books.chart["10101"],
+                "side": "credit",
+                "amount": "10000",
+                "unit": "rial",
+                "detail1_id": books.cash_box_id,
+            }
+        )
+    created = _created(books.manager.post(f"{books.base}/journals", json=journal))
+    return _ok(_post(books, created))
+
+
+def _asset_input(category: dict, source: dict, *, basis: str = "acquired") -> dict:
+    return {
+        "code": "EQ-1",
+        "name": "Equipment",
+        "category_id": category["id"],
+        "location": "Main floor",
+        "custodian": "Facilities",
+        "acquired_on": source["document_date"],
+        "basis": basis,
+        "source_journal_id": source["id"],
+        "cost_position": 1,
+        "cost_irr": "10000",
+        "evidence": "Approved asset receipt",
+    }
+
+
+def _commission(books: Books, path: str, day: str, days: int) -> dict:
+    return _created(
+        books.manager.post(
+            f"{path}/commission",
+            json={
+                "in_service_on": day,
+                "method": "straight_line",
+                "life_days": days,
+                "residual_irr": "1000",
+                "evidence": "Approved in-service certificate and useful life",
+            },
+        )
+    )
+
+
+def _approval(draft: dict) -> dict:
+    return {key: draft["journal"][key] for key in ("version", "digest")}
+
+
+def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Books) -> None:
+    manager = books.manager
+    root = f"{books.base}/fixed-assets"
+    source = _source(books, "equipment purchase")
+    body = _asset_input(_category(books), source)
+    asset = _created(manager.post(root, json=body))
+    _reject(manager.post(root, json={**body, "code": "DUP-1"}), "cost_position")
+    path = f"{root}/{asset['id']}"
+    month_one = f"{path}/depreciation/{_PERIOD}/1"
+    month_two = f"{path}/depreciation/{_PERIOD}/2"
+    assert manager.get(f"{month_one}/preview").status_code == 422
+    _commission(books, path, "2026-04-11", 14)
+    quote = _ok(manager.get(f"{month_one}/preview"))
+    assert quote["period_end"] == "2026-04-20"
+    assert quote["depreciation_irr"] == "6429"
+    assert manager.put(month_two, json={"version": None}).status_code == 409
+
+    monthly = _ok(manager.put(month_one, json={"version": None}))
+    assert monthly["quote"] == quote
+    assert _post(books, monthly["journal"]).status_code == 409
+    approved = _ok(manager.post(f"{month_one}/post", json=_approval(monthly)))
+    assert _ok(manager.post(f"{month_one}/post", json=_approval(monthly))) == approved
+    assert {
+        (line["account_code"], line["side"], line["amount_irr"])
+        for line in approved["journal"]["lines"]
+    } == {
+        ("80206", "debit", "6429"),
+        ("20203", "credit", "6429"),
+    }
+
+    second = _ok(manager.put(month_two, json={"version": None}))
+    assert second["quote"]["depreciation_irr"] == "2571"
+    _ok(manager.post(f"{month_two}/post", json=_approval(second)))
+    carrying = _ok(manager.get(path))
+    assert (carrying["accumulated_irr"], carrying["carrying_irr"]) == ("9000", "1000")
+    previous = _ok(manager.get(path, params={"as_of": "2026-04-19"}))
+    assert previous["carrying_irr"] == "10000"
+    report = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-05-22"}))
+    assert report["differences"] == 0
+    assert {row["control"]: row["ledger_irr"] for row in report["accounts"]} == {
+        "cost": "10000",
+        "accumulated_depreciation": "9000",
+    }
+    _source(books, "equipment left out of register")
+    diff = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-05-22"}))
+    assert diff["differences"] == 1
+    assert diff["accounts"][0]["difference_irr"] == "-10000"
+    assert (
+        manager.post(
+            f"{books.base}/journals/{source['id']}/corrections",
+            json={
+                "request_key": "undo recognized cost",
+                "version": source["version"],
+                "digest": source["digest"],
+                "reason": "Correction test",
+            },
+        ).status_code
+        == 409
+    )
+
+
+def test_opening_cost_and_accumulated_lines_can_be_allocated_without_reposting(
+    books: Books,
+) -> None:
+    manager = books.manager
+    root = f"{books.base}/fixed-assets"
+    source = _source(books, "imported asset opening", opening=True)
+    body = {
+        **_asset_input(_category(books), source, basis="opening"),
+        "acquired_on": "2025-03-25",
+        "accumulated_position": 2,
+        "opening_accumulated_irr": "2000",
+    }
+    _reject(
+        manager.post(root, json={**body, "opening_accumulated_irr": "2001"}), "accumulated_position"
+    )
+    asset = _created(manager.post(root, json=body))
+    path = f"{root}/{asset['id']}"
+    opening = _ok(manager.get(path, params={"as_of": _OPENING_DATE}))
+    assert (opening["accumulated_irr"], opening["carrying_irr"]) == ("2000", "8000")
+    _commission(books, path, "2025-04-01", 100)
+    preview = _ok(manager.get(f"{path}/depreciation/{_PERIOD}/1/preview"))
+    assert preview["basis_start"] == _OPENING_DATE
+    assert preview["depreciation_irr"] == "2170"
+    assert preview["ending_carrying_irr"] == "5830"
+
+
+def test_retirement_without_proceeds_closes_the_register_and_stops_depreciation(
+    books: Books,
+) -> None:
+    manager = books.manager
+    root = f"{books.base}/fixed-assets"
+    asset = _created(
+        manager.post(root, json=_asset_input(_category(books), _source(books, "retired asset")))
+    )
+    path = f"{root}/{asset['id']}"
+    _commission(books, path, "2026-04-11", 90)
+    movement = {
+        "version": 0,
+        "moved_on": "2026-04-12",
+        "location": "Workshop",
+        "custodian": "Maintenance",
+        "evidence": "Approved location handoff",
+    }
+    relocated = _created(manager.post(f"{path}/custody", json=movement))
+    _reject(manager.post(f"{path}/custody", json=movement), "version", status=409)
+    before_move = _ok(manager.get(path, params={"as_of": "2026-04-11"}))
+    assert before_move["custody"]["location"] == "Main floor"
+    assert _ok(manager.get(f"{path}/custody")) == [relocated]
+    retirement = f"{path}/retirement"
+    draft = _ok(
+        manager.put(
+            retirement,
+            json={
+                "version": None,
+                "retired_on": "2026-04-20",
+                "reason": "Permanent retirement",
+                "evidence": "Approved retirement record without proceeds",
+            },
+        )
+    )
+    assert _post(books, draft["journal"]).status_code == 409
+    approval = _approval(draft)
+    posted = _ok(manager.post(f"{retirement}/post", json=approval))
+    assert _ok(manager.post(f"{retirement}/post", json=approval)) == posted
+    assert {
+        (line["account_code"], line["side"], line["amount_irr"])
+        for line in posted["journal"]["lines"]
+    } == {
+        ("80206", "debit", "900"),
+        ("20203", "credit", "900"),
+        ("20203", "debit", "900"),
+        ("80403", "debit", "9100"),
+        ("20104", "credit", "10000"),
+    }
+    retired = _ok(manager.get(path, params={"as_of": "2026-04-20"}))
+    assert (retired["retired_on"], retired["carrying_irr"]) == ("2026-04-20", "0")
+    assert retired["custody"]["location"] == "Workshop"
+    _reject(
+        manager.post(
+            f"{path}/custody",
+            json={**movement, "version": 1, "moved_on": "2026-04-21"},
+        ),
+        "moved_on",
+        status=409,
+    )
+    previous = _ok(manager.get(path, params={"as_of": "2026-04-19"}))
+    assert (previous["retired_on"], previous["carrying_irr"]) == (None, "10000")
+    assert (
+        manager.put(f"{path}/depreciation/{_PERIOD}/2", json={"version": None}).status_code == 409
+    )
+    report = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-04-20"}))
+    assert report["differences"] == 0
+    assert all(row["ledger_irr"] == "0" for row in report["accounts"])

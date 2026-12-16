@@ -40,6 +40,8 @@ class ResolvedLine:
     project_label: str | None = None
     cost_center_label: str | None = None
     sales_channel_label: str | None = None
+    amount_currency: Decimal | None = None
+    currency_code: str | None = None
 
 
 def branch_visible(access: CompanyAccess, branch_id: uuid.UUID | None) -> bool:

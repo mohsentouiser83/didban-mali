@@ -20,7 +20,7 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 | Installation administrator and company membership | D23 keeps company creation separate from membership. An installation administrator manages access for every active company but needs an explicit membership and role for financial data. See [Approved decisions](financial-rules.md#approved-decisions). |
 | Architecture | Approved. The plan uses a modular application, PostgreSQL, and a separate background worker. See [Architecture and Development Guide](architecture.md#approved-architecture-for-the-commercial-release). |
 | Acceptance execution plan | D17 sets the regulatory verification process, the Telegram, Bale, and Moadian acceptance path, and manufacturing delivery after the complete commercial release. Regulatory review, authorized provider access and verification, and manufacturing acceptance remain execution work. See [Execution decisions for acceptance](backlog.md#execution-decisions-for-acceptance). |
-| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). Stage 2 receivables and payables settlement is in progress. See [Stage 2 progress](#stage-2-progress). |
+| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). Stage 2 receivables and payables settlement is in progress. See [Stage 2 progress](#stage-2-progress). Stage 3 bank reconciliation is in progress alongside Stage 2. See [Stage 3 progress](#stage-3-progress). |
 | Release acceptance | Pending. Acceptance requires a complete commercial accounting period from opening balances through closing, with the approved workflows and controls demonstrated end to end. |
 
 ## Stage 1 progress
@@ -174,6 +174,111 @@ The backend suite passed 202 tests. Ruff, TypeScript, and ESLint passed.
 - The tests exercise the cash-box instrument only. Exercise the other approved instruments with their treasury packages.
 - Run the multi-invoice settlement case with safe reversal, and verify aging, refunds, approved offsets, allowances, and write-offs against the [Receivables and payables](backlog.md#stage-2-trading-warehouses-and-transaction-flow) criteria.
 - No browser verification of settlement views is recorded.
+
+## Stage 3 progress
+
+December 14, 2026. Stage 3 work proceeds in parallel with Stage 2, without frontend changes, so that each backend capability is ready for testing as its dependencies are completed. It does not close Stage 2 or accept any Stage 3 package.
+
+### Bank reconciliation
+
+The backend for recording bank statement lines and reconciling them to the general ledger is implemented and exercised through the API. It is the first part of the [Reconciliation and cash management](backlog.md#stage-3-complete-financial-operations) package. Formal acceptance remains open as described below.
+
+| Area | Implemented and exercised scope |
+| --- | --- |
+| Records and schema | Migration `0025` adds `bank_statement_lines`, `reconciliation_matches`, and `reconciliation_explanations` with forced company-scoped row-level security. The application role may insert rows and change only the statement line status. OpenAPI and fresh-install DDL were regenerated. |
+| Statement lines | A line records an IRR bank account, value date, signed whole-rial amount (a deposit is positive and a withdrawal negative), bank identifier, and description. Repeating an identical request returns the same line. A changed request under the same key and a second line with the same bank identifier on the same account are rejected with 409. Foreign-currency accounts are rejected pending D20. |
+| Explicit matching | Requires `reconciliation.edit`. A match links part or all of a line to one line of the current version of a posted journal on the same bank account and in the same direction. The total matched on either side cannot exceed the statement amount or the journal line amount. The line status moves from unmatched to partial to matched. |
+| Explanations | A line with no match can be explained with a required reason. The explanation is fixed evidence: repeating the same reason returns the same result, a different reason is rejected with 409, and an explained line cannot be matched. A partially matched line cannot be explained. |
+| No accounting effect | Matching and explanations never post an entry. The trial balance is unchanged after both. |
+| Branch scope and confidentiality | Visibility follows the bank account branch. A member limited to selected branches sees and records lines only for company-wide accounts and accounts of those branches, and matches only journals of those branches. A confidential journal requires payroll view access. Lines outside the scope return 404 and accounts outside the scope are rejected on their field. |
+| Database guards and concurrency | A match trigger takes the statement lock and then the journal-line lock, and rechecks the posted line, bank account, direction, and both totals. At commit, a deferred guard on all three tables verifies that each line's status agrees with its matches and explanation. Matching and explaining take the same statement lock before reading the status. |
+| Audit | Recording, matching, and explaining a line are recorded in the company audit trail. |
+
+#### Reference amounts
+
+- A `1000` rial deposit matched in two parts of `600` and `400` rial to the debit bank line of a posted `1000` rial journal. A further `500` rial match was rejected on its amount, and a second deposit could not reuse the consumed journal line.
+- A `-150` rial bank fee was explained without a journal. Open items for the account then listed only the partially matched deposit.
+- An advisor limited to the North branch saw only the North and company-wide lines, could not match a company-wide line to a South-branch journal, and matched the North line of `300` rial.
+
+The backend suite passed 216 tests on Compose PostgreSQL with the restricted role, including four reconciliation API tests. Ruff passed.
+
+#### Open items for this package
+
+- Suggested matches by amount, date and reference, statement import from bank files or Excel, and direct bank connections under their authorized service contracts.
+- POS and gateway deposits with fees, counterparty and invoice settlements, stock value to ledger, and Moadian to commercial invoices.
+- Explaining the unmatched remainder of a partially matched line, correcting or withdrawing an explanation, and the case for matching a journal that is later reversed. Each requires a product decision before implementation.
+- Reconciliation status by account as an input to the daily liquidity view.
+- No browser verification. No frontend has been built for this package.
+
+### Treasury transfers through funds in transit
+
+December 14, 2026. The first treasury package is implemented in parallel with Stage 2 and the bank-reconciliation work, without frontend changes. Decision D39 approves the always-two-stage transfer workflow through the existing `cash_in_transit` role. Formal acceptance of the Treasury, cash and payment channels package remains open.
+
+| Area | Implemented and exercised scope |
+| --- | --- |
+| Transfer records and schema | Migration `0026` adds `treasury_transfers` and `treasury_postings`, and adds linked dispatch and receipt source columns to journals. Both tables have forced company-scoped row-level security. The application role may insert transfer and posting rows only. OpenAPI and fresh-install DDL were regenerated. |
+| Two-stage accounting | A transfer moves one exact IRR amount from a cash box or bank account through `cash_in_transit`. Dispatch is dated on the transfer date and debits account `10104` while crediting the source. Receipt is a separate journal dated on or after the posted dispatch and debits the destination while crediting `10104`. Each stage has its own evidence and exact-version journal digest. |
+| Posting order and integrity | Receipt preparation is blocked until dispatch is posted. Receipt dates before dispatch are rejected. Each stage has one linked journal, and the database requires the posted journal, transfer branch, stage date, exact debit and credit totals, and correct stage source. A generic journal post cannot post a treasury stage. |
+| Retry and permissions | Repeating an identical transfer request returns the same record; a changed request under the same key is rejected. Repeated posting returns the same result. Treasury creation, preparation and posting use separate `treasury` and journal authorities. Direct journal editing and correction are blocked; transfer correction requires a transfer reversal workflow. |
+| Scope and references | Source and destination are active IRR cash-box or bank-account master records, cannot be the same instrument, and follow the transfer branch scope. Foreign-currency instruments are rejected pending D20. Fees and differences are deliberately outside this transfer and require a separate adjustment workflow. |
+
+#### Reference amounts
+
+- A `500` rial cash-to-bank transfer posted a `500` rial dispatch (`10104` debit, `10101` credit), then a `500` rial receipt (`10103` debit, `10104` credit) dated later.
+- A receipt before dispatch, a dispatch with a wrong date, a repeated changed request, a same-instrument transfer, unauthorized creation, and generic direct journal posting were all rejected.
+
+The backend suite passed 217 tests on Compose PostgreSQL with the restricted role, including the treasury transfer API case. Ruff passed.
+
+#### Open items for this package
+
+- Cash counts, petty-cash advances and replenishment, and shortage or overage treatment.
+- POS terminals, payment gateways, fees, net deposits, and settlement differences.
+- Bank or channel connections under their authorized service contracts.
+- Treasury reports, account activity and branch reporting, and integration with the daily liquidity forecast.
+- Safe reversal and replacement of a completed transfer, with preservation of both stage histories.
+#### Open items for this package
+
+- Suggested matches by amount, date and reference, statement import from bank files or Excel, and direct bank connections under their authorized service contracts.
+- POS and gateway deposits with fees, counterparty and invoice settlements, stock value to ledger, and Moadian to commercial invoices.
+- Explaining the unmatched remainder of a partially matched line, correcting or withdrawing an explanation, and the case for matching a journal that is later reversed. Each requires a product decision before implementation.
+- Reconciliation status by account as an input to the daily liquidity view.
+- No browser verification. No frontend has been built for this package.
+
+### Foreign-currency rate foundation (D20)
+
+The first D20 backend package is implemented in parallel with Stage 2 and the treasury work, without frontend changes. It establishes immutable effective-dated rates, explicit confirmations, document-level currency evidence, journal-draft currency evidence, original-currency carrying evidence on posted receivables and payables, and the settlement-level currency/rate contract. Foreign-currency settlement calculation and period-end revaluation remain open.
+
+| Area | Implemented and exercised scope |
+| --- | --- |
+| Rate records and schema | Migration `0027` adds `currency_rates` and `currency_rate_confirmations`. A rate is keyed by company, currency, effective date, and version; a correction creates a new version and never changes stored evidence. Both tables use forced company-scoped row-level security. |
+| Company source and validation | Rates require a configured non-IRR company currency and preserve the configured default source. Rates store the exact IRR rate, source, source evidence, manual flag, reason, creator and timestamp. The functional currency IRR is rejected as a rate target. |
+| Missing-date proposal | For a document date without a rate, the API proposes the latest earlier rate from the company's default source and returns its effective date and version. No proposal is silently accepted. |
+| Confirmation | An authorized company-settings user can confirm the proposed rate with target date, source evidence and reason, or enter a documented manual rate. The confirmation records the selected rate's own date and version, confirming user and timestamp. |
+| API and verification | `GET/POST /api/companies/{id}/fx-rates/{currency}`, `GET .../{currency}/proposal`, and `POST .../{currency}/confirm` are available. Two API tests cover dated rates, same-date immutable versions, latest-earlier proposals, proposal confirmation, manual confirmation, invalid currencies and denied access. Ruff and migration/ORM checks pass for the package. |
+| Journal currency evidence | Migration `0029` adds currency code, rate date, rate version, rate, source and original-currency total to journal revisions, plus original-currency amount and currency code on journal lines. A foreign-currency journal draft requires a stored exact rate version and source, and every line's original amount must reproduce its IRR amount at that rate. The evidence is included in the revision digest and returned by the journal API. Existing IRR journals remain unchanged. The focused journal, migration and architecture tests pass. |
+| Settlement currency contract | Migration `0031` adds settlement currency code, original settlement amount, settlement rate evidence, and original/carrying/settlement-rate/exchange-difference fields on allocations. The HTTP contract accepts these fields while all existing IRR settlements retain their behavior. The deterministic full/partial settlement calculation is implemented and tested for receipt gain and payment loss, but the gain/loss journal effect remains disabled until `fx_loss` is explicitly mapped for existing company charts and the allocation-side carrying-rate calculation is connected to posting. |
+| D10 evidence | `docs/d10-standard-16-crosswalk.md` records the Standard 16 source, published/effective reference, product rule, required evidence and local-review status for initial recognition, settlement, revaluation and advances. The crosswalk is not treated as accountant sign-off. |
+
+#### Reference rates
+
+- USD at `500000` IRR on `2026-04-01` was proposed for a missing `2026-04-08` date and confirmed with version 1.
+- A manual `515000.125` IRR rate was recorded for `2026-04-12` with evidence and reason.
+- Two rates on `2026-05-01` received versions 1 and 2; both remain readable and immutable.
+
+The focused D20, migration and architecture tests passed. A full-suite run passed 216 tests but also exposed unrelated existing failures: five concurrent document-number/fiscal-year test errors and one `NameError` in the existing inventory transfer test. Those failures are kept separate from D20 evidence and remain open.
+
+#### Open items for this package
+
+- Store currency, original amount, rate, rate date, source and version on every foreign-currency document and instrument.
+- Add foreign-currency fields to the journal draft and posting evidence, including exact IRR equivalent and document-level rate confirmation.
+- Store the original-currency carrying amount and rate evidence on receivable and payable balances when an invoice is posted.
+- Add settlement-level original-currency allocation, carrying-rate recheck, and exact gain/loss evidence before posting any FX difference.
+- Map an explicit `fx_loss` account for existing company charts before enabling gain/loss posting.
+- Record settlement exchange differences for full and partial settlement against the carrying rate.
+- Revalue foreign-currency monetary items at one closing rate per currency and create an exact-version draft journal without next-period reversal.
+- Preserve foreign-currency balances and settlement capacity in both original currency and IRR.
+- Map each rule to Iranian Accounting Standard 16 and record the D10 verification evidence.
+- No browser verification. No frontend has been built for this package.
 
 ## Release gate
 
