@@ -9,6 +9,7 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from didban.fx_rates import instrument_revaluation, revaluation
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import (
     AdjustmentEvidenceOut,
@@ -85,10 +86,17 @@ class JournalReferenceOut(BaseModel):
     approval: dict | None
 
 
+class FiscalCurrencyBasisOut(BaseModel):
+    as_of: date
+    invoices: list[revaluation.RevaluationLine]
+    instruments: list[instrument_revaluation.Position]
+
+
 class CloseEvidenceOut(BaseModel):
     closing: JournalReferenceOut
     reconciliation: ReconciliationOut
     source_basis_digest: str
+    foreign_currency_basis: FiscalCurrencyBasisOut | None = None
     opening: JournalReferenceOut | None
     target_year: int
 

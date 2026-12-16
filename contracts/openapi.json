@@ -11427,6 +11427,36 @@
         "title": "FiscalCloseRequest",
         "type": "object"
       },
+      "FiscalCurrencyBasisOut": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "instruments": {
+            "items": {
+              "$ref": "#/components/schemas/Position"
+            },
+            "title": "Instruments",
+            "type": "array"
+          },
+          "invoices": {
+            "items": {
+              "$ref": "#/components/schemas/RevaluationLine"
+            },
+            "title": "Invoices",
+            "type": "array"
+          }
+        },
+        "required": [
+          "as_of",
+          "invoices",
+          "instruments"
+        ],
+        "title": "FiscalCurrencyBasisOut",
+        "type": "object"
+      },
       "FiscalSnapshotOut": {
         "properties": {
           "company_settings_version": {
@@ -31021,6 +31051,14 @@
             ],
             "title": "Branch Id"
           },
+          "closing_positions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RevaluationLine"
+            },
+            "title": "Closing Positions",
+            "type": "array"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -31671,6 +31709,16 @@
         "properties": {
           "closing": {
             "$ref": "#/components/schemas/JournalReferenceOut"
+          },
+          "foreign_currency_basis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FiscalCurrencyBasisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "opening": {
             "anyOf": [

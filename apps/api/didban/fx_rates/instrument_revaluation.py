@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, aliased
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError
 from didban.fx_rates.revaluation import closing_rate
+from didban.ledger.fiscal_carryforward import is_carried_opening
 from didban.ledger.journal_inputs import DraftInput, digest, money
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import require_branch
@@ -134,6 +135,7 @@ def _money_movements(
             Journal.company_id == access.company_id, Journal.posted_at.is_not(None),
             revision.branch_id.is_not_distinct_from(branch_id), revision.document_date <= day,
             line.is_replacement.is_(False),
+            ~is_carried_opening(),
             or_(line.detail1_id.in_(instruments), line.detail2_id.in_(instruments)),
         )
         .order_by(line.journal_id, line.position)
@@ -238,7 +240,7 @@ def _plan(
             legs[LedgerLeg(mapped.account_id, None, None)] -= int(delta)
 
     result = Preview(
-        day, branch_id, digest((day, branch_id, [_position_evidence(row) for row in positions])),
+        day, branch_id, digest((day, branch_id, [position_evidence(row) for row in positions])),
         tuple(positions), tuple(sorted(problems)),
     )
     if not legs or problems:
@@ -271,12 +273,12 @@ def prepare(
         session, access, request_key=f"system:fx-instrument-revaluation:{result.digest}",
         draft=draft, operation={
             "workflow": WORKFLOW, "basis_digest": result.digest,
-            "positions": [_position_evidence(position) for position in result.positions],
+            "positions": [position_evidence(position) for position in result.positions],
         },
     )
 
 
-def _position_evidence(position: Position) -> dict:
+def position_evidence(position: Position) -> dict:
     return {
         **asdict(position),
         "instrument_id": str(position.instrument_id),

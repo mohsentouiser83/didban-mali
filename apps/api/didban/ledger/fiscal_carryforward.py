@@ -32,6 +32,7 @@ class Plan:
     opening_lines: tuple[LineInput, ...]
     checksum: str
     confidential: bool
+    foreign_currency_basis: dict | None = None
 
 
 def require_access(access: CompanyAccess) -> None:
@@ -145,18 +146,12 @@ def _lines(items: dict[LedgerLeg, int]) -> tuple[LineInput, ...]:
     )
 
 
-def plan(session: Session, period: FiscalPeriod) -> Plan:
+def plan(session: Session, access: CompanyAccess, period: FiscalPeriod) -> Plan:
+    from didban.ledger import fiscal_currency  # noqa: PLC0415
+
     company, year = period.company_id, period.fiscal_year
     saved = _posted_revisions(company, year).order_by(JournalVersion.journal_id)
     revisions = tuple(session.scalars(saved))
-    for revision in revisions:
-        evidence = (revision.operation or {}).get("source")
-        foreign = evidence.get("currency_code") if isinstance(evidence, dict) else None
-        if revision.currency_code not in (None, "IRR") or foreign not in (None, "IRR"):
-            raise InvalidInputError(
-                "year-end generation requires a rial-only fiscal ledger", field_name="fiscal_year"
-            )
-
     balances = _read_balances(session, period)
     branches = {row[0] for row in balances}
     if len(branches) > 1:
@@ -196,6 +191,8 @@ def plan(session: Session, period: FiscalPeriod) -> Plan:
         opening[leg] = opening.get(leg, 0) + net
     if sum(opening.values()):
         raise ConflictError("year-end balances do not balance")
+    branch_id = next(iter(branches), None)
+    foreign_basis = fiscal_currency.review(session, access, period.end_date, branch_id)
     checksum = digest(
         (
             company,
@@ -205,14 +202,15 @@ def plan(session: Session, period: FiscalPeriod) -> Plan:
             [(row.journal_id, row.version, row.digest) for row in revisions],
             [tuple(row) for row in balances],
             (mapping.account_id, mapping.version) if mapping else None,
-        )
+        ) + ((foreign_basis,) if foreign_basis is not None else ())
     )
     return Plan(
-        next(iter(branches), None),
+        branch_id,
         _lines(closing),
         _lines(opening),
         checksum,
         any(revision.is_confidential for revision in revisions),
+        foreign_basis,
     )
 
 

@@ -198,6 +198,8 @@ def _close_evidence(
         "source_basis_digest": operation["source_basis_digest"],
         "opening": _journal_reference(opening.journal, opening.revision) if opening else None,
         "target_year": carry.target_year,
+        **({"foreign_currency_basis": operation["foreign_currency_basis"]}
+           if "foreign_currency_basis" in operation else {}),
     }
 
 

@@ -144,6 +144,85 @@ def test_approved_close_generates_one_opening_and_preserves_audited_reopen(
     assert _ok(manager.get(f"{base}/journals/{posted['id']}"))["digest"] == posted["digest"]
 
 
+def test_foreign_cash_carryforward_keeps_original_position_through_the_next_revaluation(
+    books: journals.Books,
+) -> None:
+    manager, base = books.manager, books.base
+    _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
+    source = "Reviewed treasury rates"
+    _ok(manager.put(f"{base}/master-data/currencies/USD", json={
+        "name": "US dollar", "default_rate_source": source, "version": 0,
+    }))
+    currency = f"{base}/fx-rates/USD"
+
+    def rate(day: str, amount: str) -> None:
+        _created(manager.post(currency, json={
+            "effective_date": day, "rate_irr": amount, "source": source,
+            "source_evidence": "Reviewed source sheet",
+        }))
+
+    book = _created(manager.post(f"{base}/master-data/cash_box", json={
+        "code": "YEAR-END-USD", "name": "USD cash", "currency_code": "USD",
+    }))
+    day, year_end, next_year = "2026-04-04", "2027-03-20", "2027-03-21"
+    rate(day, "400")
+    receipt = books.draft("Foreign cash sale", "800")
+    receipt.update(
+        currency_code="USD", rate_effective_date=day, rate_version=1,
+        rate_irr="400", rate_source=source,
+    )
+    receipt["lines"][0].update(detail1_id=book["id"], side="debit", amount_currency="2")
+    receipt["lines"][1].update(
+        account_id=books.chart["60101"], side="credit", amount_currency="2",
+    )
+    _ok(_post(books, _created(manager.post(f"{base}/journals", json=receipt))))
+    rate(year_end, "600")
+    stale = manager.post(f"{base}/periods/1405/closing-draft", json={
+        "request_key": "before-fx", "reason": "Review year-end currency positions",
+    })
+    assert stale.status_code == 409
+
+    path = f"{base}/fx-rates/revaluation/instruments"
+
+    def review(day: str) -> dict:
+        return _ok(manager.get(path, params={"as_of": day}))
+
+    def revalue(day: str) -> None:
+        evidence = review(day)
+        assert evidence["limitations"] == []
+        draft = _created(manager.post(path, json={"as_of": day, "digest": evidence["digest"]}))
+        _ok(_post(books, draft["journal"]))
+
+    revalue(year_end)
+    closed = _ok(_post(books, _close_draft(books, "close-fx")))
+    [carry] = _ok(manager.get(f"{base}/periods/1405/carryforwards"))
+    assert carry["closing_journal_id"] == closed["id"]
+    opening = _ok(manager.get(f"{base}/journals/{carry['opening_journal_id']}"))
+    _close_months(manager, f"{base}/periods", 1405)
+    _ok(manager.put(f"{base}/periods/1405/lock", json={
+        "version": 1, "is_closed": True, "reason": "Year reconciled",
+    }))
+    package = _created(manager.post(f"{base}/periods/1405/close-packages", json={
+        "request_key": "fx-close-package", "period_version": 2,
+    }))
+    fx_basis = package["snapshot"]["close_evidence"]["foreign_currency_basis"]
+    assert fx_basis["as_of"] == year_end
+    [snapshot] = fx_basis["instruments"]
+    assert (snapshot["original_balance"], snapshot["after_irr"], snapshot["rate_version"]) == (
+        "2", "1200", 1,
+    )
+    _ok(_post(books, opening))
+    assert _trial(books, fiscal_year=1406)["10101"]["opening_debit_irr"] == "1200"
+
+    rate(next_year, "700")
+    [position] = review(next_year)["positions"]
+    assert (position["original_balance"], position["before_irr"], position["after_irr"]) == (
+        "2", "1200", "1400",
+    )
+    revalue(next_year)
+    assert _trial(books, fiscal_year=1406)["10101"]["closing_debit_irr"] == "1400"
+
+
 def test_carryforward_does_not_merge_different_branch_balances(books: journals.Books) -> None:
     manager, base = books.manager, books.base
     branch = _created(

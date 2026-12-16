@@ -70,6 +70,7 @@ class Preview:
     lines: tuple[RevaluationLine, ...]
     limitations: tuple[str, ...]
     scope: Literal["trade_invoices", "trade_and_opening_invoices"] = "trade_invoices"
+    closing_positions: tuple[RevaluationLine, ...] = ()
 
 
 def _material(line: RevaluationLine) -> dict:
@@ -235,7 +236,7 @@ def _plan(
         (source, invoice_balance(session, access, source.direction, source.invoice_id, as_of=day))
         for source in sources
     ]
-    lines, problems = [], set()
+    lines, positions, problems = [], [], set()
     for source, balance in captures:
         prior_change = latest.get(source.invoice_id)
         if (prior_change is not None and prior_change.day > day) or has_later_settlement_effect(
@@ -261,26 +262,18 @@ def _plan(
             delta = new - Decimal(balance.open_irr)
         if new != new.to_integral_value():
             problems.add("fractional_rial_conversion")
-        elif delta:
+            continue
+        line = RevaluationLine(
+            str(source.invoice_id), str(source.journal_id), source.direction, source.currency_code,
+            money(rate.rate_irr), rate.source, rate.version, money(remaining), balance.open_irr,
+            money(new), money(delta), source.opening_position,
+        )
+        positions.append(line)
+        if delta:
             if prior_change is not None and prior_change.day == day:
                 problems.add("closing_date_already_revalued")
                 continue
-            lines.append(
-                RevaluationLine(
-                    str(source.invoice_id),
-                    str(source.journal_id),
-                    source.direction,
-                    source.currency_code,
-                    money(rate.rate_irr),
-                    rate.source,
-                    rate.version,
-                    money(remaining),
-                    balance.open_irr,
-                    money(new),
-                    money(delta),
-                    source.opening_position,
-                )
-            )
+            lines.append(line)
     prepared = Preview(
         day,
         branch_id,
@@ -289,6 +282,7 @@ def _plan(
         tuple(sorted(problems)),
         scope="trade_and_opening_invoices"
         if any(source.opening_position for source in sources) else "trade_invoices",
+        closing_positions=tuple(positions),
     )
     if not lines or problems:
         return prepared, None

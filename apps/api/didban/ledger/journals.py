@@ -964,7 +964,7 @@ def prepare_fiscal_close(
     following = fiscal_carryforward.next_period(session, period)
     if fiscal_carryforward.active_close(session, access.company_id, year) is not None:
         raise ConflictError("a year-end closing journal is already effective")
-    plan = fiscal_carryforward.plan(session, period)
+    plan = fiscal_carryforward.plan(session, access, period)
     prepared = _prepare(
         session, access, "closing",
         DraftInput(period.end_date, plan.branch_id, reason, plan.closing_lines),
@@ -976,6 +976,8 @@ def prepare_fiscal_close(
             "source_year": year, "target_year": following.fiscal_year,
             "source_basis_digest": plan.checksum, "reason": reason,
             "reconciliation": _fiscal_assessment(session, access, year),
+            **({"foreign_currency_basis": plan.foreign_currency_basis}
+               if plan.foreign_currency_basis is not None else {}),
         },
     )
     journal, revision = _insert_draft(
@@ -988,7 +990,7 @@ def prepare_fiscal_close(
 def _prepare_carryforward_opening(
     session: Session, access: CompanyAccess, record: JournalRecord, period: FiscalPeriod,
 ) -> PreparedRevision | None:
-    plan = fiscal_carryforward.plan(session, period)
+    plan = fiscal_carryforward.plan(session, access, period)
     if plan.checksum != record.revision.operation["source_basis_digest"]:
         raise ConflictError("the year-end ledger basis changed", field_name="version")
     reviewed = _fiscal_assessment(session, access, period.fiscal_year)
@@ -1011,6 +1013,8 @@ def _prepare_carryforward_opening(
             "source_year": period.fiscal_year, "closing_journal_id": str(record.id),
             "closing_version": record.version, "closing_digest": record.digest,
             "source_basis_digest": plan.checksum,
+            **({"foreign_currency_basis": plan.foreign_currency_basis}
+               if plan.foreign_currency_basis is not None else {}),
         },
     )
 
