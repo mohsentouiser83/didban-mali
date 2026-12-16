@@ -267,6 +267,49 @@ def test_chart_template_preview_then_confirm_preserves_source_and_one_effect(
     )
 
 
+def test_fiscal_workbook_records_source_observations_without_posting(
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+) -> None:
+    base, _, manager, viewer, other = companies
+    path = f"{base}/imports/fiscal-invoice-observations"
+    comparisons = f"{base}/tax/fiscal-comparisons"
+    fields = {
+        "direction": "sale",
+        "fiscal_id": "TESTSALESINV0000000001",
+        "subject": "original",
+        "report_version": "Fixture statement 1",
+        "date": "2026-04-04",
+        "net_irr": "1000",
+        "vat_irr": "100",
+        "other_levies_irr": "0",
+        "gross_irr": "1100",
+        "observed_status": "accepted",
+    }
+    bad = _upload(manager, path, _standard(manager, path, {**fields, "gross_irr": "1101"}))
+    assert bad["rows"][0]["errors"] == [{"field": "gross_irr", "code": "invalid_value"}]
+    assert manager.post(
+        f"{path}/{bad['id']}/confirm", json={"version": bad["version"]},
+    ).status_code == 422
+    assert manager.get(comparisons, params={"direction": "sale"}).json() == []
+
+    content = _standard(manager, path, fields)
+    review = _upload(manager, path, content)
+    assert review["rows"][0]["errors"] == []
+    assert manager.get(comparisons, params={"direction": "sale"}).json() == []
+    confirmed = _confirm(manager, path, review)
+    assert _confirm(manager, path, review) == confirmed
+    linked = manager.get(f"{comparisons}/{confirmed['effects'][0]['id']}")
+    assert linked.status_code == 200, linked.text
+    saved = linked.json()
+    assert (saved["source_sha256"], saved["source_row"]) == (review["sha256"], 2)
+    assert saved["snapshot"]["comparison_status"] == "unlinked"
+    assert saved["observed"]["observed_status"] == "accepted"
+    source = f"{path}/{confirmed['id']}/source"
+    assert viewer.get(source).content == content
+    assert other.get(source).status_code == 404
+    assert manager.get(f"{base}/journals").json() == []
+
+
 def _bank_statement_fields(
     manager: TestClient, base: str, *, branch_id: str | None = None
 ) -> dict[str, str]:

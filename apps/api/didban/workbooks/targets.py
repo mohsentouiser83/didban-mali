@@ -9,7 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import Literal, TypedDict, cast
+from functools import partial
+from typing import Literal, TypedDict, cast, get_args
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -30,6 +31,7 @@ from didban.ledger.journal_inputs import LineInput, line_amount, required_text
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.tax import fiscal_comparisons
 from didban.trade import orders
 from didban.treasury import checks
 from didban.workbooks.workbook import Field, Row, RowError
@@ -50,6 +52,7 @@ Kind = Literal[
     "bank-statements",
     "purchase-orders",
     "sales-orders",
+    "fiscal-invoice-observations",
 ]
 
 ORDER_KINDS: dict[Kind, orders.OrderKind] = {"purchase-orders": "purchase", "sales-orders": "sale"}
@@ -225,6 +228,28 @@ TARGETS: dict[Kind, Target] = {
             Field("price_rule_id", "شناسهٔ قاعدهٔ قیمت", required=False),
         ),
     ),
+    "fiscal-invoice-observations": Target(
+        "tax",
+        (
+            Field("direction", "خرید یا فروش"),
+            _BRANCH,
+            Field("fiscal_id", "شماره منحصر به فرد مالیاتی"),
+            Field("subject", "موضوع صورتحساب"),
+            Field("reference_fiscal_id", "شماره مالیاتی مرجع", required=False),
+            Field("report_version", "نسخهٔ گزارش مبدأ"),
+            Field("date", "تاریخ صورتحساب", cell_type="date"),
+            Field("calendar", "تقویم تاریخ", required=False),
+            Field("company_economic_code", "شماره اقتصادی شرکت", required=False),
+            Field("counterparty_economic_code", "شماره اقتصادی طرف حساب", required=False),
+            Field("net_irr", "مبلغ خالص (ریال)", cell_type="amount"),
+            Field("vat_irr", "مالیات ارزش افزوده (ریال)", cell_type="amount"),
+            Field("other_levies_irr", "سایر عوارض (ریال)", cell_type="amount"),
+            Field("gross_irr", "مبلغ کل (ریال)", cell_type="amount"),
+            Field("observed_status", "وضعیت مشاهده‌شده"),
+            Field("status_reference", "مرجع وضعیت", required=False),
+            Field("reason", "دلیل", required=False),
+        ),
+    ),
 }
 
 
@@ -249,14 +274,15 @@ def _boolean(values: dict[str, str | None], key: str, *, default: bool = False) 
     )
 
 
-def _branch(session: Session, access: CompanyAccess, code: str | None) -> uuid.UUID | None:
+def _branch(
+    session: Session, access: CompanyAccess, code: str | None, *, active: bool = True,
+) -> uuid.UUID | None:
     if code is None:
         return None
-    branch = session.scalar(
-        select(Branch).where(
-            Branch.company_id == access.company_id, Branch.code == code, Branch.is_active
-        )
-    )
+    query = select(Branch).where(Branch.company_id == access.company_id, Branch.code == code)
+    if active:
+        query = query.where(Branch.is_active)
+    branch = session.scalar(query)
     if branch is None or not access.can_see_branch(branch.id):
         raise InvalidInputError("branch is unavailable", field_name="branch_code")
     return branch.id
@@ -380,7 +406,8 @@ def _record_writer(
 def _row_error(row: Row, exc: AccessError) -> Row:
     if isinstance(exc, ConflictError):
         code = (
-            "duplicate" if exc.field_name in {"code", "external_id", "order_reference"}
+            "duplicate"
+            if exc.field_name in {"code", "external_id", "order_reference", "source_row"}
             else "conflict"
         )
     elif isinstance(exc, PermissionDeniedError):
@@ -550,6 +577,81 @@ def _financial_date(value: str, calendar: str | None, field: str = "date") -> da
         return date(year, month, day)
     except ValueError as exc:
         raise InvalidInputError("date is invalid", field_name=field) from exc
+
+
+def _fiscal_identifier(values: dict[str, str | None], field: str, pattern: str) -> str | None:
+    value = values[field]
+    if value is not None and not re.fullmatch(pattern, value.translate(_ASCII_DIGITS)):
+        raise InvalidInputError("invalid fiscal identifier", field_name=field)
+    return value.translate(_ASCII_DIGITS) if value is not None else None
+
+
+def _fiscal_amount(values: dict[str, str | None], field: str) -> Decimal:
+    amount = (values[field] or "").translate(_ASCII_DIGITS)
+    if not re.fullmatch(fiscal_comparisons.RIAL_PATTERN, amount):
+        raise InvalidInputError("provide a nonnegative whole rial amount", field_name=field)
+    return Decimal(amount)
+
+
+def _fiscal_observations(
+    session: Session, access: CompanyAccess, rows: list[Row], source_sha256: str, *,
+    preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    identities = {kind: kind for kind in get_args(orders.OrderKind)}
+    subjects = {kind: kind for kind in get_args(fiscal_comparisons.Subject)}
+    statuses = {kind: kind for kind in get_args(fiscal_comparisons.ObservationStatus)}
+
+    def write(row: Row) -> Effect:
+        values = row.values
+        comparison = fiscal_comparisons.compare(
+            session, access, fiscal_comparisons.ComparisonInput(
+                direction=cast(
+                    orders.OrderKind, _choice(values["direction"], identities, "direction"),
+                ),
+                branch_id=_branch(session, access, values["branch_code"], active=False),
+                fiscal_id=_fiscal_identifier(
+                    values, "fiscal_id", fiscal_comparisons.FISCAL_ID_PATTERN,
+                ) or "",
+                subject=cast(
+                    fiscal_comparisons.Subject, _choice(values["subject"], subjects, "subject"),
+                ),
+                reference_fiscal_id=_fiscal_identifier(
+                    values, "reference_fiscal_id", fiscal_comparisons.FISCAL_ID_PATTERN,
+                ),
+                source_sha256=source_sha256,
+                source_row=row.row,
+                observation=fiscal_comparisons.Observation(
+                    report_version=values["report_version"] or "",
+                    document_date=_financial_date(values["date"] or "", values["calendar"]),
+                    company_economic_code=_fiscal_identifier(
+                        values, "company_economic_code", fiscal_comparisons.ECONOMIC_CODE_PATTERN,
+                    ),
+                    counterparty_economic_code=_fiscal_identifier(
+                        values, "counterparty_economic_code",
+                        fiscal_comparisons.ECONOMIC_CODE_PATTERN,
+                    ),
+                    net_irr=_fiscal_amount(values, "net_irr"),
+                    vat_irr=_fiscal_amount(values, "vat_irr"),
+                    other_levies_irr=_fiscal_amount(values, "other_levies_irr"),
+                    gross_irr=_fiscal_amount(values, "gross_irr"),
+                    observed_status=cast(fiscal_comparisons.ObservationStatus, _choice(
+                        values["observed_status"], statuses, "observed_status",
+                    )),
+                    status_reference=values["status_reference"],
+                    reason=values["reason"],
+                ),
+                invoice=None,
+            ),
+        )
+        return {
+            "row": row.row, "resource": "fiscal_invoice_comparison",
+            "id": str(comparison.id), "version": comparison.version,
+        }
+
+    ordered = sorted(rows, key=lambda row: (
+        (row.values["fiscal_id"] or "").translate(_ASCII_DIGITS), row.row,
+    ))
+    return _write_rows(session, rows, ordered, write, preview=preview)
 
 
 def _identifier(value: str | None, field: str) -> uuid.UUID | None:
@@ -1007,6 +1109,7 @@ def apply_rows(
     import_id: uuid.UUID,
     version: int,
     *,
+    source_sha256: str,
     preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
     access.require(TARGETS[kind].module, "import")
@@ -1017,10 +1120,14 @@ def apply_rows(
         )
     if kind == "opening-checks":
         return _opening_checks(session, access, rows, import_id, preview=preview)
-    opening_adapters = {"opening-assets": _opening_assets, "opening-invoices": _opening_invoices}
-    opening_adapter = opening_adapters.get(kind)
-    if opening_adapter is not None:
-        return opening_adapter(session, access, rows, preview=preview)
+    row_adapters = {
+        "opening-assets": _opening_assets,
+        "opening-invoices": _opening_invoices,
+        "fiscal-invoice-observations": partial(_fiscal_observations, source_sha256=source_sha256),
+    }
+    adapter = row_adapters.get(kind)
+    if adapter is not None:
+        return adapter(session, access, rows, preview=preview)
     if kind == "bank-statements":
         return _bank_statements(session, access, rows, import_id, version, preview=preview)
     if kind in ORDER_KINDS:

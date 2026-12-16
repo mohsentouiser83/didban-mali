@@ -28,6 +28,9 @@ from didban.trade.orders import OrderKind, lock_current_membership
 Subject = Literal["original", "correction", "cancellation", "return"]
 ObservationStatus = Literal["accepted", "rejected", "pending", "unknown"]
 ComparisonStatus = Literal["unlinked", "differences", "matched_available_fields"]
+FISCAL_ID_PATTERN = r"^[A-Z0-9]{22}$"
+ECONOMIC_CODE_PATTERN = r"^[0-9]{10,14}$"
+RIAL_PATTERN = r"^[0-9]{1,26}$"
 
 
 @dataclass(frozen=True, slots=True)

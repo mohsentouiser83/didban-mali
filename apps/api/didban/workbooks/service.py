@@ -26,6 +26,7 @@ from didban.persistence.journal_models import Journal
 from didban.persistence.models import OutboxMessage
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.tax import fiscal_comparisons
 from didban.trade import orders
 from didban.treasury import checks
 from didban.workbooks import workbook
@@ -134,6 +135,7 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         "opening-assets": assets.asset,
         "opening-checks": checks.get,
         "opening-invoices": opening_invoices.get,
+        "fiscal-invoice-observations": fiscal_comparisons.get,
     }.get(item.kind)
     if reader is not None:
         for effect in _version(session, item).snapshot["effects"]:
@@ -444,7 +446,10 @@ def _prepare(
             first, errors=[*first.errors, RowError(None, "duplicate")], duplicate=True
         )
     else:
-        rows, _ = apply_rows(session, access, kind, rows, item.id, previous.version, preview=True)
+        rows, _ = apply_rows(
+            session, access, kind, rows, item.id, previous.version,
+            source_sha256=item.sha256, preview=True,
+        )
     snapshot["rows"] = [asdict(row) for row in rows]
     return "ready", snapshot
 
@@ -535,7 +540,8 @@ def confirm(
             item.confirmed_at = func.now()  # type: ignore[assignment]
             session.flush()
             checked, effects = apply_rows(
-                session, access, kind, rows, item.id, previous.version, preview=False
+                session, access, kind, rows, item.id, previous.version,
+                source_sha256=item.sha256, preview=False,
             )
             if any(row.errors for row in checked):
                 raise ConflictError("the preview no longer matches current records")

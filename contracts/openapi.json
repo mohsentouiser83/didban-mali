@@ -29568,7 +29568,8 @@
               "opening-invoices",
               "bank-statements",
               "purchase-orders",
-              "sales-orders"
+              "sales-orders",
+              "fiscal-invoice-observations"
             ],
             "title": "Kind",
             "type": "string"
@@ -29691,7 +29692,8 @@
               "opening-invoices",
               "bank-statements",
               "purchase-orders",
-              "sales-orders"
+              "sales-orders",
+              "fiscal-invoice-observations"
             ],
             "title": "Kind",
             "type": "string"
@@ -35970,7 +35972,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -42916,7 +42919,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -43045,7 +43049,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -43115,7 +43120,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -43211,7 +43217,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -43300,7 +43307,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"
@@ -43389,7 +43397,8 @@
                 "opening-invoices",
                 "bank-statements",
                 "purchase-orders",
-                "sales-orders"
+                "sales-orders",
+                "fiscal-invoice-observations"
               ],
               "title": "Kind",
               "type": "string"

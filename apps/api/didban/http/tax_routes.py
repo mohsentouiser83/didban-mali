@@ -19,9 +19,9 @@ from didban.trade.orders import OrderKind
 
 router = APIRouter(prefix="/api/companies/{company_id}/tax", tags=["tax"])
 PositiveVersion = Annotated[int, Field(strict=True, ge=1, le=2147483647)]
-FiscalId = Annotated[str, Field(strict=True, pattern=r"^[A-Z0-9]{22}$")]
-Rial = Annotated[str, Field(strict=True, pattern=r"^[0-9]{1,26}$")]
-IdentityCode = Annotated[str, Field(strict=True, pattern=r"^[0-9]{10,14}$")]
+FiscalId = Annotated[str, Field(strict=True, pattern=fiscal_comparisons.FISCAL_ID_PATTERN)]
+Rial = Annotated[str, Field(strict=True, pattern=fiscal_comparisons.RIAL_PATTERN)]
+IdentityCode = Annotated[str, Field(strict=True, pattern=fiscal_comparisons.ECONOMIC_CODE_PATTERN)]
 SourceLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Offset = Annotated[int, Query(ge=0)]
