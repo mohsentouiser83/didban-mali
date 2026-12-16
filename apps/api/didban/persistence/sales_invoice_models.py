@@ -81,6 +81,12 @@ class SalesReturnPosting(Base):
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric)
     original_sale_value_irr: Mapped[Decimal | None] = mapped_column(Numeric)
 
+    @property
+    def sale_value_irr(self) -> Decimal:
+        if self.original_sale_value_irr is not None:
+            return self.original_sale_value_irr
+        return self.receivable_reduction_irr + self.customer_credit_irr
+
 
 class SalesInvoiceDeliveryObligation(Base):
     __tablename__ = "sales_invoice_delivery_obligations"

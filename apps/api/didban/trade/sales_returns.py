@@ -470,19 +470,22 @@ def _entries(
     if cogs_leg is not None:
         entries.extend(stock_leg.whole_rial_lines(int(posting.restored_cost_irr), "debit"))
         entries.extend(cogs_leg.whole_rial_lines(int(posting.restored_cost_irr), "credit"))
-    exchange_role_version = None
+    exchange_evidence = {}
     if sale_value is not None and credit_total != sale_value:
         lines, exchange, exchange_role_version = _exchange_entries(
             session, access, int(credit_total) - int(sale_value), ids,
         )
         entries.extend(lines)
         accounts[exchange.id] = exchange
+        exchange_evidence = {
+            "exchange_role_version": exchange_role_version, "exchange_account_id": str(exchange.id),
+        }
     if not entries:
         raise InvalidInputError("the return has no financial value to post", field_name="quantity")
     return tuple(entries), {
         "role_version": debit_role.version,
         "account_versions": {str(k): v.version for k, v in accounts.items()},
-        **({"exchange_role_version": exchange_role_version} if exchange_role_version else {}),
+        **exchange_evidence,
     }
 
 

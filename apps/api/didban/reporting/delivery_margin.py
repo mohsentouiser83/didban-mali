@@ -192,6 +192,8 @@ def _adjustments(
         code = entry.line.account_code
         if not code.startswith(("6", "7")):
             continue
+        if entry.journal.sales_return_id is not None and _return_exchange(entry):
+            continue
         journal_id = entry.journal.id
         gross -= entry.debit
         kind: AdjustmentKind = "other_ledger"
@@ -222,6 +224,20 @@ def _adjustments(
         if value
     )
     return records, gross, bool(expected_delivery_journals - represented.keys())
+
+
+def _return_exchange(entry: statement_rows.Entry) -> bool:
+    operation = entry.revision.operation or {}
+    accounts = operation.get("accounts", {})
+    exchange = accounts.get("exchange_account_id")
+    if exchange is not None:
+        return str(entry.line.account_id) == exchange
+    return (
+        accounts.get("exchange_role_version") is not None
+        and entry.line.side == "credit" and entry.line.account_code.startswith("6")
+        and int(entry.line.amount_irr)
+        == int(operation["original_sale_value_irr"]) - int(operation["receivable_reduction_irr"])
+    )
 
 
 def matched_returns(
@@ -260,7 +276,7 @@ def matched_returns(
     customers_visible = access.can("counterparties", "view")
     records = []
     for row, item_id, item_name, source in session.execute(query):
-        revenue = -int(row.receivable_reduction_irr) - int(row.customer_credit_irr)
+        revenue = -int(row.sale_value_irr)
         cost = -int(row.restored_cost_irr)
         evidence = amounts[row.journal_id]
         if revenue - cost == int(evidence.amount_irr):

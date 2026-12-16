@@ -228,6 +228,8 @@ def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
     record = manager.get(f"{root}/{effect['id']}").json()
     assert record["status"] == "unprepared" and record["amount_irr"] == "120"
     assert manager.get(f"{base}/journals").json() == []
+    duplicate = _upload(manager, path, _standard(manager, path, row, {**row, "amount_irr": "121"}))
+    assert duplicate["rows"][1]["errors"] == [{"field": "reference", "code": "duplicate"}]
     source = f"{path}/{preview['id']}/source"
     assert manager.get(source).content == content
     assert other.get(source).status_code == 404

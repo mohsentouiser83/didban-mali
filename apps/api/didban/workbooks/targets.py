@@ -494,7 +494,9 @@ def _row_error(row: Row, exc: AccessError) -> Row:
     if isinstance(exc, ConflictError):
         code = (
             "duplicate"
-            if exc.field_name in {"code", "external_id", "order_reference", "source_row"}
+            if exc.field_name in {
+                "code", "external_id", "order_reference", "reference", "source_row",
+            }
             else "conflict"
         )
     elif isinstance(exc, PermissionDeniedError):
@@ -830,6 +832,8 @@ def _settlement_drafts(
     session: Session, access: CompanyAccess, rows: list[Row],
     import_id: uuid.UUID, version: int, *, preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
+    seen: set[tuple] = set()
+
     def write(row: Row) -> Effect:
         data = row.values
         direction = _choice(data["direction"], {
@@ -844,33 +848,43 @@ def _settlement_drafts(
         order_id = _identifier(data["order_id"], "order_id")
         rate_version = data["rate_version"]
         rate_date = data["rate_date"]
+        values = settlements.SettlementInput(
+            direction=cast(settlements.Direction, direction),
+            settlement_date=_financial_date(data["date"], data["calendar"]),
+            branch_id=_branch(session, access, data["branch_code"]),
+            counterparty_id=_required_id(data, "counterparty_id"),
+            instrument_kind=cast(settlements.InstrumentKind, instrument),
+            instrument_id=_required_id(data, "instrument_id"),
+            amount_irr=data["amount_irr"].translate(_ASCII_DIGITS),
+            reference=data["reference"],
+            currency_code=data["currency_code"],
+            original_amount=data["original_amount"].translate(_ASCII_DIGITS)
+            if data["original_amount"] else None,
+            settlement_rate_effective_date=(
+                _financial_date(rate_date, data["calendar"], "rate_date") if rate_date else None
+            ),
+            settlement_rate_version=(
+                _positive_integer(rate_version, "rate_version") if rate_version else None
+            ),
+            settlement_rate_irr=data["rate_irr"].translate(_ASCII_DIGITS)
+            if data["rate_irr"] else None,
+            settlement_rate_source=data["rate_source"],
+            purchase_order_id=order_id if direction == "payment" else None,
+            sales_order_id=order_id if direction == "receipt" else None,
+        )
+        identity = (
+            values.direction, values.settlement_date, values.branch_id, values.counterparty_id,
+            values.instrument_kind, values.instrument_id, values.reference,
+        )
+        if identity in seen:
+            raise ConflictError(
+                "duplicate settlement reference in the workbook", field_name="reference",
+            )
         settlement = settlements.create(
             session, access, request_key=f"system:workbook:{import_id}:{version}:{row.row}",
-            values=settlements.SettlementInput(
-                direction=cast(settlements.Direction, direction),
-                settlement_date=_financial_date(data["date"], data["calendar"]),
-                branch_id=_branch(session, access, data["branch_code"]),
-                counterparty_id=_required_id(data, "counterparty_id"),
-                instrument_kind=cast(settlements.InstrumentKind, instrument),
-                instrument_id=_required_id(data, "instrument_id"),
-                amount_irr=data["amount_irr"].translate(_ASCII_DIGITS),
-                reference=data["reference"],
-                currency_code=data["currency_code"],
-                original_amount=data["original_amount"].translate(_ASCII_DIGITS)
-                if data["original_amount"] else None,
-                settlement_rate_effective_date=(
-                    _financial_date(rate_date, data["calendar"], "rate_date") if rate_date else None
-                ),
-                settlement_rate_version=(
-                    _positive_integer(rate_version, "rate_version") if rate_version else None
-                ),
-                settlement_rate_irr=data["rate_irr"].translate(_ASCII_DIGITS)
-                if data["rate_irr"] else None,
-                settlement_rate_source=data["rate_source"],
-                purchase_order_id=order_id if direction == "payment" else None,
-                sales_order_id=order_id if direction == "receipt" else None,
-            ), importing=True,
+            values=values, importing=True,
         )
+        seen.add(identity)
         return {"row": row.row, "resource": "settlement", "id": str(settlement.id), "version": 1}
 
     return _write_rows(session, rows, rows, write, preview=preview)

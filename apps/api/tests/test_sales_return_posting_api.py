@@ -224,9 +224,9 @@ def test_discounted_prebilling_relieves_net_obligation_and_supports_return(
     assert _ok(manager.get(path))["outstanding_irr"] == "733"
 
 
-@pytest.mark.parametrize("foreign", [False, True])
+@pytest.mark.parametrize("closing_rate", [None, "600", "200"])
 def test_commission_uses_contract_terms_and_adjusts_after_return(
-    sales_books: TradeDrafts, foreign: bool,
+    sales_books: TradeDrafts, closing_rate: str | None,
 ):
     books, manager = sales_books, sales_books.manager
     sales_api._stock(books, "2", "400")
@@ -258,7 +258,7 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(
     line = order["lines"][0]["id"]
     _, delivery = sales_api._post_delivery(books, documents, line, "2", "commission-issue",
                                           day="2026-12-15")
-    if foreign:
+    if closing_rate:
         path, invoice = _commission_foreign_invoice(books, documents, line, delivery)
     else:
         path, invoice = sales_api._invoice(
@@ -280,8 +280,8 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(
         return result
 
     assess("2026-12-18", "35")
-    if foreign:
-        _commission_revalue(books)
+    if closing_rate:
+        _commission_revalue(books, closing_rate)
     returns = f"{books.base}/stage2/sales-returns"
     returned = _created(_submit(manager, returns, {
         "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
@@ -291,16 +291,18 @@ def test_commission_uses_contract_terms_and_adjusts_after_return(
     }, "commission-return"))
     posting = f"{returns}/{returned['id']}/posting"
     draft = _ok(manager.put(posting, json={}))
-    if foreign:
+    if closing_rate:
+        carrying_value = str(int(Decimal(closing_rate) * Decimal("0.875")))
         assert (
             draft["receivable_reduction_irr"], draft["original_sale_value_irr"],
             draft["original_amount"], draft["carrying_rate_irr"],
-        ) == ("525", "350", "0.875", "600")
+        ) == (carrying_value, "350", "0.875", closing_rate)
     _ok(manager.post(f"{posting}/post", json=_approval(draft)))
     assess("2026-12-21", "-17")
     assert _trial(books)["80104"] == ("18", "0")
-    if foreign:
-        _verify_foreign_return_settlement(books, buyer, invoice["id"])
+    if closing_rate:
+        _verify_foreign_profitability(books)
+        _verify_foreign_return_settlement(books, buyer, invoice["id"], closing_rate, carrying_value)
 
 
 def _commission_foreign_invoice(
@@ -325,12 +327,12 @@ def _commission_foreign_invoice(
     return f"{invoices}/{invoice['id']}/posting", invoice
 
 
-def _commission_revalue(books: TradeDrafts) -> None:
+def _commission_revalue(books: TradeDrafts, closing_rate: str) -> None:
     from tests.test_fx_invoice_settlements_api import _rate
 
     client = books.manager
     day = "2026-12-20"
-    _rate(books, day, "600")
+    _rate(books, day, closing_rate)
     root = f"{books.base}/fx-rates/revaluation/invoices"
     params = {"as_of": day, "branch_id": books.north}
     preview = _ok(client.get(root, params=params))
@@ -338,29 +340,43 @@ def _commission_revalue(books: TradeDrafts) -> None:
     _ok(client.post(f"{books.base}/journals/{draft['id']}/post", json=_approval(draft)))
 
 
-def _verify_foreign_return_settlement(books: TradeDrafts, buyer: str, invoice: str) -> None:
+def _verify_foreign_profitability(books: TradeDrafts) -> None:
+    report = _ok(books.manager.get(
+        f"{books.base}/financial-review/profitability/item",
+        params={"start_date": "2026-12-21", "end_date": "2026-12-21"},
+    ))
+    [item] = report["groups"]
+    assert item["net_revenue_irr"] == "-350"
+    assert report["unallocated_ledger_irr"] == "0"
+
+
+def _verify_foreign_return_settlement(
+    books: TradeDrafts, buyer: str, invoice: str, carrying_rate: str, carrying_value: str,
+) -> None:
     from tests.test_fx_invoice_settlements_api import _RATE_SOURCE, _rate
 
     client = books.manager
     root = f"{books.base}/settlements/receipt"
     day = "2026-12-22"
     [item] = _ok(client.get(f"{root}/open-items", params={"as_of": day}))
-    assert (item["open_irr"], item["open_original_amount"]) == ("525", "0.875")
-    _rate(books, day, "600")
+    assert (item["open_irr"], item["open_original_amount"]) == (carrying_value, "0.875")
+    _rate(books, day, carrying_rate)
     cash = _created(client.post(f"{books.base}/master-data/cash_box", json={
         "code": "RETURN-USD", "name": "USD cash", "currency_code": "USD",
     }))
     receipt = _created(_submit(client, root, {
         "settlement_date": day, "branch_id": books.north, "counterparty_id": buyer,
-        "instrument_kind": "cash_box", "instrument_id": cash["id"], "amount_irr": "525",
+        "instrument_kind": "cash_box", "instrument_id": cash["id"], "amount_irr": carrying_value,
         "currency_code": "USD", "original_amount": "0.875", "reference": "Collection after return",
-        "settlement_rate_effective_date": day, "settlement_rate_irr": "600",
+        "settlement_rate_effective_date": day, "settlement_rate_irr": carrying_rate,
         "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
     }, "commission-sale-collection"))
     posting = f"{root}/{receipt['id']}/posting"
     draft = _ok(client.put(posting, json={
         "version": None, "evidence": "Payment record",
-        "allocations": [{"invoice_id": invoice, "amount_irr": "525", "original_amount": "0.875"}],
+        "allocations": [
+            {"invoice_id": invoice, "amount_irr": carrying_value, "original_amount": "0.875"},
+        ],
     }))
     _ok(client.post(f"{posting}/post", json=_approval(draft)))
     assert _ok(client.get(f"{root}/open-items", params={"as_of": day})) == []

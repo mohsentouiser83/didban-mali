@@ -151,7 +151,8 @@ def _posted_documents(
             _journal_row(
                 journals[row.journal_id],
                 label,
-                str(sum(int(getattr(row, field)) for field in components)),
+                money(row.sale_value_irr) if isinstance(row, SalesReturnPosting)
+                else str(sum(int(getattr(row, field)) for field in components)),
                 row.return_id,
             )
             for row in records
