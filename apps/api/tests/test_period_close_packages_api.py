@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from io import BytesIO
 from uuid import UUID
 
 import pytest
+from openpyxl import load_workbook
 from sqlalchemy.exc import IntegrityError
 
 from didban.persistence.database import transaction
@@ -214,6 +217,39 @@ def test_packages_freeze_statement_basis_journal_versions_and_independent_approv
     _resolve(books, pending)
     assert _ok(manager.get(path)) == approved
     assert manager.get(f"{books.other}/periods/1405/close-packages/1").status_code == 404
+
+
+def test_commercial_books_accounting_workbook_uses_the_approved_manifest(
+    books: journals.Books,
+) -> None:
+    manager = books.manager
+    _, closing, _ = _setup_closed_books(books)
+    package = _create_package(books, "commercial-book-basis", 2)
+    path = f"{books.base}/periods/1405/close-packages/1"
+    workbook_path = f"{path}/commercial-books/accounting-workbook"
+    assert manager.get(workbook_path).status_code == 409
+    assert books.owner.get(workbook_path).status_code == 403
+    _ok(manager.post(f"{path}/approve", json={"digest": package["digest"]}))
+
+    def workbook_values() -> tuple[list[tuple], dict]:
+        response = manager.get(workbook_path)
+        assert response.status_code == 200
+        assert response.headers["cache-control"].endswith("no-store")
+        workbook = load_workbook(BytesIO(response.content), read_only=True)
+        try:
+            return list(workbook.worksheets[0].values)[1:], dict(workbook.worksheets[1].values)
+        finally:
+            workbook.close()
+
+    lines, basis = workbook_values()
+    debits = sum(Decimal(line[6]) for line in lines)
+    credits = sum(Decimal(line[7]) for line in lines)
+    assert debits == credits == 2300
+    closing_lines = [row for row in lines if row[9] == closing["id"]]
+    assert closing_lines and {row[11] for row in closing_lines} == {closing["digest"]}
+    assert basis["اثر انگشت بسته"] == package["digest"]
+    _annual_lock(books, 2, closed=False)
+    assert workbook_values() == (lines, basis)
 
 
 def test_fiscal_reopen_and_reclose_preserve_old_packages_and_comparative_reference(

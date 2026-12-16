@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Path, Query, status
+from fastapi import APIRouter, Path, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
@@ -21,7 +21,9 @@ from didban.http.journal_routes import (
 from didban.http.period_routes import CloseEvidenceOut as ReconciliationOut
 from didban.http.period_routes import YearPath
 from didban.http.security import CurrentActor
+from didban.http.workbook_routes import XLSX_RESPONSE, workbook_file
 from didban.ledger import adjustment_evidence, fiscal_close_cases, period_close_packages
+from didban.workbooks import commercial_books, exports
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/periods/{year}/close-packages",
@@ -322,6 +324,18 @@ def approve_close_package(
                 body.digest,
             )
         )
+
+
+@router.get(
+    "/{version}/commercial-books/accounting-workbook",
+    response_class=Response, responses=XLSX_RESPONSE,
+)
+def export_commercial_books(
+    company_id: uuid.UUID, year: YearPath, version: Version, actor: CurrentActor,
+) -> Response:
+    with company_scope(actor, company_id) as (session, access):
+        table = commercial_books.accounting_basis(session, access, year, version)
+        return workbook_file(f"commercial-books-{year}-v{version}.xlsx", exports.xlsx(table))
 
 
 @router.get("/{version}/journals")

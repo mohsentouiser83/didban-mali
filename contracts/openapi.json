@@ -53471,6 +53471,71 @@
         ]
       }
     },
+    "/api/companies/{company_id}/periods/{year}/close-packages/{version}/commercial-books/accounting-workbook": {
+      "get": {
+        "operationId": "export_commercial_books_api_companies__company_id__periods__year__close_packages__version__commercial_books_accounting_workbook_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "year",
+            "required": true,
+            "schema": {
+              "maximum": 1633,
+              "minimum": 1178,
+              "title": "Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Excel workbook"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Commercial Books",
+        "tags": [
+          "period close packages"
+        ]
+      }
+    },
     "/api/companies/{company_id}/periods/{year}/close-packages/{version}/journals": {
       "get": {
         "operationId": "list_close_package_journals_api_companies__company_id__periods__year__close_packages__version__journals_get",

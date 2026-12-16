@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from sqlalchemy import and_, func, insert, select
+from sqlalchemy.engine import TupleResult
 from sqlalchemy.orm import Session, defer
 
 from didban.access.service import CompanyAccess, record_audit
@@ -508,6 +509,34 @@ def _require_evidence_access(
         is None
     ):
         raise NotFoundError("period close package version not found")
+
+
+def approved_book_rows(
+    session: Session, access: CompanyAccess, year: int, version: int,
+) -> tuple[PeriodClosePackage, TupleResult[tuple[Journal, JournalVersion, str, JournalLine]]]:
+    access.require("tax", "export")
+    access.require("journals", "export")
+    package, approval = get(session, access, year, version)
+    if approval is None:
+        raise ConflictError("approve the close package before exporting the commercial books basis")
+    evidence = _evidence_query(access.company_id, year, version)
+    if not access.can("payroll", "export") and session.scalar(
+        select(evidence.where(JournalVersion.is_confidential.is_(True)).exists())
+    ):
+        access.require("payroll", "export")
+    line = JournalLine
+    query = (
+        evidence.add_columns(line)
+        .join(line, and_(
+            line.company_id == JournalVersion.company_id,
+            line.journal_id == JournalVersion.journal_id,
+            line.version == JournalVersion.version,
+            line.is_replacement.is_(False),
+        ))
+        .order_by(JournalVersion.document_date, Journal.sequence, Journal.id, line.position)
+        .execution_options(yield_per=500)
+    )
+    return package, session.execute(query).tuples()
 
 
 def evidence_list(

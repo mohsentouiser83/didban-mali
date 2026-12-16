@@ -49,7 +49,7 @@ CATALOG: Final[Mapping[str, frozenset[str]]] = {
     "chart_of_accounts": _DATA,
     "periods": frozenset({"view", "create", "edit", "approve", "export"}),
     "journals": _DATA | {"approve", "post"},
-    "tax": frozenset({"view", "create", "edit", "approve", "import"}),
+    "tax": frozenset({"view", "create", "edit", "approve", "import", "export"}),
     "budgets": frozenset({"view", "create", "edit", "approve", "import"}),
     "purchasing": frozenset({"view", "create", "approve", "import"}),
     "sales": frozenset({
