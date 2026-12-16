@@ -6501,6 +6501,61 @@ ALTER TABLE ONLY public.purchase_return_postings FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: purchase_shipment_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_shipment_events (
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    shipment_id uuid NOT NULL,
+    version integer NOT NULL,
+    kind character varying(20) NOT NULL,
+    occurred_on date NOT NULL,
+    reference character varying(120) NOT NULL,
+    evidence character varying(500) NOT NULL,
+    receipt_id uuid,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_shipment_events_check CHECK ((((kind)::text = 'receipt_linked'::text) = (receipt_id IS NOT NULL))),
+    CONSTRAINT purchase_shipment_events_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT purchase_shipment_events_kind_check CHECK (((kind)::text = ANY ((ARRAY['dispatched'::character varying, 'arrived'::character varying, 'customs_filed'::character varying, 'customs_cleared'::character varying, 'receipt_linked'::character varying, 'cancelled'::character varying])::text[]))),
+    CONSTRAINT purchase_shipment_events_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT purchase_shipment_events_version_check CHECK ((version > 1))
+);
+
+ALTER TABLE ONLY public.purchase_shipment_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: purchase_shipments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_shipments (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    order_id uuid NOT NULL,
+    reference character varying(120) NOT NULL,
+    carrier character varying(200) NOT NULL,
+    transport_reference character varying(120) NOT NULL,
+    opened_on date NOT NULL,
+    evidence character varying(500) NOT NULL,
+    version integer NOT NULL,
+    request_key character varying(120) NOT NULL,
+    request_digest character varying(64) NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT purchase_shipments_carrier_check CHECK ((length(btrim((carrier)::text)) > 0)),
+    CONSTRAINT purchase_shipments_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT purchase_shipments_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
+    CONSTRAINT purchase_shipments_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT purchase_shipments_transport_reference_check CHECK ((length(btrim((transport_reference)::text)) > 0)),
+    CONSTRAINT purchase_shipments_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.purchase_shipments FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: purchase_supplier_quotes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -9356,6 +9411,54 @@ ALTER TABLE ONLY public.purchase_return_postings
 
 
 --
+-- Name: purchase_shipment_events purchase_shipment_events_company_id_receipt_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipment_events
+    ADD CONSTRAINT purchase_shipment_events_company_id_receipt_id_key UNIQUE (company_id, receipt_id);
+
+
+--
+-- Name: purchase_shipment_events purchase_shipment_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipment_events
+    ADD CONSTRAINT purchase_shipment_events_pkey PRIMARY KEY (company_id, order_id, shipment_id, version);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_company_id_order_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_company_id_order_id_id_key UNIQUE (company_id, order_id, id);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_company_id_order_id_reference_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_company_id_order_id_reference_key UNIQUE (company_id, order_id, reference);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_company_id_order_id_request_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_company_id_order_id_request_key_key UNIQUE (company_id, order_id, request_key);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -10758,6 +10861,13 @@ CREATE INDEX purchase_return_postings_invoice ON public.purchase_return_postings
 --
 
 CREATE INDEX purchase_return_postings_receipt ON public.purchase_return_postings USING btree (company_id, receipt_line_id);
+
+
+--
+-- Name: purchase_shipment_milestone; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX purchase_shipment_milestone ON public.purchase_shipment_events USING btree (company_id, order_id, shipment_id, kind) WHERE ((kind)::text <> 'receipt_linked'::text);
 
 
 --
@@ -14105,6 +14215,46 @@ ALTER TABLE ONLY public.purchase_return_postings
 
 
 --
+-- Name: purchase_shipment_events purchase_shipment_events_company_id_order_id_shipment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipment_events
+    ADD CONSTRAINT purchase_shipment_events_company_id_order_id_shipment_id_fkey FOREIGN KEY (company_id, order_id, shipment_id) REFERENCES public.purchase_shipments(company_id, order_id, id);
+
+
+--
+-- Name: purchase_shipment_events purchase_shipment_events_company_id_receipt_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipment_events
+    ADD CONSTRAINT purchase_shipment_events_company_id_receipt_id_order_id_fkey FOREIGN KEY (company_id, receipt_id, order_id) REFERENCES public.trade_documents(company_id, id, order_id);
+
+
+--
+-- Name: purchase_shipment_events purchase_shipment_events_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipment_events
+    ADD CONSTRAINT purchase_shipment_events_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_company_id_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_company_id_order_id_fkey FOREIGN KEY (company_id, order_id) REFERENCES public.purchase_order_approvals(company_id, order_id);
+
+
+--
+-- Name: purchase_shipments purchase_shipments_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_shipments
+    ADD CONSTRAINT purchase_shipments_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
 -- Name: purchase_supplier_quotes purchase_supplier_quotes_company_id_requisition_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16652,6 +16802,32 @@ ALTER TABLE public.purchase_return_postings ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY purchase_return_postings_company ON public.purchase_return_postings USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_shipment_events; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_shipment_events ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_shipment_events purchase_shipment_events_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_shipment_events_company_scope ON public.purchase_shipment_events USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: purchase_shipments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.purchase_shipments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: purchase_shipments purchase_shipments_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY purchase_shipments_company_scope ON public.purchase_shipments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

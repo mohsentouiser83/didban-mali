@@ -153,6 +153,8 @@ from didban.persistence.trade_document_models import (
 from didban.persistence.trade_models import (
     PurchaseOrderApproval,
     PurchaseRequisition,
+    PurchaseShipment,
+    PurchaseShipmentEvent,
     PurchaseSupplierQuote,
     SalesOrderConfirmation,
     SalesQuote,
@@ -517,6 +519,8 @@ REGISTRY: tuple[type[Base], ...] = (
     TradeOrder,
     TradeOrderLine,
     PurchaseOrderApproval,
+    PurchaseShipment,
+    PurchaseShipmentEvent,
     SalesOrderConfirmation,
     PurchaseRequisition,
     PurchaseSupplierQuote,

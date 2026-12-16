@@ -67,6 +67,40 @@ class PurchaseOrderApproval(Base):
     approved_at: Mapped[datetime] = _created()
 
 
+class PurchaseShipment(Base):
+    __tablename__ = "purchase_shipments"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID] = _uuid()
+    order_id: Mapped[uuid.UUID] = _uuid()
+    reference: Mapped[str] = mapped_column(String(120))
+    carrier: Mapped[str] = mapped_column(String(200))
+    transport_reference: Mapped[str] = mapped_column(String(120))
+    opened_on: Mapped[date] = mapped_column(Date)
+    evidence: Mapped[str] = mapped_column(String(500))
+    version: Mapped[int] = mapped_column(Integer)
+    request_key: Mapped[str] = mapped_column(String(120))
+    request_digest: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class PurchaseShipmentEvent(Base):
+    __tablename__ = "purchase_shipment_events"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    order_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    shipment_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    occurred_on: Mapped[date] = mapped_column(Date)
+    reference: Mapped[str] = mapped_column(String(120))
+    evidence: Mapped[str] = mapped_column(String(500))
+    receipt_id: Mapped[uuid.UUID | None] = _uuid()
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
 class SalesOrderConfirmation(Base):
     __tablename__ = "sales_order_confirmations"
 
