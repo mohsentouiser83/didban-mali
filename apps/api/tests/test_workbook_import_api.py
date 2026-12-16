@@ -182,6 +182,58 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
     }).status_code == 403
 
 
+@pytest.mark.parametrize("mode", ("standard", "external"))
+def test_replenishment_workbook_preserves_exact_quantity_and_version(
+    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+) -> None:
+    base, _, manager, viewer, other = companies
+    item = manager.post(f"{base}/master-data/item", json={
+        "code": "REORDER", "name": "Reorder item", "unit": "kg",
+    })
+    warehouse = manager.post(f"{base}/master-data/warehouse", json={
+        "code": "STOCK", "name": "Stock",
+    })
+    assert item.status_code == warehouse.status_code == 201
+    row = {
+        "item_id": item.json()["id"], "warehouse_id": warehouse.json()["id"],
+        "minimum_quantity": "1.25", "maximum_quantity": "3.75", "lead_time_days": "3",
+    }
+    path = f"{base}/imports/replenishment-policies"
+    if mode == "standard":
+        content = _standard(manager, path, row)
+    else:
+        book = Workbook()
+        book.active.title = "Stock rules"
+        book.active.append(list(row))
+        book.active.append(list(row.values()))
+        content = _bytes(book)
+    preview = _upload(manager, path, content, mode)
+    if mode == "external":
+        source = f"{path}/{preview['id']}"
+        mapping = {"sheet": "Stock rules", "columns": {key: i for i, key in enumerate(row, 1)}}
+        assert manager.put(
+            f"{source}/mapping", json={"version": preview["version"], **mapping},
+        ).status_code == 202
+        assert run_once(10) == 1
+        preview = manager.get(source).json()
+    assert preview["rows"][0]["errors"] == []
+    policies = f"{base}/stage2/replenishment/policies"
+    assert manager.get(policies).json() == []
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    [effect] = confirmed["effects"]
+    [policy] = manager.get(policies).json()
+    assert policy["id"] == effect["id"] and policy["version"] == 1
+    assert (policy["minimum_quantity"], policy["maximum_quantity"]) == ("1.250000", "3.750000")
+    [invalid] = _upload(manager, path, _standard(manager, path, {
+        **row, "version": "2", "maximum_quantity": "6",
+    }))["rows"]
+    assert invalid["errors"] == [{"field": "version", "code": "conflict"}]
+    evidence = f"{path}/{preview['id']}/source"
+    assert viewer.get(evidence).content == content
+    assert other.get(evidence).status_code == 404
+
+
 @pytest.mark.parametrize(
     ("target", "kind", "module", "mode"),
     [

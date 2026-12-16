@@ -27,6 +27,7 @@ from didban.errors import (
 )
 from didban.fixed_assets import register as assets
 from didban.inventory import opening as opening_inventory
+from didban.inventory import replenishment
 from didban.ledger import chart
 from didban.ledger.journal_inputs import LineInput, line_amount, required_text
 from didban.payroll import personnel
@@ -34,7 +35,7 @@ from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
 from didban.tax import fiscal_comparisons
-from didban.trade import orders
+from didban.trade import documents, orders
 from didban.treasury import checks
 from didban.workbooks.workbook import Field, Row, RowError
 
@@ -55,6 +56,7 @@ Kind = Literal[
     "bank-statements",
     "purchase-orders",
     "purchase-budgets",
+    "replenishment-policies",
     "sales-orders",
     "fiscal-invoice-observations",
     "employees",
@@ -151,6 +153,16 @@ _ORDER_FIELDS = (
 _ORDER_HEADER_FIELDS = ("date", "calendar", "counterparty_id", "contract_id", "sales_channel_id")
 
 TARGETS: dict[Kind, Target] = {
+    "replenishment-policies": Target("inventory", (
+        Field("item_id", "شناسهٔ کالا"),
+        Field("warehouse_id", "شناسهٔ انبار"),
+        _BRANCH,
+        Field("minimum_quantity", "حداقل موجودی", cell_type="amount"),
+        Field("maximum_quantity", "حداکثر موجودی", cell_type="amount"),
+        Field("lead_time_days", "زمان تأمین به روز", cell_type="amount"),
+        Field("enabled", "فعال", required=False, cell_type="boolean"),
+        Field("version", "نسخهٔ فعلی", required=False, cell_type="amount"),
+    )),
     "purchase-budgets": Target("budgets", (
         Field("fiscal_year", "سال مالی", cell_type="amount"),
         _BRANCH,
@@ -794,6 +806,63 @@ def _budget_rows(
     return _write_rows(session, checked, sorted(checked, key=lock_order), write, preview=preview)
 
 
+def _replenishment_rows(
+    session: Session, access: CompanyAccess, rows: list[Row], *, preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    policies: dict[int, replenishment.PolicyInput] = {}
+    checked = []
+    for row in rows:
+        if row.errors:
+            checked.append(row)
+            continue
+        values = row.values
+        try:
+            warehouse_id = _required_id(values, "warehouse_id")
+            warehouse = documents.get_active_warehouse(session, access, warehouse_id)
+            branch_id = _branch(session, access, values["branch_code"]) or warehouse.branch_id
+            version = values["version"]
+            policies[row.row] = replenishment.PolicyInput(
+                item_id=_required_id(values, "item_id"),
+                warehouse_id=warehouse_id,
+                branch_id=branch_id,
+                minimum_quantity=orders.parse_decimal(
+                    values["minimum_quantity"].translate(_ASCII_DIGITS), "minimum_quantity",
+                ),
+                maximum_quantity=orders.parse_decimal(
+                    values["maximum_quantity"].translate(_ASCII_DIGITS), "maximum_quantity",
+                ),
+                lead_time_days=_nonnegative_integer(values["lead_time_days"], "lead_time_days"),
+                enabled=_boolean(values, "enabled", default=True),
+                version=_positive_integer(version, "version") if version else None,
+            )
+        except AccessError as exc:
+            checked.append(_row_error(row, exc))
+        else:
+            checked.append(row)
+
+    def scope(row: Row) -> tuple[str, str, str]:
+        value = policies.get(row.row)
+        if value is None:
+            return "", "", ""
+        return str(value.warehouse_id), str(value.item_id), str(value.branch_id)
+
+    duplicates = Counter(scope(row) for row in checked if row.row in policies)
+    checked = [
+        replace(row, errors=[*row.errors, RowError("item_id", "duplicate")], duplicate=True)
+        if duplicates[scope(row)] > 1 else row
+        for row in checked
+    ]
+
+    def write(row: Row) -> Effect:
+        saved = replenishment.save_policy(session, access, policies[row.row], importing=True)
+        return {
+            "row": row.row, "resource": "replenishment_policy", "id": str(saved.id),
+            "version": saved.version,
+        }
+
+    return _write_rows(session, checked, sorted(checked, key=scope), write, preview=preview)
+
+
 def _employment_agreement(session: Session, access: CompanyAccess, row: Row) -> Effect:
     values = row.values
     employee = _required_id(values, "employee_id")
@@ -1305,6 +1374,7 @@ def apply_rows(
         return _opening_checks(session, access, rows, import_id, preview=preview)
     row_adapters = {
         "purchase-budgets": _budget_rows,
+        "replenishment-policies": _replenishment_rows,
         "opening-assets": _opening_assets,
         "opening-invoices": _opening_invoices,
         "opening-foreign-invoices": _opening_invoices,

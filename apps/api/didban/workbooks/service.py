@@ -19,6 +19,7 @@ from didban.access.service import CompanyAccess
 from didban.budgets import purchases as purchase_budgets
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fixed_assets import register as assets
+from didban.inventory import replenishment
 from didban.jobs.authority import REQUESTED_BY, require_job_authority
 from didban.jobs.outbox import enqueue
 from didban.jobs.registry import PermanentJobError
@@ -144,6 +145,7 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         "opening-invoices": opening_invoices.get,
         "opening-foreign-invoices": opening_invoices.get,
         "fiscal-invoice-observations": fiscal_comparisons.get,
+        "replenishment-policies": replenishment.require_policy_access,
     }.get(item.kind)
     if reader is not None:
         for effect in _version(session, item).snapshot["effects"]:
@@ -255,6 +257,8 @@ def _require_import(access: CompanyAccess, kind: Kind) -> None:
     access.require(module, "import")
     if module in {"payroll", "budgets"}:
         access.require(module, "view")
+    if kind == "replenishment-policies":
+        access.require("inventory", "view")
 
 
 def template_for(access: CompanyAccess, kind: Kind) -> bytes:

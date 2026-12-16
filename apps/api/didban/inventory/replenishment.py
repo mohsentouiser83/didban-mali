@@ -15,7 +15,7 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.inventory.ledger import current_profile, lock_stock_items
 from didban.inventory.reports import StockFilters, stock_balance_query
 from didban.ledger.journal_inputs import digest, money
-from didban.ledger.journal_references import require_branch
+from didban.ledger.journal_references import branch_visible, require_branch
 from didban.persistence.inventory_ledger_models import InventoryLot
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import Branch
@@ -113,10 +113,10 @@ def _quantity(value: Decimal, scale: int, field_name: str) -> Decimal:
 
 
 def save_policy(
-    session: Session, access: CompanyAccess, value: PolicyInput
+    session: Session, access: CompanyAccess, value: PolicyInput, *, importing: bool = False,
 ) -> InventoryReplenishmentPolicy:
     access = lock_current_membership(session, access)
-    access.require("inventory", "edit")
+    access.require("inventory", "import" if importing else "edit")
     if not 0 <= value.lead_time_days <= (date.max - datetime.now(UTC).date()).days:
         raise InvalidInputError("lead time is out of range", field_name="lead_time_days")
     warehouse = get_active_warehouse(session, access, value.warehouse_id)
@@ -209,6 +209,20 @@ def save_policy(
     )
     session.flush()
     return policy
+
+
+def require_policy_access(
+    session: Session, access: CompanyAccess, policy_id: uuid.UUID,
+) -> None:
+    access.require("inventory", "view")
+    policy = session.scalar(
+        select(InventoryReplenishmentPolicy).where(
+            InventoryReplenishmentPolicy.company_id == access.company_id,
+            InventoryReplenishmentPolicy.id == policy_id,
+        )
+    )
+    if policy is None or not branch_visible(access, policy.branch_id):
+        raise NotFoundError("replenishment policy not found")
 
 
 def _policy_scope(
