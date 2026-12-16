@@ -8,10 +8,11 @@ from fastapi.testclient import TestClient
 
 from tests import test_purchase_invoice_posting_api as purchases
 from tests import test_purchase_return_posting_api as returns
+from tests import test_sales_invoice_posting_api as sales
 from tests import test_settlements_api as settlements
 from tests.test_access_api import _company
 from tests.test_inventory_reports_api import _north_member
-from tests.test_purchase_receipt_posting_api import _ok, _trial
+from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject
 from tests.test_trade_orders_api import _branch
 
@@ -113,6 +114,38 @@ def test_dated_vat_rate_versions_apply_to_the_posted_invoice_basis(
     )
     assert _ok(manager.get(preview))["calculated_vat_irr"] is None
     assert _trial(books) == trial
+
+
+def test_vat_preview_uses_the_discount_in_the_current_invoice_journal_draft(
+    sales_books: TradeDrafts,
+) -> None:
+    books, manager = sales_books, sales_books.manager
+    _ok(_approve_rule(books, _rule(books, direction="sale")))
+    sales._stock(books, "2", "400")
+    documents, order_line, _ = sales._sale_order(books, "discounted-tax", "2")
+    _, movement = sales._post_delivery(
+        books, documents, order_line, "2", "discounted-tax-dispatch", day=sales._DISPATCH_DATE,
+    )
+    posting, invoice = sales._invoice(
+        books, documents, order_line, "discounted-tax-invoice", "2", (movement, "2"),
+    )
+    order_id = documents.split("/")[-3]
+    path = f"{books.base}/tax/vat/invoices/sale/{order_id}/{invoice['id']}/preview"
+    initial = _ok(manager.get(path))
+    assert (initial["basis"], initial["calculated_vat_irr"]) == ("invoice_prices", "80")
+    prepared = _ok(manager.put(posting, json={
+        **sales._review("DISCOUNTED-TAX"),
+        "discount": {"invoice_irr": "100", "evidence": "Reviewed agreement"},
+    }))
+    reviewed = _ok(manager.get(path))
+    assert (reviewed["basis"], reviewed["basis_irr"], reviewed["calculated_vat_irr"]) == (
+        "prepared_invoice_lines", "700", "70",
+    )
+    assert (reviewed["journal_version"], reviewed["journal_digest"]) == (
+        prepared["version"], prepared["digest"],
+    )
+    _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
+    assert _ok(manager.get(path)) == {**reviewed, "basis": "posted_invoice_lines"}
 
 
 def _observation(books: TradeDrafts) -> dict:

@@ -24,7 +24,13 @@ from didban.trade.orders import OrderKind
 class InvoiceSource:
     order: TradeOrder
     invoice: TradeDocument
-    posted: journals.JournalRecord | None
+    journal: journals.JournalRecord | None
+
+    @property
+    def posted(self) -> journals.JournalRecord | None:
+        if self.journal is not None and self.journal.journal.posted_at is not None:
+            return self.journal
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,8 +81,7 @@ def source(
         else journals.sales_invoice_detail
     )
     current = detail(session, access, invoice.id)
-    posted = current if current is not None and current.journal.posted_at is not None else None
-    return InvoiceSource(order, invoice, posted)
+    return InvoiceSource(order, invoice, current)
 
 
 def preview(
@@ -97,11 +102,11 @@ def preview(
         direction,
         invoice.document_date,
     )
-    confirmed = {}
-    if invoice_source.posted is not None:
-        confirmed = {
+    reviewed = {}
+    if invoice_source.journal is not None:
+        reviewed = {
             entry["invoice_line_id"]: Decimal(entry["net_irr"])
-            for entry in invoice_source.posted.revision.operation["lines"]
+            for entry in invoice_source.journal.revision.operation["lines"]
         }
     with localcontext(prec=65):
         result = []
@@ -109,7 +114,7 @@ def preview(
             if line.unit_price_irr is None:
                 raise InvalidInputError("invoice unit price is missing", field_name="invoice_id")
             rule = active.get(order_line.item_id)
-            basis = confirmed.get(str(line.id), line.quantity * line.unit_price_irr)
+            basis = reviewed.get(str(line.id), line.quantity * line.unit_price_irr)
             vat = basis * rule.rate_percent / 100 if rule is not None else None
             result.append(PreviewLine(line.id, order_line.item_id, basis, rule, vat))
         covered = [

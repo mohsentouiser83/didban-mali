@@ -102,7 +102,7 @@ class VatPreviewOut(BaseModel):
     invoice_id: uuid.UUID
     document_date: date
     branch_id: uuid.UUID | None
-    basis: Literal["invoice_prices", "posted_invoice_lines"]
+    basis: Literal["invoice_prices", "prepared_invoice_lines", "posted_invoice_lines"]
     journal_id: uuid.UUID | None
     journal_version: int | None
     journal_digest: str | None
@@ -274,7 +274,10 @@ def preview_invoice_vat(
 ) -> VatPreviewOut:
     with company_scope(actor, company_id) as (session, access):
         preview = invoices.preview(session, access, direction, order_id, invoice_id)
-        invoice, posted = preview.source.invoice, preview.source.posted
+        invoice, journal = preview.source.invoice, preview.source.journal
+        basis = "invoice_prices"
+        if journal is not None:
+            basis = "posted_invoice_lines" if preview.source.posted else "prepared_invoice_lines"
         lines = []
         for line in preview.lines:
             rule, vat = line.rule, line.calculated_vat_irr
@@ -294,10 +297,10 @@ def preview_invoice_vat(
             invoice_id=invoice.id,
             document_date=invoice.document_date,
             branch_id=invoice.branch_id,
-            basis="posted_invoice_lines" if posted else "invoice_prices",
-            journal_id=posted.id if posted else None,
-            journal_version=posted.version if posted else None,
-            journal_digest=posted.digest if posted else None,
+            basis=basis,
+            journal_id=journal.id if journal else None,
+            journal_version=journal.version if journal else None,
+            journal_digest=journal.digest if journal else None,
             basis_irr=money(preview.basis_irr),
             calculated_vat_irr=money(preview.calculated_vat_irr)
             if preview.calculated_vat_irr is not None
