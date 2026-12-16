@@ -18,12 +18,13 @@ from didban.ledger.ledger_reports import posted_lines_query
 from didban.persistence.fixed_asset_models import (
     FixedAsset,
     FixedAssetCategory,
+    FixedAssetImpairment,
     FixedAssetRetirement,
 )
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.models import ChartAccount, FiscalPeriod
 
-Control = Literal["cost", "accumulated_depreciation"]
+Control = Literal["cost", "accumulated_depreciation", "impairment"]
 
 
 @dataclass(frozen=True)
@@ -67,6 +68,15 @@ def reconciliation(
 
     category = FixedAssetCategory
     company = access.company_id
+    row, assessment = FixedAsset, FixedAssetImpairment
+    impairments = (
+        select(assessment)
+        .join(row, (row.company_id == assessment.company_id) & (row.id == assessment.asset_id))
+        .where(assessment.company_id == company, assessment.effective_on <= through_date)
+    )
+    if access.branch_scope != "all":
+        impairments = impairments.where(row.branch_id.in_(access.branch_ids))
+    impairment_history = impairments.subquery()
     control = union(
         select(
             category.cost_account_id.label("account_id"), literal("cost").label("control")
@@ -74,22 +84,16 @@ def reconciliation(
         select(category.accumulated_account_id, literal("accumulated_depreciation")).where(
             category.company_id == company, category.accumulated_account_id.is_not(None)
         ),
+        select(impairment_history.c.contra_account_id, literal("impairment")),
     ).cte("asset_control_accounts")
 
-    history = (
-        posted_amount_query()
-        .where(
-            JournalVersion.document_date <= through_date,
-        )
-        .subquery()
-    )
+    history = posted_amount_query()
     depreciation = (
         select(history.c.asset_id, func.sum(history.c.amount).label("total"))
-        .where(history.c.company_id == company)
+        .where(history.c.company_id == company, history.c.document_date <= through_date)
         .group_by(history.c.asset_id)
         .subquery()
     )
-    row = FixedAsset
     retired = (
         select(1)
         .select_from(FixedAssetRetirement)
@@ -109,6 +113,7 @@ def reconciliation(
     )
     base = (
         select(
+            row.id.label("asset_id"),
             category.cost_account_id,
             category.accumulated_account_id,
             row.cost_irr,
@@ -133,6 +138,8 @@ def reconciliation(
         select(balances.c.accumulated_account_id, -balances.c.accumulated).where(
             balances.c.accumulated_account_id.is_not(None)
         ),
+        select(impairment_history.c.contra_account_id, -impairment_history.c.change_irr)
+        .join(balances, balances.c.asset_id == impairment_history.c.asset_id),
     ).subquery()
     registered = (
         select(
@@ -179,7 +186,7 @@ def reconciliation(
     accounts = []
     differences = 0
     for account_id, code, title, kind, registered_total, ledger_total in session.execute(query):
-        sign = -1 if kind == "accumulated_depreciation" else 1
+        sign = 1 if kind == "cost" else -1
         expected, actual = sign * int(registered_total), sign * int(ledger_total)
         differences += expected != actual
         accounts.append(

@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, load_access
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.fixed_assets import impairment_basis
 from didban.fx_rates import revaluation
 from didban.inventory import allowances
 from didban.inventory import opening as opening_inventory
@@ -1605,6 +1606,7 @@ def copy_as_template(
         allowances.managed(source.revision.operation)
         or adjustments.managed(source.revision.operation)
         or revaluation.managed(source.revision.operation)
+        or impairment_basis.managed(source.revision.operation)
         or remittances.managed(source.revision.operation)
         or opening_inventory.rows(source.revision.operation)
     ):
@@ -1740,6 +1742,7 @@ def update_draft(
         or allowances.managed(current.operation)
         or adjustments.managed(current.operation)
         or revaluation.managed(current.operation)
+        or impairment_basis.managed(current.operation)
         or remittances.managed(current.operation)
         or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
     ):
@@ -1944,6 +1947,7 @@ def _correction_original(
     if (
         original_journal.fixed_asset_depreciation_id is not None
         or original_journal.fixed_asset_retirement_id is not None
+        or impairment_basis.managed(original.revision.operation)
         or session.scalar(
         select(FixedAsset.id).where(
             FixedAsset.company_id == access.company_id, FixedAsset.source_journal_id == journal_id,
@@ -2431,6 +2435,7 @@ def post(
     payroll_payment_id: uuid.UUID | None = None,
     fixed_asset_depreciation_id: uuid.UUID | None = None,
     fixed_asset_retirement_id: uuid.UUID | None = None,
+    impairment_asset_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -2460,6 +2465,12 @@ def post(
             fixed_asset_depreciation_id,
         ),
         ("fixed asset retirement", journal.fixed_asset_retirement_id, fixed_asset_retirement_id),
+        (
+            "fixed asset impairment",
+            uuid.UUID(revision.operation["asset_id"])
+            if impairment_basis.managed(revision.operation) else None,
+            impairment_asset_id,
+        ),
     ):
         if recorded != requested:
             if recorded is not None:

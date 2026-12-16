@@ -46,6 +46,7 @@ from didban.persistence.fixed_asset_models import (
     FixedAssetCategory,
     FixedAssetCustody,
     FixedAssetDepreciation,
+    FixedAssetImpairment,
     FixedAssetRetirement,
     FixedAssetService,
 )
@@ -606,6 +607,7 @@ REGISTRY: tuple[type[Base], ...] = (
     FixedAssetCategory,
     FixedAssetCustody,
     FixedAssetDepreciation,
+    FixedAssetImpairment,
     FixedAssetRetirement,
     FixedAssetService,
     FiscalCarryforward,

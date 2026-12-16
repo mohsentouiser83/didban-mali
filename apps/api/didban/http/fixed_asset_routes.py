@@ -10,12 +10,21 @@ from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.errors import NotFoundError
-from didban.fixed_assets import depreciation, reconciliation, register, retirements
+from didban.fixed_assets import (
+    depreciation,
+    impairment_basis,
+    impairments,
+    reconciliation,
+    register,
+    retirements,
+)
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest, JournalOut, journal_out
 from didban.http.security import CurrentActor
+from didban.http.trade_order_routes import RequestKey
 from didban.http.treasury_routes import ISODate
 from didban.ledger.journal_inputs import money
+from didban.ledger.journals import JournalRecord
 from didban.persistence.fixed_asset_models import FixedAsset
 
 router = APIRouter(prefix="/api/companies/{company_id}/fixed-assets", tags=["fixed assets"])
@@ -151,6 +160,7 @@ class PositionOut(BaseModel):
     custody: CustodyOut
     retired_on: date | None
     accumulated_irr: str
+    impairment_irr: str
     carrying_irr: str
 
 
@@ -193,6 +203,38 @@ class RetirementOut(BaseModel):
     instrument_id: uuid.UUID | None
     instrument_kind: retirements.InstrumentKind | None
     journal: JournalOut
+
+
+class ImpairmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    effective_on: ISODate
+    recoverable_irr: Rial
+    residual_irr: Rial
+    contra_account_id: uuid.UUID
+    result_account_id: uuid.UUID
+    evidence: Evidence
+    reason: Evidence
+
+
+class ImpairmentOut(ImpairmentRequest):
+    asset_id: uuid.UUID
+    carrying_before_irr: str
+    carrying_irr: str
+    change_irr: str
+    impairment_irr: str
+    current_depreciation_irr: str
+    journal: JournalOut
+
+
+def _impairment(record: JournalRecord) -> ImpairmentOut:
+    return ImpairmentOut.model_validate({
+        **{
+            key: value for key, value in record.revision.operation.items()
+            if key in ImpairmentOut.model_fields
+        },
+        "journal": journal_out(record),
+    })
 
 
 def _retirement(record: retirements.RetirementRecord) -> RetirementOut:
@@ -299,6 +341,8 @@ def asset_position(
         retirement = register.posted_retirement(session, row)
         retired = retirement is not None and (as_of is None or retirement <= as_of)
         amount = 0 if retired else depreciation.accumulated(session, row, through_date=as_of)
+        assessment = None if retired else impairment_basis.latest(session, row, as_of)
+        allowance = assessment.impairment_irr if assessment is not None else 0
         return PositionOut(
             asset=AssetOut.from_record(row),
             as_of=as_of,
@@ -316,7 +360,8 @@ def asset_position(
             ),
             retired_on=retirement if retired else None,
             accumulated_irr=money(amount),
-            carrying_irr="0" if retired else money(row.cost_irr - amount),
+            impairment_irr=money(allowance),
+            carrying_irr="0" if retired else money(row.cost_irr - amount - allowance),
         )
 
 
@@ -457,3 +502,46 @@ def post_retirement(
         return _retirement(
             retirements.post(session, access, asset_id, version=body.version, digest=body.digest)
         )
+
+
+@router.post("/{asset_id}/impairments", status_code=201)
+def prepare_impairment(
+    company_id: uuid.UUID, asset_id: uuid.UUID, body: ImpairmentRequest,
+    actor: CurrentActor, request_key: RequestKey,
+) -> ImpairmentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _impairment(impairments.prepare(
+            session, access, asset_id, request_key=request_key,
+            values=impairments.AssessmentInput(**body.model_dump()),
+        ))
+
+
+@router.get("/{asset_id}/impairments")
+def list_impairments(
+    company_id: uuid.UUID, asset_id: uuid.UUID, actor: CurrentActor,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[ImpairmentOut]:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        reviews = impairments.list_posted(session, access, asset_id, limit=limit, offset=offset)
+        return [_impairment(record) for record in reviews]
+
+
+@router.get("/{asset_id}/impairments/{journal_id}")
+def get_impairment(
+    company_id: uuid.UUID, asset_id: uuid.UUID, journal_id: uuid.UUID, actor: CurrentActor,
+) -> ImpairmentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _impairment(impairments.get(session, access, asset_id, journal_id))
+
+
+@router.post("/{asset_id}/impairments/{journal_id}/post")
+def post_impairment(
+    company_id: uuid.UUID, asset_id: uuid.UUID, journal_id: uuid.UUID,
+    body: PostRequest, actor: CurrentActor,
+) -> ImpairmentOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _impairment(impairments.post(
+            session, access, asset_id, journal_id,
+            version=body.version, approved_digest=body.digest,
+        ))

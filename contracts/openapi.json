@@ -138,7 +138,8 @@
           "control": {
             "enum": [
               "cost",
-              "accumulated_depreciation"
+              "accumulated_depreciation",
+              "impairment"
             ],
             "title": "Control",
             "type": "string"
@@ -11610,6 +11611,147 @@
         "title": "Hints",
         "type": "object"
       },
+      "ImpairmentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "carrying_before_irr": {
+            "title": "Carrying Before Irr",
+            "type": "string"
+          },
+          "carrying_irr": {
+            "title": "Carrying Irr",
+            "type": "string"
+          },
+          "change_irr": {
+            "title": "Change Irr",
+            "type": "string"
+          },
+          "contra_account_id": {
+            "format": "uuid",
+            "title": "Contra Account Id",
+            "type": "string"
+          },
+          "current_depreciation_irr": {
+            "title": "Current Depreciation Irr",
+            "type": "string"
+          },
+          "effective_on": {
+            "format": "date",
+            "title": "Effective On",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "impairment_irr": {
+            "title": "Impairment Irr",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "reason": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "recoverable_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Recoverable Irr",
+            "type": "string"
+          },
+          "residual_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Residual Irr",
+            "type": "string"
+          },
+          "result_account_id": {
+            "format": "uuid",
+            "title": "Result Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effective_on",
+          "recoverable_irr",
+          "residual_irr",
+          "contra_account_id",
+          "result_account_id",
+          "evidence",
+          "reason",
+          "asset_id",
+          "carrying_before_irr",
+          "carrying_irr",
+          "change_irr",
+          "impairment_irr",
+          "current_depreciation_irr",
+          "journal"
+        ],
+        "title": "ImpairmentOut",
+        "type": "object"
+      },
+      "ImpairmentRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "contra_account_id": {
+            "format": "uuid",
+            "title": "Contra Account Id",
+            "type": "string"
+          },
+          "effective_on": {
+            "format": "date",
+            "title": "Effective On",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "recoverable_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Recoverable Irr",
+            "type": "string"
+          },
+          "residual_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Residual Irr",
+            "type": "string"
+          },
+          "result_account_id": {
+            "format": "uuid",
+            "title": "Result Account Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effective_on",
+          "recoverable_irr",
+          "residual_irr",
+          "contra_account_id",
+          "result_account_id",
+          "evidence",
+          "reason"
+        ],
+        "title": "ImpairmentRequest",
+        "type": "object"
+      },
       "InstallmentInput": {
         "additionalProperties": false,
         "properties": {
@@ -18989,6 +19131,11 @@
             "title": "Depreciation Irr",
             "type": "string"
           },
+          "earlier_charge_in_period_irr": {
+            "default": "0",
+            "title": "Earlier Charge In Period Irr",
+            "type": "string"
+          },
           "ending_accumulated_irr": {
             "title": "Ending Accumulated Irr",
             "type": "string"
@@ -19000,6 +19147,11 @@
           "fiscal_year": {
             "title": "Fiscal Year",
             "type": "integer"
+          },
+          "impairment_irr": {
+            "default": "0",
+            "title": "Impairment Irr",
+            "type": "string"
           },
           "in_service_on": {
             "format": "date",
@@ -29642,6 +29794,10 @@
           "custody": {
             "$ref": "#/components/schemas/CustodyOut"
           },
+          "impairment_irr": {
+            "title": "Impairment Irr",
+            "type": "string"
+          },
           "retired_on": {
             "anyOf": [
               {
@@ -29662,6 +29818,7 @@
           "custody",
           "retired_on",
           "accumulated_irr",
+          "impairment_irr",
           "carrying_irr"
         ],
         "title": "PositionOut",
@@ -41424,6 +41581,294 @@
           }
         },
         "summary": "Preview",
+        "tags": [
+          "fixed assets"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/fixed-assets/{asset_id}/impairments": {
+      "get": {
+        "operationId": "list_impairments_api_companies__company_id__fixed_assets__asset_id__impairments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImpairmentOut"
+                  },
+                  "title": "Response List Impairments Api Companies  Company Id  Fixed Assets  Asset Id  Impairments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Impairments",
+        "tags": [
+          "fixed assets"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_impairment_api_companies__company_id__fixed_assets__asset_id__impairments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImpairmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImpairmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Impairment",
+        "tags": [
+          "fixed assets"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/fixed-assets/{asset_id}/impairments/{journal_id}": {
+      "get": {
+        "operationId": "get_impairment_api_companies__company_id__fixed_assets__asset_id__impairments__journal_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImpairmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Impairment",
+        "tags": [
+          "fixed assets"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/fixed-assets/{asset_id}/impairments/{journal_id}/post": {
+      "post": {
+        "operationId": "post_impairment_api_companies__company_id__fixed_assets__asset_id__impairments__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImpairmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Impairment",
         "tags": [
           "fixed assets"
         ]

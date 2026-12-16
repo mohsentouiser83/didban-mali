@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.fixed_assets import depreciation, register
+from didban.fixed_assets import depreciation, impairment_basis, register
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, money, required_text
 from didban.ledger.journal_legs import LedgerLeg
@@ -83,19 +83,23 @@ def _amounts(
         if retirement is None or retirement > item.retired_on:
             raise ConflictError("record disposal of the linked asset components first")
     prior_end = month.start_date - timedelta(days=1)
-    prior = depreciation.accumulated(session, row, through_date=prior_end)
+    through = item.retired_on - timedelta(days=1)
+    posted_before_month = depreciation.accumulated(session, row, through_date=prior_end)
+    prior = depreciation.accumulated(session, row, through_date=through)
     service = register.commissioning(session, row)
-    expected_prior = row.opening_accumulated_irr
-    expected_final = expected_prior
-    if service is not None:
-        expected_prior += depreciation._target(row, service, prior_end)
-        expected_final += depreciation._target(row, service, item.retired_on - timedelta(days=1))
-    if prior != expected_prior or depreciation.accumulated(session, row) != prior:
+    expected_prior = depreciation.expected_accumulated(session, row, service, prior_end)
+    expected_final = depreciation.expected_accumulated(session, row, service, through)
+    assessment = impairment_basis.latest(session, row)
+    if (
+        posted_before_month != expected_prior or prior > expected_final
+        or depreciation.accumulated(session, row) != prior
+        or (assessment is not None and assessment.effective_on >= item.retired_on)
+    ):
         raise ConflictError(
             "complete prior periods and review overlapping depreciation", field_name="retired_on"
         )
     last_charge = expected_final - prior
-    carrying = row.cost_irr - expected_final
+    carrying = row.cost_irr - expected_final - (assessment.impairment_irr if assessment else 0)
     if service is None and row.opening_accumulated_irr:
         raise InvalidInputError("record the asset service evidence first", field_name="evidence")
     return prior, last_charge, expected_final, carrying
@@ -145,6 +149,10 @@ def _plan(
             "configure the asset disposal gain or loss account", field_name="account_mapping"
         )
     ids = {category.cost_account_id}
+    assessment = impairment_basis.latest(session, row)
+    impairment = assessment.impairment_irr if assessment is not None else Decimal(0)
+    if impairment:
+        ids.add(assessment.contra_account_id)
     contra, expense = category.accumulated_account_id, category.expense_account_id
     if expected_final and contra is not None:
         ids.add(contra)
@@ -157,7 +165,10 @@ def _plan(
         accounts, category.cost_account_id, "debit", ("2",), "cost_account_id"
     )
 
-    lines = []
+    lines = (
+        [LineInput(assessment.contra_account_id, "debit", money(impairment), "rial")]
+        if impairment else []
+    )
     if expected_final:
         if contra is None:
             raise InvalidInputError("configure accumulated depreciation", field_name="category_id")
@@ -216,6 +227,8 @@ def _plan(
         "source_journal_id": str(source.id),
         "source_version": source.version,
     }
+    if impairment:
+        operation["impairment_irr"] = money(impairment)
     if item.proceeds_irr:
         leg, account_version = _sale_leg(session, access, row, item)
         lines.extend(leg.whole_rial_lines(int(item.proceeds_irr), "debit"))

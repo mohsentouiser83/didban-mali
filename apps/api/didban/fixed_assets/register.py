@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fixed_assets import impairment_basis
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import required_text
 from didban.ledger.journal_references import get_accounts, require_branch
@@ -524,6 +525,13 @@ def commission(
         )
     residual = _rial(values.residual_irr, "residual_irr")
     carrying = row.cost_irr - row.opening_accumulated_irr
+    assessment = impairment_basis.latest(session, row)
+    if assessment is not None:
+        if values.in_service_on <= assessment.effective_on:
+            raise ConflictError(
+                "the in-service date overlaps a posted assessment", field_name="in_service_on",
+            )
+        carrying -= assessment.impairment_irr
     if residual > carrying:
         raise InvalidInputError(
             "residual value exceeds the starting carrying amount", field_name="residual_irr"

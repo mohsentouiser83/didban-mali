@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.fixed_assets import register
+from didban.fixed_assets import impairment_basis, register
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, money
 from didban.ledger.journal_references import get_accounts
 from didban.persistence.fixed_asset_models import (
     FixedAsset,
     FixedAssetDepreciation,
+    FixedAssetImpairment,
     FixedAssetService,
 )
 from didban.persistence.journal_models import Journal, JournalVersion
@@ -44,6 +45,8 @@ class Quote:
     depreciation_irr: str
     ending_accumulated_irr: str
     ending_carrying_irr: str
+    earlier_charge_in_period_irr: str = "0"
+    impairment_irr: str = "0"
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,7 @@ def _period(session: Session, access: CompanyAccess, year: int, month: int) -> F
 def posted_amount_query():
     """Depreciation amounts from the exact posted operational revision."""
     document = FixedAssetDepreciation
-    return (
+    monthly = (
         select(
             document.company_id,
             document.asset_id,
@@ -82,6 +85,11 @@ def posted_amount_query():
         .join(JournalVersion, journals.current_revision_join())
         .where(Journal.posted_at.is_not(None))
     )
+    impairment = FixedAssetImpairment
+    return monthly.union_all(select(
+        impairment.company_id, impairment.asset_id, impairment.effective_on,
+        impairment.current_depreciation_irr,
+    )).subquery()
 
 
 def accumulated(
@@ -90,27 +98,57 @@ def accumulated(
     *,
     through_date: date | None = None,
 ) -> Decimal:
-    history = posted_amount_query().where(
-        FixedAssetDepreciation.company_id == row.company_id,
-        FixedAssetDepreciation.asset_id == row.id,
+    history = posted_amount_query()
+    query = select(func.coalesce(func.sum(history.c.amount), 0)).where(
+        history.c.company_id == row.company_id,
+        history.c.asset_id == row.id,
     )
     if through_date is not None:
-        history = history.where(JournalVersion.document_date <= through_date)
-    movement = history.subquery()
-    total = session.scalar(select(func.coalesce(func.sum(movement.c.amount), 0)))
-    return row.opening_accumulated_irr + total
+        query = query.where(history.c.document_date <= through_date)
+    return row.opening_accumulated_irr + Decimal(session.scalar(query) or 0)
 
 
-def _target(row: FixedAsset, service: FixedAssetService, through_date: date) -> int:
+def unimpaired_target(row: FixedAsset, service: FixedAssetService, through_date: date) -> int:
     starting = max(service.in_service_on, row.recognized_on)
     days = max(0, (through_date - starting).days + 1)
     if service.life_days is None:
         return 0
     base = int(row.cost_irr - row.opening_accumulated_irr - service.residual_irr)
     earned = min(days, service.life_days)
-    # Round cumulative book depreciation to whole rials. Period differences
-    # then sum to the depreciable basis without a rounding remainder.
-    return (2 * base * earned + service.life_days) // (2 * service.life_days)
+    return _prorated(base, earned, service.life_days)
+
+
+def _prorated(base: int, elapsed: int, life: int) -> int:
+    # Cumulative rounding preserves the full depreciable basis across periods.
+    return (2 * base * min(elapsed, life) + life) // (2 * life) if life else 0
+
+
+def expected_accumulated(
+    session: Session, row: FixedAsset, service: FixedAssetService | None, through: date,
+) -> Decimal:
+    assessment = impairment_basis.latest(session, row, through)
+    if assessment is None:
+        target = unimpaired_target(row, service, through) if service is not None else 0
+        return row.opening_accumulated_irr + target
+    carried = assessment.accumulated_depreciation_irr
+    if service is None or service.life_days is None:
+        return carried
+    starting = max(service.in_service_on, row.recognized_on)
+    first_future = max(starting, assessment.effective_on + timedelta(days=1))
+    life = max(0, service.life_days - max(0, (first_future - starting).days))
+    residual = (
+        service.residual_irr if starting > assessment.effective_on else assessment.residual_irr
+    )
+    elapsed = max(0, (through - first_future).days + 1)
+    return carried + _prorated(max(0, int(assessment.carrying_irr - residual)), elapsed, life)
+
+
+def _earlier_charge(session: Session, row: FixedAsset, period: FiscalMonth) -> Decimal:
+    assessment = FixedAssetImpairment
+    return Decimal(session.scalar(select(func.sum(assessment.current_depreciation_irr)).where(
+        assessment.company_id == row.company_id, assessment.asset_id == row.id,
+        assessment.effective_on.between(period.start_date, period.end_date),
+    )) or 0)
 
 
 def _quote(
@@ -130,15 +168,25 @@ def _quote(
         )
     prior_end = period.start_date - timedelta(days=1)
     prior = accumulated(session, row, through_date=prior_end)
-    expected_prior = row.opening_accumulated_irr + _target(row, service, prior_end)
-    ending = row.opening_accumulated_irr + _target(row, service, period.end_date)
+    expected_prior = expected_accumulated(session, row, service, prior_end)
+    ending = expected_accumulated(session, row, service, period.end_date)
+    earlier_charge = _earlier_charge(session, row, period)
     if period.end_date < row.recognized_on:
         raise InvalidInputError("the fiscal month precedes recognition", field_name="month")
-    if for_posting and (prior != expected_prior or accumulated(session, row) != prior):
+    if for_posting and (
+        prior != expected_prior or accumulated(session, row) != prior + earlier_charge
+    ):
         raise ConflictError(
             "post depreciation in period order after completing prior periods", field_name="month"
         )
-    amount = ending - expected_prior
+    amount = ending - expected_prior - earlier_charge
+    assessment = impairment_basis.latest(session, row, period.end_date)
+    impairment = assessment.impairment_irr if assessment is not None else Decimal(0)
+    residual = (
+        assessment.residual_irr
+        if assessment is not None and service.in_service_on <= assessment.effective_on
+        else service.residual_irr
+    )
     return Quote(
         row.id,
         period.fiscal_year,
@@ -150,12 +198,14 @@ def _quote(
         service.method,
         service.life_days,
         money(row.cost_irr),
-        money(service.residual_irr),
+        money(residual),
         money(row.opening_accumulated_irr),
         money(expected_prior),
         money(amount),
         money(ending),
-        money(row.cost_irr - ending),
+        money(row.cost_irr - ending - impairment),
+        money(earlier_charge),
+        money(impairment),
     )
 
 
@@ -187,10 +237,14 @@ def _entry(
 
 
 def _quote_dict(quote: Quote) -> dict[str, object]:
-    return {
+    result = {
         key: str(value) if isinstance(value, (date, uuid.UUID)) else value
         for key, value in asdict(quote).items()
     }
+    for field in ("earlier_charge_in_period_irr", "impairment_irr"):
+        if result[field] == "0":
+            del result[field]
+    return result
 
 
 def _draft(

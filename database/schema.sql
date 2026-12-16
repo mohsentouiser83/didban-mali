@@ -4978,6 +4978,34 @@ ALTER TABLE ONLY public.fixed_asset_depreciations FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: fixed_asset_impairments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_impairments (
+    company_id uuid NOT NULL,
+    journal_id uuid NOT NULL,
+    journal_version integer NOT NULL,
+    asset_id uuid NOT NULL,
+    effective_on date NOT NULL,
+    contra_account_id uuid NOT NULL,
+    change_irr numeric NOT NULL,
+    impairment_irr numeric NOT NULL,
+    accumulated_depreciation_irr numeric NOT NULL,
+    current_depreciation_irr numeric NOT NULL,
+    carrying_irr numeric NOT NULL,
+    residual_irr numeric NOT NULL,
+    CONSTRAINT fixed_asset_impairments_accumulated_depreciation_irr_check CHECK (((accumulated_depreciation_irr >= (0)::numeric) AND (scale(accumulated_depreciation_irr) = 0))),
+    CONSTRAINT fixed_asset_impairments_carrying_irr_check CHECK (((carrying_irr >= (0)::numeric) AND (scale(carrying_irr) = 0))),
+    CONSTRAINT fixed_asset_impairments_change_irr_check CHECK (((change_irr <> (0)::numeric) AND (scale(change_irr) = 0))),
+    CONSTRAINT fixed_asset_impairments_check CHECK (((current_depreciation_irr >= (0)::numeric) AND (current_depreciation_irr <= accumulated_depreciation_irr) AND (scale(current_depreciation_irr) = 0))),
+    CONSTRAINT fixed_asset_impairments_check1 CHECK (((residual_irr >= (0)::numeric) AND (residual_irr <= carrying_irr) AND (scale(residual_irr) = 0))),
+    CONSTRAINT fixed_asset_impairments_impairment_irr_check CHECK (((impairment_irr >= (0)::numeric) AND (scale(impairment_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.fixed_asset_impairments FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: fixed_asset_retirements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8274,6 +8302,22 @@ ALTER TABLE ONLY public.fixed_asset_depreciations
 
 ALTER TABLE ONLY public.fixed_asset_depreciations
     ADD CONSTRAINT fixed_asset_depreciations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: fixed_asset_impairments fixed_asset_impairments_company_id_asset_id_effective_on_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_impairments
+    ADD CONSTRAINT fixed_asset_impairments_company_id_asset_id_effective_on_key UNIQUE (company_id, asset_id, effective_on);
+
+
+--
+-- Name: fixed_asset_impairments fixed_asset_impairments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_impairments
+    ADD CONSTRAINT fixed_asset_impairments_pkey PRIMARY KEY (company_id, journal_id);
 
 
 --
@@ -12519,6 +12563,30 @@ ALTER TABLE ONLY public.fixed_asset_depreciations
 
 
 --
+-- Name: fixed_asset_impairments fixed_asset_impairments_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_impairments
+    ADD CONSTRAINT fixed_asset_impairments_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_assets(company_id, id);
+
+
+--
+-- Name: fixed_asset_impairments fixed_asset_impairments_company_id_contra_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_impairments
+    ADD CONSTRAINT fixed_asset_impairments_company_id_contra_account_id_fkey FOREIGN KEY (company_id, contra_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: fixed_asset_impairments fixed_asset_impairments_company_id_journal_id_journal_vers_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_impairments
+    ADD CONSTRAINT fixed_asset_impairments_company_id_journal_id_journal_vers_fkey FOREIGN KEY (company_id, journal_id, journal_version) REFERENCES public.journal_versions(company_id, journal_id, version);
+
+
+--
 -- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16160,6 +16228,19 @@ ALTER TABLE public.fixed_asset_depreciations ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY fixed_asset_depreciations_company ON public.fixed_asset_depreciations USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: fixed_asset_impairments; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_impairments ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_impairments fixed_asset_impairments_company_scope; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_impairments_company_scope ON public.fixed_asset_impairments USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

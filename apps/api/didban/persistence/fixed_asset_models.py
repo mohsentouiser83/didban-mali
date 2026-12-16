@@ -79,6 +79,23 @@ class FixedAssetDepreciation(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class FixedAssetImpairment(Base):
+    __tablename__ = "fixed_asset_impairments"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    journal_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    journal_version: Mapped[int] = mapped_column(Integer)
+    asset_id: Mapped[uuid.UUID] = _uuid()
+    effective_on: Mapped[date] = mapped_column(Date)
+    contra_account_id: Mapped[uuid.UUID] = _uuid()
+    change_irr: Mapped[Decimal] = mapped_column(Numeric)
+    impairment_irr: Mapped[Decimal] = mapped_column(Numeric)
+    accumulated_depreciation_irr: Mapped[Decimal] = mapped_column(Numeric)
+    current_depreciation_irr: Mapped[Decimal] = mapped_column(Numeric)
+    carrying_irr: Mapped[Decimal] = mapped_column(Numeric)
+    residual_irr: Mapped[Decimal] = mapped_column(Numeric)
+
+
 class FixedAssetRetirement(Base):
     __tablename__ = "fixed_asset_retirements"
 

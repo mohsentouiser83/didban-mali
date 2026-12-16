@@ -174,6 +174,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_order_approvals, sales_order_confirmations TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_shipments, purchase_shipment_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON fixed_asset_impairments TO {quoted}",
         f"GRANT UPDATE (version) ON purchase_shipments TO {quoted}",
         f"GRANT SELECT, INSERT ON vat_rule_versions, vat_rule_approvals, "
         f"fiscal_invoice_comparisons TO {quoted}",

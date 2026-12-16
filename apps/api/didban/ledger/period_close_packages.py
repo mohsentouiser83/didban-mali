@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, defer
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, NotFoundError
+from didban.fixed_assets import impairment_basis
 from didban.ledger import chart, close_statements, fiscal_carryforward, fiscal_close_cases, journals
 from didban.ledger.journal_inputs import digest, required_text
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
@@ -111,6 +112,7 @@ def _category(journal: Journal, revision: JournalVersion, closing_ids: set[uuid.
         or journal.purchase_cost_id is not None
         or journal.fixed_asset_depreciation_id is not None
         or journal.fixed_asset_retirement_id is not None
+        or impairment_basis.managed(revision.operation)
         or (revision.operation or {}).get("workflow") == "period_adjustment"
     ):
         return "adjustment"

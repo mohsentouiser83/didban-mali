@@ -99,6 +99,83 @@ def _approval(draft: dict) -> dict:
     return {key: draft["journal"][key] for key in ("version", "digest")}
 
 
+def _impairment_account(books: Books) -> str:
+    return _created(books.manager.post(f"{books.base}/chart-of-accounts/accounts", json={
+        "code": "20204", "level": "subsidiary", "parent_id": books.chart["202"],
+        "title": "Equipment impairment allowance", "normal_balance": "credit",
+    }))["id"]
+
+
+def _post_impairment(books: Books, path: str, review: dict) -> dict:
+    detail = f"{path}/{review['journal']['id']}"
+    assert _ok(books.manager.get(detail)) == review
+    result = _ok(books.manager.post(f"{detail}/post", json=_approval(review)))
+    assert _ok(books.manager.post(f"{detail}/post", json=_approval(review))) == result
+    return result
+
+
+def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recovery(books: Books):
+    manager = books.manager
+    root = f"{books.base}/fixed-assets"
+    asset = _created(manager.post(root, json=_asset_input(
+        _category(books), _source(books, "asset subject to impairment"),
+    )))
+    path = f"{root}/{asset['id']}"
+    _commission(books, path, "2026-04-11", 40)
+    assessments = f"{path}/impairments"
+    loss = {
+        "effective_on": "2026-04-15", "recoverable_irr": "5000", "residual_irr": "1000",
+        "contra_account_id": _impairment_account(books), "result_account_id": books.chart["80403"],
+        "evidence": "Reviewed equipment valuation", "reason": "Damage and reduced recoverability",
+    }
+    key = {"Idempotency-Key": "initial-assessment"}
+    review = _created(manager.post(assessments, headers=key, json=loss))
+    assert (review["carrying_before_irr"], review["change_irr"]) == ("8875", "3875")
+    assert _post(books, review["journal"]).status_code == 409
+    assert books.owner.post(
+        f"{assessments}/{review['journal']['id']}/post", json=_approval(review),
+    ).status_code == 403
+    assert _ok(manager.get(path))["impairment_irr"] == "0"
+    posted_loss = _post_impairment(books, assessments, review)
+    assert _created(manager.post(assessments, headers=key, json=loss)) == posted_loss
+    position = _ok(manager.get(path))
+    assert (position["accumulated_irr"], position["carrying_irr"]) == ("1125", "5000")
+
+    month = f"{path}/depreciation/{_PERIOD}/1"
+    depreciation = _ok(manager.put(month, json={"version": None}))
+    quote = depreciation["quote"]
+    assert (quote["depreciation_irr"], quote["earlier_charge_in_period_irr"]) == ("571", "1125")
+    _ok(manager.post(f"{month}/post", json=_approval(depreciation)))
+    recovered = _created(manager.post(
+        assessments, headers={"Idempotency-Key": "recovery-assessment"},
+        json={**loss, "effective_on": "2026-04-25", "recoverable_irr": "8000",
+              "reason": "Verified restoration of operating capacity"},
+    ))
+    assert (recovered["carrying_before_irr"], recovered["carrying_irr"]) == ("3857", "6625")
+    assert recovered["change_irr"] == "-2768"
+    _post_impairment(books, assessments, recovered)
+    assert [row["change_irr"] for row in _ok(manager.get(assessments))] == ["-2768", "3875"]
+
+    def reconciliation(on: str) -> dict:
+        return _ok(manager.get(f"{root}/reconciliation", params={"through_date": on}))
+
+    reconciled = reconciliation("2026-04-25")
+    assert reconciled["differences"] == 0
+    assert {line["control"]: line["ledger_irr"] for line in reconciled["accounts"]} == {
+        "cost": "10000", "accumulated_depreciation": "2268", "impairment": "1107",
+    }
+    retirement = f"{path}/retirement"
+    drafted = _ok(manager.put(retirement, json={
+        "version": None, "retired_on": "2026-05-02",
+        "reason": "Retired after failure", "evidence": "Approved disposal record",
+    }))
+    assert drafted["loss_irr"] == "5275"
+    _ok(manager.post(f"{retirement}/post", json=_approval(drafted)))
+    report = reconciliation("2026-05-02")
+    assert report["differences"] == 0
+    assert all(row["ledger_irr"] == "0" for row in report["accounts"])
+
+
 def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(books: Books) -> None:
     client, base = books.manager, books.base
     category = _category(books)
