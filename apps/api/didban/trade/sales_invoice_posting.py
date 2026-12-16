@@ -7,7 +7,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import Final, Literal, NotRequired, TypedDict, cast
 
@@ -102,6 +102,9 @@ class _LineEvidence(TypedDict):
     gross_irr: NotRequired[str]
     line_discount_irr: NotRequired[str]
     invoice_discount_irr: NotRequired[str]
+    net_original_amount: NotRequired[str]
+    line_discount_original_amount: NotRequired[str]
+    invoice_discount_original_amount: NotRequired[str]
 
 
 class _Operation(TypedDict):
@@ -117,6 +120,7 @@ class _Operation(TypedDict):
     billing_timing: NotRequired[BillingTiming]
     delivery_obligation_evidence: NotRequired[str]
     discount_evidence: NotRequired[str]
+    receivable_original_amount: NotRequired[str]
 
 
 @dataclass(frozen=True)
@@ -149,6 +153,7 @@ class PostingRecord:
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
     discount_evidence: str | None = None
+    receivable_original_amount: str | None = None
 
 
 @dataclass(frozen=True)
@@ -185,6 +190,7 @@ class _InvoicePlan:
     receivable_irr: int
     discount_irr: int = 0
     discount_evidence: str | None = None
+    receivable_original_amount: str | None = None
 
 
 @dataclass(frozen=True)
@@ -611,17 +617,26 @@ def _plan_invoice(
         else _plan_after_delivery(session, access, order, invoice)
     )
     if discount is not None:
-        if invoice.currency_code not in (None, "IRR"):
-            raise InvalidInputError(
-                "discount review requires a rial invoice", field_name="discount",
-            )
-        plan = _discounted(plan, discount)
+        plan = _discounted(plan, discount, invoice.rate_irr if invoice.currency_code else None)
     if not 0 < plan.receivable_irr <= _MAX_RECEIVABLE_RIAL:
         raise InvalidInputError("invoice exceeds the receivable amount limit", field_name="lines")
     return plan
 
 
-def _discounted(plan: _InvoicePlan, discount: sales_discounts.DiscountInput) -> _InvoicePlan:
+def _original_discount_amount(irr: int, rate: Decimal, field: str) -> str:
+    scaled = Fraction(irr * 10**10) / Fraction(rate)
+    if scaled.denominator != 1 or scaled.numerator >= 10**30:
+        raise InvalidInputError(
+            "discount allocation does not convert exactly to the invoice currency",
+            field_name=field,
+        )
+    with localcontext(prec=65):
+        return money(Decimal(scaled.numerator).scaleb(-10))
+
+
+def _discounted(
+    plan: _InvoicePlan, discount: sales_discounts.DiscountInput, rate: Decimal | None,
+) -> _InvoicePlan:
     gross = {uuid.UUID(line["invoice_line_id"]): int(line["net_irr"]) for line in plan.lines}
     line_amounts, invoice_amounts, evidence = sales_discounts.amounts(discount, gross)
     total = sum(line_amounts) + sum(invoice_amounts)
@@ -636,13 +651,25 @@ def _discounted(plan: _InvoicePlan, discount: sales_discounts.DiscountInput) -> 
             gross_irr=str(base), net_irr=str(net), line_discount_irr=str(line_discount),
             invoice_discount_irr=str(invoice_discount),
         )
+        if rate is not None:
+            line.update(
+                net_original_amount=_original_discount_amount(net, rate, "discount"),
+                line_discount_original_amount=_original_discount_amount(
+                    line_discount, rate, "discount.lines",
+                ),
+                invoice_discount_original_amount=_original_discount_amount(
+                    invoice_discount, rate, "discount.invoice_irr",
+                ),
+            )
         if line["matches"]:
             values = [int(match["cleared_irr"]) for match in line["matches"]]
             for match, share in zip(
                 line["matches"], sales_discounts.allocate(base - net, values), strict=True,
             ):
                 match["discount_irr"] = str(share)
-    return _InvoicePlan(plan.lines, plan.credits, plan.receivable_irr - total, total, evidence)
+    net_receivable = plan.receivable_irr - total
+    original = _original_discount_amount(net_receivable, rate, "discount") if rate else None
+    return _InvoicePlan(plan.lines, plan.credits, net_receivable, total, evidence, original)
 
 
 def _discount_review(evidence: _Operation) -> sales_discounts.DiscountInput | None:
@@ -822,6 +849,10 @@ def _posting_record(
         outstanding_irr=money(outstanding(session, receivable)) if receivable is not None else None,
         posted_at=record.journal.posted_at,
         discount_evidence=evidence.get("discount_evidence"),
+        receivable_original_amount=(
+            evidence.get("receivable_original_amount")
+            or evidence["source"].get("original_currency_amount")
+        ),
         lines=evidence["lines"],
         entries=tuple(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))
@@ -894,6 +925,8 @@ def prepare(
     plan = _plan_invoice(session, access, order, invoice, review.billing_timing, review.discount)
     if plan.discount_evidence is not None:
         billing_evidence["discount_evidence"] = plan.discount_evidence
+    if plan.receivable_original_amount is not None:
+        billing_evidence["receivable_original_amount"] = plan.receivable_original_amount
     accounts = _account_mappings(session, access, plan, review.billing_timing)
     record = journals.prepare_sales_invoice(
         session,
@@ -946,7 +979,10 @@ def _record_receivable(
             due_date=date.fromisoformat(due_date) if due_date is not None else None,
             amount_irr=Decimal(evidence["receivable_irr"]),
             currency_code=invoice.currency_code,
-            original_amount=invoice.original_currency_amount,
+            original_amount=(
+                Decimal(evidence["receivable_original_amount"])
+                if "receivable_original_amount" in evidence else invoice.original_currency_amount
+            ),
             carrying_rate_irr=invoice.rate_irr,
             rate_effective_date=invoice.rate_effective_date,
             rate_version=invoice.rate_version,
@@ -1029,7 +1065,10 @@ def post(
     _require_unique_reference(session, invoice, evidence["reference_key"])
     source = _validated_source(session, access, order, invoice)
     plan = _plan_invoice(session, access, order, invoice, timing, discount)
-    if evidence["source"] != source or evidence["lines"] != plan.lines:
+    if (
+        evidence["source"] != source or evidence["lines"] != plan.lines
+        or evidence.get("receivable_original_amount") != plan.receivable_original_amount
+    ):
         raise ConflictError("invoice review evidence changed", field_name="version")
     posted = journals.post(
         session,

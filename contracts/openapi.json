@@ -24236,6 +24236,17 @@
             "title": "Invoice Discount Irr",
             "type": "string"
           },
+          "invoice_discount_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Discount Original Amount"
+          },
           "invoice_line_id": {
             "format": "uuid",
             "title": "Invoice Line Id",
@@ -24250,6 +24261,17 @@
             "title": "Line Discount Irr",
             "type": "string"
           },
+          "line_discount_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Discount Original Amount"
+          },
           "matches": {
             "items": {
               "$ref": "#/components/schemas/SalesInvoicePostingMatchOut"
@@ -24260,6 +24282,17 @@
           "net_irr": {
             "title": "Net Irr",
             "type": "string"
+          },
+          "net_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Original Amount"
           },
           "quantity": {
             "title": "Quantity",
@@ -24438,6 +24471,17 @@
             "title": "Receivable Irr",
             "type": "string"
           },
+          "receivable_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receivable Original Amount"
+          },
           "status": {
             "enum": [
               "draft",
@@ -24487,7 +24531,8 @@
           "posted_at",
           "lines",
           "entries",
-          "discount_evidence"
+          "discount_evidence",
+          "receivable_original_amount"
         ],
         "title": "SalesInvoicePostingOut",
         "type": "object"

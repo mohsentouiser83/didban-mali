@@ -111,6 +111,9 @@ class SalesInvoicePostingLineOut(BaseModel):
     gross_irr: str | None = None
     line_discount_irr: str = "0"
     invoice_discount_irr: str = "0"
+    net_original_amount: str | None = None
+    line_discount_original_amount: str | None = None
+    invoice_discount_original_amount: str | None = None
 
 
 class SalesInvoicePostingEntryOut(BaseModel):
@@ -145,6 +148,7 @@ class SalesInvoicePostingOut(BaseModel):
     lines: list[SalesInvoicePostingLineOut]
     entries: list[SalesInvoicePostingEntryOut]
     discount_evidence: str | None
+    receivable_original_amount: str | None
 
 
 @router.get("", response_model=SalesInvoicePostingOut | None)

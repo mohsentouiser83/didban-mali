@@ -61,6 +61,7 @@ def _assert_reconciled_carrying_balance(
 
 def _posted_foreign_invoice(
     books: TradeDrafts, direction: str, *, invoice_day: str | None = None,
+    discount: bool = False,
 ) -> tuple[str, str, str]:
     if direction == "receipt":
         _stock(books, "4", "800")
@@ -94,12 +95,46 @@ def _posted_foreign_invoice(
         },
         "fx-invoice",
     ))
+    if discount:
+        review["discount"] = {
+            "invoice_irr": "100", "evidence": "Reviewed contract allowance",
+            "lines": [{"invoice_line_id": document["lines"][0]["id"], "amount_irr": "100"}],
+        }
     path = f"{invoices}/{document['id']}/posting"
     _reject(books.manager.put(path, json=review), "rate_version")
     _confirm(books, day, rate_day)
     prepared = _ok(books.manager.put(path, json=review))
+    if discount:
+        assert prepared["receivable_original_amount"] == "1.5"
+        line, = prepared["lines"]
+        amounts = (line["line_discount_original_amount"], line["invoice_discount_original_amount"])
+        assert amounts == ("0.25", "0.25")
     _ok(books.manager.post(f"{path}/post", json=_approval(prepared)))
     return document["id"], party, rate
+
+
+def test_foreign_sales_discount_reduces_the_original_receivable_and_its_revaluation(
+    sales_books: TradeDrafts,
+) -> None:
+    books = sales_books
+    client = books.manager
+    _ok(client.put(
+        f"{books.base}/master-data/currencies/USD",
+        json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+    ))
+    invoice, party, _ = _posted_foreign_invoice(books, "receipt", discount=True)
+    root = f"{books.base}/settlements/receipt/open-items"
+    [item] = _ok(client.get(root, params={"as_of": _TARGET_DATE}))
+    assert (item["invoice_id"], item["open_irr"], item["open_original_amount"]) == (
+        invoice, "600", "1.5",
+    )
+    _assert_reconciled_carrying_balance(books, "receipt", party, "600")
+    _rate(books, _TARGET_DATE, "500")
+    revaluation = _ok(client.get(f"{books.base}/fx-rates/revaluation/invoices", params={
+        "as_of": _TARGET_DATE, "branch_id": books.north,
+    }))
+    [line] = revaluation["lines"]
+    assert (line["original_open"], line["before_irr"], line["after_irr"]) == ("1.5", "600", "750")
 
 
 def test_closing_revaluation_becomes_the_carrying_rate_for_partials_and_next_close(
