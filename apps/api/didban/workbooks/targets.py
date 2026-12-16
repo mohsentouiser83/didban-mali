@@ -34,6 +34,7 @@ from didban.payroll import personnel
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.settlement import service as settlements
 from didban.tax import fiscal_comparisons
 from didban.trade import documents, orders
 from didban.treasury import checks
@@ -57,6 +58,7 @@ Kind = Literal[
     "purchase-orders",
     "purchase-budgets",
     "replenishment-policies",
+    "settlement-drafts",
     "sales-orders",
     "fiscal-invoice-observations",
     "employees",
@@ -153,6 +155,24 @@ _ORDER_FIELDS = (
 _ORDER_HEADER_FIELDS = ("date", "calendar", "counterparty_id", "contract_id", "sales_channel_id")
 
 TARGETS: dict[Kind, Target] = {
+    "settlement-drafts": Target("settlements", (
+        Field("reference", "مرجع دریافت یا پرداخت"),
+        Field("direction", "دریافت یا پرداخت"),
+        Field("date", "تاریخ دریافت یا پرداخت", cell_type="date"),
+        Field("calendar", "تقویم تاریخ", required=False),
+        _BRANCH,
+        Field("counterparty_id", "شناسهٔ طرف حساب"),
+        Field("instrument_kind", "نوع ابزار پرداخت"),
+        Field("instrument_id", "شناسهٔ ابزار پرداخت"),
+        Field("order_id", "شناسهٔ سفارش", required=False),
+        Field("amount_irr", "مبلغ ریالی", cell_type="amount"),
+        _CURRENCY,
+        Field("original_amount", "مبلغ ارزی", required=False, cell_type="amount"),
+        Field("rate_date", "تاریخ نرخ ارز", required=False, cell_type="date"),
+        Field("rate_version", "نسخهٔ نرخ ارز", required=False, cell_type="amount"),
+        Field("rate_irr", "نرخ ارز به ریال", required=False, cell_type="amount"),
+        Field("rate_source", "منبع نرخ ارز", required=False),
+    )),
     "replenishment-policies": Target("inventory", (
         Field("item_id", "شناسهٔ کالا"),
         Field("warehouse_id", "شناسهٔ انبار"),
@@ -806,6 +826,56 @@ def _budget_rows(
     return _write_rows(session, checked, sorted(checked, key=lock_order), write, preview=preview)
 
 
+def _settlement_drafts(
+    session: Session, access: CompanyAccess, rows: list[Row],
+    import_id: uuid.UUID, version: int, *, preview: bool,
+) -> tuple[list[Row], list[Effect]]:
+    def write(row: Row) -> Effect:
+        data = row.values
+        direction = _choice(data["direction"], {
+            "receipt": "receipt", "دریافت": "receipt", "payment": "payment", "پرداخت": "payment",
+        }, "direction")
+        instrument = _choice(data["instrument_kind"], {
+            "cash_box": "cash_box", "صندوق": "cash_box",
+            "bank_account": "bank_account", "حساب بانکی": "bank_account",
+            "check": "check", "چک": "check",
+            "payment_channel": "payment_channel", "کانال پرداخت": "payment_channel",
+        }, "instrument_kind")
+        order_id = _identifier(data["order_id"], "order_id")
+        rate_version = data["rate_version"]
+        rate_date = data["rate_date"]
+        settlement = settlements.create(
+            session, access, request_key=f"system:workbook:{import_id}:{version}:{row.row}",
+            values=settlements.SettlementInput(
+                direction=cast(settlements.Direction, direction),
+                settlement_date=_financial_date(data["date"], data["calendar"]),
+                branch_id=_branch(session, access, data["branch_code"]),
+                counterparty_id=_required_id(data, "counterparty_id"),
+                instrument_kind=cast(settlements.InstrumentKind, instrument),
+                instrument_id=_required_id(data, "instrument_id"),
+                amount_irr=data["amount_irr"].translate(_ASCII_DIGITS),
+                reference=data["reference"],
+                currency_code=data["currency_code"],
+                original_amount=data["original_amount"].translate(_ASCII_DIGITS)
+                if data["original_amount"] else None,
+                settlement_rate_effective_date=(
+                    _financial_date(rate_date, data["calendar"], "rate_date") if rate_date else None
+                ),
+                settlement_rate_version=(
+                    _positive_integer(rate_version, "rate_version") if rate_version else None
+                ),
+                settlement_rate_irr=data["rate_irr"].translate(_ASCII_DIGITS)
+                if data["rate_irr"] else None,
+                settlement_rate_source=data["rate_source"],
+                purchase_order_id=order_id if direction == "payment" else None,
+                sales_order_id=order_id if direction == "receipt" else None,
+            ), importing=True,
+        )
+        return {"row": row.row, "resource": "settlement", "id": str(settlement.id), "version": 1}
+
+    return _write_rows(session, rows, rows, write, preview=preview)
+
+
 def _replenishment_rows(
     session: Session, access: CompanyAccess, rows: list[Row], *, preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
@@ -1375,6 +1445,7 @@ def apply_rows(
     row_adapters = {
         "purchase-budgets": _budget_rows,
         "replenishment-policies": _replenishment_rows,
+        "settlement-drafts": partial(_settlement_drafts, import_id=import_id, version=version),
         "opening-assets": _opening_assets,
         "opening-invoices": _opening_invoices,
         "opening-foreign-invoices": _opening_invoices,

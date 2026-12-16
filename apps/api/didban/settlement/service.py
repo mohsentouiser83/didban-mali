@@ -609,7 +609,10 @@ def _validate_rate(
 
 
 def _require_counterparty_access(access: CompanyAccess, direction: Direction) -> None:
-    access.require(_COUNTERPARTY_MODULE[direction], "view")
+    module = _COUNTERPARTY_MODULE.get(direction)
+    if module is None:
+        raise InvalidInputError("unknown settlement direction", field_name="direction")
+    access.require(module, "view")
     access.require("counterparties", "view")
 
 
@@ -685,13 +688,12 @@ def scoped_settlement(
 
 
 def create(
-    session: Session, access: CompanyAccess, *, request_key: str, values: SettlementInput
+    session: Session, access: CompanyAccess, *, request_key: str, values: SettlementInput,
+    importing: bool = False,
 ) -> SettlementRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "create")
+    access.require("settlements", "import" if importing else "create")
     _require_counterparty_access(access, values.direction)
-    if values.direction not in _DIRECTION_ROLES:
-        raise InvalidInputError("unknown settlement direction", field_name="direction")
     if values.instrument_kind not in _INSTRUMENT_ROLES and values.instrument_kind != "check":
         raise InvalidInputError("unknown payment instrument", field_name="instrument_kind")
     if values.instrument_kind in {"payment_channel", "check"}:
@@ -701,6 +703,8 @@ def create(
             "settlement is outside your branch scope", field_name="branch_id"
         )
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
+    if key.startswith("system:workbook:") and not importing:
+        raise InvalidInputError("reserved request identity", field_name="idempotency_key")
     amount = _whole_rial(values.amount_irr, "amount_irr")
     reference = required_text(values.reference, "reference", maximum=MAX_REFERENCE)
     currency = currencies.currency_code(values.currency_code) if values.currency_code else None

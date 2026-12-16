@@ -31,6 +31,7 @@ from didban.persistence.models import OutboxMessage
 from didban.persistence.payroll_models import EmploymentAgreement, PayrollAttendance
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
+from didban.settlement import service as settlements
 from didban.tax import fiscal_comparisons
 from didban.trade import orders
 from didban.treasury import checks
@@ -146,6 +147,7 @@ def _require_source_access(session: Session, access: CompanyAccess, item: Workbo
         "opening-foreign-invoices": opening_invoices.get,
         "fiscal-invoice-observations": fiscal_comparisons.get,
         "replenishment-policies": replenishment.require_policy_access,
+        "settlement-drafts": settlements.get,
     }.get(item.kind)
     if reader is not None:
         for effect in _version(session, item).snapshot["effects"]:
@@ -255,7 +257,7 @@ def _view(session: Session, item: WorkbookImport, version: WorkbookImportVersion
 def _require_import(access: CompanyAccess, kind: Kind) -> None:
     module = TARGETS[kind].module
     access.require(module, "import")
-    if module in {"payroll", "budgets"}:
+    if module in {"payroll", "budgets", "settlements"}:
         access.require(module, "view")
     if kind == "replenishment-policies":
         access.require("inventory", "view")

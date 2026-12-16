@@ -183,6 +183,60 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
 
 
 @pytest.mark.parametrize("mode", ("standard", "external"))
+def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
+    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+) -> None:
+    base, _, manager, viewer, other = companies
+    party = manager.post(f"{base}/master-data/counterparty", json={
+        "code": "BUYER", "name": "Buyer",
+    })
+    cash = manager.post(f"{base}/master-data/cash_box", json={
+        "code": "CASH", "name": "Cash", "currency_code": "IRR",
+    })
+    assert party.status_code == cash.status_code == 201
+    row = {
+        "reference": "Reviewed source", "direction": "receipt", "date": "2026-04-04",
+        "counterparty_id": party.json()["id"], "instrument_kind": "cash_box",
+        "instrument_id": cash.json()["id"], "amount_irr": "۱۲۰",
+    }
+    path = f"{base}/imports/settlement-drafts"
+    if mode == "standard":
+        content = _standard(manager, path, row)
+    else:
+        book = Workbook()
+        book.active.title = "Settlement records"
+        book.active.append(list(row))
+        book.active.append(list(row.values()))
+        content = _bytes(book)
+    preview = _upload(manager, path, content, mode)
+    if mode == "external":
+        source = f"{path}/{preview['id']}"
+        mapping = {
+            "sheet": "Settlement records", "columns": {key: i for i, key in enumerate(row, 1)},
+        }
+        assert manager.put(
+            f"{source}/mapping", json={"version": preview["version"], **mapping},
+        ).status_code == 202
+        assert run_once(10) == 1
+        preview = manager.get(source).json()
+    assert preview["rows"][0]["errors"] == []
+    root = f"{base}/settlements/receipt"
+    assert manager.get(root).json() == []
+    confirmed = _confirm(manager, path, preview)
+    assert _confirm(manager, path, preview) == confirmed
+    effect, = confirmed["effects"]
+    record = manager.get(f"{root}/{effect['id']}").json()
+    assert record["status"] == "unprepared" and record["amount_irr"] == "120"
+    assert manager.get(f"{base}/journals").json() == []
+    source = f"{path}/{preview['id']}/source"
+    assert manager.get(source).content == content
+    assert other.get(source).status_code == 404
+    assert viewer.post(f"{path}/{preview['id']}/confirm", json={
+        "version": preview["version"],
+    }).status_code == 403
+
+
+@pytest.mark.parametrize("mode", ("standard", "external"))
 def test_replenishment_workbook_preserves_exact_quantity_and_version(
     companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
 ) -> None:
