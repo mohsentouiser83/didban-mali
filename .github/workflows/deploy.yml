@@ -1,0 +1,77 @@
+name: CI and deploy Didban Mali
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: didban-day0-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DIDBAN_ENVIRONMENT: test
+      DIDBAN_PRODUCTION: 'false'
+      DIDBAN_WEB_ORIGIN: http://127.0.0.1:3000
+      DIDBAN_PYTHON_IMAGE: python:3.12-slim
+      DIDBAN_NODE_IMAGE: node:22-bookworm-slim
+      PYTHONPATH: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+          python -m pip install -r apps/api/requirements.txt
+          pnpm install --frozen-lockfile
+      - name: Start isolated test database
+        run: |
+          umask 077
+          printf 'DIDBAN_POSTGRES_ADMIN_PASSWORD=%s\nDIDBAN_APP_DB_PASSWORD=%s\n' \
+            "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
+          docker compose up -d --wait db
+      - name: Verify application
+        run: |
+          python -m ruff check apps/api scripts
+          python -m pytest apps/api/tests -q
+          pnpm typecheck
+          pnpm lint
+      - name: Build deployment images
+        run: |
+          docker compose build api web
+          docker tag didban-day0-api:local "didban-day0-api:${GITHUB_SHA}"
+          docker tag didban-day0-web:local "didban-day0-web:${GITHUB_SHA}"
+      - name: Deploy exact commit
+        env:
+          DEPLOY_KEY: ${{ secrets.DIDBAN_DEPLOY_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DIDBAN_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DIDBAN_DEPLOY_HOST }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/didban-ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/didban-ssh/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/didban-ssh/known_hosts"
+          trap 'rm -rf "$RUNNER_TEMP/didban-ssh"' EXIT
+          docker save "didban-day0-api:${GITHUB_SHA}" "didban-day0-web:${GITHUB_SHA}" | gzip -1 | \
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$RUNNER_TEMP/didban-ssh/known_hosts" \
+              -i "$RUNNER_TEMP/didban-ssh/key" "root@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+      - name: Stop isolated test database
+        if: always()
+        run: docker compose down --volumes || true
