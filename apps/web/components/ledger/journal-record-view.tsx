@@ -15,6 +15,7 @@ import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource, type Resource } from '@/hooks/use-resource';
@@ -208,7 +209,8 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
       {visible ? (
         <>
           <JournalLinesPanel title="آرتیکل‌های سند" lines={visible.lines}
-            debit={visible.total_debit_irr} credit={visible.total_credit_irr} unit={visible.display_unit} />
+            debit={visible.total_debit_irr} credit={visible.total_credit_irr} unit={visible.display_unit}
+            actions={can('journals','export') && <TableDownloadLinks path={`/api/companies/${companyId}/exports/journals/${visible.id}/lines`} query={new URLSearchParams({version:String(visible.version)})}/>}/>
           {visible.replacement ? <JournalLinesPanel title="آرتیکل‌های سند جایگزین"
             description={visible.replacement.description} lines={visible.replacement.lines}
             debit={visible.replacement.total_debit_irr} credit={visible.replacement.total_credit_irr} unit={visible.display_unit} /> : null}
@@ -240,12 +242,12 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
   );
 }
 
-function JournalLinesPanel({ title, description, lines, debit, credit, unit }: {
-  title: string; description?: string; lines: JournalLine[]; debit: string; credit: string; unit: DisplayUnit;
+function JournalLinesPanel({ title, description, lines, debit, credit, unit, actions }: {
+  title: string; description?: string; lines: JournalLine[]; debit: string; credit: string; unit: DisplayUnit; actions?: React.ReactNode;
 }) {
   return (
     <Panel aria-label={title} className="flex flex-col gap-3">
-      <PanelTitle>{title}</PanelTitle>
+      <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{title}</PanelTitle>{actions && <div className="flex flex-wrap gap-2">{actions}</div>}</div>
       {description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{description}</p> : null}
       <JournalLinesTable lines={lines} unit={unit} caption={title} />
       <JournalTotals debit={debit} credit={credit} unit={unit} />

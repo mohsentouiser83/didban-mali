@@ -8,6 +8,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useTradeDocumentAccess, useTradeDocumentList } from '@/hooks/use-trade-documents';
 import { errorMessage } from '@/lib/api/messages';
@@ -38,6 +39,7 @@ function AuthorizedDocumentList({ documentType, kind, orderId, listPage }: {
 }
 
 function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScope; listPage: number; canCreate: boolean }) {
+  const { can } = useCompany();
   const [page, setPage] = useState(0);
   const resource = useTradeDocumentList(scope, page);
   const label = tradeDocumentLabel(scope.kind, scope.documentType);
@@ -56,6 +58,7 @@ function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScop
           </ButtonLink>
         ) : null}
       </div>
+      {can('reports','export') && !resource.loading && !resource.error && <div className="flex flex-wrap gap-2"><TableDownloadLinks path={`/api/companies/${scope.companyId}/exports/trade/${scope.kind}/orders/${scope.orderId}/documents/${scope.documentType}`}/></div>}
       {resource.loading ? <SkeletonRows rows={3} /> : resource.error ? (
         <ErrorState message={errorMessage(resource.error)} action={
           <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>

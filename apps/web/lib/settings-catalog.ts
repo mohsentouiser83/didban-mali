@@ -14,6 +14,7 @@ export type SettingsEntry = {
   keywords: string[];
   permission: readonly [module: string, action: string];
   path: string;
+  allBranches?: boolean;
 };
 
 export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
@@ -25,6 +26,11 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
 ];
 
 export const settingsEntries: SettingsEntry[] = [
+  {
+    id: 'model-usage', category: 'automation_ai', label: 'مصرف مدل هوش مصنوعی',
+    description: 'سهمیه و تعداد تلاش‌های استنتاج روزانه', keywords: ['هوش مصنوعی', 'مدل', 'مصرف', 'سهمیه'],
+    permission: ['company_settings', 'view'], path: 'settings/model-usage', allBranches: true,
+  },
   {
     id: 'finance-automation', category: 'automation_ai', label: 'خودکارسازی مالی',
     description: 'برنامه‌های تکرارشونده، ارجاع کار، یادآوری و تاریخچهٔ اجرا', keywords: ['اتوماسیون', 'قاعده', 'یادآوری', 'تأیید', 'زمان‌بندی'],
@@ -153,4 +159,8 @@ export function findSettingsEntry(id: string): SettingsEntry {
   const entry = settingsEntries.find((item) => item.id === id);
   if (!entry) throw new Error(`unknown settings entry ${id}`);
   return entry;
+}
+
+export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string, action: string) => boolean, branchScope?: string) {
+  return can(...entry.permission) && (!entry.allBranches || branchScope === 'all');
 }

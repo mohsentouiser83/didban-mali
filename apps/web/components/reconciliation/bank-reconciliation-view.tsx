@@ -13,6 +13,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
@@ -69,6 +70,7 @@ export function BankReconciliationView() {
           onChange={(event) => setStatus(event.target.value)} />
         <TextField id="bank-through" label="تا تاریخ ارزش (شمسی)" ltr value={through} error={through && !iso ? 'تاریخ معتبر وارد کنید.' : undefined} onChange={event => setThrough(event.target.value)}/>
       </div>
+      {can('reconciliation','export') && (!through || iso) && !records.loading && !records.error && <div className="flex flex-wrap gap-2"><TableDownloadLinks path={`/api/companies/${id}/exports/reconciliation/bank-lines`} query={query}/></div>}
       {Boolean(accounts.error) && <ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>} />}
       {through && !iso ? null : records.loading ? <SkeletonRows /> : records.error ?
         <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> :

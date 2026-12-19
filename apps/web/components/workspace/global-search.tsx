@@ -11,7 +11,7 @@ import { useResource } from '@/hooks/use-resource';
 import { journalsApi } from '@/lib/api/journals';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
-import { settingsEntries, settingsHref } from '@/lib/settings-catalog';
+import { settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
 
 import { useCompany } from './company-access-provider';
 import { workspaceLinks } from './workspace-navigation';
@@ -21,7 +21,7 @@ function normalize(value: string) {
 }
 
 export function GlobalSearch() {
-  const { company, can } = useCompany();
+  const { company, can, access } = useCompany();
   const router = useRouter();
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -45,7 +45,7 @@ export function GlobalSearch() {
       ...workspaceLinks(company.company_id, can).filter((entry) => entry.allowed).map((entry) => ({
         href: entry.href, label: entry.label, description: '', keywords: [entry.label],
       })),
-      ...settingsEntries.filter((entry) => can(...entry.permission)).map((entry) => ({
+      ...settingsEntries.filter((entry) => settingsEntryAllowed(entry,can,access?.branch_scope)).map((entry) => ({
         href: settingsHref(company.company_id, entry), label: entry.label,
         description: entry.description, keywords: [entry.label, entry.description, ...entry.keywords],
       })),

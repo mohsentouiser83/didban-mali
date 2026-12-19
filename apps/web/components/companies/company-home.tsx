@@ -10,16 +10,16 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { branchScopeLabels, roleLabels } from '@/lib/access-labels';
-import { settingsEntries, settingsHref } from '@/lib/settings-catalog';
+import { settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
 
 // Company home: the caller's own access and the setup areas they may open.
 export function CompanyHome() {
   const { company, access, can } = useCompany();
-  const entries = settingsEntries.filter((entry) => entry.category !== 'connections' && can(entry.permission[0], entry.permission[1]));
+  const entries = settingsEntries.filter((entry) => entry.category !== 'connections' && settingsEntryAllowed(entry,can,access?.branch_scope));
 
   return (
     <>
-      <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name} actions={can('reports', 'view') ? <ButtonLink href={`/companies/${company.company_id}/finance-work?mine=true`}>صف کارهای مالی</ButtonLink> : undefined} />
+      <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name} actions={can('reports', 'view') ? <><ButtonLink href={`/companies/${company.company_id}/finance-work?mine=true`}>صف کارهای مالی</ButtonLink><ButtonLink href={`/companies/${company.company_id}/reports/financial-review`}>تحلیل مالی</ButtonLink></> : undefined} />
       <DefaultDashboard />
       <Panel aria-labelledby="my-access-title">
         <PanelTitle id="my-access-title">دسترسی من در این شرکت</PanelTitle>

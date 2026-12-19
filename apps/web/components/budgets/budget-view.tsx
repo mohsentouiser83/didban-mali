@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ChartPieSliceIcon } from '@phosphor-icons/react';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -31,7 +32,8 @@ const amount=(value:string|null|undefined)=>value==null?'تعریف نشده':fo
 
 export function BudgetView(){
   const {company:{company_id:id},can,access}=useCompany(),{period,data:periods}=useCompanyPeriod(),toast=useToast();
-  const [selectedYear,setYear]=useState<string|null>(null),[selectedBranch,setBranch]=useState<string|null>(null),[project,setProject]=useState(''),[center,setCenter]=useState(''),[scenario,setScenario]=useState(''),[date,setDate]=useState('');
+  const params=useSearchParams();
+  const [selectedYear,setYear]=useState<string|null>(params.get('fiscal_year')),[selectedBranch,setBranch]=useState<string|null>(params.get('branch_id')),[project,setProject]=useState(''),[center,setCenter]=useState(''),[scenario,setScenario]=useState(''),[date,setDate]=useState(()=>params.get('as_of')?journalDateInput(params.get('as_of')!):'');
   const [editing,setEditing]=useState(false),[approving,setApproving]=useState<BudgetVersion|null>(null),[viewing,setViewing]=useState<BudgetVersion|null>(null);
   const year=selectedYear??String(period?.fiscal_year??latinDigits(journalDateInput()).split('/')[0]);
   const branch=selectedBranch??(access?.branch_scope==='selected'?access.branch_ids[0]??'':'');

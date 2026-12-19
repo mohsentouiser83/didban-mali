@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { controlClasses } from '@/components/ui/field';
 import { Dialog } from '@/components/ui/dialog';
-import { settingsCategories, settingsEntries, settingsHref } from '@/lib/settings-catalog';
+import { settingsCategories, settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
 
 import { useCompany } from './company-access-provider';
 
@@ -17,13 +17,13 @@ function normalize(value: string): string {
 
 // Gear menu: instant search over authorized settings, grouped by category.
 export function SettingsMenu() {
-  const { company, can, loading } = useCompany();
+  const { company, can, loading, access } = useCompany();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
   const authorized = useMemo(
-    () => settingsEntries.filter((entry) => can(entry.permission[0], entry.permission[1])),
-    [can],
+    () => settingsEntries.filter((entry) => settingsEntryAllowed(entry,can,access?.branch_scope)),
+    [can, access?.branch_scope],
   );
   const term = normalize(query);
   const matches = term

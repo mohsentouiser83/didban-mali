@@ -88,7 +88,7 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
       <TR key={`${row.label}:${index}`}>
         <TD className="min-w-40">{row.label}</TD>
         {hasReference && <TD className="min-w-28">
-          {journalPath && row.journal_id ? <Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={`${journalPath}/${row.journal_id}`}><bdi>{row.reference || 'سند حسابداری'}</bdi></Link>
+          {journalPath && row.journal_id ? <Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={`${journalPath}/${row.journal_id}${row.journal_version ? `?version=${row.journal_version}` : ''}`}><bdi>{row.reference || 'سند حسابداری'}</bdi></Link>
             : row.reference ? <bdi>{row.reference}</bdi> : '—'}
         </TD>}
         {hasDate && <TD className="whitespace-nowrap">{row.document_date ? formatDate(row.document_date) : '—'}{row.interval_end_date ? ` تا ${formatDate(row.interval_end_date)}` : ''}</TD>}

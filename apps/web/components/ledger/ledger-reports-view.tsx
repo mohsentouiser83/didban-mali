@@ -92,6 +92,7 @@ export function LedgerReportsView() {
     <>
       <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"
         actions={<>
+          <ButtonLink href={`/companies/${id}/reports/financial-review`}>تحلیل مالی</ButtonLink>
           <ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ساز</ButtonLink>
           {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
             <ButtonLink href={`/api/companies/${id}/exports/${view}?${exportFilters}`} download prefetch={false}>خروجی اکسل</ButtonLink>

@@ -41,7 +41,7 @@ export function LiquidityForecastView(){
     if(result)router.push(`${base}/forecast/snapshots/${result.id}?as_of=${result.as_of}`);
   }
   return <>
-    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>}/>
+    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<><ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}</>}/>
     <Panel className="flex flex-wrap items-end justify-between gap-3"><TextField id="forecast-date" label="تاریخ مبنا (شمسی)" ltr value={date} error={!iso?'تاریخ معتبر وارد کنید.':undefined} onChange={event=>{setDate(event.target.value);setComparison(null);clearSaveError();}}/>{forecast.data&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</div>}<FormMessage>{saveError}</FormMessage></Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>

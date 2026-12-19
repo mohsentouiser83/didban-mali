@@ -34,6 +34,7 @@ export function AssistantChat() {
   const continuation = requestedThread && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedThread) ? requestedThread : null;
   const [open, setOpen] = useState(Boolean(continuation));
   const [selectedThread, setThread] = useState<string | null>(continuation);
+  const [handledContinuation, setHandledContinuation] = useState(continuation);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -45,7 +46,23 @@ export function AssistantChat() {
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const retry = useRef<{ text: string; key: string } | null>(null);
+  const retry = useRef<{ text: string; thread: string; key: string } | null>(null);
+  if (continuation !== handledContinuation && !busy) {
+    setHandledContinuation(continuation);
+    if (continuation) {
+      setOpen(true);
+      if (continuation !== selectedThread) {
+        setThread(continuation);
+        setMessage('');
+        setError('');
+        setQuestion(null);
+        setBatchQuestion(null);
+        setVoiceReview(null);
+        setSourceReview(null);
+        setAttachment(null);
+      }
+    }
+  }
   const threads = useResource(open && allowed ? `assistant-threads:${id}:${userId}` : null, (signal) => assistantApi.threads(id, signal));
   const thread = allowed ? selectedThread ?? threads.data?.[0] ?? null : null;
   const history = useResource(thread ? `assistant:${id}:${thread}` : null, (signal) => assistantApi.history(id, thread!, signal));
@@ -75,15 +92,16 @@ export function AssistantChat() {
     if (thread) return thread;
     const created = await assistantApi.start(id);
     setThread(created.id);
+    threads.reload();
     return created.id;
   }
   function refresh() { history.reload(); voices.reload(); batches.reload(); }
   async function send(text: string) {
     if (!text.trim() || busy || blocked || loading || loadError) return;
     setBusy(true); setError('');
-    if (retry.current?.text !== text) retry.current = { text, key: crypto.randomUUID() };
     try {
       const current = await ensureThread();
+      if (retry.current?.text !== text || retry.current.thread !== current) retry.current = { text, thread: current, key: crypto.randomUUID() };
       const request = await assistantApi.text(id, current, { text, request_key: retry.current.key });
       setMessage(''); retry.current = null; refresh();
       if (request.status === 'waiting') setQuestion(request);

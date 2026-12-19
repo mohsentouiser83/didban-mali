@@ -25,7 +25,7 @@ function ReceiptPostingContent({ scope, receipt, onPosted }: Props) {
 
   return (
     <>
-    <DocumentPostingPanel companyId={scope.companyId} document={receipt} resource={resource} label="رسید"
+    <DocumentPostingPanel companyId={scope.companyId} orderId={scope.orderId} kind="purchase" document={receipt} resource={resource} label="رسید"
       amount={(posting) => posting.total_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => receiptPostingApi.post(scope, receipt.id, approval)}
       renderPreparation={(form) => <ReceiptPreparationForm scope={scope} receipt={receipt} {...form} />}

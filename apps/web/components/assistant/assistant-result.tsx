@@ -9,7 +9,8 @@ import type { StandardReport } from '@/lib/api/standard-reports';
 import { ReportTable } from '@/components/reports/standard-report-panel';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
-import { formatJournalAmount } from '@/lib/journal-format';
+import { EvidenceLink } from '@/components/financial-review/evidence-link';
+import { reviewLabel } from '@/lib/financial-review-format';
 import { workAmount } from '@/lib/finance-work-format';
 
 export function recordLink(companyId: string, path: string): string | null {
@@ -40,8 +41,8 @@ export function AssistantResultView({ companyId, result, operation }: { companyI
     </>}
     {resource.data && !Array.isArray(resource.data) && 'facts' in resource.data && <>
       <p>{resource.data.text}</p>
-      {resource.data.coverage_limits.map((limit) => <p key={limit} className="text-warning">{limit}</p>)}
-      <dl className="space-y-1">{resource.data.facts.map((fact) => <div key={fact.key} className="flex flex-wrap justify-between gap-2"><dt>{fact.label}</dt><dd>{fact.amount_irr === null ? fact.reason ?? 'نامشخص' : formatJournalAmount(fact.amount_irr, 'IRR')}</dd></div>)}</dl>
+      {resource.data.coverage_limits.map((limit) => <p key={limit} className="text-warning">{reviewLabel(limit)}</p>)}
+      <dl className="space-y-1">{resource.data.facts.map((fact, index) => <div key={`${fact.key}:${index}`} className="flex flex-wrap justify-between gap-2 border-b border-border py-2"><dt>{fact.label}</dt><dd className="space-y-1">{fact.amount_irr === null ? fact.reason ? reviewLabel(fact.reason) : 'نامشخص' : workAmount(fact.amount_irr)}<div><EvidenceLink companyId={companyId} path={fact.source_path} sourceId={fact.source_id}/></div></dd></div>)}</dl>
     </>}
     {Array.isArray(resource.data) && (resource.data.length ? <ul className="space-y-2">{resource.data.map((item) => <li key={item.id} className="rounded-control border border-border p-2"><p>{item.reason || 'در انتظار بررسی'}</p><p className="text-xs text-muted">{formatDate(item.due_on)} · {item.amount_irr === null ? 'مبلغ نامشخص' : workAmount(item.amount_irr)}</p><ButtonLink variant="ghost" href={`/companies/${companyId}/finance-work?case=${item.id}`}>بررسی کار</ButtonLink></li>)}</ul> : <p className="text-muted">کاری در انتظار اقدام شما نیست.</p>)}
   </div>;

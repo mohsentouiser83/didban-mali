@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useTradeDocument, useTradeDocumentAccess } from '@/hooks/use-trade-documents';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -76,6 +77,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
           </Panel>
           <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
             <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
+            {can('reports','export') && <div className="flex flex-wrap gap-2"><TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/lines`} label="اقلام"/>{canViewOpposite && <TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/matches`} label="تطبیق‌ها"/>}</div>}
             <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
               <THead><tr>
                 <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>{document.status === 'posted' ? 'مقدار ثبت‌شده' : 'مقدار پیش‌نویس'}</TH>

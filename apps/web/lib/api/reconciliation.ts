@@ -1,3 +1,4 @@
+import type { Journal } from './journals';
 import { apiRequest } from './client';
 
 export type BankLineStatus = 'unmatched' | 'partial' | 'matched' | 'explained';
@@ -26,6 +27,7 @@ export type BankLine = BankLineInput & {
   explanation: string | null;
 };
 export type MatchCandidate = {
+  date_distance_days?: number;
   journal_id: string;
   journal_version: number;
   journal_position: number;
@@ -37,10 +39,33 @@ export type MatchCandidate = {
   reference_match: boolean;
 };
 
+
+export type AssistedBankAnalysis = {
+  statement_line_id: string; status: BankLineStatus; remaining_irr: string;
+  candidates: { candidates: MatchCandidate[]; truncated: boolean; window_days: number };
+  likely_cause: 'possible_channel_payout' | 'existing_ledger_candidate' | 'possible_bank_fee' | null;
+  evidence: string[];
+  proposal: { document_date: string | null; branch_id: string | null; description: string;
+    lines: { account_id: string; side: 'debit' | 'credit'; amount: string; unit: 'rial' | 'toman'; detail1_id: string | null }[] } | null;
+  proposal_digest: string | null;
+  channel_evidence: { channel_id: string; date_distance_days: number; source_path: string; payout: {
+    payout_id: string; journal_id: string; bank_account_id: string; payout_date: string; reference: string;
+    receipt_ids: string[]; statement_line_ids: string[]; net_irr: string; fee_irr: string; gross_irr: string;
+    allocated_receipts_irr: string; matched_irr: string; unmatched_irr: string; status: string;
+  } }[];
+  match_path: string | null;
+  match_input: { journal_id: string; journal_version: number; journal_position: number; amount_irr: string; note: string | null } | null;
+  policy_version: string;
+};
+
 const root = (id: string) => `/api/companies/${encodeURIComponent(id)}/reconciliation/bank-lines`;
 const line = (id: string, record: string) => `${root(id)}/${encodeURIComponent(record)}`;
 
 export const reconciliationApi = {
+  analyze: (id: string, record: string, signal?: AbortSignal) =>
+    apiRequest<AssistedBankAnalysis>(`/api/companies/${id}/reconciliation/assisted/bank-lines/${record}`, { signal }),
+  prepareAssisted: (id: string, record: string, digest: string) =>
+    apiRequest<Journal>(`/api/companies/${id}/reconciliation/assisted/bank-lines/${record}/prepare`, { method: 'POST', body: { digest } }),
   get: (id: string, record: string, signal?: AbortSignal) => apiRequest<BankLine>(line(id, record), { signal }),
   list: (id: string, query: URLSearchParams, signal?: AbortSignal) =>
     apiRequest<BankLine[]>(`${root(id)}?${query}`, { signal }),

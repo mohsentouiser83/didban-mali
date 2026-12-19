@@ -23,7 +23,7 @@ function SaleDispatchPostingContent({ scope, dispatch, listPage, onPosted }: Pro
   const canPost = can('inventory', 'approve') && can('sales', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return (
-    <DocumentPostingPanel companyId={scope.companyId} document={dispatch} resource={resource} label="حوالهٔ فروش"
+    <DocumentPostingPanel companyId={scope.companyId} orderId={scope.orderId} kind="sale" document={dispatch} resource={resource} label="حوالهٔ فروش"
       amount={(posting) => posting.revenue_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => saleDispatchPostingApi.post(scope, dispatch.id, approval)}
       renderPreparation={(form) => <SaleDispatchPreparationForm scope={scope} dispatchId={dispatch.id} listPage={listPage} {...form} />}

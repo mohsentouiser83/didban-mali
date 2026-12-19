@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { TagIcon } from '@phosphor-icons/react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -23,6 +24,9 @@ export function SalesQuotesView() {
   const {company:{company_id:id},can}=useCompany();
   const [page,setPage]=useState(0);
   const [selected,setSelected]=useState<SalesQuote|null>(null);
+  const [initialQuote,setInitialQuote]=useState(useSearchParams().get('quote'));
+  const initial=useResource(initialQuote?`sales-quote:${id}:${initialQuote}`:null,signal=>salesQuotesApi.get(id,initialQuote!,signal));
+  const active=selected??initial.data;
   const quotes=useResource(`quotes:${id}:${page}`,(signal)=>salesQuotesApi.list(id,page*25,signal));
   const parties=useResource(can('counterparties','view')?`quote-customers:${id}`:null,(signal)=>masterApi.list(id,'counterparty',signal));
   const items=useResource(can('items','view')?`quote-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
@@ -33,7 +37,8 @@ export function SalesQuotesView() {
       {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:!quotes.data?.length?<EmptyState icon={<TagIcon size={32}/>} title="پیشنهاد فروشی ثبت نشده است"/>:<Table stickyFirstColumn caption="پیشنهادهای فروش"><THead><tr><TH>مشتری</TH><TH>تاریخ پیشنهاد</TH><TH>اعتبار تا</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{quotes.data.slice(0,25).map((quote)=><TR key={quote.id}><TD>{parties.data?.find((party)=>party.id===quote.customer_id)?.name ?? quote.customer_id}</TD><TD>{formatDate(quote.quoted_on)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{quote.order_id?'تبدیل به سفارش':'پیشنهاد'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(quote)}>جزئیات</Button></TD></TR>)}</tbody></Table>}
       {page>0||(quotes.data?.length??0)>25?<nav aria-label="صفحه‌های پیشنهاد" className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(quotes.data?.length??0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
     </Panel>
-    {selected?<QuoteReview quote={selected} names={new Map((items.data??[]).map((item)=>[item.id,item.name]))} onClose={()=>setSelected(null)} onUpdated={(quote)=>{setSelected(quote);quotes.reload();}}/>:null}
+    {initialQuote&&!active&&initial.loading?<SkeletonRows rows={2}/>:initialQuote&&!active&&initial.error?<ErrorState message={errorMessage(initial.error)}/>:null}
+    {active?<QuoteReview quote={active} names={new Map((items.data??[]).map((item)=>[item.id,item.name]))} onClose={()=>{setSelected(null);setInitialQuote(null);}} onUpdated={(quote)=>{setSelected(quote);quotes.reload();}}/>:null}
   </>;
 }
 

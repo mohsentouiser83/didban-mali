@@ -66,7 +66,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
           </Panel>
           <Panel aria-labelledby="order-record-lines" className="flex min-w-0 flex-col gap-4">
             <PanelTitle id="order-record-lines">اقلام سفارش</PanelTitle>
-            {can(config.module, 'export') ? <div className="flex flex-wrap gap-2"><TableDownloadLinks
+            {can('reports', 'export') ? <div className="flex flex-wrap gap-2"><TableDownloadLinks
               path={`/api/companies/${id}/exports/trade/${kind}/orders/${orderId}/lines`} /></div> : null}
             <Table stickyFirstColumn caption={`مقدار و مبلغ اقلام سفارش ${config.title}`}>
               <THead><tr><TH>کالا</TH><TH>مقدار سفارش</TH><TH className="text-end">قیمت واحد</TH><TH className="text-end">مبلغ ردیف</TH></tr></THead>

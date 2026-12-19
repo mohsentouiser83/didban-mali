@@ -57,7 +57,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
             <ButtonLink href={`${path}/open-items`}>{kind === 'purchase' ? 'بدهی‌های باز' : 'مطالبات باز'}</ButtonLink>
             <ButtonLink href={`${path}/settlements`}>{kind === 'purchase' ? 'پرداخت‌ها' : 'دریافت‌ها'}</ButtonLink>
           </> : null}
-          {can(config.module, 'export') ? <TableDownloadLinks path={`/api/companies/${id}/exports/trade/${kind}/orders`} /> : null}
+          {can('reports', 'export') ? <TableDownloadLinks path={`/api/companies/${id}/exports/trade/${kind}/orders`} /> : null}
         </div>
         {resource.loading ? <SkeletonRows /> : resource.error ? (
           <ErrorState message={errorMessage(resource.error)} action={

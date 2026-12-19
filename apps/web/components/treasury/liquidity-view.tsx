@@ -1,6 +1,7 @@
 'use client';
 import { WalletIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
 import { Dialog } from '@/components/ui/dialog';
@@ -21,7 +22,8 @@ import { CashSummary, Coverage, liquidityLabel, liquidityModules, money } from '
 
 export function LiquidityView() {
   const { company:{company_id:id},can } = useCompany();
-  const [date,setDate] = useState(journalDateInput);
+  const params = useSearchParams();
+  const [date,setDate] = useState(()=>journalDateInput(params.get('as_of')??undefined));
   const iso = journalDateToIso(date);
   const permitted = liquidityModules.every(module=>can(module,'view'));
   const position = useResource(permitted&&iso?`liquidity:${id}:${iso}`:null,signal=>liquidityApi.balances(id,iso!,signal));
@@ -30,7 +32,7 @@ export function LiquidityView() {
   const [editing,setEditing] = useState(false);
   const base = `/companies/${id}/treasury`;
   return <>
-    <PageHeader icon={<WalletIcon size={24}/>} title="وضعیت نقدینگی" actions={<><ButtonLink href={base}>خزانه‌داری</ButtonLink>{permitted&&<ButtonLink href={`${base}/liquidity/forecast`}>پیش‌بینی ۳۰ روزه</ButtonLink>}</>}/>
+    <PageHeader icon={<WalletIcon size={24}/>} title="وضعیت نقدینگی" actions={<><ButtonLink href={base}>خزانه‌داری</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}{permitted&&<ButtonLink href={`${base}/liquidity/forecast`}>پیش‌بینی ۳۰ روزه</ButtonLink>}</>}/>
     <Panel className="flex flex-wrap items-end justify-between gap-3">
       <TextField id="liquidity-date" label="تاریخ مبنا (شمسی)" ltr value={date} onChange={event=>setDate(event.target.value)} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
       <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-muted">حداقل وجه عملیاتی</span>{floor.loading?'…':floor.error?errorMessage(floor.error):money(floor.data?.floor_irr)} {floor.data&&can('treasury','edit')&&can('company_settings','edit')&&<Button variant="secondary" onClick={()=>setEditing(true)}>ویرایش</Button>}</div>

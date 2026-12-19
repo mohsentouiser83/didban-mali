@@ -4,6 +4,12 @@
 import { isApiError } from './client';
 
 const byMessage: Record<string, string> = {
+  'review the current bank reconciliation proposal': 'پیشنهاد مغایرت تغییر کرده است. آخرین نسخه را بازبینی کنید.',
+  'margin analysis evidence changed': 'شواهد تحلیل سود تغییر کرده است. تحلیل را بازخوانی کنید.',
+  'profitability evidence changed': 'شواهد سودآوری تغییر کرده است. گزارش را بازخوانی کنید.',
+  'collection review changed': 'داده‌های وصول تغییر کرده‌اند. تحلیل را بازخوانی کنید.',
+  'use the reviewed quote version': 'نسخهٔ پیشنهاد فروش تغییر کرده است. پیشنهاد جاری را انتخاب کنید.',
+  'financial review period extends past the cash cutoff': 'پایان بازهٔ بررسی نباید بعد از تاریخ مبنای نقدینگی باشد.',
   'review the current work evidence': 'مدرک مالی تغییر کرده است. آخرین نسخه را بازخوانی و بازبینی کنید.',
   'review the current work case': 'وضعیت یا نسخهٔ کار تغییر کرده است. نسخهٔ جاری را بررسی کنید.',
   'the owner requires access to the case evidence': 'مسئول منتخب باید مجوز مشاهدهٔ مدرک این کار را داشته باشد.',

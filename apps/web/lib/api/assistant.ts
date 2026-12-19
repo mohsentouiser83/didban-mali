@@ -38,10 +38,7 @@ export type Batch = {
   items: { id: string; status: string; field: string | null; reason: string | null; subtotal_irr: string | null;
     candidate: { invoice: InvoiceIntent; source_id: string | null }; draft: AssistantResult | null; posting: AssistantResult | null }[];
 };
-export type Explanation = {
-  title: string; text: string; status: string; as_of: string; source_version: string; coverage_limits: string[];
-  facts: { key: string; label: string; amount_irr: string | null; reason: string | null; source_path: string }[];
-};
+export type { FinancialExplanation as Explanation } from './financial-review';
 export type PendingWork = { id: string; status: string; due_on: string; amount_irr: string | null; reason: string; review_path: string; source_path: string };
 
 const root = (id: string) => `/api/companies/${id}/assistant`;

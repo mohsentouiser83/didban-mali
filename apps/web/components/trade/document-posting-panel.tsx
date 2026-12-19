@@ -7,6 +7,9 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import type { OrderKind } from '@/lib/api/trade-orders';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import type { Resource } from '@/hooks/use-resource';
 import { useTradePostingApproval } from '@/hooks/use-trade-posting-approval';
@@ -21,9 +24,11 @@ export type PostingPreparationProps<T> = {
   onCancel?: () => void;
 };
 
-export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId, document, resource, label, amount,
+export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId, orderId, kind, document, resource, label, amount,
   canPrepare, canPost, submitApproval, renderPreparation, renderReview, onPosted }: {
   companyId: string;
+  orderId: string;
+  kind: OrderKind;
   document: TradeDocument;
   resource: Resource<T | null>;
   label: string;
@@ -35,6 +40,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
   renderReview: (posting: T) => ReactNode;
   onPosted: () => void;
 }) {
+  const { can } = useCompany();
   const posting = resource.data;
   const [editing, setEditing] = useState(false);
 
@@ -58,10 +64,22 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
     window.setTimeout(() => window.document.getElementById('trade-revise')?.focus(), 0);
   }
 
+  const exportPath = `/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${document.document_type}/${document.id}/posting`;
+  const canExport = can('reports','export') && can('journals','export');
+  function downloadLinks(record: T) {
+    if (!canExport) return null;
+    const query = new URLSearchParams({ version: String(record.version), digest: record.digest });
+    const sections = [{ key: 'lines', label: 'اقلام' }, { key: 'entries', label: 'آرتیکل‌ها' }];
+    if (document.document_type === 'invoice' || kind === 'sale') sections.push({ key: 'matches', label: 'تطبیق‌ها' });
+    if (kind === 'sale' && document.document_type === 'movement') sections.push({ key: 'layers', label: 'لایه‌های بها' });
+    return <div className="flex flex-wrap gap-2">{sections.map(section => <TableDownloadLinks key={section.key} path={`${exportPath}/${section.key}`} query={query} label={section.label}/>)}</div>;
+  }
+
   const review = approval.review;
   const reviewText = review ? (
     <>
       <p className="text-muted">{formatDate(document.document_date)} · {document.warehouse_name}</p>
+      {downloadLinks(review)}
       {renderReview(review)}
     </>
   ) : null;
@@ -80,10 +98,11 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
               <Badge tone="success">ثبت قطعی</Badge>
               {posting.posted_at ? <time className="text-sm text-muted" dateTime={posting.posted_at}>{formatDateTime(posting.posted_at)}</time> : null}
             </div>
-            <ButtonLink id="trade-posted-journal" href={`/companies/${companyId}/journals/${posting.journal_id}`}>
+            <ButtonLink id="trade-posted-journal" href={`/companies/${companyId}/journals/${posting.journal_id}?version=${posting.version}`}>
               مشاهدهٔ سند حسابداری {posting.journal_number ? <bdi dir="ltr">{posting.journal_number}</bdi> : null}
             </ButtonLink>
           </div>
+          {downloadLinks(posting)}
           {renderReview(posting)}
         </>
       ) : canPrepare && document.status === 'draft' && (editing || !posting) ? (
