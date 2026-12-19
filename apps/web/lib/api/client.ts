@@ -22,10 +22,10 @@ type ErrorBody = { error?: { code?: string; message?: string; field?: string | n
 
 export async function apiRequest<T>(
   path: string,
-  options: { method?: Method; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {},
+  options: { method?: Method; body?: unknown; signal?: AbortSignal; headers?: Record<string, string>; responseType?: 'blob' } = {},
 ): Promise<T> {
   const { method = 'GET', body, signal } = options;
-  const headers: Record<string, string> = { ...options.headers, [REQUEST_HEADER]: '1', Accept: 'application/json' };
+  const headers: Record<string, string> = { ...options.headers, [REQUEST_HEADER]: '1', Accept: options.responseType === 'blob' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'application/json' };
   // A Blob (for example a selected File) is sent as raw bytes with its own type.
   const raw = typeof Blob !== 'undefined' && body instanceof Blob;
   if (raw) headers['Content-Type'] = (body as Blob).type || 'application/octet-stream';
@@ -47,6 +47,7 @@ export async function apiRequest<T>(
   }
 
   if (response.status === 204) return undefined as T;
+  if (response.ok && options.responseType === 'blob') return await response.blob() as T;
   const data: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = (data as ErrorBody | null)?.error;

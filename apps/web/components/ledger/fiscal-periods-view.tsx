@@ -12,7 +12,7 @@ import { useState, type FormEvent } from 'react';
 
 import { FiscalMonthsDialog, PeriodEventList } from '@/components/ledger/fiscal-months-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
@@ -129,7 +129,7 @@ export function FiscalPeriodsView() {
               {data.periods.map((period) => (
                 <TR key={period.fiscal_year}>
                   <TD className="font-medium tabular-nums">
-                    {yearLabel(period.fiscal_year)}
+                    {can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view') ? <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/periods/${period.fiscal_year}`}>{yearLabel(period.fiscal_year)} · پایان دوره</ButtonLink> : yearLabel(period.fiscal_year)}
                     {period.fiscal_year === data.current_fiscal_year ? (
                       <span className="ms-2 text-xs text-muted">جاری</span>
                     ) : null}
@@ -229,7 +229,7 @@ function CreatePeriodDialog({ companyId, currentYear, onClose, onSaved }: {
   );
 }
 
-function PeriodLockDialog({
+export function PeriodLockDialog({
   companyId, period, isClosed, loading, reloadFailed, onConflict, onClose, onSaved,
 }: {
   companyId: string;
@@ -272,7 +272,7 @@ function PeriodLockDialog({
       description={isClosed
         ? 'پیش از بستن سال، همهٔ ماههای آن باید بسته باشند. '
           + 'با بستن این دوره، ثبت قطعی سند با تاریخ این سال مالی مسدود می‌شود.'
-        : 'این دوره دوباره برای ثبت سند در دسترس قرار می‌گیرد.'}
+        : 'قفل سال باز می‌شود. برای ثبت سند در ماه بسته، بازگشایی همان ماه نیز الزامی است.'}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2 text-sm" aria-live="polite">

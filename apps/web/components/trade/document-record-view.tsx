@@ -27,6 +27,7 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { InvoiceCommissionPanel } from './commission-panels';
 import { PaymentPromisesPanel } from './payment-promises-panel';
 import { SettlementAdjustmentsPanel } from './settlement-adjustments-panel';
+import { InvoiceVatPanel } from '@/components/tax/invoice-vat-panel';
 import { SaleInvoicePostingPanel } from './sale-invoice-posting-panel';
 
 export function DocumentRecordView({ scope, documentId, listPage }: { scope: TradeDocumentScope; documentId: string; listPage: number }) {
@@ -117,6 +118,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </tbody>
             </Table>
           </Panel>
+          {invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/>}
           {invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null}
           {invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null}
           {invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id}/> : null}

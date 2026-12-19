@@ -48,9 +48,7 @@ export function JournalListView() {
   return (
     <>
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="اسناد حسابداری"
-        actions={can('journals', 'create') ? (
-          <ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سند جدید</ButtonLink>
-        ) : null} />
+        actions={<><ButtonLink href={`${path}/adjustments`}>تعدیلات دوره</ButtonLink>{can('journals','create')&&<ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سند جدید</ButtonLink>}</>} />
       <Panel aria-label="فهرست اسناد حسابداری" className="flex flex-col gap-4" aria-busy={result.loading}>
         {canImport || canExport ? (
           <div className="flex flex-wrap gap-2">

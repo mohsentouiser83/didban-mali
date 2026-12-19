@@ -1,6 +1,6 @@
 'use client';
 
-import { ArchiveBoxIcon, BankIcon, ChartBarIcon, HouseIcon, ListIcon, NotebookIcon, PushPinIcon, PushPinSlashIcon, WalletIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { ArchiveBoxIcon, BankIcon, ChartBarIcon, HouseIcon, ListIcon, NotebookIcon, PushPinIcon, PushPinSlashIcon, WalletIcon, UsersThreeIcon, BuildingsIcon, ChartPieSliceIcon, PercentIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, useSyncExternalStore } from 'react';
@@ -37,6 +37,9 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { href: `${base}/treasury`, label: 'خزانه‌داری', icon: WalletIcon, allowed: can('treasury', 'view') },
     { href: `${base}/reconciliation`, label: 'مغایرت‌گیری', icon: BankIcon, allowed: can('reconciliation', 'view') },
     { href: `${base}/payroll`, label: 'حقوق و دستمزد', icon: UsersThreeIcon, allowed: can('payroll', 'view') },
+    { href: `${base}/fixed-assets`, label: 'دارایی‌های ثابت', icon: BuildingsIcon, allowed: can('fixed_assets', 'view') },
+    { href: `${base}/budgets`, label: 'بودجه و تعهدات', icon: ChartPieSliceIcon, allowed: can('budgets', 'view') },
+    { href: `${base}/tax`, label: 'مالیات', icon: PercentIcon, allowed: can('tax', 'view') },
     { href: `${base}/reports`, label: 'گزارش‌ها', icon: ChartBarIcon, allowed: can('reports', 'view') },
   ];
 }

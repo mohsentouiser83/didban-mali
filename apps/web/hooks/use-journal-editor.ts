@@ -40,6 +40,9 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     }
   });
   fieldMap['replacement.description'] = 'description';
+  for (const field of ['source_reference','basis','reason','covered_from','covered_through','source_journal_id','source_version','source_position']) {
+    fieldMap[`adjustment.${field}`] = field;
+  }
   const form = useFormSubmit('journal', fieldMap);
   const totals = journalTotals(lines);
 

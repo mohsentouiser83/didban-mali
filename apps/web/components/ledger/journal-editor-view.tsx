@@ -15,16 +15,18 @@ import { VersionReview } from '@/components/ui/version-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
 import { useJournalOptions } from '@/hooks/use-journal-options';
+import { usePeriodAdjustment } from '@/hooks/use-period-adjustment';
+import { PeriodAdjustmentFields } from './period-adjustment-fields';
 import type { ChartAccount } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
-import { journalsApi, type Journal } from '@/lib/api/journals';
+import { journalsApi, periodAdjustmentsApi, type Journal } from '@/lib/api/journals';
 import { masterDataKind, type MasterKind, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
 
-type Props = { journal?: Journal; correction?: boolean };
+type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean };
 type Options = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
 const treatmentOptions = [
   { value: '', label: 'تعدیلات سنواتی (پیشفرض)' },
@@ -38,7 +40,7 @@ export function JournalEditorView(props: Props) {
   return <Editor {...props} options={options.data} />;
 }
 
-function Editor({ journal, correction = false, options }: Props & { options: Options }) {
+function Editor({ journal, correction = false, adjustment = false, options }: Props & { options: Options }) {
   const { company, access, can } = useCompany();
   const router = useRouter();
   const request = useRef<string>(null);
@@ -47,6 +49,8 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
   const unit = options.displayUnit ?? journal?.display_unit ?? 'IRR';
   const base = `/companies/${company.company_id}/journals`;
   const editor = useJournalEditor(journal, unit, correction);
+  const adjusting = !correction && (adjustment || !!journal?.adjustment);
+  const adjustmentEditor = usePeriodAdjustment(adjusting,journal?.adjustment,editor.branch);
   const branches = options.branches.map(({ id, code, name }) => ({ value: id, label: `${name} · ${code}` }));
   const branchRequired = access?.branch_scope === 'selected';
   if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
@@ -56,14 +60,16 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
 
   const title = correction
     ? (editor.editingCorrection ? 'ویرایش اصلاح سند' : 'اصلاح سند')
-    : journal ? 'ویرایش پیش‌نویس سند' : 'سند حسابداری جدید';
-  const back = journal ? `${base}/${journal.id}` : base;
+    : adjusting ? (journal?'ویرایش تعدیل دوره':'تعدیل جدید دوره') : journal ? 'ویرایش پیش‌نویس سند' : 'سند حسابداری جدید';
+  const back = journal ? `${base}/${journal.id}` : adjusting ? `/companies/${company.company_id}/journals/adjustments` : base;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (newer) return;
     const values = editor.validate(options.accounts, branchRequired);
     if (!values) return;
+    const reviewed = adjusting ? adjustmentEditor.validate(values.document_date) : null;
+    if (reviewed && !reviewed.value) { editor.reject(reviewed.errors); return; }
     const saved = await editor.submit(async () => {
       request.current ??= crypto.randomUUID();
       const id = company.company_id;
@@ -80,6 +86,7 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
             ? journalsApi.editCorrection(id, journal.id, { ...correctionBody, version: baseVersion })
             : journalsApi.correct(id, journal, { ...correctionBody, request_key: request.current }));
         }
+        if (reviewed?.value) return await (journal ? periodAdjustmentsApi.update(id,journal.id,{...values,version:baseVersion,adjustment:reviewed.value}) : periodAdjustmentsApi.create(id,{...values,adjustment:reviewed.value}));
         return await (journal
           ? journalsApi.update(id, journal.id, { ...values, version: baseVersion })
           : journalsApi.create(id, { ...values, kind: editor.kind, request_key: request.current }));
@@ -100,7 +107,7 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
         actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
         <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
-          {!journal && !correction ? (
+          {!journal && !correction && !adjusting ? (
             <SelectField id="journal-kind" label="نوع سند" value={editor.kind}
               options={(['manual', 'opening', 'closing'] as const).map((value) => ({ value, label: kindLabel[value] }))}
               onChange={(event) => {
@@ -111,7 +118,7 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
           <TextField id="journal-document_date" label="تاریخ سند (شمسی)" inputMode="text" required ltr
             value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
           {!correction ? (
-            <SelectField id="journal-branch_id" label="شعبه" required={branchRequired}
+            <SelectField id="journal-branch_id" label="شعبه" required={branchRequired} disabled={adjusting&&!!journal}
               placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
               onChange={(event) => editor.setBranch(event.target.value)} error={editor.fieldErrors.branch_id} />
           ) : null}
@@ -143,6 +150,7 @@ function Editor({ journal, correction = false, options }: Props & { options: Opt
             </div>
           ) : null}
         </Panel>
+        {adjusting && <PeriodAdjustmentFields editor={adjustmentEditor} errors={editor.fieldErrors} editing={!!journal}/>}
         {!correction || editor.withReplacement ? (
           <Panel className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
             <PanelTitle id="journal-lines-title">آرتیکل‌ها</PanelTitle>

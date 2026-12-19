@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { Button,ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -41,6 +41,10 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
   const assessment = purchaseReview.data;
   const overruns = assessment?.budget_assessments.filter((entry) => entry.exceeds_limit) ?? [];
   const requiresException = overruns.length > 0;
+  const blockedByBudget = overruns.some(entry=>entry.overrun_policy==='block');
+  const exceptionPermitted = can('budgets','approve') && (!overruns.some(entry=>entry.project_id||entry.cost_center_id)||can('dimensions','view'));
+  const cannotApproveBudget = purchase && requiresException && (blockedByBudget||!exceptionPermitted);
+
   const canApprove = can(orderModule, 'approve') && (!purchase || can('warehouses', 'view'));
   const eligibleWarehouses = (warehouses.data ?? []).filter((entry) => entry.is_active &&
     (!order.branch_id || !entry.branch_id || entry.branch_id === order.branch_id));
@@ -50,6 +54,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
     if (!current || current.version !== order.version) return;
     if (purchase) {
       const expected = journalDateToIso(date);
+      if (cannotApproveBudget) return;
       if (!warehouse || !expected || (requiresException && !reason.trim())) {
         return reject({
           ...(!warehouse ? { warehouse_id: 'انبار را انتخاب کنید.' } : {}),
@@ -82,6 +87,8 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
       {purchase && assessment ? <>
         {assessment.approval ? <p className="text-sm">تاریخ مورد انتظار دریافت: {formatDate(assessment.approval.expected_receipt_date)}</p> : null}
         <p className="text-sm">تعهد باقی‌مانده: {formatOrderAmount(assessment.remaining_value_irr)}</p>
+        {assessment.budget_decisions?.length>0&&<div className="grid gap-2"><h3 className="text-sm font-medium">بودجه تأییدشده هنگام ایجاد تعهد</h3>{assessment.budget_decisions.map(entry=><div key={entry.budget_id} className="rounded-control bg-canvas p-3 text-sm"><p>نسخه {toPersianDigits(String(entry.budget_version))} · تعهد سفارش {formatOrderAmount(entry.order_commitment_irr)}</p><p>مانده پس از سفارش {formatOrderAmount(entry.available_after_irr)}</p>{entry.exception_reason&&<p className="text-warning">علت استثنا {entry.exception_reason}</p>}</div>)}</div>}
+        {can('budgets','view')&&<ButtonLink className="self-start" variant="ghost" href={`/companies/${id}/budgets`}>بودجه و تعهدات خرید</ButtonLink>}
         <dl className="grid gap-2 sm:grid-cols-2">{assessment.lines.map((line) => <div key={line.order_line_id} className="rounded-control bg-canvas p-3">
           <dt className="font-medium">{order.lines.find((item) => item.id === line.order_line_id)?.item_name ?? line.item_id}</dt>
           <dd className="text-sm">دریافت‌شده {formatOrderQuantity(line.received_quantity)} · باقی‌مانده {formatOrderQuantity(line.remaining_quantity)}</dd>
@@ -91,7 +98,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
     </> : null}
     <Dialog open={open} onClose={() => { if (!busy) setOpen(false); }} title="تأیید نسخهٔ سفارش"
       footer={<><Button variant="secondary" disabled={busy} onClick={() => setOpen(false)} data-initial-focus>انصراف</Button>
-        <Button busy={busy} busyLabel="در حال تأیید" disabled={!review.data || (purchase && (warehouses.loading || (requiresException && !assessment?.exception_budget_digest)))} onClick={() => void approve()}>تأیید سفارش</Button></>}>
+        <Button busy={busy} busyLabel="در حال تأیید" disabled={!review.data || cannotApproveBudget || (purchase && (warehouses.loading || (requiresException && !assessment?.exception_budget_digest)))} onClick={() => void approve()}>تأیید سفارش</Button></>}>
       <div className="flex flex-col gap-4">
         <p>نسخهٔ {toPersianDigits(String(order.version))} · {order.counterparty_name} · {formatOrderAmount(order.subtotal_irr)}</p>
         {purchase ? <>
@@ -100,7 +107,9 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
             placeholder="انتخاب انبار" onChange={(event) => setWarehouse(event.target.value)} error={fieldErrors.warehouse_id} />
           <TextField id="order-approval-expected_receipt_date" label="تاریخ مورد انتظار دریافت (شمسی)" required
             value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.expected_receipt_date} />
-          {overruns.map((entry) => <p key={entry.budget_id} className="text-sm text-warning">ماندهٔ بودجه پس از سفارش {formatOrderAmount(entry.available_after_irr)}</p>)}
+          {assessment?.budget_assessments.map(entry=><div key={entry.budget_id} className="rounded-control bg-canvas p-3 grid gap-1 text-sm"><p className="font-medium">بودجه {entry.project_id&&entry.cost_center_id?'پروژه و مرکز هزینه':entry.project_id?'پروژه':entry.cost_center_id?'مرکز هزینه':'شعبه'} · نسخه {toPersianDigits(String(entry.budget_version))}</p><p>عملکرد {formatOrderAmount(entry.actual_irr)} · تعهد باز {formatOrderAmount(entry.committed_irr)}</p><p>تعهد این سفارش {formatOrderAmount(entry.order_commitment_irr)}</p><p className={entry.exceeds_limit?'text-warning':''}>مانده پس از سفارش {formatOrderAmount(entry.available_after_irr)} · {entry.overrun_policy==='block'?'مسدودسازی مازاد':'استثنای مجاز'}</p></div>)}
+          {blockedByBudget&&<FormMessage tone="warning">این سفارش از سقف بودجه دارای سیاست مسدودسازی بیشتر است.</FormMessage>}
+          {!blockedByBudget&&requiresException&&!exceptionPermitted&&<FormMessage tone="warning">برای تأیید مازاد، مجوز تأیید بودجه لازم است.</FormMessage>}
           {warehouses.error ? <FormMessage>{errorMessage(warehouses.error)}</FormMessage> : null}
         </> : credit.loading ? <SkeletonRows rows={2} /> : credit.error ? <ErrorState message={errorMessage(credit.error)} /> : credit.data ? <div className="space-y-2 text-sm">
           <p>مطالبات باز: {formatOrderAmount(credit.data.open_receivables_irr)}</p>
@@ -110,7 +119,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
           <p>اعتبار قابل استفاده: {credit.data.available_credit_irr === null ? 'نامشخص' : formatOrderAmount(credit.data.available_credit_irr)}</p>
           {credit.data.coverage === 'visible_branches' ? <p className="text-warning">پوشش محدود به شعب قابل دسترسی است.</p> : null}
         </div> : null}
-        {(purchase && requiresException) || (!purchase && access?.branch_scope === 'all') ?
+        {(purchase && requiresException && !cannotApproveBudget) || (!purchase && access?.branch_scope === 'all') ?
           <TextField id="order-approval-exception_reason" label={purchase ? 'دلیل استثنای بودجه' : 'دلیل استثنای سقف اعتبار (در صورت نیاز)'} required={purchase}
             value={reason} onChange={(event) => setReason(event.target.value)} error={fieldErrors.exception_reason} maxLength={500} /> : null}
         <FormMessage>{formError}</FormMessage>

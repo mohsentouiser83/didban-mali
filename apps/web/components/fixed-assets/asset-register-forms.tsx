@@ -48,7 +48,7 @@ export function AssetRegisterDialog({categories,assets,onClose,onSaved}:{categor
   const selectedCategory=categories.find(row=>row.id===category);
   const journals=useResource(`asset-journal-search:${id}:${submittedSearch}`,signal=>journalsApi.list(id,{status:'posted',search:submittedSearch,offset:0,limit:100},signal));
   const detail=useResource(source?`asset-source:${id}:${source}`:null,signal=>journalsApi.get(id,source,signal));
-  const sourceRows=(journals.data??[]).filter(row=>!row.reversal_id&&!row.reverses_id&&(basis==='opening'?row.kind==='opening':row.kind!=='opening'));
+  const sourceRows=(journals.data??[]).filter(row=>!row.reversal_id&&!row.reverses_id&&(basis==='opening'?row.kind==='opening':row.kind!=='opening')&&(!selectedCategory||row.lines.some(line=>line.account_id===selectedCategory.cost_account_id&&line.side==='debit')));
   const costLines=detail.data?.lines.filter(row=>row.account_id===selectedCategory?.cost_account_id&&row.side==='debit')??[];
   const accumulatedLines=detail.data?.lines.filter(row=>row.account_id===selectedCategory?.accumulated_account_id&&row.side==='credit')??[];
   const form=useFormSubmit('asset-register');

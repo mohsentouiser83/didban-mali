@@ -39,6 +39,24 @@ type JournalReplacement = {
   total_credit_irr: string;
 };
 
+export type PeriodAdjustmentKind = 'expense_accrual' | 'income_accrual' | 'provision' | 'period_adjustment' | 'prepayment_recognition';
+export type PeriodAdjustmentInput = {
+  kind: PeriodAdjustmentKind;
+  source_reference: string;
+  basis: string;
+  reason: string;
+  covered_from: string;
+  covered_through: string;
+  source_journal_id: string | null;
+  source_version: number | null;
+  source_position: number | null;
+};
+export type PeriodAdjustment = PeriodAdjustmentInput & {
+  source_digest: string | null;
+  source_amount_irr: string | null;
+  recognized_irr: string | null;
+};
+
 export type Journal = {
   id: string;
   provisional_number: string;
@@ -51,6 +69,7 @@ export type Journal = {
   fiscal_year: number;
   branch_id: string | null;
   description: string;
+  adjustment?: PeriodAdjustment | null;
   display_unit: DisplayUnit;
   settings_version: number;
   policy_version: string;
@@ -184,4 +203,11 @@ export const journalsApi = {
     apiRequest<LedgerResult<LedgerDimensionRow>>(
       `${company(id)}/ledger/dimension-balances?${ledgerQuery(basis, { ...filters, dimension })}`, { signal },
     ),
+};
+
+export const periodAdjustmentsApi = {
+  create: (id: string, body: JournalInput & { adjustment: PeriodAdjustmentInput }) =>
+    apiRequest<Journal>(`/api/companies/${id}/period-adjustments`, { method: 'POST', body }),
+  update: (id: string, journal: string, body: JournalInput & { version: number; adjustment: PeriodAdjustmentInput }) =>
+    apiRequest<Journal>(`/api/companies/${id}/period-adjustments/${journal}`, { method: 'PUT', body }),
 };

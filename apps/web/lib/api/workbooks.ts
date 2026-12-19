@@ -1,7 +1,7 @@
 import { apiRequest } from './client';
 
 export type WorkbookKind = 'opening-balances' | 'chart' | 'counterparties' | 'items'
-  | 'warehouses' | 'bank-accounts' | 'cashboxes' | 'dimensions' | 'manual-journals' | 'employees' | 'opening-inventory' | 'purchase-orders' | 'sales-orders' | 'bank-statements';
+  | 'warehouses' | 'bank-accounts' | 'cashboxes' | 'dimensions' | 'manual-journals' | 'employees' | 'opening-inventory' | 'purchase-orders' | 'sales-orders' | 'bank-statements' | 'opening-assets' | 'purchase-budgets' | 'fiscal-invoice-observations';
 export type WorkbookMode = 'standard' | 'external';
 export type WorkbookMapping = { sheet: string; header_row: number; columns: Record<string, number> };
 

@@ -14,7 +14,7 @@ const modules: Record<WorkbookKind, string> = {
   'warehouses': 'warehouses', 'bank-accounts': 'bank_accounts', 'cashboxes': 'cashboxes',
   'dimensions': 'dimensions', 'manual-journals': 'journals', 'opening-balances': 'journals',
   'bank-statements': 'reconciliation', 'employees': 'payroll', 'opening-inventory': 'inventory',
-  'purchase-orders': 'purchasing', 'sales-orders': 'sales',
+  'fiscal-invoice-observations': 'tax', 'purchase-budgets': 'budgets', 'opening-assets': 'fixed_assets', 'purchase-orders': 'purchasing', 'sales-orders': 'sales',
 };
 
 export function WorkbookImportButton({

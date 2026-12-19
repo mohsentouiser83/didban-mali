@@ -2,11 +2,15 @@ import { apiRequest } from './client';
 import type { OrderKind } from './trade-orders';
 
 export type ApprovalReview = { order_id: string; version: number; digest: string };
+type BudgetDecision = {budget_id:string;budget_version:number;actual_irr:string;committed_irr:string;order_commitment_irr:string;available_after_irr:string;exception_reason:string|null};
+type BudgetAssessment = Omit<BudgetDecision,'exception_reason'> & {project_id:string|null;cost_center_id:string|null;exceeds_limit:boolean;overrun_policy:'block'|'allow_exception'};
 export type PurchaseReview = ApprovalReview & {
   approval: { warehouse_id: string; expected_receipt_date: string; approved_at: string } | null;
   lines: { order_line_id: string; item_id: string; received_quantity: string; remaining_quantity: string; remaining_value_irr: string }[];
   remaining_value_irr: string;
-  budget_assessments: { budget_id: string; available_after_irr: string; exceeds_limit: boolean; overrun_policy: string }[];
+  budget_assessments: BudgetAssessment[];
+  budget_decision: BudgetDecision | null;
+  budget_decisions: BudgetDecision[];
   exception_budget_digest: string | null;
 };
 export type SalesReview = ApprovalReview & { approved_at: string | null; exception_reason: string | null };

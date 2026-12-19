@@ -2,6 +2,10 @@
 
 import { BankIcon, PlusIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { ReconciliationReportLinks } from './reconciliation-reports-view';
+import { TextField } from '@/components/ui/field';
+import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -29,7 +33,10 @@ export function BankLineBadge({ status }: { status: BankLineStatus }) {
 
 export function BankReconciliationView() {
   const { company: { company_id: id }, can } = useCompany();
-  const [account, setAccount] = useState('');
+  const params = useSearchParams();
+  const [account, setAccount] = useState(params.get('account') ?? '');
+  const [through, setThrough] = useState(() => params.get('through') ? journalDateInput(params.get('through')!) : '');
+  const iso = through ? journalDateToIso(through) : null;
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<BankLine | null>(null);
@@ -38,7 +45,8 @@ export function BankReconciliationView() {
   const query = new URLSearchParams();
   if (account) query.set('bank_account_id', account);
   if (status) query.set('status', status);
-  const records = useResource(`bank-lines:${id}:${query}`, (signal) => reconciliationApi.list(id, query, signal));
+  if (iso) query.set('through_value_date', iso);
+  const records = useResource(!through || iso ? `bank-lines:${id}:${query}` : null, (signal) => reconciliationApi.list(id, query, signal));
   const name = (key: string) => accounts.data?.find((row) => row.id === key)?.name ?? key;
   const eligible = accounts.data?.filter((row) => row.is_active && row.currency_code === 'IRR') ?? [];
   const createAction = can('reconciliation', 'create') && eligible.length > 0
@@ -48,19 +56,21 @@ export function BankReconciliationView() {
     <PageHeader icon={<BankIcon size={24} weight="duotone" />} title="مغایرت‌گیری بانکی"
       actions={<>{can('reconciliation', 'import') && <WorkbookImportButton kind="bank-statements" title="ورود صورت‌حساب" onConfirmed={records.reload} />}{createAction}</>} />
     <Panel className="flex flex-col gap-4">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <ReconciliationReportLinks/>
+      <div className="grid gap-3 sm:grid-cols-3">
         {accounts.data && <SelectField id="bank-filter" label="حساب بانکی" value={account}
           options={[{ value: '', label: 'همهٔ حساب‌ها' }, ...accounts.data.map((row) => ({ value: row.id, label: row.name }))]}
           onChange={(event) => setAccount(event.target.value)} />}
         <SelectField id="bank-status" label="وضعیت تطبیق" value={status}
           options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, ...Object.entries(labels).map(([value, label]) => ({ value, label }))]}
           onChange={(event) => setStatus(event.target.value)} />
+        <TextField id="bank-through" label="تا تاریخ ارزش (شمسی)" ltr value={through} error={through && !iso ? 'تاریخ معتبر وارد کنید.' : undefined} onChange={event => setThrough(event.target.value)}/>
       </div>
       {Boolean(accounts.error) && <ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>} />}
-      {records.loading ? <SkeletonRows /> : records.error ?
+      {through && !iso ? null : records.loading ? <SkeletonRows /> : records.error ?
         <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> :
-        !records.data?.length ? <EmptyState icon={<BankIcon size={32} />} title={account || status ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'}
-          action={account || status ? <Button variant="secondary" onClick={() => { setAccount(''); setStatus(''); }}>پاک کردن فیلترها</Button> : createAction} /> :
+        !records.data?.length ? <EmptyState icon={<BankIcon size={32} />} title={account || status || through ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'}
+          action={account || status || through ? <Button variant="secondary" onClick={() => { setAccount(''); setStatus(''); setThrough(''); }}>پاک کردن فیلترها</Button> : createAction} /> :
         <Table stickyFirstColumn caption="تراکنش‌های بانکی">
           <THead><tr><TH>حساب بانکی</TH><TH>تاریخ</TH><TH>شناسه و شرح</TH><TH>مبلغ</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH>بررسی</TH></tr></THead>
           <tbody>{records.data.map((row) => <TR key={row.id}>

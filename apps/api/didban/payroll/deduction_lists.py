@@ -131,6 +131,24 @@ def get(
     return row, session.get(PayrollDeductionListApproval, (access.company_id, identifier))
 
 
+def history(
+    session: Session, access: CompanyAccess, scope: Scope, *, offset: int, limit: int,
+) -> list[tuple[PayrollDeductionList, PayrollDeductionListApproval | None]]:
+    access.require("payroll", "view")
+    require_branch(session, access, scope.branch_id, allow_inactive=True)
+    row, approval = PayrollDeductionList, PayrollDeductionListApproval
+    records = session.execute(
+        select(row, approval).outerjoin(approval, and_(
+            approval.company_id == row.company_id, approval.list_id == row.id,
+        )).where(
+            row.company_id == access.company_id, row.fiscal_year == scope.fiscal_year,
+            row.fiscal_month == scope.fiscal_month, row.kind == scope.kind,
+            row.branch_id.is_not_distinct_from(scope.branch_id),
+        ).order_by(row.created_at.desc(), row.id).offset(offset).limit(limit)
+    ).all()
+    return [(saved, approved) for saved, approved in records]
+
+
 def save(
     session: Session, access: CompanyAccess, scope: Scope, approved_basis: str,
 ) -> tuple[PayrollDeductionList, PayrollDeductionListApproval | None]:

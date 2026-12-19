@@ -18,6 +18,8 @@ import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource, type Resource } from '@/hooks/use-resource';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
+import { closeApi, type CloseEvidence } from '@/lib/api/fiscal-close';
+import { CloseChecksTable } from './fiscal-close-shared';
 import { journalsApi, type Journal, type JournalLine } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { workbooksApi } from '@/lib/api/workbooks';
@@ -26,6 +28,7 @@ import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format'
 
 import { JournalEditorView, JournalTotals } from './journal-editor-view';
 import { JournalStatusBadge } from './journal-list-view';
+import { AdjustmentEvidence,adjustmentLabels } from './period-adjustment-fields';
 
 function tradeJournalTitle(journal: Journal) {
   if (journal.purchase_cost_reclassification) return 'سند مرتبط اصلاح بهای خرید';
@@ -40,24 +43,26 @@ function tradeJournalTitle(journal: Journal) {
 }
 
 export function JournalRecordView({ journalId, mode = 'read' }: { journalId: string; mode?: 'read' | 'edit' | 'correct' }) {
-  const { company, can } = useCompany();
+  const { company, can, access } = useCompany();
   const companyId = company.company_id;
   const resource = useResource(`journal:${companyId}:${journalId}`, (signal) => journalsApi.get(companyId, journalId, signal));
   const journal = resource.data;
+  const closeEvidence = useResource(journal?.kind === 'closing' && access?.branch_scope === 'all' && can('periods', 'view') && can('payroll', 'view') && can('reports', 'view') && can('reconciliation', 'view') ? `closing-evidence:${companyId}:${journal.id}:${journal.version}` : null,
+    signal => closeApi.evidence(companyId, journal!.fiscal_year, journal!.id, signal));
   if (!journal && resource.loading) return <Panel><SkeletonRows /></Panel>;
   if (!journal) return <Panel><ErrorState message={errorMessage(resource.error)} /></Panel>;
   const tradeDocument = Boolean(tradeJournalTitle(journal));
 
-  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && !tradeDocument && can('journals', 'edit')) {
+  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit')) {
     return <JournalEditorView journal={journal} correction={journal.kind === 'reversal'} />;
   }
   if (mode === 'correct' && journal.status === 'posted' && !tradeDocument && can('journals', 'create') && !journal.reversal_id) {
     return <JournalEditorView journal={journal} correction />;
   }
-  return <JournalDetail current={journal} resource={resource} />;
+  return <JournalDetail current={journal} resource={resource} closeEvidence={closeEvidence} />;
 }
 
-function JournalDetail({ current, resource }: { current: Journal; resource: Resource<Journal> }) {
+function JournalDetail({ current, resource, closeEvidence }: { current: Journal; resource: Resource<Journal>; closeEvidence: Resource<CloseEvidence> }) {
   const { company, can } = useCompany();
   const router = useRouter();
   const companyId = company.company_id;
@@ -128,7 +133,7 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="سند حسابداری"
         actions={<>
           <ButtonLink href={path}>فهرست اسناد</ButtonLink>
-          {!version && current.status === 'draft' && !current.source_id && !tradeDocument && can('journals', 'edit') ? (
+          {!version && current.status === 'draft' && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') ? (
             <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
           ) : null}
           {!version && current.status === 'posted' && !tradeDocument && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
@@ -139,6 +144,7 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
               پیش‌نویس از روی این سند
             </Button>
           ) : null}
+          {closeEvidence.data && <ButtonLink href={`${companyPath}/settings/periods/${current.fiscal_year}`}>پایان دوره</ButtonLink>}
           {canPost ? <Button onClick={() => setApproval(current)}>بازبینی و ثبت قطعی</Button> : null}
         </>} />
       <FormMessage>{templateSubmit.formError}</FormMessage>
@@ -148,7 +154,7 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
             <div className="flex flex-wrap items-center gap-2">
               <bdi dir="ltr" className="font-mono font-medium">{visible.number ?? visible.provisional_number}</bdi>
               <JournalStatusBadge status={visible.status} />
-              <span className="text-sm text-muted">{tradeDocument ? tradeTitle : kindLabel[visible.kind]}</span>
+              <span className="text-sm text-muted">{tradeDocument ? tradeTitle : visible.adjustment ? adjustmentLabels[visible.adjustment.kind] : kindLabel[visible.kind]}</span>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
               <div><dt className="text-muted">تاریخ سند</dt><dd>{formatDate(visible.document_date)}</dd></div>
@@ -163,6 +169,7 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
                 </div>
               ) : null}
             </dl>
+            {visible.adjustment&&<AdjustmentEvidence evidence={visible.adjustment}/>}
             {visible.description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{visible.description}</p> : null}
             {tradeDocument && visible.status === 'draft' ? (
               <p className="text-sm text-muted">بازبینی و ثبت قطعی این سند از {tradeTitle} انجام می‌شود.</p>
@@ -203,12 +210,15 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
             debit={visible.replacement.total_debit_irr} credit={visible.replacement.total_credit_irr} unit={visible.display_unit} /> : null}
         </>
       ) : null}
+      {closeEvidence.data && !version && <Panel className="grid gap-3"><PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle><p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p><CloseChecksTable checks={closeEvidence.data.controls}/></Panel>}
       {approval ? (
         <ConfirmDialog open
           title="تأیید نسخه و ثبت قطعی"
           description={<>
             <p>نسخهٔ {toPersianDigits(String(approval.version))} سند <bdi dir="ltr">{approval.provisional_number}</bdi></p>
             <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
+            {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
+            {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
             <JournalTotals debit={approval.total_debit_irr} credit={approval.total_credit_irr} unit={approval.display_unit} />
             <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="آرتیکل‌های نسخهٔ در حال تأیید" />
             {approval.replacement ? <JournalLinesTable lines={approval.replacement.lines} unit={approval.display_unit}

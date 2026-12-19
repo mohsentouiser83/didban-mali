@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict
 
 from didban.http.access_routes import company_scope
@@ -57,6 +58,19 @@ def preview_list(
     scope = deduction_lists.Scope(fiscal_year, fiscal_month, branch_id, kind)
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         return deduction_lists.preview(session, access, scope)
+
+
+@router.get("/{fiscal_year}/{fiscal_month}/{kind}")
+def list_history(
+    company_id: uuid.UUID, fiscal_year: FiscalYear, fiscal_month: FiscalMonth,
+    kind: remittances.Kind, actor: CurrentActor, branch_id: uuid.UUID | None = None,
+    offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[ListOut]:
+    scope = deduction_lists.Scope(fiscal_year, fiscal_month, branch_id, kind)
+    with company_scope(actor, company_id) as (session, access):
+        return [ListOut.from_record(record) for record in deduction_lists.history(
+            session, access, scope, offset=offset, limit=limit,
+        )]
 
 
 @router.post("/{fiscal_year}/{fiscal_month}/{kind}", status_code=201)

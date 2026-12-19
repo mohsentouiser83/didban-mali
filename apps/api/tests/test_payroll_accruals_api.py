@@ -217,6 +217,9 @@ def _check_deduction_lists(books: Books) -> None:
         assert approved["approved_at"] is not None
         assert _ok(manager.post(f"{saved}/approve", json=confirmation)) == approved
         assert _ok(manager.get(saved)) == approved
+        assert _ok(manager.get(target)) == [approved]
+        assert _ok(manager.get(target, params={"offset": 1})) == []
+        assert books.owner.get(target).status_code == 403
         response = manager.get(workbook)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "private, no-store"
