@@ -1473,6 +1473,13 @@
           "journal": {
             "$ref": "#/components/schemas/JournalOut"
           },
+          "linked_cost_journals": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedCostJournalOut"
+            },
+            "title": "Linked Cost Journals",
+            "type": "array"
+          },
           "original_amount": {
             "anyOf": [
               {
@@ -3740,6 +3747,10 @@
             "title": "Source Document Id",
             "type": "string"
           },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
           "source_line_id": {
             "format": "uuid",
             "title": "Source Line Id",
@@ -3779,6 +3790,7 @@
           "document_date",
           "movement_kind",
           "direction",
+          "source_kind",
           "source_document_id",
           "source_line_id",
           "journal_id",
@@ -13984,6 +13996,13 @@
             "title": "Lines",
             "type": "array"
           },
+          "linked_cost_journals": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedCostJournalOut"
+            },
+            "title": "Linked Cost Journals",
+            "type": "array"
+          },
           "nonrecoverable_vat_irr": {
             "anyOf": [
               {
@@ -14751,6 +14770,11 @@
           "provisional_number": {
             "title": "Provisional Number",
             "type": "string"
+          },
+          "purchase_cost_reclassification": {
+            "default": false,
+            "title": "Purchase Cost Reclassification",
+            "type": "boolean"
           },
           "purchase_invoice": {
             "title": "Purchase Invoice",
@@ -15898,6 +15922,83 @@
         "title": "LineOut",
         "type": "object"
       },
+      "LinkedCostJournalEntryOut": {
+        "properties": {
+          "account_code": {
+            "title": "Account Code",
+            "type": "string"
+          },
+          "account_title": {
+            "title": "Account Title",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_code",
+          "account_title",
+          "side",
+          "amount_irr"
+        ],
+        "title": "LinkedCostJournalEntryOut",
+        "type": "object"
+      },
+      "LinkedCostJournalOut": {
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedCostJournalEntryOut"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "journal_id",
+          "branch_id",
+          "version",
+          "digest",
+          "entries"
+        ],
+        "title": "LinkedCostJournalOut",
+        "type": "object"
+      },
       "LinkedPurchaseCostApproval": {
         "additionalProperties": false,
         "properties": {
@@ -15941,6 +16042,18 @@
             "title": "Correction Id",
             "type": "string"
           },
+          "counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Id"
+          },
           "document_date": {
             "format": "date",
             "title": "Document Date",
@@ -15967,6 +16080,71 @@
             "minLength": 1,
             "title": "Reference",
             "type": "string"
+          },
+          "returned_claim_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Claim Account Id"
+          },
+          "returned_claim_counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Claim Counterparty Id"
+          },
+          "returned_claim_irr": {
+            "default": 0,
+            "exclusiveMaximum": 1e+24,
+            "minimum": 0.0,
+            "title": "Returned Claim Irr",
+            "type": "integer"
+          },
+          "returned_evidence": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Returned Evidence",
+            "type": "string"
+          },
+          "returned_expense_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Expense Account Id"
+          },
+          "returned_freight": {
+            "default": false,
+            "title": "Returned Freight",
+            "type": "boolean"
+          },
+          "returned_share_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Share Irr"
           }
         },
         "required": [
@@ -16019,6 +16197,18 @@
             "title": "Correction Id",
             "type": "string"
           },
+          "counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Id"
+          },
           "document_date": {
             "format": "date",
             "title": "Document Date",
@@ -16034,6 +16224,60 @@
             "minLength": 1,
             "title": "Reference",
             "type": "string"
+          },
+          "returned_claim_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Claim Account Id"
+          },
+          "returned_claim_counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Claim Counterparty Id"
+          },
+          "returned_claim_irr": {
+            "default": 0,
+            "exclusiveMaximum": 1e+24,
+            "minimum": 0.0,
+            "title": "Returned Claim Irr",
+            "type": "integer"
+          },
+          "returned_evidence": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Returned Evidence",
+            "type": "string"
+          },
+          "returned_expense_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned Expense Account Id"
+          },
+          "returned_freight": {
+            "default": false,
+            "title": "Returned Freight",
+            "type": "boolean"
           }
         },
         "required": [
@@ -20251,6 +20495,51 @@
             ],
             "title": "Landed Expense Account Id"
           },
+          "linked_claim_irr": {
+            "default": 0,
+            "exclusiveMaximum": 1e+24,
+            "minimum": 0.0,
+            "title": "Linked Claim Irr",
+            "type": "integer"
+          },
+          "linked_evidence": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Linked Evidence",
+            "type": "string"
+          },
+          "linked_freight_irr": {
+            "default": 0,
+            "exclusiveMaximum": 1e+24,
+            "minimum": 0.0,
+            "title": "Linked Freight Irr",
+            "type": "integer"
+          },
+          "linked_vat_reallocation_irr": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+24,
+                "exclusiveMinimum": -1e+24,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Vat Reallocation Irr"
+          },
+          "price_difference_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Difference Account Id"
+          },
           "supplier_claim_account_id": {
             "anyOf": [
               {
@@ -21802,6 +22091,35 @@
             ],
             "title": "Landed Expense Irr"
           },
+          "linked_cost_journals": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedCostJournalOut"
+            },
+            "title": "Linked Cost Journals",
+            "type": "array"
+          },
+          "linked_freight_claim_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Freight Claim Irr"
+          },
+          "linked_freight_expense_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Freight Expense Irr"
+          },
           "nonrecoverable_vat_irr": {
             "anyOf": [
               {
@@ -21835,6 +22153,17 @@
               }
             ],
             "title": "Posted At"
+          },
+          "price_difference_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Difference Irr"
           },
           "quantity": {
             "title": "Quantity",

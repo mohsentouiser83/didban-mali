@@ -61,4 +61,7 @@ class PurchaseReturnPosting(Base):
     vat_cost_reallocation_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
     landed_expense_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
     landed_claim_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
+    linked_freight_expense_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
+    linked_freight_claim_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
+    price_difference_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))
     vat_irr: Mapped[Decimal] = mapped_column(Numeric, server_default=text("0"))

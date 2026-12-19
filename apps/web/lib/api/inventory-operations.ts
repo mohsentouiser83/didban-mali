@@ -11,8 +11,8 @@ export type BranchTransferInput={transfer_id:string;source_warehouse_id:string;d
 export type BranchTransferStage=Omit<BranchTransferInput,'document_date'>&{stage:'dispatch'|'receipt'|'loss';source_branch_id:string;destination_branch_id:string;value_irr:string;dispatch_journal_id:string|null;dispatched_quantity?:string|null;reason?:string|null;journal:Journal};
 export type PromotionalIssueInput = {issue_id:string;warehouse_id:string;item_id:string;lot_id:string|null;document_date:string;quantity:string;expense_account_id:string;reference:string};
 export type PromotionalIssue = PromotionalIssueInput & {value_irr:string;journal:Journal};
-export type LinkedPurchaseCostInput = {correction_id: string; receipt_line_id: string; document_date: string; amount_irr: string; clearing_account_id: string; reference: string; counterparty_id: string | null};
-export type LinkedPurchaseCost = LinkedPurchaseCostInput & {plan_digest: string; member_count: number; journal: Journal};
+export type LinkedPurchaseCostInput = {correction_id: string; receipt_line_id: string; document_date: string; amount_irr: string; clearing_account_id: string; reference: string; counterparty_id: string | null; returned_freight?: boolean; returned_expense_account_id?: string | null; returned_claim_account_id?: string | null; returned_claim_counterparty_id?: string | null; returned_claim_irr?: string; returned_evidence?: string};
+export type LinkedPurchaseCost = LinkedPurchaseCostInput & {returned_share_irr?: string | null; plan_digest: string; member_count: number; journal: Journal};
 const root = (id: string) => `/api/companies/${id}/inventory`;
 export const inventoryOperationsApi = {
   linkedCosts:(id:string,offset:number,signal?:AbortSignal)=>apiRequest<LinkedPurchaseCost[]>(`${root(id)}/linked-purchase-costs?limit=26&offset=${offset}`,{signal}),

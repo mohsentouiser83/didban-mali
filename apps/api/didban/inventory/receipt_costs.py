@@ -223,6 +223,7 @@ def _expense_debits(
 class PendingPurchaseReturn:
     quantity: Decimal
     fifo_cost: Decimal
+    layer_id: uuid.UUID | None = None
 
 
 def plan(
@@ -299,6 +300,7 @@ def plan(
                     amount,
                     returned.quantity if returned else Decimal(0),
                     returned.fifo_cost if returned else Decimal(0),
+                    (returned.layer_id or root.id) if returned else root.id,
                 )
             )
         )

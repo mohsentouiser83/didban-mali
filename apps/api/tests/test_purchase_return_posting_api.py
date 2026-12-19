@@ -5,6 +5,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
+import pytest
+
 from tests import test_purchase_invoice_posting_api as purchase_api
 from tests import test_sales_dispatch_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
@@ -80,9 +82,7 @@ def test_supplier_return_reduces_payable_and_records_supplier_claim(books: Trade
         == 409
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
-        posts = [
-            pool.submit(manager.post, f"{path}/post", json=_approval(draft)) for _ in range(2)
-        ]
+        posts = [pool.submit(manager.post, f"{path}/post", json=_approval(draft)) for _ in range(2)]
         posted, replayed = [_ok(future.result()) for future in posts]
     assert posted == replayed
     assert _ok(manager.get(invoice_path))["outstanding_irr"] == "50"
@@ -138,10 +138,12 @@ def test_supplier_return_reduces_payable_and_records_supplier_claim(books: Trade
     assert trial["10101"] == ("0", "150")
     assert trial.get("10501", ("0", "0")) == ("0", "0")
     assert trial.get("30101", ("0", "0")) == ("0", "0")
-    reconciled = _ok(manager.get(
-        f"{books.base}/reconciliation/counterparty-ledger/payment",
-        params={"through_date": "2026-12-22", "counterparty_id": supplier},
-    ))
+    reconciled = _ok(
+        manager.get(
+            f"{books.base}/reconciliation/counterparty-ledger/payment",
+            params={"through_date": "2026-12-22", "counterparty_id": supplier},
+        )
+    )
     assert reconciled["subledger_irr"] == reconciled["ledger_irr"] == "0"
     assert reconciled["status"] == "matched"
     later = _created(
@@ -370,3 +372,189 @@ def test_purchase_transit_landed_cost_follows_arrival_and_supplier_return(
     trial = _trial(books)
     assert trial["10501"] == ("200", "0") and trial["10502"] == ("100", "0")
     assert trial["10598"] == ("60", "0") and trial["80199"] == ("20", "0")
+
+
+def test_freight_after_supplier_return_allocates_expense_claim_and_fifo(books: TradeDrafts) -> None:
+    from uuid import uuid4
+
+    from tests.test_inventory_reports_api import _map_cost_roles
+
+    manager = books.manager
+    _, source, supplier = _posted_bill(books)
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {**source, "document_date": "2026-12-21", "quantity": "0.5"},
+            "before-freight",
+        )
+    )
+    path = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(path, json={}))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    _map_cost_roles(books)
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+    clearing = _created(
+        manager.post(
+            f"{chart}/accounts",
+            json={
+                "code": "10599",
+                "parent_id": accounts["105"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Branch clearing",
+            },
+        )
+    )["id"]
+    expense = _created(
+        manager.post(
+            f"{chart}/accounts",
+            json={
+                "code": "80199",
+                "parent_id": accounts["801"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Returned freight expense",
+            },
+        )
+    )["id"]
+    costs = f"{books.base}/inventory/linked-purchase-costs"
+    value = {
+        "correction_id": str(uuid4()),
+        "receipt_line_id": source["receipt_line_id"],
+        "document_date": "2026-12-22",
+        "amount_irr": 100,
+        "clearing_account_id": clearing,
+        "reference": "Late freight",
+        "returned_freight": True,
+        "returned_expense_account_id": expense,
+        "returned_claim_account_id": accounts["10404"],
+        "returned_claim_counterparty_id": supplier,
+        "returned_claim_irr": 15,
+        "returned_evidence": "Carrier approved 15 rial claim; remaining share nonrecoverable",
+    }
+    review = _ok(manager.post(costs, json=value))
+    assert review[0]["returned_share_irr"] == "40"
+    approvals = [
+        {"journal_id": row["journal"]["id"], **_approval(row["journal"])} for row in review
+    ]
+    _ok(manager.post(f"{costs}/{value['correction_id']}/post", json={"approvals": approvals}))
+    trial = _trial(books)
+    assert trial["10501"] == ("210", "0")
+    assert trial["80199"] == ("25", "0")
+    assert trial["10404"] == ("15", "0")
+    assert trial["30198"] == ("0", "100")
+
+
+@pytest.mark.parametrize(
+    ("corrections", "freight", "claim", "carrying", "difference_irr", "inventory", "paid"),
+    [
+        ((100,), 30, 15, "140", "10", "210", False),
+        ((100,), 30, 15, "140", "10", "210", True),
+        ((-100,), 0, 0, "60", "-40", "90", False),
+        ((100, -150), 30, 15, "80", "-50", "120", False),
+    ],
+)
+def test_supplier_return_preserves_credit_after_linked_cost_correction(
+    books: TradeDrafts, corrections, freight, claim, carrying, difference_irr, inventory, paid
+) -> None:
+    from uuid import uuid4
+
+    from tests.test_inventory_reports_api import _map_cost_roles
+
+    manager = books.manager
+    _, source, supplier = _posted_bill(books)
+    if paid:
+        _pay(books, source["invoice_id"], supplier, settlement_api._cash_box(books), "250")
+    _map_cost_roles(books)
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+
+    def account(code: str, title: str) -> str:
+        return _created(
+            manager.post(
+                f"{chart}/accounts",
+                json={
+                    "code": code,
+                    "parent_id": accounts[code[:3]],
+                    "level": "subsidiary",
+                    "normal_balance": "debit",
+                    "title": title,
+                },
+            )
+        )["id"]
+
+    clearing = account("10599", "Branch clearing")
+    expense = account("80199", "Returned freight expense")
+    difference = account("80198", "Return price difference")
+    costs = f"{books.base}/inventory/linked-purchase-costs"
+    for adjustment in corrections:
+        key = str(uuid4())
+        review = _ok(
+            manager.post(
+                costs,
+                json={
+                    "correction_id": key,
+                    "receipt_line_id": source["receipt_line_id"],
+                    "document_date": "2026-12-21",
+                    "amount_irr": adjustment,
+                    "clearing_account_id": clearing,
+                    "reference": "Reviewed cost correction",
+                },
+            )
+        )
+        _ok(
+            manager.post(
+                f"{costs}/{key}/post",
+                json={
+                    "approvals": [
+                        {"journal_id": row["journal"]["id"], **_approval(row["journal"])}
+                        for row in review
+                    ]
+                },
+            )
+        )
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                **source,
+                "document_date": "2026-12-22",
+                "quantity": "0.5",
+            },
+            "after-correction",
+        )
+    )
+    path = f"{root}/{returned['id']}/posting"
+    assert manager.put(path, json={}).status_code in (400, 422)
+    draft = _ok(
+        manager.put(
+            path,
+            json={
+                "supplier_claim_account_id": accounts["10404"] if paid else None,
+                "linked_freight_irr": freight,
+                "linked_claim_irr": claim,
+                "landed_expense_account_id": expense,
+                "landed_claim_account_id": accounts["10404"],
+                "landed_claim_counterparty_id": supplier,
+                "price_difference_account_id": difference,
+                "linked_evidence": "Reviewed freight and independent supplier credit",
+            },
+        )
+    )
+    assert draft["inventory_cost_irr"] == carrying
+    assert draft["payable_reduction_irr"] == ("0" if paid else "100")
+    assert draft["supplier_claim_irr"] == ("100" if paid else "0")
+    assert draft["linked_freight_expense_irr"] == str(freight - claim)
+    assert draft["linked_freight_claim_irr"] == str(claim)
+    assert draft["price_difference_irr"] == difference_irr
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    trial = _trial(books)
+    assert trial["10501"] == (inventory, "0")
+    assert trial.get("80199", ("0", "0")) == (str(freight - claim), "0")
+    assert trial["80198"] == (str(max(0, int(difference_irr))), str(max(0, -int(difference_irr))))
+    assert trial.get("10404", ("0", "0")) == (str(claim + (100 if paid else 0)), "0")

@@ -371,11 +371,18 @@ class LinkedPurchaseCostRequest(BaseModel):
     clearing_account_id: uuid.UUID
     reference: str = Field(min_length=1, max_length=240)
     counterparty_id: uuid.UUID | None = None
+    returned_freight: bool = False
+    returned_expense_account_id: uuid.UUID | None = None
+    returned_claim_account_id: uuid.UUID | None = None
+    returned_claim_counterparty_id: uuid.UUID | None = None
+    returned_claim_irr: int = Field(default=0, ge=0, lt=10**24)
+    returned_evidence: str = Field(default="", max_length=500)
 
 
 class LinkedPurchaseCostOut(LinkedPurchaseCostRequest):
     model_config = ConfigDict(extra="ignore")
     amount_irr: str
+    returned_share_irr: str | None = None
     plan_digest: str
     member_count: int
     journal: JournalOut

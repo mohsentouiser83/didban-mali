@@ -18,12 +18,14 @@ from didban.inventory.costing import LINKED_PURCHASE_COST_SOURCE
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, digest, required_text
 from didban.ledger.journal_legs import LedgerLeg
-from didban.ledger.journal_references import require_branch
+from didban.ledger.journal_references import get_accounts, require_branch
 from didban.ledger.receipt_evidence import layer_inventory_debits
 from didban.persistence.inventory_ledger_models import InventoryCostLayer, InventoryMovement
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.models import ChartAccount, ChartAccountRole
+from didban.persistence.purchase_invoice_models import PurchaseReturnPosting
+from didban.persistence.stage2_models import TradeReturn
 from didban.trade.orders import lock_current_membership
 from didban.trade.return_evidence import counterparty_leg
 
@@ -37,6 +39,12 @@ class CorrectionInput:
     clearing_account_id: uuid.UUID
     reference: str
     counterparty_id: uuid.UUID | None = None
+    returned_freight: bool = False
+    returned_expense_account_id: uuid.UUID | None = None
+    returned_claim_account_id: uuid.UUID | None = None
+    returned_claim_counterparty_id: uuid.UUID | None = None
+    returned_claim_irr: int = 0
+    returned_evidence: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +151,111 @@ def _stock_legs(
     return legs
 
 
+def _returned_freight(  # noqa: PLR0912
+    session: Session, access: CompanyAccess, value: CorrectionInput, source: PurchaseReceiptLayer
+):
+    if not value.returned_freight:
+        if any(
+            (
+                value.returned_expense_account_id,
+                value.returned_claim_account_id,
+                value.returned_claim_counterparty_id,
+                value.returned_claim_irr,
+                value.returned_evidence,
+            )
+        ):
+            raise InvalidInputError(
+                "confirm returned freight treatment", field_name="returned_freight"
+            )
+        return 0, {}, {}
+    if value.amount_irr <= 0:
+        raise InvalidInputError("late freight requires a positive cost", field_name="amount_irr")
+    posted = PurchaseReturnPosting
+    returns = session.execute(
+        select(posted.return_id, posted.quantity, TradeReturn.document_date)
+        .join(
+            TradeReturn,
+            and_(TradeReturn.company_id == posted.company_id, TradeReturn.id == posted.return_id),
+        )
+        .where(
+            posted.company_id == access.company_id, posted.receipt_line_id == source.receipt_line_id
+        )
+        .order_by(TradeReturn.document_date, posted.return_id)
+    ).all()
+    if any(row.document_date > value.document_date for row in returns):
+        raise ConflictError(
+            "late freight precedes a posted supplier return", field_name="document_date"
+        )
+    returned = sum(row.quantity for row in returns)
+    if not 0 <= returned <= source.quantity:
+        raise ConflictError("returned freight quantity does not reconcile")
+    amount = receipt_costs.apportioned(value.amount_irr, [returned, source.quantity - returned])[0]
+    claim = value.returned_claim_irr
+    if not 0 <= claim <= amount:
+        raise InvalidInputError(
+            "claim must not exceed returned freight", field_name="returned_claim_irr"
+        )
+    expense = amount - claim
+    legs = defaultdict(int)
+    evidence = {
+        "returned_freight": True,
+        "returned_share_irr": str(amount),
+        "returned_quantity": str(returned),
+        "returned_claim_irr": str(claim),
+        "returned_returns": [str(row.return_id) for row in returns],
+    }
+    if amount:
+        evidence["returned_evidence"] = required_text(
+            value.returned_evidence, "returned_evidence", maximum=500
+        )
+    for share, account_id, field in (
+        (expense, value.returned_expense_account_id, "returned_expense_account_id"),
+        (claim, value.returned_claim_account_id, "returned_claim_account_id"),
+    ):
+        if not share:
+            continue
+        if account_id is None:
+            raise InvalidInputError("select an account for returned freight", field_name=field)
+        account = get_accounts(session, access, {account_id}).get(account_id)
+        if (
+            not account
+            or not account.is_active
+            or account.level != "subsidiary"
+            or account.normal_balance != "debit"
+        ):
+            raise InvalidInputError("select an active returned freight account", field_name=field)
+        evidence[field] = str(account_id)
+        if field == "returned_expense_account_id":
+            if (
+                not account.code.startswith(("7", "8"))
+                or account.detail1_required
+                or account.detail2_required
+            ):
+                raise InvalidInputError("select an expense account", field_name=field)
+            legs[LedgerLeg(account_id, None, None)] += share
+        else:
+            party = value.returned_claim_counterparty_id
+            if (
+                not party
+                or not account.code.startswith("104")
+                or "counterparty" not in (account.detail1_type, account.detail2_type)
+            ):
+                raise InvalidInputError(
+                    "select a receivable account and claimant", field_name=field
+                )
+            master_data.require_reference(
+                session,
+                access,
+                record_id=party,
+                kind="counterparty",
+                field_name="returned_claim_counterparty_id",
+                branch_id=source.branch_id,
+            )
+            evidence["returned_claim_counterparty_id"] = str(party)
+            legs[counterparty_leg(account, party)] += share
+    return amount, legs, evidence
+
+
 def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> CorrectionPlan:  # noqa: PLR0912, PLR0915
     if not value.amount_irr or abs(value.amount_irr) >= 10**24:
         raise InvalidInputError("enter a nonzero whole-rial correction", field_name="amount_irr")
@@ -156,15 +269,23 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
         raise NotFoundError("purchase receipt line not found")
     origin = source.branch_id
     require_branch(session, access, origin, lock=True)
-    (cost,) = receipt_costs.plan(
+    receipt_costs.lock_receipt_stock(session, access.company_id, {source.receipt_line_id})
+    if source.document_date > value.document_date:
+        raise InvalidInputError("cost predates purchase receipt", field_name="document_date")
+    returned_amount, returned_legs, returned_evidence = _returned_freight(
+        session, access, value, source
+    )
+    costs = receipt_costs.plan(
         session,
         access,
         day=value.document_date,
         branch_id=origin,
-        shares={value.receipt_line_id: value.amount_irr},
+        shares={value.receipt_line_id: value.amount_irr - returned_amount},
         linked=True,
     )
-    ids = {uuid.UUID(effect["layer_id"]) for effect in cost.effects}
+    cost = costs[0] if costs else None
+    effects = cost.effects if cost else []
+    ids = {uuid.UUID(effect["layer_id"]) for effect in effects}
     layers = {
         layer.id: (layer, movement)
         for layer, movement in session.execute(
@@ -211,7 +332,7 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
     stock = _stock_legs(session, access, value.receipt_line_id, layers)
     allocations = defaultdict(list)
     values = defaultdict(lambda: defaultdict(int))
-    for effect in cost.effects:
+    for effect in effects:
         key = uuid.UUID(effect["layer_id"])
         branch = layers[key][0].branch_id
         if int(effect["amount_irr"]):
@@ -221,6 +342,8 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
         for issue in effect["issues"]:
             debit = cost.expenses[issue["movement_id"]]
             values[branch][LedgerLeg.from_line(debit)] += int(issue["amount_irr"])
+    for leg, amount in returned_legs.items():
+        values[origin][leg] += amount
     clearing_leg = LedgerLeg(clearing.id, None, None)
     totals = {branch: sum(legs.values()) for branch, legs in values.items()}
     if sum(totals.values()) != value.amount_irr:
@@ -242,12 +365,12 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
         )
         if not entries:
             raise ConflictError("a branch correction cannot have an empty journal")
-        effects = allocations[branch]
+        branch_effects = allocations[branch]
         branches.append(
             BranchPlan(
                 branch,
                 DraftInput(value.document_date, branch, f"اصلاح بهای خرید {reference}", entries),
-                (replace(cost, effects=effects, routed=True),) if effects else (),
+                (replace(cost, effects=branch_effects, routed=True),) if branch_effects else (),
             )
         )
     evidence = {
@@ -261,6 +384,7 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
         "payable_account_id": str(payable.id),
         "payable_account_version": payable.version,
         "reference": reference,
+        **returned_evidence,
         **({"counterparty_id": str(value.counterparty_id)} if value.counterparty_id else {}),
         "origin_branch_id": str(origin) if origin else None,
         "members": [
@@ -289,7 +413,7 @@ def _plan(session: Session, access: CompanyAccess, value: CorrectionInput) -> Co
             }
             for plan in branches
         ],
-        "route": cost.effects,
+        "route": effects,
     }
     return CorrectionPlan(evidence, tuple(branches))
 
@@ -325,6 +449,16 @@ def _input(op: dict) -> CorrectionInput:
         uuid.UUID(op["clearing_account_id"]),
         op["reference"],
         uuid.UUID(op["counterparty_id"]) if op.get("counterparty_id") else None,
+        bool(op.get("returned_freight")),
+        uuid.UUID(op["returned_expense_account_id"])
+        if op.get("returned_expense_account_id")
+        else None,
+        uuid.UUID(op["returned_claim_account_id"]) if op.get("returned_claim_account_id") else None,
+        uuid.UUID(op["returned_claim_counterparty_id"])
+        if op.get("returned_claim_counterparty_id")
+        else None,
+        int(op.get("returned_claim_irr", 0)),
+        op.get("returned_evidence", ""),
     )
 
 

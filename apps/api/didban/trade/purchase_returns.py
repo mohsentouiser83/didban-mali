@@ -14,7 +14,7 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.budgets import purchases
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.inventory import receipt_costs
+from didban.inventory import purchase_cost_reclassification, receipt_costs
 from didban.inventory.costing import PURCHASE_RETURN_VAT_SOURCE, PURCHASE_VAT_SOURCE
 from didban.inventory.ledger import (
     LayerConsumption,
@@ -78,6 +78,11 @@ class LandedDisposition:
     claim_counterparty_id: uuid.UUID | None = None
     claim_irr: int = 0
     evidence: str = ""
+    linked_freight_irr: int = 0
+    linked_claim_irr: int = 0
+    price_difference_account_id: uuid.UUID | None = None
+    linked_vat_reallocation_irr: int | None = None
+    linked_evidence: str = ""
 
 
 _NO_LANDED_DISPOSITION = LandedDisposition()
@@ -182,16 +187,20 @@ def get(session: Session, access: CompanyAccess, return_id: uuid.UUID) -> Return
 
 
 def list_for_invoice(
-    session: Session, access: CompanyAccess, invoice_id: uuid.UUID,
+    session: Session,
+    access: CompanyAccess,
+    invoice_id: uuid.UUID,
 ) -> list[ReturnRecord]:
     _require_view(access)
     _invoice(session, access, invoice_id)
     ids = session.scalars(
-        select(TradeReturn.id).where(
+        select(TradeReturn.id)
+        .where(
             TradeReturn.company_id == access.company_id,
             TradeReturn.source_purchase_invoice_id == invoice_id,
             TradeReturn.direction == "purchase",
-        ).order_by(TradeReturn.created_at, TradeReturn.id)
+        )
+        .order_by(TradeReturn.created_at, TradeReturn.id)
     )
     return [get(session, access, return_id) for return_id in ids]
 
@@ -237,10 +246,7 @@ def create(
         )
     )
     if previous is not None:
-        if (
-            previous.request_digest != request_digest
-            or previous.created_by != access.actor.user_id
-        ):
+        if previous.request_digest != request_digest or previous.created_by != access.actor.user_id:
             raise ConflictError(
                 "purchase return request is already in use", field_name="idempotency_key"
             )
@@ -251,9 +257,7 @@ def create(
             "return cannot precede its receipt or invoice", field_name="document_date"
         )
     if quantity > billed.quantity:
-        raise InvalidInputError(
-            "return exceeds the billed receipt quantity", field_name="quantity"
-        )
+        raise InvalidInputError("return exceeds the billed receipt quantity", field_name="quantity")
     invoice_line = session.get(TradeDocumentLine, billed.invoice_line_id)
     if invoice_line is None or invoice_line.unit_price_irr is None:
         raise ConflictError("original invoice price evidence is unavailable")
@@ -293,9 +297,7 @@ def create(
     return ReturnRecord(row, line, None)
 
 
-def _reject_later_invoice_effect(
-    session: Session, row: TradeReturn, invoice_id: uuid.UUID
-) -> None:
+def _reject_later_invoice_effect(session: Session, row: TradeReturn, invoice_id: uuid.UUID) -> None:
     later_return = (
         select(PurchaseReturnPosting.return_id)
         .join(
@@ -355,7 +357,14 @@ def _fifo_issue(
     unsupported = select(adjustment.id).where(
         adjustment.company_id == row.company_id,
         adjustment.layer_id == layer.layer_id,
-        adjustment.source_kind.not_in((PURCHASE_VAT_SOURCE, PURCHASE_RETURN_VAT_SOURCE)),
+        adjustment.source_kind.not_in(
+            (
+                PURCHASE_VAT_SOURCE,
+                PURCHASE_RETURN_VAT_SOURCE,
+                "purchase_linked_cost",
+                "purchase_advance_application",
+            )
+        ),
         adjustment.adjustment_kind != "landed_cost",
     )
     if session.scalar(unsupported.limit(1)) is not None:
@@ -382,14 +391,14 @@ def _landed_account_ids(
         if landed_entry is None or landed_entry.journal_id != landed.journal_id:
             raise ConflictError("capitalized landed cost evidence unavailable")
         ids.add(landed_entry.account_id)
-    if posting.landed_expense_irr:
+    if posting.landed_expense_irr or posting.linked_freight_expense_irr:
         if disposition.expense_account_id is None:
             raise InvalidInputError(
                 "select an expense account for unrecoverable landed cost",
                 field_name="landed_expense_account_id",
             )
         ids.add(disposition.expense_account_id)
-    if posting.landed_claim_irr:
+    if posting.landed_claim_irr or posting.linked_freight_claim_irr:
         if disposition.claim_account_id is None or disposition.claim_counterparty_id is None:
             raise InvalidInputError(
                 "select a claim account and counterparty", field_name="landed_claim_account_id"
@@ -409,7 +418,7 @@ def _landed_disposition_entries(
     branch_id: uuid.UUID | None,
 ) -> list[LineInput]:
     entries: list[LineInput] = []
-    if posting.landed_expense_irr:
+    if posting.landed_expense_irr or posting.linked_freight_expense_irr:
         expense = accounts[disposition.expense_account_id]
         if (
             expense.level != "subsidiary"
@@ -424,10 +433,10 @@ def _landed_disposition_entries(
             )
         entries.extend(
             LedgerLeg(expense.id, None, None).whole_rial_lines(
-                int(posting.landed_expense_irr), "debit"
+                int(posting.landed_expense_irr + posting.linked_freight_expense_irr), "debit"
             )
         )
-    if posting.landed_claim_irr:
+    if posting.landed_claim_irr or posting.linked_freight_claim_irr:
         claim = accounts[disposition.claim_account_id]
         if (
             claim.level != "subsidiary"
@@ -449,7 +458,7 @@ def _landed_disposition_entries(
         )
         entries.extend(
             counterparty_leg(claim, disposition.claim_counterparty_id).whole_rial_lines(
-                int(posting.landed_claim_irr), "debit"
+                int(posting.landed_claim_irr + posting.linked_freight_claim_irr), "debit"
             )
         )
     return entries
@@ -491,6 +500,15 @@ def _entries(
             )
         ids.add(supplier_claim_account_id)
     landed_entry = _landed_account_ids(session, access, posting, consumed, disposition, ids)
+    if posting.price_difference_irr:
+        if (
+            disposition.price_difference_account_id is None
+            or disposition.price_difference_account_id in ids
+        ):
+            raise InvalidInputError(
+                "select a return cost difference account", field_name="price_difference_account_id"
+            )
+        ids.add(disposition.price_difference_account_id)
     accounts = get_accounts(session, access, ids)
     if accounts.keys() != ids or not all(account.is_active for account in accounts.values()):
         raise InvalidInputError(
@@ -529,6 +547,24 @@ def _entries(
             receipt.branch_id,
         )
     )
+    if posting.price_difference_irr:
+        difference = accounts[disposition.price_difference_account_id]
+        if (
+            difference.level != "subsidiary"
+            or not difference.code.startswith(("6", "7", "8"))
+            or difference.detail1_required
+            or difference.detail2_required
+        ):
+            raise InvalidInputError(
+                "select an income or expense account for the difference",
+                field_name="price_difference_account_id",
+            )
+        amount = int(posting.price_difference_irr)
+        entries.extend(
+            LedgerLeg(difference.id, None, None).whole_rial_lines(
+                abs(amount), "debit" if amount > 0 else "credit"
+            )
+        )
     stock_entries = receipt_costs.journal_lines(
         tax_costs,
         inventory_credit=(inventory, int(posting.inventory_cost_irr) - landed_total),
@@ -559,6 +595,108 @@ def _entries(
             str(identity): account.version for identity, account in accounts.items()
         },
     }
+
+
+def _adjustment_sources(session: Session, company: uuid.UUID, layer_id: uuid.UUID) -> set[str]:
+    seen = set()
+    sources = set()
+    while layer_id is not None:
+        if layer_id in seen:
+            raise ConflictError("purchase return cost lineage is inconsistent")
+        seen.add(layer_id)
+        layer = session.get(InventoryCostLayer, layer_id)
+        if layer is None or layer.company_id != company:
+            raise ConflictError("purchase return cost lineage unavailable")
+        sources.update(
+            session.scalars(
+                select(InventoryLayerAdjustment.source_kind).where(
+                    InventoryLayerAdjustment.company_id == company,
+                    InventoryLayerAdjustment.layer_id == layer_id,
+                    InventoryLayerAdjustment.remaining_share_irr != 0,
+                )
+            )
+        )
+        layer_id = layer.origin_layer_id
+    return sources
+
+
+def _linked_disposition(
+    session: Session,
+    row: TradeReturn,
+    consumed: LayerConsumption,
+    residual: Decimal,
+    disposition: LandedDisposition,
+    capitalized: bool,
+):
+    sources = _adjustment_sources(session, row.company_id, consumed.layer_id)
+    has_linked = bool(sources & {"purchase_linked_cost", "purchase_advance_application"})
+    if not has_linked:
+        if (
+            any(
+                (
+                    disposition.linked_freight_irr,
+                    disposition.linked_claim_irr,
+                    disposition.price_difference_account_id,
+                    disposition.linked_evidence,
+                )
+            )
+            or disposition.linked_vat_reallocation_irr is not None
+        ):
+            raise InvalidInputError(
+                "linked purchase adjustment evidence is unavailable", field_name="linked_evidence"
+            )
+        return residual, 0, 0, 0, {}
+    proof = required_text(disposition.linked_evidence, "linked_evidence", maximum=500)
+    if (
+        capitalized or sources & {PURCHASE_VAT_SOURCE, PURCHASE_RETURN_VAT_SOURCE}
+    ) and disposition.linked_vat_reallocation_irr is None:
+        raise InvalidInputError(
+            "review the VAT reallocation separately", field_name="linked_vat_reallocation_irr"
+        )
+    vat = Decimal(disposition.linked_vat_reallocation_irr or 0)
+    if vat and not (capitalized or sources & {PURCHASE_VAT_SOURCE, PURCHASE_RETURN_VAT_SOURCE}):
+        raise InvalidInputError(
+            "VAT cost evidence unavailable", field_name="linked_vat_reallocation_irr"
+        )
+    freight, claim = disposition.linked_freight_irr, disposition.linked_claim_irr
+    # Positive incidental charges survive a separate negative purchase price correction.
+    # Bound their reviewed classification by the documented positive acquisition shares.
+    positive_share = 0
+    layer = session.get(InventoryCostLayer, consumed.layer_id)
+    for charge in session.scalars(
+        select(InventoryLayerAdjustment).where(
+            InventoryLayerAdjustment.company_id == row.company_id,
+            InventoryLayerAdjustment.layer_id == consumed.layer_id,
+            InventoryLayerAdjustment.source_kind == "purchase_linked_cost",
+            InventoryLayerAdjustment.remaining_share_irr > 0,
+        )
+    ):
+        basis = charge.capitalized_quantity or layer.quantity
+        positive_share += receipt_costs.apportioned(
+            int(charge.remaining_share_irr), [consumed.quantity, basis - consumed.quantity]
+        )[0]
+    if not 0 <= claim <= freight <= max(0, residual - vat, positive_share):
+        raise InvalidInputError(
+            "freight and claim must match the positive reviewed carrying difference",
+            field_name="linked_freight_irr",
+        )
+    difference = residual - vat - freight
+    return (
+        vat,
+        freight - claim,
+        claim,
+        difference,
+        {
+            "linked_freight_irr": str(freight),
+            "linked_claim_irr": str(claim),
+            "linked_evidence": proof,
+            "linked_vat_reallocation_irr": str(vat),
+            "price_difference_irr": money(difference),
+            "price_difference_account_id": str(disposition.price_difference_account_id)
+            if disposition.price_difference_account_id
+            else None,
+        },
+    )
 
 
 def _plan(
@@ -631,7 +769,10 @@ def _plan(
     proof = (
         required_text(disposition.evidence, "landed_evidence", maximum=500) if landed_total else ""
     )
-    reallocation = consumed.value_irr - landed_total - credit
+    residual = consumed.value_irr - landed_total - credit
+    reallocation, linked_expense, linked_claim, difference, linked_evidence = _linked_disposition(
+        session, row, consumed, residual, disposition, capitalized
+    )
     costs = ()
     if reallocation:
         unadjusted = session.scalar(
@@ -643,7 +784,10 @@ def _plan(
                 )
             )
         )
-        if unadjusted != net_credit:
+        if unadjusted != net_credit and not (
+            (consumed.moved or linked_evidence)
+            and billed.cleared_irr * receipt.quantity == receipt.value_irr * billed.quantity
+        ):
             raise InvalidInputError(
                 "the invoice net credit differs from the returnable FIFO cost",
                 field_name="quantity",
@@ -654,7 +798,10 @@ def _plan(
             day=row.document_date,
             branch_id=row.branch_id,
             shares={receipt.receipt_line_id: int(reallocation)},
-            returned=receipt_costs.PendingPurchaseReturn(line.quantity, consumed.value_irr),
+            returned=receipt_costs.PendingPurchaseReturn(
+                line.quantity, consumed.value_irr - landed_total, consumed.layer_id
+            ),
+            linked=True,
         )
     tax = (
         0
@@ -683,6 +830,9 @@ def _plan(
         vat_cost_reallocation_irr=reallocation,
         landed_expense_irr=landed_expense,
         landed_claim_irr=claim,
+        linked_freight_expense_irr=linked_expense,
+        linked_freight_claim_irr=linked_claim,
+        price_difference_irr=difference,
         vat_irr=Decimal(tax),
     )
     entries, evidence = _entries(
@@ -708,6 +858,24 @@ def _plan(
         "payable_reduction_irr": money(applied),
         "supplier_claim_irr": money(posting.supplier_claim_irr),
         "inventory_cost_irr": money(consumed.value_irr),
+        **linked_evidence,
+        **(
+            {
+                "linked_freight_expense_irr": str(linked_expense),
+                "linked_freight_claim_irr": str(linked_claim),
+                "landed_expense_account_id": str(disposition.expense_account_id)
+                if disposition.expense_account_id
+                else None,
+                "landed_claim_account_id": str(disposition.claim_account_id)
+                if disposition.claim_account_id
+                else None,
+                "landed_claim_counterparty_id": str(disposition.claim_counterparty_id)
+                if disposition.claim_counterparty_id
+                else None,
+            }
+            if linked_evidence
+            else {}
+        ),
         **(
             {
                 "landed_expense_irr": money(landed_expense),
@@ -774,6 +942,17 @@ def prepare(
     access.require("inventory", "create")
     row, line = _scoped(session, access, return_id)
     plan = _plan(session, access, row, line, supplier_claim_account_id, disposition)
+    related = purchase_cost_reclassification.prepare(
+        session,
+        access,
+        "purchase_return",
+        row.id,
+        purchase_cost_reclassification.drafts(
+            session, access, plan.tax_costs, row.branch_id, row.document_date
+        ),
+    )
+    if related:
+        plan.operation["linked_cost_journals"] = related
     journal = journals.prepare_purchase_return(
         session,
         access,
@@ -827,6 +1006,13 @@ def post(
         approved_id("landed_claim_counterparty_id"),
         int(approved.get("landed_claim_irr", "0")),
         approved.get("landed_evidence", ""),
+        int(approved.get("linked_freight_irr", "0")),
+        int(approved.get("linked_claim_irr", "0")),
+        approved_id("price_difference_account_id"),
+        int(approved["linked_vat_reallocation_irr"])
+        if "linked_vat_reallocation_irr" in approved
+        else None,
+        approved.get("linked_evidence", ""),
     )
     try:
         plan = _plan(
@@ -841,7 +1027,19 @@ def post(
         raise ConflictError(
             "purchase return review evidence changed", field_name="version"
         ) from exc
-    if approved != plan.operation:
+    related = purchase_cost_reclassification.verify(
+        session,
+        access,
+        "purchase_return",
+        row.id,
+        approved,
+        purchase_cost_reclassification.drafts(
+            session, access, plan.tax_costs, row.branch_id, row.document_date
+        ),
+    )
+    if {
+        key: value for key, value in approved.items() if key != "linked_cost_journals"
+    } != plan.operation:
         raise ConflictError("purchase return review evidence changed", field_name="version")
     journal = journals.post(
         session,
@@ -866,6 +1064,7 @@ def post(
     )
     if issued.consumptions != (plan.consumed,):
         raise ConflictError("purchase return FIFO evidence changed", field_name="version")
+    purchase_cost_reclassification.post(session, access, row.id, related)
     if plan.tax_costs:
         receipt_costs.apply(
             session,

@@ -4,6 +4,18 @@
 import { isApiError } from './client';
 
 const byMessage: Record<string, string> = {
+  'invalid linked evidence': 'اصلاح بهای خرید و مدرک آن را مشخص کنید.',
+  'linked purchase adjustment evidence is unavailable': 'برای این برگشت اصلاح بهای خرید مستند وجود ندارد.',
+  'review the VAT reallocation separately': 'اختلاف مالیات سرمایه‌ای را جداگانه بررسی و وارد کنید.',
+  'VAT cost evidence unavailable': 'مدرک مالیات سرمایه‌ای برای این برگشت در دسترس نیست.',
+  'freight and claim must match the positive reviewed carrying difference': 'سهم حمل و طلب باید با اختلاف مثبت بهای ثبت‌شده سازگار باشد.',
+  'select a return cost difference account': 'حساب مستقل اختلاف بهای برگشت را انتخاب کنید.',
+  'select an income or expense account for the difference': 'برای اختلاف بها حساب معین درآمد یا هزینه بدون تفصیلی الزامی انتخاب کنید.',
+  'invalid returned evidence': 'مدرک بازیافت یا عدم بازیافت هزینهٔ حمل را وارد کنید.',
+  'late freight requires a positive cost': 'هزینهٔ حمل دیررس باید مبلغ مثبت باشد.',
+  'claim must not exceed returned freight': 'طلب نمی‌تواند از سهم حمل کالای برگشتی بیشتر باشد.',
+  'select an account for returned freight': 'حساب مناسب سهم حمل برگشتی را انتخاب کنید.',
+  'select an active returned freight account': 'حساب معین فعال مناسب سهم حمل برگشتی را انتخاب کنید.',
   'create a fiscal period for this date': 'برای تاریخ سند، ابتدا دورهٔ مالی آن را تعریف کنید.',
   'petty cash does not have enough verified book capacity': 'ماندهٔ تأییدشدهٔ تنخواه برای این مبلغ کافی نیست.',
   'cash book changed since the count was recorded': 'ماندهٔ دفتر پس از ثبت شمارش تغییر کرده است. شمارش را دوباره بررسی کنید.',

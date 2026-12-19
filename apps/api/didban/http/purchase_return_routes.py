@@ -11,7 +11,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
-from didban.http.journal_routes import Digest
+from didban.http.journal_routes import Digest, LinkedCostJournalOut
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import DecimalInput, ISODate, RequestKey
 from didban.trade import purchase_returns
@@ -45,6 +45,11 @@ class PreparePurchaseReturnRequest(BaseModel):
     landed_claim_counterparty_id: uuid.UUID | None = None
     landed_claim_irr: int = Field(default=0, ge=0, lt=10**24)
     landed_evidence: str = Field(default="", max_length=500)
+    linked_freight_irr: int = Field(default=0, ge=0, lt=10**24)
+    linked_claim_irr: int = Field(default=0, ge=0, lt=10**24)
+    price_difference_account_id: uuid.UUID | None = None
+    linked_vat_reallocation_irr: int | None = Field(default=None, gt=-(10**24), lt=10**24)
+    linked_evidence: str = Field(default="", max_length=500)
 
 
 class PostPurchaseReturnRequest(BaseModel):
@@ -80,6 +85,10 @@ class PurchaseReturnOut(BaseModel):
     vat_irr: str | None = None
     nonrecoverable_vat_irr: str | None = None
     vat_cost_reallocation_irr: str | None = None
+    linked_freight_expense_irr: str | None = None
+    linked_freight_claim_irr: str | None = None
+    price_difference_irr: str | None = None
+    linked_cost_journals: list[LinkedCostJournalOut] = Field(default_factory=list)
     posted_at: datetime | None = None
 
     @classmethod
@@ -112,13 +121,19 @@ class PurchaseReturnOut(BaseModel):
             vat_irr=operation.get("vat_irr"),
             nonrecoverable_vat_irr=operation.get("nonrecoverable_vat_irr"),
             vat_cost_reallocation_irr=operation.get("vat_cost_reallocation_irr"),
+            linked_freight_expense_irr=operation.get("linked_freight_expense_irr"),
+            linked_freight_claim_irr=operation.get("linked_freight_claim_irr"),
+            price_difference_irr=operation.get("price_difference_irr"),
+            linked_cost_journals=operation.get("linked_cost_journals", []),
             posted_at=source.posted_at,
         )
 
 
 @router.get("")
 def list_returns_for_invoice(
-    company_id: uuid.UUID, invoice_id: uuid.UUID, actor: CurrentActor,
+    company_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    actor: CurrentActor,
 ) -> list[PurchaseReturnOut]:
     with company_scope(actor, company_id) as (session, access):
         return [
@@ -176,6 +191,11 @@ def prepare_purchase_return(
                     body.landed_claim_counterparty_id,
                     body.landed_claim_irr,
                     body.landed_evidence,
+                    body.linked_freight_irr,
+                    body.linked_claim_irr,
+                    body.price_difference_account_id,
+                    body.linked_vat_reallocation_irr,
+                    body.linked_evidence,
                 ),
             )
         )

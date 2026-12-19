@@ -906,7 +906,7 @@ def test_differing_purchase_advance_rate_reclassifies_stock_in_other_branch(
     )
     _ok(client.post(f"{posting}/post", json=_approval(prepared)))
     invoice, _, _ = _posted_foreign_invoice(books, "payment", invoice_day=day, receipt_day=prior)
-    south = _branch(admin, books.company, "Advance correction south")
+    south = _branch(admin, books.company, "Advance south")
     destination = _register(client, base, "warehouse", "Advance destination", branch_id=south)
     chart_path = f"{base}/chart-of-accounts"
     accounts = {row["code"]: row["id"] for row in _ok(client.get(f"{chart_path}/accounts"))}

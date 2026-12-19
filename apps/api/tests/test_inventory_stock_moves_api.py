@@ -427,7 +427,7 @@ def test_late_freight_cannot_be_expensed_as_if_a_transferred_layer_were_sold(
     assert _trial(books) == trial
 
 
-def test_cross_branch_transfer_posts_two_journals_at_exact_carrying_cost(
+def test_cross_branch_transfer_posts_two_journals_at_exact_carrying_cost(  # noqa: PLR0915
     books: TradeDrafts, admin
 ) -> None:
     from tests.test_trade_orders_api import _branch, _register
@@ -501,10 +501,14 @@ def test_cross_branch_transfer_posts_two_journals_at_exact_carrying_cost(
     unauthorized = manager.post(
         f"{books.base}/inventory/transfers/receive",
         json={
-            "document_id": body["transfer_id"], "line_id": str(uuid4()),
-            "document_date": "2026-12-15", "item_id": item,
-            "transit_warehouse_id": destination, "destination_warehouse_id": destination,
-            "branch_id": south, "quantity": "1.5",
+            "document_id": body["transfer_id"],
+            "line_id": str(uuid4()),
+            "document_date": "2026-12-15",
+            "item_id": item,
+            "transit_warehouse_id": destination,
+            "destination_warehouse_id": destination,
+            "branch_id": south,
+            "quantity": "1.5",
         },
     )
     _reject(unauthorized, "quantity")
@@ -553,21 +557,37 @@ def test_cross_branch_transfer_posts_two_journals_at_exact_carrying_cost(
     invoice_path, _ = purchases._invoice(
         books, "branch-vat", "2", (purchase_receipt, "2"), price="200", day="2026-12-16"
     )
-    draft = _ok(manager.put(invoice_path, json={
-        **purchases._invoice_evidence("BRANCH-LATE-VAT"),
-        "no_vat_confirmed": False, "nonrecoverable_vat_confirmed": True,
-        "expected_vat_irr": "40", "vat_basis": "Reviewed late purchase tax",
-    }))
+    draft = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("BRANCH-LATE-VAT"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "40",
+                "vat_basis": "Reviewed late purchase tax",
+            },
+        )
+    )
     assert len(draft["linked_cost_journals"]) == 2
     for linked in draft["linked_cost_journals"]:
-        assert manager.post(f"{books.base}/journals/{linked['journal_id']}/post", json=_approval(linked)).status_code == 409
+        assert (
+            manager.post(
+                f"{books.base}/journals/{linked['journal_id']}/post", json=_approval(linked)
+            ).status_code
+            == 409
+        )
     _ok(manager.post(f"{invoice_path}/post", json=_approval(draft)))
     for branch, amount in ((books.north, "110"), (south, "330")):
-        report = _ok(manager.get(f"{books.base}/ledger/trial-balance", params={"fiscal_year": 1405, "branch_id": branch}))
+        report = _ok(
+            manager.get(
+                f"{books.base}/ledger/trial-balance",
+                params={"fiscal_year": 1405, "branch_id": branch},
+            )
+        )
         inventory = next(row for row in report["rows"] if row["account_code"] == "10501")
         assert inventory["closing_debit_irr"] == amount
     assert _trial(books).get("10599", ("0", "0")) == ("0", "0")
-
 
 
 def test_cross_branch_partial_receipt_and_loss_close_clearing(books: TradeDrafts, admin) -> None:
@@ -1116,3 +1136,95 @@ def test_linked_purchase_cost_follows_branch_stock_and_transit_loss(  # noqa: PL
     assert trial.get("10599", ("0", "0")) == ("0", "0")
     listed = _ok(manager.get(costs))
     assert len(listed) == 6 and all(row["member_count"] == 2 for row in listed)
+
+
+def test_late_purchase_vat_follows_multiple_historical_branch_clearing_accounts(
+    books: TradeDrafts, admin
+) -> None:
+    from tests import test_purchase_invoice_posting_api as purchases
+    from tests.test_tax_api import _approve_rule, _rule
+    from tests.test_trade_orders_api import _branch, _register
+
+    manager = books.manager
+    receipt, _ = _posted_receipt(books, "route-stock", "2026-12-13", "2", "400")
+    item = _ok(manager.get(books.documents.removesuffix("/documents")))["lines"][0]["item_id"]
+    south = _branch(admin, books.company, "South route")
+    east = _branch(admin, books.company, "East route")
+    south_wh = _register(manager, books.base, "warehouse", "South route", branch_id=south)
+    east_wh = _register(manager, books.base, "warehouse", "East route", branch_id=east)
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+    root = f"{books.base}/inventory/branch-transfers"
+    for code, source, destination, amount in (
+        ("10598", books.warehouse, south_wh, "1.5"),
+        ("10599", south_wh, east_wh, "0.5"),
+    ):
+        clearing = _created(
+            manager.post(
+                f"{chart}/accounts",
+                json={
+                    "code": code,
+                    "level": "subsidiary",
+                    "parent_id": accounts["105"],
+                    "normal_balance": "debit",
+                    "title": f"Clearing {code}",
+                },
+            )
+        )["id"]
+        draft = _ok(
+            manager.post(
+                f"{root}/dispatch",
+                json={
+                    "transfer_id": str(uuid4()),
+                    "source_warehouse_id": source,
+                    "destination_warehouse_id": destination,
+                    "item_id": item,
+                    "quantity": amount,
+                    "document_date": "2026-12-14",
+                    "clearing_account_id": clearing,
+                    "reference": f"Shipment {code}",
+                },
+            )
+        )["journal"]
+        _ok(manager.post(f"{root}/{draft['id']}/post", json=_approval(draft)))
+        arrived = _ok(
+            manager.post(
+                f"{root}/{draft['id']}/receipt",
+                json={
+                    "document_date": "2026-12-14",
+                },
+            )
+        )["journal"]
+        _ok(manager.post(f"{root}/{arrived['id']}/post", json=_approval(arrived)))
+    _ok(_approve_rule(books, _rule(books)))
+    path, _ = purchases._invoice(
+        books, "multiple-clearing-vat", "2", (receipt, "2"), price="200", day="2026-12-16"
+    )
+    draft = _ok(
+        manager.put(
+            path,
+            json={
+                **purchases._invoice_evidence("MULTIPLE-CLEARING-VAT"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "40",
+                "vat_basis": "Reviewed tax for historical transfer route",
+            },
+        )
+    )
+    assert len(draft["linked_cost_journals"]) == 3
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    for branch, amount in ((books.north, "110"), (south, "220"), (east, "110")):
+        report = _ok(
+            manager.get(
+                f"{books.base}/ledger/trial-balance",
+                params={
+                    "fiscal_year": 1405,
+                    "branch_id": branch,
+                },
+            )
+        )
+        inventory = next(row for row in report["rows"] if row["account_code"] == "10501")
+        assert inventory["closing_debit_irr"] == amount
+    for code in ("10598", "10599"):
+        assert _trial(books).get(code, ("0", "0")) == ("0", "0")

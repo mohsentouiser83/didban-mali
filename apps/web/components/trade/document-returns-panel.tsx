@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -84,13 +85,16 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
 function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentScope; record: ReturnRecord; onClose: () => void; onUpdated: (item: ReturnRecord) => void}) {
   const { can } = useCompany();
   const orderModule = tradeOrderKind[scope.kind].module;
-  const { busy, formError, fieldErrors, submit } = useFormSubmit('return-review');
   const [excessAccount,setExcessAccount]=useState('');
   const [reviewDirty,setReviewDirty]=useState(false);
   const [landed,setLanded]=useState(false);
+  const [linked,setLinked]=useState(false);
+  const { busy, formError, fieldErrors, submit } = useFormSubmit('return-review', linked?{}:{linked_evidence:'linked'});
+  const [linkedFreight,setLinkedFreight]=useState('0'), [linkedClaim,setLinkedClaim]=useState('0');
+  const [differenceAccount,setDifferenceAccount]=useState(''), [linkedVat,setLinkedVat]=useState(''), [linkedEvidence,setLinkedEvidence]=useState('');
   const [landedExpense,setLandedExpense]=useState(''), [landedClaim,setLandedClaim]=useState('');
   const [landedParty,setLandedParty]=useState(''), [landedAmount,setLandedAmount]=useState('0'), [landedEvidence,setLandedEvidence]=useState('');
-  const parties=useResource(landed&&can('counterparties','view')?`return-landed-parties:${scope.companyId}`:null,(signal)=>masterApi.list(scope.companyId,'counterparty',signal));
+  const parties=useResource((landed||linked)&&can('counterparties','view')?`return-landed-parties:${scope.companyId}`:null,(signal)=>masterApi.list(scope.companyId,'counterparty',signal));
   const accountField=scope.kind==='purchase'?'supplier_claim_account_id':'customer_credit_account_id';
   const accounts=useResource(can('chart_of_accounts','view')?`return-accounts:${scope.companyId}`:null,(signal)=>chartApi.accounts(scope.companyId,{signal}));
   const candidates=(accounts.data??[]).filter((row)=>row.is_active&&row.level==='subsidiary'&&row.normal_balance===(scope.kind==='purchase'?'debit':'credit')&&row.code.startsWith(scope.kind==='purchase'?'1':'3')&&[row.detail1?.type,row.detail2?.type].includes('counterparty')); 
@@ -105,25 +109,35 @@ function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentSco
         {accounts.loading?<SkeletonRows rows={1}/>:accounts.error?<ErrorState message={errorMessage(accounts.error)}/>:can('chart_of_accounts','view')?<SelectField id={`return-review-${accountField}`} label={scope.kind==='purchase'?'حساب مطالبه از تأمین‌کننده (در صورت مازاد برگشت)':'حساب اعتبار مشتری (در صورت مازاد برگشت)'} value={excessAccount} options={[{value:'',label:'انتخاب حساب در صورت نیاز'},...candidates.map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={(e)=>{setExcessAccount(e.target.value);setReviewDirty(true);}} error={fieldErrors[accountField]}/>:null}
         {scope.kind==='purchase'?<>
           <CheckboxField id="return-review-landed" label="کالای برگشتی دارای هزینه جانبی سرمایه‌ای است" checked={landed} onChange={event=>{setLanded(event.target.checked);setReviewDirty(true);}}/>
-          {landed?<div className="space-y-3 rounded-control border border-border p-3">
+          <CheckboxField id="return-review-linked" label="بهای خرید قبلاً اصلاح شده است" aria-invalid={Boolean(fieldErrors.linked)} aria-describedby={fieldErrors.linked?"return-review-linked-error":undefined} checked={linked} onChange={event=>{setLinked(event.target.checked);setReviewDirty(true);}}/>
+          {fieldErrors.linked&&!linked?<div id="return-review-linked-error"><FormMessage>{fieldErrors.linked}</FormMessage></div>:null}
+          {landed||linked?<div className="space-y-3 rounded-control border border-border p-3">
             <SelectField id="return-review-landed_expense_account_id" label="حساب هزینه بخش غیرقابل بازیافت" value={landedExpense} options={[{value:'',label:'انتخاب در صورت نیاز'},...expenses.map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={event=>{setLandedExpense(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_expense_account_id}/>
-            <AmountField id="return-review-landed_claim_irr" label="مبلغ قابل مطالبه هزینه جانبی (ریال)" value={landedAmount} onValueChange={value=>{setLandedAmount(value);setReviewDirty(true);}} error={fieldErrors.landed_claim_irr}/>
-            {landedAmount && landedAmount !== '0'?<>
+            {landed?<AmountField id="return-review-landed_claim_irr" label="مبلغ قابل مطالبه هزینه جانبی (ریال)" value={landedAmount} onValueChange={value=>{setLandedAmount(value);setReviewDirty(true);}} error={fieldErrors.landed_claim_irr}/>:null}
+            {(landed&&landedAmount&&landedAmount!=='0')||(linked&&linkedClaim&&linkedClaim!=='0')?<>
               <SelectField id="return-review-landed_claim_account_id" label="حساب مطالبه هزینه جانبی" required value={landedClaim} options={[{value:'',label:'انتخاب حساب'},...candidates.filter(row=>row.code.startsWith("104")).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={event=>{setLandedClaim(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_claim_account_id}/>
               <SelectField id="return-review-landed_claim_counterparty_id" label="تأمین‌کننده یا حمل‌کننده متعهد" required value={landedParty} options={[{value:'',label:'انتخاب طرف حساب'},...(parties.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setLandedParty(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_claim_counterparty_id}/>
             </>:null}
-            <TextField id="return-review-landed_evidence" label="مدرک بازیافت یا عدم بازیافت هزینه جانبی" required maxLength={500} value={landedEvidence} onChange={event=>{setLandedEvidence(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_evidence}/>
+            {landed?<TextField id="return-review-landed_evidence" label="مدرک بازیافت یا عدم بازیافت هزینه جانبی" required maxLength={500} value={landedEvidence} onChange={event=>{setLandedEvidence(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_evidence}/>:null}
+            {linked?<div className="space-y-3">
+              <AmountField id="return-review-linked_freight_irr" label="سهم هزینه جانبی اصلاح‌شده (ریال)" value={linkedFreight} onValueChange={value=>{setLinkedFreight(value);setReviewDirty(true);}} error={fieldErrors.linked_freight_irr}/>
+              <AmountField id="return-review-linked_claim_irr" label="سهم قابل مطالبه (ریال)" value={linkedClaim} onValueChange={value=>{setLinkedClaim(value);setReviewDirty(true);}} error={fieldErrors.linked_claim_irr}/>
+              <SelectField id="return-review-price_difference_account_id" label="حساب اختلاف بهای برگشت" value={differenceAccount} options={[{value:'',label:'انتخاب در صورت نیاز'},...(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&/^[678]/.test(row.code)&&!row.detail1?.required&&!row.detail2?.required).map(row=>({value:row.id,label:row.code+' · '+row.title}))]} onChange={event=>{setDifferenceAccount(event.target.value);setReviewDirty(true);}} error={fieldErrors.price_difference_account_id}/>
+              <TextField id="return-review-linked_vat_reallocation_irr" label="اختلاف مالیات سرمایه‌ای (ریال، با علامت)" value={linkedVat} onChange={event=>{setLinkedVat(event.target.value);setReviewDirty(true);}} error={fieldErrors.linked_vat_reallocation_irr}/>
+              <TextField id="return-review-linked_evidence" label="مدرک اصلاح بها و مطالبه" required maxLength={500} value={linkedEvidence} onChange={event=>{setLinkedEvidence(event.target.value);setReviewDirty(true);}} error={fieldErrors.linked_evidence}/>
+            </div>:null}
           </div>:fieldErrors.landed_evidence?<FormMessage>{fieldErrors.landed_evidence}</FormMessage>:null}
         </>:null}
-        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,landed?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landedAmount||'0',landed_evidence:landedEvidence}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
+        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
       {review ? <>
         <p>نسخهٔ {toPersianDigits(String(review.version))} · جمع {formatOrderAmount(review.total_debit_irr)}</p>
         <dl className="grid gap-2 sm:grid-cols-2">{[
           ['کاهش بدهی', record.payable_reduction_irr], ['مطالبه از تأمین‌کننده', record.supplier_claim_irr],
           ['کاهش مطالبات', record.receivable_reduction_irr], ['اعتبار مشتری', record.customer_credit_irr],
-          ['بهای خروج موجودی', record.inventory_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr],
+          ['بهای خروج موجودی', record.inventory_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr], ['هزینه جانبی اصلاح‌شده', record.linked_freight_expense_irr], ['مطالبه هزینه جانبی اصلاح‌شده', record.linked_freight_claim_irr], ['اختلاف بهای برگشت', record.price_difference_irr],
         ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <div key={label} className="rounded-control bg-canvas p-3"><dt>{label}</dt><dd>{formatOrderAmount(amount!)}</dd></div>)}</dl>
         <Table caption="آرتیکل‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
+        {record.linked_cost_journals?.length?<LinkedCostJournalReviews rows={record.linked_cost_journals}/>:null}
         <ButtonLink href={`/companies/${scope.companyId}/journals/${review.id}`}>مشاهدهٔ سند</ButtonLink>
         {record.status !== 'posted' && canPost && !reviewDirty && record.digest === review.digest && record.version === review.version ? <Button busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.post(scope.companyId,scope.kind,record)); if (result) onUpdated(result); }}>تأیید نسخه و ثبت قطعی برگشت</Button> : null}
       </> : journal.loading ? <SkeletonRows /> : null}

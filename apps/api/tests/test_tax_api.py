@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from uuid import uuid4
 
 import pytest
@@ -1288,3 +1289,69 @@ def test_purchase_transit_late_capitalized_vat_routes_to_delivered_and_transit_s
     _ok(manager.post(f"{invoice_path}/post", json=_approval(invoice)))
     assert _trial(books)["10501"] == ("330", "0")
     assert _trial(books)["10502"] == ("110", "0")
+
+
+def test_supplier_return_reallocates_vat_after_partial_transit_arrival(books: TradeDrafts) -> None:
+    from tests.test_purchase_receipt_posting_api import _preparation
+    from tests.test_purchase_receipt_posting_api import _receipt as receipt_draft
+
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    path, receipt = receipt_draft(books, "return-transit-vat", (books.order_lines[0], "2"))
+    review = _preparation(receipt, "400")
+    review.update(in_transit=True, control_evidence="Documented control before receipt")
+    draft = _ok(manager.put(path, json=review))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    invoice_path, invoice = purchases._invoice(books, "partial-vat-transit", "1", (receipt, "1"))
+    draft = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("PARTIAL-VAT-TRANSIT"),
+                "no_vat_confirmed": False,
+                "expected_vat_irr": "20",
+                "nonrecoverable_vat_confirmed": True,
+                "vat_basis": "Reviewed purchase tax",
+            },
+        )
+    )
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(draft)))
+    arrival = _ok(
+        manager.post(
+            f"{path}/arrivals",
+            json={
+                "arrival_id": str(uuid4()),
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-17",
+                "quantity": "1.5",
+                "evidence": "Confirmed delivery",
+            },
+        )
+    )
+    journal = arrival["journal"]
+    _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": invoice["id"],
+                "invoice_line_id": invoice["lines"][0]["id"],
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-18",
+                "quantity": "0.5",
+                "reference": "Returned after arrival",
+                "return_evidence": "Supplier credit",
+            },
+            "return-transit-vat",
+        )
+    )
+    endpoint = f"{root}/{returned['id']}/posting"
+    draft = _ok(manager.put(endpoint, json={}))
+    assert draft["inventory_cost_irr"] == "105"
+    assert draft["vat_cost_reallocation_irr"] == "-5"
+    assert draft["payable_reduction_irr"] == "110"
+    _ok(manager.post(f"{endpoint}/post", json=_approval(draft)))
+    trial = _trial(books)
+    assert sum(Decimal(trial[code][0]) for code in ("10501", "10502")) == 310

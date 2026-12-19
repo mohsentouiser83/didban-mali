@@ -51,11 +51,45 @@ def _transit_clearing(
     return uuid.UUID(operation["clearing_account_id"])
 
 
+def _clearing_path(
+    session: Session,
+    access: CompanyAccess,
+    layers: dict,
+    key: uuid.UUID,
+    origin: uuid.UUID | None,
+) -> tuple[tuple[uuid.UUID | None, uuid.UUID | None, uuid.UUID], ...]:
+    """Follow actual transfer receipts back to the acquisition branch."""
+    path = []
+    seen = set()
+    while True:
+        if key in seen or key not in layers:
+            raise ConflictError("purchase cost transfer lineage is unavailable")
+        seen.add(key)
+        layer, movement = layers[key]
+        if layer.origin_layer_id is None:
+            if layer.branch_id != origin:
+                raise ConflictError("purchase cost acquisition branch changed")
+            break
+        if layer.origin_layer_id not in layers:
+            raise ConflictError("purchase cost transfer lineage is unavailable")
+        previous, dispatch = layers[layer.origin_layer_id]
+        if previous.branch_id != layer.branch_id:
+            if (
+                movement.source_kind != "branch_transfer_receipt"
+                or dispatch.source_kind != "branch_transfer_dispatch"
+            ):
+                raise ConflictError("purchase cost branch transfer evidence unavailable")
+            path.append(
+                (previous.branch_id, layer.branch_id, _transit_clearing(session, access, dispatch))
+            )
+        key = previous.id
+    return tuple(reversed(path))
+
+
 def _cost_movements(
     session: Session, access: CompanyAccess, cost: receipt_costs.LayerCost, origin: uuid.UUID | None
 ):
     movements = []
-    accounts = set()
     layers = _rows(session, access, cost)
     debits = layer_inventory_debits(
         session, access.company_id, {key: cost.receipt_line_id for key in layers}
@@ -66,8 +100,7 @@ def _cost_movements(
     for effect in cost.effects:
         key = uuid.UUID(effect["layer_id"])
         layer, movement = layers[key]
-        if movement.source_kind == "branch_transfer_dispatch":
-            accounts.add(_transit_clearing(session, access, movement))
+        path = _clearing_path(session, access, layers, key, origin)
         amount = int(effect["remaining_share_irr"])
         if amount:
             if (
@@ -80,13 +113,13 @@ def _cost_movements(
             else:
                 raise ConflictError("historical purchase debit evidence unavailable")
             if layer.branch_id != origin or original != actual:
-                movements.append((layer.branch_id, original, actual, amount))
+                movements.append((layer.branch_id, original, actual, amount, path))
         for issue in effect["issues"]:
             amount = int(issue["amount_irr"])
             if amount and layer.branch_id != origin:
                 expense = LedgerLeg.from_line(cost.expenses[issue["movement_id"]])
-                movements.append((layer.branch_id, expense, expense, amount))
-    return movements, accounts
+                movements.append((layer.branch_id, expense, expense, amount, path))
+    return movements
 
 
 def drafts(
@@ -99,30 +132,26 @@ def drafts(
     # The original source journal keeps its complete, historically verified debit
     # evidence. Only reclassifications identify the actual branch or changed stock account.
     movements = []
-    accounts = set()
     for cost in costs:
-        changes, clearing_accounts = _cost_movements(session, access, cost, origin)
-        movements.extend(changes)
-        accounts.update(clearing_accounts)
+        movements.extend(_cost_movements(session, access, cost, origin))
     if not movements:
         return ()
     chart.lock_chart(session, access.company_id, for_posting=True)
-    clearing = None
-    if any(branch != origin for branch, *_ in movements):
-        if len(accounts) != 1:
-            raise ConflictError(
-                "automatic branch cost requires one historical transfer clearing account"
-            )
-        account = branch_transfers._clearing_account(session, access, next(iter(accounts)))
-        clearing = LedgerLeg(account.id, None, None)
     by_branch = defaultdict(lambda: defaultdict(int))
-    for branch, original, actual, amount in movements:
+    clearing_accounts = {}
+    for branch, original, actual, amount, path in movements:
         require_branch(session, access, branch, lock=True)
         by_branch[origin][original] -= amount
         by_branch[branch][actual] += amount
-        if branch != origin:
-            by_branch[origin][clearing] += amount
-            by_branch[branch][clearing] -= amount
+        for source_branch, target_branch, account_id in path:
+            require_branch(session, access, source_branch, lock=True)
+            require_branch(session, access, target_branch, lock=True)
+            if account_id not in clearing_accounts:
+                account = branch_transfers._clearing_account(session, access, account_id)
+                clearing_accounts[account_id] = LedgerLeg(account.id, None, None)
+            clearing = clearing_accounts[account_id]
+            by_branch[source_branch][clearing] += amount
+            by_branch[target_branch][clearing] -= amount
     output = []
     for branch, legs in sorted(by_branch.items(), key=lambda row: (row[0] != origin, str(row[0]))):
         entries = tuple(
