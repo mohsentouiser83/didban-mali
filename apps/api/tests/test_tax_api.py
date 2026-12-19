@@ -1238,3 +1238,53 @@ def test_purchase_transit_capitalized_vat_reclassifies_on_physical_arrival(
     _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
     assert _trial(books)["10501"] == ("330", "0")
     assert _trial(books)["10502"] == ("110", "0")
+
+
+def test_purchase_transit_late_capitalized_vat_routes_to_delivered_and_transit_stock(
+    books: TradeDrafts,
+) -> None:
+    from tests.test_purchase_receipt_posting_api import _preparation
+    from tests.test_purchase_receipt_posting_api import _receipt as receipt_draft
+
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    path, receipt = receipt_draft(books, "vat-after-transit", (books.order_lines[0], "2"))
+    review = _preparation(receipt, "400")
+    review.update(
+        in_transit=True, control_evidence="Confirmed supplier invoice and control transfer"
+    )
+    draft = _ok(manager.put(path, json=review))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    arrival = _ok(
+        manager.post(
+            f"{path}/arrivals",
+            json={
+                "arrival_id": str(uuid4()),
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-15",
+                "quantity": "1.5",
+                "evidence": "Signed partial delivery",
+            },
+        )
+    )
+    journal = arrival["journal"]
+    _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    invoice_path, _ = purchases._invoice(
+        books, "vat-after-arrival", "2", (receipt, "2"), day="2026-12-17"
+    )
+    invoice = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("TAXED-AFTER-TRANSIT"),
+                "no_vat_confirmed": False,
+                "expected_vat_irr": "40",
+                "nonrecoverable_vat_confirmed": True,
+                "vat_basis": "Approved nonrecoverable purchase tax",
+            },
+        )
+    )
+    assert len(invoice["linked_cost_journals"]) == 1
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(invoice)))
+    assert _trial(books)["10501"] == ("330", "0")
+    assert _trial(books)["10502"] == ("110", "0")

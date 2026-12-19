@@ -845,3 +845,144 @@ def test_foreign_partial_settlement_keeps_rate_and_both_open_balances(
     assert open_items(_TARGET_DATE) == []
     assert [(item["open_irr"], item["open_original_amount"])
             for item in open_items(reversal_date)] == [(carrying, "1")]
+
+
+def test_differing_purchase_advance_rate_reclassifies_stock_in_other_branch(
+    sales_books: TradeDrafts, admin
+) -> None:
+    from uuid import uuid4
+
+    from tests.test_trade_orders_api import _branch, _register
+
+    books = sales_books
+    client, base = books.manager, books.base
+    _ok(
+        client.put(
+            f"{base}/master-data/currencies/USD",
+            json={"name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0},
+        )
+    )
+    order = _ok(client.get(books.documents.removesuffix("/documents")))
+    supplier, item = order["counterparty_id"], order["lines"][0]["item_id"]
+    prior, day = "2026-12-13", "2026-12-14"
+    _rate(books, prior, "100")
+    bank = _created(
+        client.post(
+            f"{base}/master-data/bank_account",
+            json={"code": "ADVANCE-BRANCH", "name": "USD bank", "currency_code": "USD"},
+        )
+    )
+    root = f"{base}/settlements/payment"
+    source = _created(
+        _submit(
+            client,
+            root,
+            {
+                "purchase_order_id": order["id"],
+                "settlement_date": prior,
+                "branch_id": books.north,
+                "counterparty_id": supplier,
+                "instrument_kind": "bank_account",
+                "instrument_id": bank["id"],
+                "amount_irr": "100",
+                "currency_code": "USD",
+                "original_amount": "1",
+                "reference": "Historical advance",
+                "settlement_rate_effective_date": prior,
+                "settlement_rate_irr": "100",
+                "settlement_rate_version": 1,
+                "settlement_rate_source": _RATE_SOURCE,
+            },
+            "branch-historical-advance",
+        )
+    )
+    settlement = f"{root}/{source['id']}"
+    posting = f"{settlement}/posting"
+    prepared = _ok(
+        client.put(
+            posting,
+            json={"version": None, "evidence": "Actual payment instrument", "allocations": []},
+        )
+    )
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+    invoice, _, _ = _posted_foreign_invoice(books, "payment", invoice_day=day, receipt_day=prior)
+    south = _branch(admin, books.company, "Advance correction south")
+    destination = _register(client, base, "warehouse", "Advance destination", branch_id=south)
+    chart_path = f"{base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(client.get(f"{chart_path}/accounts"))}
+    clearing = _created(
+        client.post(
+            f"{chart_path}/accounts",
+            json={
+                "code": "10599",
+                "level": "subsidiary",
+                "parent_id": accounts["105"],
+                "normal_balance": "debit",
+                "title": "Branch transfer clearing",
+            },
+        )
+    )["id"]
+    transfers = f"{base}/inventory/branch-transfers"
+    dispatch = _ok(
+        client.post(
+            f"{transfers}/dispatch",
+            json={
+                "transfer_id": str(uuid4()),
+                "source_warehouse_id": books.warehouse,
+                "destination_warehouse_id": destination,
+                "item_id": item,
+                "quantity": "1.5",
+                "document_date": "2026-12-15",
+                "clearing_account_id": clearing,
+                "reference": "Branch dispatch",
+            },
+        )
+    )
+    _ok(
+        client.post(
+            f"{transfers}/{dispatch['journal']['id']}/post", json=_approval(dispatch["journal"])
+        )
+    )
+    received = _ok(
+        client.post(
+            f"{transfers}/{dispatch['journal']['id']}/receipt", json={"document_date": "2026-12-16"}
+        )
+    )
+    _ok(
+        client.post(
+            f"{transfers}/{received['journal']['id']}/post", json=_approval(received["journal"])
+        )
+    )
+    applications = f"{settlement}/advance-applications"
+    application = _created(
+        _submit(
+            client,
+            applications,
+            {
+                "invoice_id": invoice,
+                "document_date": "2026-12-17",
+                "amount_irr": "100",
+                "evidence": "Matched to complete received and invoiced lines",
+            },
+            "branch-historical-apply",
+        )
+    )
+    assert len(application["linked_cost_journals"]) == 2
+    _ok(
+        client.post(
+            f"{applications}/{application['id']}/post", json=_approval(application["journal"])
+        )
+    )
+    for branch, amount in ((books.north, "75"), (south, "225")):
+        report = _ok(
+            client.get(
+                f"{base}/ledger/trial-balance", params={"fiscal_year": 1405, "branch_id": branch}
+            )
+        )
+        assert (
+            next(row for row in report["rows"] if row["account_code"] == "10501")[
+                "closing_debit_irr"
+            ]
+            == amount
+        )
+    assert _trial(books).get("10599", ("0", "0")) == ("0", "0")
