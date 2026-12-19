@@ -122,7 +122,9 @@ def plan_sales_dispatch(
     for index, (line, consumptions) in enumerate(zip(lines, planned, strict=True)):
         for consumption in consumptions:
             if (
-                consumption.source_kind not in {RECEIPT_SOURCE_KIND, OPENING_SOURCE_KIND}
+                consumption.source_kind not in {
+                    RECEIPT_SOURCE_KIND, OPENING_SOURCE_KIND, "stocktake_surplus",
+                }
                 or consumption.journal_id is None
             ):
                 raise InvalidInputError(

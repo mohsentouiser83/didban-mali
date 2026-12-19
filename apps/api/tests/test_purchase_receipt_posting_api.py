@@ -284,3 +284,66 @@ def test_receipt_post_honors_closed_month_and_separation(
 
     _ok(manager.put(lock, json={"version": 2, "is_closed": False, "reason": "Reopen for receipt"}))
     assert _ok(approver.post(f"{path}/post", json=_approval(draft)))["status"] == "posted"
+
+
+def test_purchase_transit_is_unavailable_until_exact_physical_arrival(books: TradeDrafts) -> None:
+    from uuid import uuid4
+
+    manager = books.manager
+    path, receipt = _receipt(books, "transit-receipt", (books.order_lines[0], "2"))
+    review = _preparation(receipt, "400")
+    review.update(in_transit=True, control_evidence="Supplier invoice and transfer of control")
+    draft = _ok(manager.put(path, json=review))
+    assert draft["in_transit"] is True
+    assert [(entry["account_code"], entry["side"]) for entry in draft["entries"]] == [
+        ("10502", "debit"),
+        (_CLEARING_ACCOUNT, "credit"),
+    ]
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    assert _trial(books)["10502"] == ("400", "0")
+    stock = _ok(manager.get(f"{books.base}/inventory/balances"))
+    assert [
+        (row["stock_state"], Decimal(row["quantity"]), Decimal(row["sellable_quantity"]))
+        for row in stock
+    ] == [("in_transit", Decimal(2), Decimal(0))]
+    arrival = {
+        "arrival_id": str(uuid4()),
+        "receipt_line_id": receipt["lines"][0]["id"],
+        "document_date": "2026-12-17",
+        "quantity": "1.5",
+        "evidence": "Signed physical delivery",
+    }
+    preview = _ok(manager.post(f"{path}/arrivals", json=arrival))
+    assert Decimal(preview["value_irr"]) == 300
+    journal = preview["journal"]
+    assert (
+        manager.post(
+            f"{books.base}/journals/{journal['id']}/post", json=_approval(journal)
+        ).status_code
+        == 409
+    )
+    _reject(
+        manager.post(
+            f"{path}/arrivals/{journal['id']}/post", json={**_approval(journal), "digest": "0" * 64}
+        ),
+        "version",
+        status=409,
+    )
+    posted = _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    assert (
+        _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+        == posted
+    )
+    assert _trial(books)["10501"] == ("300", "0")
+    assert _trial(books)["10502"] == ("100", "0")
+    stock = _ok(manager.get(f"{books.base}/inventory/balances"))
+    assert {row["stock_state"]: Decimal(row["quantity"]) for row in stock} == {
+        "available": Decimal("1.5"),
+        "in_transit": Decimal("0.5"),
+    }
+    _reject(
+        manager.post(
+            f"{path}/arrivals", json={**arrival, "arrival_id": str(uuid4()), "quantity": "1"}
+        ),
+        "lines.0.quantity",
+    )

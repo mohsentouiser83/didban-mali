@@ -6,6 +6,7 @@ import { receiptPostingApi, type TradeDocument, type TradePostingScope } from '@
 
 import { DocumentPostingPanel } from './document-posting-panel';
 import { ReceiptPostingReview } from './receipt-posting-review';
+import { PurchaseTransitArrivalsPanel } from './purchase-transit-arrivals-panel';
 import { ReceiptPreparationForm } from './receipt-preparation-form';
 
 type Props = { scope: TradePostingScope; receipt: TradeDocument; onPosted: () => void };
@@ -23,10 +24,13 @@ function ReceiptPostingContent({ scope, receipt, onPosted }: Props) {
   const canPost = can('inventory', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return (
+    <>
     <DocumentPostingPanel companyId={scope.companyId} document={receipt} resource={resource} label="رسید"
       amount={(posting) => posting.total_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => receiptPostingApi.post(scope, receipt.id, approval)}
       renderPreparation={(form) => <ReceiptPreparationForm scope={scope} receipt={receipt} {...form} />}
       renderReview={(posting) => <ReceiptPostingReview posting={posting} />} />
+    {resource.data?.status === "posted" && resource.data.in_transit && can("inventory", "view") ? <PurchaseTransitArrivalsPanel scope={scope} posting={resource.data}/> : null}
+    </>
   );
 }

@@ -60,3 +60,13 @@ export function orderDraftSubtotal(lines: Pick<OrderLineInput, 'quantity' | 'uni
   const digits = total.toString().padStart(13, '0');
   return `${digits.slice(0, -12)}.${digits.slice(-12)}`;
 }
+
+export function convertTradeQuantity(quantity: string, factor: string, scale=6): string|null {
+  const entered=parseOrderDecimal(quantity), conversion=parseOrderDecimal(factor);
+  if(!entered||entered==='0'||!conversion||conversion==='0')return null;
+  const product=scaledTradeDecimal(entered)*scaledTradeDecimal(conversion);
+  const resolution=10n**BigInt(12-scale);
+  if(product%resolution!==0n)return null;
+  const digits=product.toString().padStart(13,'0');
+  return parseOrderDecimal(`${digits.slice(0,-12)}.${digits.slice(-12).replace(/0+$/,'')||'0'}`);
+}

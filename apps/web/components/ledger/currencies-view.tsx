@@ -43,7 +43,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
         {!currencies.data ? (
           currencies.loading ? <SkeletonRows rows={4} /> : null
         ) : (
-          <Table caption="ارزهای شرکت و منابع پیش‌فرض نرخ">
+          <Table stickyFirstColumn caption="ارزهای شرکت و منابع پیش‌فرض نرخ">
             <THead>
               <tr>
                 <TH>کد</TH>

@@ -321,6 +321,7 @@ def post_inbound(
                 value_irr=exact_value,
                 origin_layer_id=origin.id if origin is not None else None,
                 fifo_root_layer_id=(origin.fifo_root_layer_id or origin.id) if origin else None,
+                accounting_movement_id=origin.accounting_movement_id if origin else None,
             )
         )
     else:
@@ -405,6 +406,8 @@ def _receive_moved_layers(
             quantity=used.quantity,
             value_irr=used.value_irr - (landed.value_irr if landed is not None else 0),
             origin_layer_id=prior.id, fifo_root_layer_id=prior.fifo_root_layer_id or prior.id,
+            accounting_movement_id=(inbound.id if inbound.source_kind == "purchase_transit_arrival"
+                                    else prior.accounting_movement_id),
         ))
         if landed is not None:
             costs.append(InventoryCarriedLandedCost(
@@ -422,6 +425,8 @@ def plan_outbound(
     company_id: uuid.UUID,
     document_date: date,
     lines: Sequence[tuple[StockPosition, Decimal]],
+    transfer_document_id: uuid.UUID | None = None,
+    transfer_source_line_id: uuid.UUID | None = None,
 ) -> tuple[tuple[LayerConsumption, ...], ...]:
     """Plan the FIFO consumption of document lines in order without writing.
 
@@ -443,7 +448,9 @@ def plan_outbound(
         exact_quantity = _valid_quantity(quantity, profile, field)
         if position not in states:
             reject_later_issue(session, company_id, position, document_date)
-            states[position] = _open_layers(session, company_id, position, document_date)
+            states[position] = _open_layers(session, company_id, position, document_date,
+                                                transfer_document_id,
+                                                transfer_source_line_id=transfer_source_line_id)
         try:
             planned.append(_consume(states[position], exact_quantity, document_date))
         except InsufficientStockError as exc:
@@ -539,6 +546,7 @@ def complete_transfer(
         source=receive_document,
         quantity=quantity,
         transfer_document_id=document.document_id,
+        transfer_source_kind=document.kind,
     )
     inbound = post_inbound(
         session,
@@ -619,6 +627,8 @@ def post_outbound(
     quantity: Decimal,
     transfer_document_id: uuid.UUID | None = None,
     reverses_opening: InventoryMovement | None = None,
+    transfer_source_kind: str | None = None,
+    transfer_source_line_id: uuid.UUID | None = None,
 ) -> PostedMovement:
     """Post an owned outbound movement valued by FIFO consumption with D33 rounding."""
     if kind not in _OUTBOUND:
@@ -630,7 +640,8 @@ def post_outbound(
     reject_later_issue(session, company_id, position, source.document_date)
 
     open_layers = _open_layers(
-        session, company_id, position, source.document_date, transfer_document_id
+        session, company_id, position, source.document_date, transfer_document_id,
+        transfer_source_kind, transfer_source_line_id,
     )
     if reverses_opening is not None:
         layer_id = session.scalar(select(InventoryCostLayer.id).where(
@@ -645,12 +656,6 @@ def post_outbound(
         consumptions = _consume(open_layers, exact_quantity, source.document_date)
     except InsufficientStockError as exc:
         raise InvalidInputError("insufficient eligible FIFO stock", field_name="quantity") from exc
-    if kind == "purchase_return" and any(
-        entry.landed_cost is not None and entry.landed_cost.value_irr > 0 for entry in consumptions
-    ):
-        raise ConflictError(
-            "this stock movement cannot yet carry capitalized landed cost", field_name="quantity"
-        )
     exact_value = sum((entry.value_irr for entry in consumptions), Decimal(0))
     if reverses_opening is not None and exact_value != reverses_opening.value_irr:
         raise ConflictError("the opening stock no longer has its original carrying value")
@@ -779,6 +784,8 @@ def _position_filter(
 def _open_layers(
     session: Session, company_id: uuid.UUID, position: StockPosition, document_date: date,
     transfer_document_id: uuid.UUID | None = None,
+    transfer_source_kind: str | None = None,
+    transfer_source_line_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, _OpenLayer]:
     """Load the position's layers received by the cutoff with their consumed totals."""
     consumed = (
@@ -836,6 +843,10 @@ def _open_layers(
     )
     if transfer_document_id is not None:
         query = query.where(InventoryMovement.source_document_id == transfer_document_id)
+    if transfer_source_line_id is not None:
+        query = query.where(InventoryMovement.source_line_id == transfer_source_line_id)
+    if transfer_source_kind is not None:
+        query = query.where(InventoryMovement.source_kind == transfer_source_kind)
     rows = session.execute(query).all()
 
     layer_ids = {layer.id for layer, *_ in rows}

@@ -115,7 +115,7 @@ export function FiscalPeriodsView() {
             title="هنوز دوره‌ای تعریف نشده است"
           />
         ) : (
-          <Table caption="سال، تاریخ آغاز، تاریخ پایان و وضعیت هر دورهٔ مالی">
+          <Table stickyFirstColumn caption="سال، تاریخ آغاز، تاریخ پایان و وضعیت هر دورهٔ مالی">
             <THead>
               <tr>
                 <TH>سال مالی</TH>

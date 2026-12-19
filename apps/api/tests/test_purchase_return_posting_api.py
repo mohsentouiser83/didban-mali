@@ -69,6 +69,7 @@ def test_supplier_return_reduces_payable_and_records_supplier_claim(books: Trade
     returned = _created(_submit(manager, root, first, "purchase-first"))
     assert _created(_submit(manager, root, first, "purchase-first")) == returned
     assert returned["receipt_line_id"] == source["receipt_line_id"]
+    assert _ok(manager.get(root, params={"invoice_id": source["invoice_id"]})) == [returned]
     path = f"{root}/{returned['id']}/posting"
     draft = _ok(manager.put(path, json={}))
     assert (draft["payable_reduction_irr"], draft["inventory_cost_irr"]) == ("50", "50")
@@ -222,3 +223,150 @@ def test_payment_after_return_review_requires_fresh_approval(books: TradeDrafts)
     _reject(manager.post(f"{path}/post", json=_approval(draft)), "version", status=409)
     posted = _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
     assert (posted["payable_reduction_irr"], posted["supplier_claim_irr"]) == ("100", "150")
+
+
+def test_purchase_return_disposes_landed_cost_with_expense_and_separate_claim(
+    books: TradeDrafts,
+) -> None:
+    from tests.test_inventory_reports_api import _post_landed_cost
+
+    manager = books.manager
+    invoice_path, source, supplier = _posted_bill(books)
+    _post_landed_cost(books, source["receipt_line_id"], amount="100")
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+    expense = _created(
+        manager.post(
+            f"{chart}/accounts",
+            json={
+                "code": "80199",
+                "parent_id": accounts["801"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Unrecoverable purchase freight",
+            },
+        )
+    )["id"]
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {**source, "document_date": "2026-12-21", "quantity": "0.5"},
+            "landed-return",
+        )
+    )
+    path = f"{root}/{returned['id']}/posting"
+    _reject(manager.put(path, json={}), "landed_evidence")
+    draft = _ok(
+        manager.put(
+            path,
+            json={
+                "landed_expense_account_id": expense,
+                "landed_claim_account_id": accounts["10404"],
+                "landed_claim_counterparty_id": supplier,
+                "landed_claim_irr": 15,
+                "landed_evidence": (
+                    "Carrier accepted 15 rial claim; remaining freight unrecoverable"
+                ),
+            },
+        )
+    )
+    assert (
+        draft["payable_reduction_irr"],
+        draft["inventory_cost_irr"],
+        draft["landed_expense_irr"],
+        draft["landed_claim_irr"],
+    ) == ("100", "140", "25", "15")
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    trial = _trial(books)
+    assert trial["10501"] == ("150", "0")
+    assert trial["10598"] == ("60", "0")
+    assert trial["80199"] == ("25", "0")
+    assert trial["10404"] == ("15", "0")
+    assert _ok(manager.get(invoice_path))["outstanding_irr"] == "150"
+
+
+def test_purchase_transit_landed_cost_follows_arrival_and_supplier_return(
+    books: TradeDrafts,
+) -> None:
+    from uuid import uuid4
+
+    from tests.test_inventory_reports_api import _post_landed_cost
+    from tests.test_purchase_receipt_posting_api import _preparation, _receipt
+
+    manager = books.manager
+    path, receipt = _receipt(books, "transit-landed", (books.order_lines[0], "2"))
+    review = _preparation(receipt, "400")
+    review.update(in_transit=True, control_evidence="Supplier invoice and transfer of control")
+    draft = _ok(manager.put(path, json=review))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    invoice_path, invoice = purchase_api._invoice(
+        books, "transit-landed-invoice", "2", (receipt, "2")
+    )
+    prepared = _ok(manager.put(invoice_path, json=purchase_api._invoice_evidence("TRANSIT-LANDED")))
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(prepared)))
+    _post_landed_cost(books, receipt["lines"][0]["id"], amount="80")
+    arrival = _ok(
+        manager.post(
+            f"{path}/arrivals",
+            json={
+                "arrival_id": str(uuid4()),
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-17",
+                "quantity": "1.5",
+                "evidence": "Signed physical delivery",
+            },
+        )
+    )
+    assert Decimal(arrival["value_irr"]) == 360
+    assert Decimal(arrival["journal"]["total_debit_irr"]) == 300
+    journal = arrival["journal"]
+    _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+    expense = _created(
+        manager.post(
+            f"{chart}/accounts",
+            json={
+                "code": "80199",
+                "parent_id": accounts["801"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Unrecoverable purchase freight",
+            },
+        )
+    )["id"]
+    root = f"{books.base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": invoice["id"],
+                "invoice_line_id": invoice["lines"][0]["id"],
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-21",
+                "quantity": "0.5",
+                "reference": "Transit purchase return",
+                "return_evidence": "Supplier accepts return",
+            },
+            "transit-landed-return",
+        )
+    )
+    return_path = f"{root}/{returned['id']}/posting"
+    draft = _ok(
+        manager.put(
+            return_path,
+            json={
+                "landed_expense_account_id": expense,
+                "landed_evidence": "Freight not recoverable",
+            },
+        )
+    )
+    assert Decimal(draft["inventory_cost_irr"]) == 120
+    assert Decimal(draft["landed_expense_irr"]) == 20
+    _ok(manager.post(f"{return_path}/post", json=_approval(draft)))
+    trial = _trial(books)
+    assert trial["10501"] == ("200", "0") and trial["10502"] == ("100", "0")
+    assert trial["10598"] == ("60", "0") and trial["80199"] == ("20", "0")

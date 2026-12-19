@@ -119,6 +119,7 @@ class InventoryCostLayer(Base):
     value_irr: Mapped[Decimal] = mapped_column(Numeric)
     origin_layer_id: Mapped[uuid.UUID | None] = _uuid()
     fifo_root_layer_id: Mapped[uuid.UUID | None] = _uuid()
+    accounting_movement_id: Mapped[uuid.UUID | None] = _uuid()
     movement_position: Mapped[int] = mapped_column(Integer, server_default="1")
     created_at: Mapped[datetime] = _created()
 

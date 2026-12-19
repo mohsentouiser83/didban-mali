@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from didban.errors import ConflictError, InvalidInputError
@@ -21,8 +21,15 @@ def effective_rule(
     group: str,
     order_date: date,
     quantity: Decimal,
+    branch_id: uuid.UUID | None = None,
+    sales_channel_id: uuid.UUID | None = None,
+    contract_id: uuid.UUID | None = None,
 ) -> CommercialPriceRule | None:
     rule = CommercialPriceRule
+    contract_specificity = case((rule.contract_id.is_not(None), 1), else_=0)
+    specificity = case((rule.branch_id.is_not(None), 1), else_=0) + case(
+        (rule.sales_channel_id.is_not(None), 1), else_=0,
+    )
     candidates = session.scalars(
         select(rule)
         .where(
@@ -33,8 +40,12 @@ def effective_rule(
             rule.valid_from <= order_date,
             or_(rule.valid_to.is_(None), rule.valid_to >= order_date),
             rule.min_quantity <= quantity,
+            or_(rule.contract_id.is_(None), rule.contract_id == contract_id),
+            or_(rule.branch_id.is_(None), rule.branch_id == branch_id),
+            or_(rule.sales_channel_id.is_(None), rule.sales_channel_id == sales_channel_id),
         )
-        .order_by(rule.min_quantity.desc(), rule.valid_from.desc(), rule.id)
+        .order_by(contract_specificity.desc(), specificity.desc(), rule.min_quantity.desc(),
+                  rule.valid_from.desc(), rule.id)
         .limit(2)
     ).all()
     if not candidates:
@@ -42,7 +53,13 @@ def effective_rule(
     selected = candidates[0]
     if len(candidates) > 1:
         other = candidates[1]
-        if (selected.min_quantity, selected.valid_from) == (other.min_quantity, other.valid_from):
+        selected_scope = int(selected.branch_id is not None) + int(
+            selected.sales_channel_id is not None
+        )
+        other_scope = int(other.branch_id is not None) + int(other.sales_channel_id is not None)
+        if (
+            bool(selected.contract_id), selected_scope, selected.min_quantity, selected.valid_from,
+        ) == (bool(other.contract_id), other_scope, other.min_quantity, other.valid_from):
             raise ConflictError("overlapping price rules require review", field_name="price_group")
     return selected
 
@@ -57,6 +74,9 @@ def require_rule(
     quantity: Decimal,
     unit_price_irr: Decimal,
     field_name: str,
+    branch_id: uuid.UUID | None = None,
+    sales_channel_id: uuid.UUID | None = None,
+    contract_id: uuid.UUID | None = None,
 ) -> None:
     rule = session.get(CommercialPriceRule, rule_id)
     if rule is None or rule.company_id != company_id or rule.item_id != item_id:
@@ -67,7 +87,8 @@ def require_rule(
         item_id=item_id,
         group=rule.price_group,
         order_date=order_date,
-        quantity=quantity,
+        quantity=quantity, branch_id=branch_id, sales_channel_id=sales_channel_id,
+        contract_id=contract_id,
     )
     if active is None or active.id != rule_id or active.unit_price_irr != unit_price_irr:
         raise ConflictError("the applicable price rule or amount changed", field_name=field_name)

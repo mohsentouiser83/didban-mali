@@ -165,10 +165,11 @@ class VoidReceipt(BaseModel):
 
 @router.get("/documents", response_model=list[documents.DocumentRecord])
 def list_documents(
-    company_id: uuid.UUID, actor: CurrentActor, kind: documents.DocumentKind | None = None
+    company_id: uuid.UUID, actor: CurrentActor, kind: documents.DocumentKind | None = None,
+    scope_id: uuid.UUID | None = None,
 ) -> list[documents.DocumentRecord]:
     with company_scope(actor, company_id) as (session, access):
-        return documents.list_documents(session, access, kind=kind)
+        return documents.list_documents(session, access, kind=kind, scope_id=scope_id)
 
 
 @router.post("/documents", response_model=documents.DocumentRecord, status_code=201)
@@ -214,6 +215,14 @@ def post_document(
         return documents.post(
             session, access, document_id, version=body.version, approved_digest=body.digest
         )
+
+
+@router.get("/documents/{document_id}/reversals", response_model=list[documents.DocumentReversal])
+def list_document_reversals(
+    company_id: uuid.UUID, document_id: uuid.UUID, actor: CurrentActor
+) -> list[documents.DocumentReversal]:
+    with company_scope(actor, company_id) as (session, access):
+        return documents.list_reversals(session, access, document_id)
 
 
 @router.post(

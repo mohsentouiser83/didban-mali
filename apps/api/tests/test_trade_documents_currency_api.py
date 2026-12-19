@@ -36,7 +36,7 @@ def test_foreign_invoice_draft_preserves_currency_rate_and_irr_equivalent(
             "currency_code": "USD",
             "rate_effective_date": "2026-04-04",
             "rate_version": 1,
-            "rate_irr": "500000",
+            "rate_irr": rate.json()["rate_irr"],
             "rate_source": "test-source",
             "lines": [
                 {

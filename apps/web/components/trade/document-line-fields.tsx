@@ -2,6 +2,11 @@
 
 import { HashIcon, LinkSimpleIcon, PackageIcon, PlusIcon, TagIcon, TrashIcon } from '@phosphor-icons/react';
 
+import { useResource } from '@/hooks/use-resource';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { inventoryOperationsApi } from '@/lib/api/inventory-operations';
+import { errorMessage } from '@/lib/api/messages';
+import { FormMessage } from '@/components/ui/field';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
@@ -24,10 +29,12 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
 }) {
   const line = editor.lines[index];
   const original = orderLines.find(({ id }) => id === line.order_line_id);
+  const {company:{company_id:id},can}=useCompany();
+  const lots=useResource(!invoice&&original&&can('inventory','view')?`document-lots:${id}:${original.item_id}`:null,(signal)=>inventoryOperationsApi.lots(id,original!.item_id,signal));
   const row = toPersianDigits(String(index + 1));
   const field = `lines.${index}`;
   const selectedOrderLines = new Set(editor.lines.map((value) => value.order_line_id));
-  const itemOptions = orderLines.filter(({ id }) => id === line.order_line_id || !selectedOrderLines.has(id)).map((item) => ({
+  const itemOptions = orderLines.filter(({ id }) => !invoice || id === line.order_line_id || !selectedOrderLines.has(id)).map((item) => ({
     value: item.id,
     label: `${item.item_name} · ردیف ${toPersianDigits(String(item.position))} · ${formatOrderQuantity(item.quantity)} ${item.unit}`,
   }));
@@ -46,10 +53,12 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
           icon={<HashIcon size={16} />} required ltr inputMode="decimal" value={line.quantity} disabled={editor.busy}
           error={editor.fieldErrors[`${field}.quantity`]}
           onChange={(event) => editor.updateLine(index, (value) => ({ ...value, quantity: event.target.value }))} />
+        {!invoice && lots.data?.length ? <SelectField id={`trade-document-${field}.lot_id`} label="سری / بچ کالا" value={line.lot_id} placeholder="انتخاب" options={[{value:'',label:'بدون سری'},...lots.data.map((lot)=>({value:lot.id,label:lot.lot_code}))]} onChange={(e)=>editor.updateLine(index,(value)=>({...value,lot_id:e.target.value}))} disabled={editor.busy} error={editor.fieldErrors[`${field}.lot_id`]}/> : null}
+        {lots.error?<FormMessage>{errorMessage(lots.error)}</FormMessage>:null}
         {invoice ? (
-          <AmountField id={`trade-document-${field}.unit_price_irr`} label="قیمت واحد فاکتور (ریال)" icon={<TagIcon size={16} />}
-            required value={line.unit_price_irr} disabled={editor.busy} error={editor.fieldErrors[`${field}.unit_price_irr`]}
-            hint={original ? `قیمت واحد سفارش ${formatOrderAmount(original.unit_price_irr)}` : undefined}
+          <AmountField id={`trade-document-${field}.unit_price_irr`} label={`قیمت واحد فاکتور (${editor.currency||'ریال'})`} icon={<TagIcon size={16} />}
+            required value={line.unit_price_irr} disabled={editor.busy} error={editor.fieldErrors[`${field}.unit_price_irr`]??editor.fieldErrors[`${field}.unit_price_currency`]}
+            hint={original && !editor.currency ? `قیمت واحد سفارش ${formatOrderAmount(original.unit_price_irr)}` : undefined}
             onValueChange={(unit_price_irr) => editor.updateLine(index, (value) => ({ ...value, unit_price_irr }))} />
         ) : null}
       </div>

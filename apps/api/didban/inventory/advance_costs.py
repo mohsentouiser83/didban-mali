@@ -72,6 +72,7 @@ def plan(
         access,
         day=day,
         branch_id=branch_id,
+        linked=True,
         shares={
             match.receipt_line_id: amount
             for (match, _, _), amount in zip(

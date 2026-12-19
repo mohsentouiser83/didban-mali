@@ -7,6 +7,7 @@ import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { tradePostingVersionConflict } from '@/hooks/use-trade-posting-approval';
 import { purchaseInvoicePostingApi, type PurchaseInvoicePosting, type TradePostingScope } from '@/lib/api/trade-documents';
+import { parseOrderDecimal } from '@/lib/trade-orders';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 export function usePurchaseInvoicePosting(scope: TradePostingScope, invoiceId: string) {
@@ -20,7 +21,10 @@ export function usePurchaseInvoicePreparation(scope: TradePostingScope, invoiceI
   const toast = useToast();
   const [basis, setBasis] = useState(initial);
   const [reference, setReference] = useState(initial?.invoice_reference ?? '');
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmed, setConfirmed] = useState(initial?.vat_irr==='0');
+  const [vatAmount,setVatAmount]=useState(initial?.vat_irr??'');
+  const [vatTreatment,setVatTreatment]=useState<'recoverable'|'nonrecoverable'|'mixed'>(initial?.nonrecoverable_vat_irr&&initial.nonrecoverable_vat_irr!=='0'?'nonrecoverable':'recoverable');
+  const [nonrecoverableLines,setNonrecoverableLines]=useState<string[]>([]);
   const [vatBasis, setVatBasis] = useState(initial?.vat_basis ?? '');
   const [dueDate, setDueDate] = useState(() => initial?.due_date ? journalDateInput(initial.due_date) : '');
   const [stale, setStale] = useState(false);
@@ -46,10 +50,12 @@ export function usePurchaseInvoicePreparation(scope: TradePostingScope, invoiceI
     const hasDueDate = Boolean(dueDate.trim());
     const due = hasDueDate ? journalDateToIso(dueDate) : null;
     if (!invoiceReference || invoiceReference.length > 120) errors.invoice_reference = 'مرجع فاکتور فروشنده را تا ۱۲۰ نویسه وارد کنید.';
-    if (!confirmed) errors.no_vat_confirmed = 'نبود مالیات بر ارزش افزوده در فاکتور را تأیید کنید.';
+    const vat=parseOrderDecimal(vatAmount);
+    if(!confirmed&&(!vat||vat==='0'))errors.expected_vat_irr='مبلغ مالیات مثبت را وارد کنید.';
+    if(!confirmed&&vatTreatment==='mixed'&&!nonrecoverableLines.length)errors.nonrecoverable_vat_line_ids='ردیف‌های مالیات غیرقابل بازیافت را انتخاب کنید.';
     if (!vatEvidence || vatEvidence.length > 240) errors.vat_basis = 'مبنای مستند را تا ۲۴۰ نویسه وارد کنید.';
     if (hasDueDate && !due) errors.due_date = 'تاریخ سررسید شمسی را به صورت سال/ماه/روز وارد کنید.';
-    if (!confirmed || Object.keys(errors).length) {
+    if (Object.keys(errors).length) {
       reject(errors);
       return;
     }
@@ -59,7 +65,11 @@ export function usePurchaseInvoicePreparation(scope: TradePostingScope, invoiceI
         return await purchaseInvoicePostingApi.prepare(scope, invoiceId, {
           version: basis?.version ?? null,
           invoice_reference: invoiceReference,
-          no_vat_confirmed: true,
+          no_vat_confirmed: confirmed,
+          expected_vat_irr: confirmed?null:vat,
+          recoverable_vat_confirmed: !confirmed&&vatTreatment==='recoverable',
+          nonrecoverable_vat_confirmed: !confirmed&&vatTreatment==='nonrecoverable',
+          nonrecoverable_vat_line_ids: !confirmed&&vatTreatment==='mixed'?nonrecoverableLines:[],
           vat_basis: vatEvidence,
           due_date: due,
         });
@@ -75,7 +85,7 @@ export function usePurchaseInvoicePreparation(scope: TradePostingScope, invoiceI
   }
 
   return {
-    reference, setReference, confirmed, setConfirmed, vatBasis, setVatBasis, dueDate, setDueDate,
+    reference, setReference, confirmed, setConfirmed, vatAmount,setVatAmount,vatTreatment,setVatTreatment,nonrecoverableLines,setNonrecoverableLines,vatBasis, setVatBasis, dueDate, setDueDate,
     busy, fieldErrors, formError, stale, latest, useLatest, onSubmit,
   };
 }

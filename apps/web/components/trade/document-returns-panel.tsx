@@ -1,0 +1,133 @@
+'use client';
+
+import { useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { FormMessage, TextField } from '@/components/ui/field';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { CheckboxField, SelectField } from '@/components/ui/selection';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useResource } from '@/hooks/use-resource';
+import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
+import { errorMessage } from '@/lib/api/messages';
+import { chartApi } from '@/lib/api/chart';
+import { masterApi } from '@/lib/api/master-data';
+import { AmountField } from '@/components/ui/amount-field';
+import { journalsApi } from '@/lib/api/journals';
+import type { TradeDocument, TradeDocumentScope } from '@/lib/api/trade-documents';
+import { tradeReturnsApi, type ReturnRecord } from '@/lib/api/trade-returns';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal, tradeOrderKind } from '@/lib/trade-orders';
+
+export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: TradeDocumentScope; invoice: TradeDocument; onPosted: () => void }) {
+  const { can } = useCompany();
+  const { companyId: id, kind } = scope;
+  const orderModule = tradeOrderKind[kind].module;
+  const allowed = can(orderModule,'view') && can('inventory','view') && can('journals','view');
+  const resource = useResource(allowed && invoice.status === 'posted' ? `returns:${id}:${kind}:${invoice.id}` : null, (signal) => tradeReturnsApi.list(id,kind,invoice.id,signal));
+  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<ReturnRecord | null>(null);
+  if (!allowed || invoice.status !== 'posted') return null;
+  const canCreate = can(orderModule,'create') && can('inventory','create');
+  const update = (item: ReturnRecord) => { setSelected(item); resource.reload(); if (item.status === 'posted') onPosted(); };
+
+  return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>برگشت‌ها</PanelTitle>
+      {canCreate ? <Button variant="secondary" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
+    {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : resource.data?.length ?
+      <Table stickyFirstColumn caption="برگشت‌های فاکتور"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data.map((item) => <TR key={item.id}>
+        <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.reference}</Button></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
+      </TR>)}</tbody></Table> : <p className="text-sm text-muted">برگشتی ثبت نشده است.</p>}
+    {creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}
+    {selected ? <ReturnReview scope={scope} record={selected} onClose={() => setSelected(null)} onUpdated={update} /> : null}
+  </Panel>;
+}
+
+function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocumentScope; invoice: TradeDocument; onClose: () => void; onCreated: (item: ReturnRecord) => void }) {
+  const [lineId, setLineId] = useState('');
+  const [match, setMatch] = useState('');
+  const [date, setDate] = useState(journalDateInput);
+  const [quantity, setQuantity] = useState('');
+  const [reference, setReference] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [state, setState] = useState<'available' | 'quarantined'>('available');
+  const requestKey = useTradeDraftRequestKey();
+  const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('return');
+  const line = invoice.lines.find((item) => item.id === lineId);
+  async function save() {
+    const iso = journalDateToIso(date);
+    const qty = parseOrderDecimal(quantity);
+    if (!line || !match || !iso || !qty || qty === '0' || !reference.trim() || !evidence.trim()) return reject({ ...(!line ? { invoice_line_id:'ردیف فاکتور را انتخاب کنید.' } : {}), ...(!match ? { source: 'ردیف گردش را انتخاب کنید.' } : {}), ...(!iso ? { document_date:'تاریخ معتبر وارد کنید.' } : {}), ...(!qty || qty === '0' ? { quantity: 'مقدار مثبت وارد کنید.' } : {}), ...(!reference.trim() ? { reference:'مرجع را وارد کنید.' } : {}), ...(!evidence.trim() ? { evidence:'شواهد برگشت را وارد کنید.' } : {}) });
+    const body = { invoice_id: invoice.id, invoice_line_id: line.id, document_date: iso, quantity: qty, reference: reference.trim(), ...(scope.kind === 'purchase' ? { receipt_line_id: match, return_evidence: evidence.trim() } : { dispatch_line_id: match, stock_state: state, inspection_evidence: evidence.trim() }) };
+    const result = await submit(() => tradeReturnsApi.create(scope.companyId,scope.kind,body,requestKey(body)));
+    if (result) onCreated(result);
+  }
+  return <Dialog open placement="end" title="پیش‌نویس برگشت" onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} onClick={() => void save()}>ایجاد برگشت</Button>}>
+    <div className="flex flex-col gap-3">
+      <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
+      <SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />
+      <TextField id="return-document_date" label="تاریخ شمسی" required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
+      <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} onChange={(e) => setQuantity(e.target.value)} error={fieldErrors.quantity} />
+      {scope.kind === 'sale' ? <SelectField id="return-stock_state" label="وضعیت کالا" value={state} options={[{value:'available',label:'قابل فروش'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e) => setState(e.target.value as typeof state)} /> : null}
+      <TextField id="return-reference" label="مرجع" required value={reference} onChange={(e) => setReference(e.target.value)} error={fieldErrors.reference} />
+      <TextField id="return-evidence" label="مدرک برگشت" required value={evidence} onChange={(e) => setEvidence(e.target.value)} error={fieldErrors.evidence} />
+      <FormMessage>{formError}</FormMessage>
+    </div>
+  </Dialog>;
+}
+
+function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentScope; record: ReturnRecord; onClose: () => void; onUpdated: (item: ReturnRecord) => void}) {
+  const { can } = useCompany();
+  const orderModule = tradeOrderKind[scope.kind].module;
+  const { busy, formError, fieldErrors, submit } = useFormSubmit('return-review');
+  const [excessAccount,setExcessAccount]=useState('');
+  const [reviewDirty,setReviewDirty]=useState(false);
+  const [landed,setLanded]=useState(false);
+  const [landedExpense,setLandedExpense]=useState(''), [landedClaim,setLandedClaim]=useState('');
+  const [landedParty,setLandedParty]=useState(''), [landedAmount,setLandedAmount]=useState('0'), [landedEvidence,setLandedEvidence]=useState('');
+  const parties=useResource(landed&&can('counterparties','view')?`return-landed-parties:${scope.companyId}`:null,(signal)=>masterApi.list(scope.companyId,'counterparty',signal));
+  const accountField=scope.kind==='purchase'?'supplier_claim_account_id':'customer_credit_account_id';
+  const accounts=useResource(can('chart_of_accounts','view')?`return-accounts:${scope.companyId}`:null,(signal)=>chartApi.accounts(scope.companyId,{signal}));
+  const candidates=(accounts.data??[]).filter((row)=>row.is_active&&row.level==='subsidiary'&&row.normal_balance===(scope.kind==='purchase'?'debit':'credit')&&row.code.startsWith(scope.kind==='purchase'?'1':'3')&&[row.detail1?.type,row.detail2?.type].includes('counterparty')); 
+  const expenses=(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&/^[78]/.test(row.code)&&!row.detail1?.required&&!row.detail2?.required);
+  const journal = useResource(record.journal_id ? `return-journal:${scope.companyId}:${record.journal_id}:${record.version}:${record.status}` : null, (signal) => journalsApi.get(scope.companyId,record.journal_id!,signal));
+  const review = journal.data;
+  const canPost = can(orderModule,'approve') && can('inventory','approve') && can('journals','approve') && can('journals','post');
+  return <Dialog open placement="end" title={record.reference} onClose={() => { if (!busy) onClose(); }}>
+    <div className="flex flex-col gap-3">
+      <p>مقدار برگشت: {formatOrderQuantity(record.quantity)} · {formatDate(record.document_date)}</p>
+      {record.status !== 'posted' && can(orderModule,'create') && can('inventory','create') ? <>
+        {accounts.loading?<SkeletonRows rows={1}/>:accounts.error?<ErrorState message={errorMessage(accounts.error)}/>:can('chart_of_accounts','view')?<SelectField id={`return-review-${accountField}`} label={scope.kind==='purchase'?'حساب مطالبه از تأمین‌کننده (در صورت مازاد برگشت)':'حساب اعتبار مشتری (در صورت مازاد برگشت)'} value={excessAccount} options={[{value:'',label:'انتخاب حساب در صورت نیاز'},...candidates.map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={(e)=>{setExcessAccount(e.target.value);setReviewDirty(true);}} error={fieldErrors[accountField]}/>:null}
+        {scope.kind==='purchase'?<>
+          <CheckboxField id="return-review-landed" label="کالای برگشتی دارای هزینه جانبی سرمایه‌ای است" checked={landed} onChange={event=>{setLanded(event.target.checked);setReviewDirty(true);}}/>
+          {landed?<div className="space-y-3 rounded-control border border-border p-3">
+            <SelectField id="return-review-landed_expense_account_id" label="حساب هزینه بخش غیرقابل بازیافت" value={landedExpense} options={[{value:'',label:'انتخاب در صورت نیاز'},...expenses.map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={event=>{setLandedExpense(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_expense_account_id}/>
+            <AmountField id="return-review-landed_claim_irr" label="مبلغ قابل مطالبه هزینه جانبی (ریال)" value={landedAmount} onValueChange={value=>{setLandedAmount(value);setReviewDirty(true);}} error={fieldErrors.landed_claim_irr}/>
+            {landedAmount && landedAmount !== '0'?<>
+              <SelectField id="return-review-landed_claim_account_id" label="حساب مطالبه هزینه جانبی" required value={landedClaim} options={[{value:'',label:'انتخاب حساب'},...candidates.filter(row=>row.code.startsWith("104")).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={event=>{setLandedClaim(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_claim_account_id}/>
+              <SelectField id="return-review-landed_claim_counterparty_id" label="تأمین‌کننده یا حمل‌کننده متعهد" required value={landedParty} options={[{value:'',label:'انتخاب طرف حساب'},...(parties.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setLandedParty(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_claim_counterparty_id}/>
+            </>:null}
+            <TextField id="return-review-landed_evidence" label="مدرک بازیافت یا عدم بازیافت هزینه جانبی" required maxLength={500} value={landedEvidence} onChange={event=>{setLandedEvidence(event.target.value);setReviewDirty(true);}} error={fieldErrors.landed_evidence}/>
+          </div>:fieldErrors.landed_evidence?<FormMessage>{fieldErrors.landed_evidence}</FormMessage>:null}
+        </>:null}
+        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,landed?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landedAmount||'0',landed_evidence:landedEvidence}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
+      {review ? <>
+        <p>نسخهٔ {toPersianDigits(String(review.version))} · جمع {formatOrderAmount(review.total_debit_irr)}</p>
+        <dl className="grid gap-2 sm:grid-cols-2">{[
+          ['کاهش بدهی', record.payable_reduction_irr], ['مطالبه از تأمین‌کننده', record.supplier_claim_irr],
+          ['کاهش مطالبات', record.receivable_reduction_irr], ['اعتبار مشتری', record.customer_credit_irr],
+          ['بهای خروج موجودی', record.inventory_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr],
+        ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <div key={label} className="rounded-control bg-canvas p-3"><dt>{label}</dt><dd>{formatOrderAmount(amount!)}</dd></div>)}</dl>
+        <Table caption="آرتیکل‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
+        <ButtonLink href={`/companies/${scope.companyId}/journals/${review.id}`}>مشاهدهٔ سند</ButtonLink>
+        {record.status !== 'posted' && canPost && !reviewDirty && record.digest === review.digest && record.version === review.version ? <Button busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.post(scope.companyId,scope.kind,record)); if (result) onUpdated(result); }}>تأیید نسخه و ثبت قطعی برگشت</Button> : null}
+      </> : journal.loading ? <SkeletonRows /> : null}
+      <FormMessage>{formError}</FormMessage>
+    </div>
+  </Dialog>;
+}

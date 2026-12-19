@@ -71,7 +71,7 @@ export function MembersView() {
             action={addButton}
           />
         ) : (
-          <Table caption="اعضای شرکت با نقش، دامنهٔ شعبه و وضعیت">
+          <Table stickyFirstColumn caption="اعضای شرکت با نقش، دامنهٔ شعبه و وضعیت">
             <THead>
               <tr>
                 <TH>عضو</TH>

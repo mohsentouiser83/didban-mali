@@ -73,6 +73,21 @@ def _movements(session: Session, access: CompanyAccess, item: InventoryConsignme
     )
 
 
+def list_consignments(
+    session: Session, access: CompanyAccess, limit: int, offset: int,
+) -> list[InventoryConsignment]:
+    access.require("inventory", "view")
+    query = select(InventoryConsignment).join(
+        MasterDataRecord, MasterDataRecord.id == InventoryConsignment.warehouse_id,
+    ).where(InventoryConsignment.company_id == access.company_id,
+            MasterDataRecord.company_id == access.company_id)
+    if access.branch_scope != "all":
+        query = query.where(MasterDataRecord.branch_id.in_(access.branch_ids))
+    return list(session.scalars(query.order_by(
+        InventoryConsignment.created_at.desc(), InventoryConsignment.id,
+    ).limit(limit).offset(offset)))
+
+
 def history(
     session: Session,
     access: CompanyAccess,

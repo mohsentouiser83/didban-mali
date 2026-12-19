@@ -42,6 +42,7 @@ export function tradeDocumentLineLabel(document: TradeDocument, line: TradeDocum
 }
 
 export function availableMatchQuantity(line: TradeDocumentLine) {
+  if(line.available_match_quantity!==undefined&&line.available_match_quantity!==null)return scaledTradeDecimal(line.available_match_quantity)>0n?line.available_match_quantity:null;
   const linked = line.matches.reduce((sum, match) => sum + scaledTradeDecimal(match.quantity), 0n);
   const available = scaledTradeDecimal(line.quantity) - linked;
   const digits = available.toString().padStart(7, '0');
@@ -51,5 +52,5 @@ export function availableMatchQuantity(line: TradeDocumentLine) {
 export type MatchReference = { document: TradeDocument; line: TradeDocumentLine };
 
 export function matchReferences(documents: TradeDocument[]) {
-  return documents.flatMap((document) => document.lines.map((line) => ({ document, line })));
+  return documents.filter(document=>document.status!=='withdrawn').flatMap((document) => document.lines.map((line) => ({ document, line })));
 }

@@ -16,7 +16,9 @@ from didban.access.permissions import TRADE_ORDER_DRAFT_CREATED, TRADE_ORDER_MOD
 from didban.access.service import CompanyAccess, load_access, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import digest, money, required_text
+from didban.persistence.inventory_ledger_models import InventoryItemBarcode, InventoryUnitConversion
 from didban.persistence.models import Branch, Membership, User
 from didban.persistence.stage2_models import CommercialContract
 from didban.persistence.trade_models import (
@@ -36,11 +38,19 @@ _DECIMAL = re.compile(DECIMAL_PATTERN)
 
 
 @dataclass(frozen=True)
+class QuantitySource:
+    unit: str | None
+    quantity: str
+    barcode: str | None = None
+
+
+@dataclass(frozen=True)
 class OrderLineInput:
     item_id: uuid.UUID
     quantity: str
     unit_price_irr: str
     price_rule_id: uuid.UUID | None = None
+    quantity_source: QuantitySource | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +106,7 @@ class OrderLine:
     unit_price_irr: str
     subtotal_irr: str
     price_rule_id: uuid.UUID | None = None
+    quantity_evidence: dict[str, str | int | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -205,6 +216,7 @@ def _record(session: Session, access: CompanyAccess, order: TradeOrder) -> Order
                     unit_price_irr=money(line.unit_price_irr),
                     subtotal_irr=money(line_subtotal),
                     price_rule_id=line.price_rule_id,
+                    quantity_evidence=line.quantity_evidence,
                 )
             )
     return OrderRecord(
@@ -212,7 +224,8 @@ def _record(session: Session, access: CompanyAccess, order: TradeOrder) -> Order
             order,
             subtotal,
             approved=(
-                purchase_approval(session, order) is not None if order.kind == "purchase"
+                purchase_approval(session, order) is not None
+                if order.kind == "purchase"
                 else session.get(SalesOrderConfirmation, (order.company_id, order.id)) is not None
             ),
             show_channel=access.can("dimensions", "view"),
@@ -322,11 +335,59 @@ def _prior_request(
     return saved
 
 
+def _quantity_evidence(
+    session: Session,
+    access: CompanyAccess,
+    item_id: uuid.UUID,
+    quantity: Decimal,
+    source: QuantitySource,
+    field: str,
+) -> dict[str, str | int | None]:
+    access.require("inventory", "view")
+    profile = current_profile(session, access.company_id, item_id)
+    entered = parse_decimal(source.quantity, f"{field}.quantity", positive=True)
+    unit = source.unit or profile.base_unit
+    factor = Decimal(1)
+    if unit != profile.base_unit:
+        conversion = session.get(InventoryUnitConversion, (access.company_id, item_id, unit))
+        if conversion is None:
+            raise InvalidInputError("select a registered unit", field_name=f"{field}.unit")
+        factor = conversion.base_quantity
+    if source.barcode is not None:
+        barcode = session.get(InventoryItemBarcode, (access.company_id, source.barcode))
+        if (
+            barcode is None
+            or barcode.item_id != item_id
+            or (barcode.unit or profile.base_unit) != unit
+        ):
+            raise InvalidInputError(
+                "barcode does not match the item and unit", field_name=f"{field}.barcode"
+            )
+    with localcontext(prec=65):
+        converted = entered * factor
+        if (
+            converted != quantity
+            or converted.quantize(Decimal(1).scaleb(-profile.quantity_scale)) != converted
+        ):
+            raise InvalidInputError(
+                "base quantity does not match the exact conversion", field_name=f"{field}.quantity"
+            )
+    return {
+        "unit": unit,
+        "quantity": money(entered),
+        "base_unit": profile.base_unit,
+        "base_quantity_per_unit": money(factor),
+        "profile_version": profile.version,
+        "barcode": source.barcode,
+    }
+
+
 def _save_lines(
     session: Session,
     access: CompanyAccess,
     order: TradeOrder,
     lines: tuple[tuple[uuid.UUID, Decimal, Decimal, uuid.UUID | None], ...],
+    draft_lines: tuple[OrderLineInput, ...],
 ) -> None:
     order_lines = []
     for index, (item_id, quantity, unit_price, price_rule_id) in enumerate(lines):
@@ -355,7 +416,22 @@ def _save_lines(
                 quantity=quantity,
                 unit_price_irr=unit_price,
                 field_name=field_name,
+                branch_id=order.branch_id, sales_channel_id=order.sales_channel_id,
+                contract_id=order.contract_id,
             )
+        quantity_source = draft_lines[index].quantity_source
+        evidence = (
+            _quantity_evidence(
+                session,
+                access,
+                item_id,
+                quantity,
+                quantity_source,
+                f"lines.{index}.quantity_source",
+            )
+            if quantity_source
+            else None
+        )
         order_lines.append(
             TradeOrderLine(
                 id=uuid.uuid4(),
@@ -364,10 +440,11 @@ def _save_lines(
                 position=index + 1,
                 item_id=item.id,
                 item_name=item.name,
-                unit=item.unit,
+                unit=str(evidence["base_unit"]) if evidence else item.unit,
                 quantity=quantity,
                 unit_price_irr=unit_price,
                 price_rule_id=price_rule_id,
+                quantity_evidence=evidence,
             )
         )
     session.add_all(order_lines)
@@ -395,7 +472,8 @@ def create_draft(
     dimensions = {
         field: identifier
         for field, identifier in (
-            ("project_id", draft.project_id), ("cost_center_id", draft.cost_center_id)
+            ("project_id", draft.project_id),
+            ("cost_center_id", draft.cost_center_id),
         )
         if identifier is not None
     }
@@ -405,15 +483,22 @@ def create_draft(
         reference = required_text(source.reference, "order_reference", maximum=120)
         session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:reference, 0))"),
-            {"reference": f"didban.trade.workbook:{access.company_id}:{kind}:"
-                          f"{draft.branch_id}:{reference}"},
+            {
+                "reference": f"didban.trade.workbook:{access.company_id}:{kind}:"
+                f"{draft.branch_id}:{reference}"
+            },
         )
-        if session.scalar(select(TradeOrder.id).where(
-            TradeOrder.company_id == access.company_id,
-            TradeOrder.kind == kind,
-            TradeOrder.branch_id == draft.branch_id,
-            TradeOrder.workbook_reference == reference,
-        )) is not None:
+        if (
+            session.scalar(
+                select(TradeOrder.id).where(
+                    TradeOrder.company_id == access.company_id,
+                    TradeOrder.kind == kind,
+                    TradeOrder.branch_id == draft.branch_id,
+                    TradeOrder.workbook_reference == reference,
+                )
+            )
+            is not None
+        ):
             raise ConflictError("order reference is already imported", field_name="order_reference")
     lines = _parse_lines(draft)
     request_digest = digest(
@@ -430,6 +515,11 @@ def create_draft(
         + ((draft.sales_channel_id,) if draft.sales_channel_id is not None else ())
         + (({"contract_id": draft.contract_id},) if draft.contract_id is not None else ())
         + ((dimensions,) if dimensions else ())
+        + (
+            ([line.quantity_source for line in draft.lines],)
+            if any(line.quantity_source is not None for line in draft.lines)
+            else ()
+        )
     )
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)
     if saved is not None:
@@ -440,8 +530,12 @@ def create_draft(
         _require_active_branch(session, access, draft.branch_id)
     for field, identifier in dimensions.items():
         master_data.require_reference(
-            session, access, record_id=identifier, kind=field.removesuffix("_id"),
-            field_name=field, branch_id=draft.branch_id,
+            session,
+            access,
+            record_id=identifier,
+            kind=field.removesuffix("_id"),
+            field_name=field,
+            branch_id=draft.branch_id,
         )
     counterparty = master_data.require_reference(
         session,
@@ -451,6 +545,8 @@ def create_draft(
         field_name="counterparty_id",
         branch_id=draft.branch_id,
     )
+    master_data.require_counterparty_role(session, access, counterparty.id,
+                                         "supplier" if kind == "purchase" else "customer")
     channel = None
     if draft.sales_channel_id is not None:
         channel = master_data.require_reference(
@@ -486,7 +582,7 @@ def create_draft(
     )
     session.add(order)
     session.flush()
-    _save_lines(session, access, order, lines)
+    _save_lines(session, access, order, lines, draft.lines)
     record_audit(
         session,
         access,
@@ -503,16 +599,21 @@ def create_draft(
 
 
 def _contract(
-    session: Session, access: CompanyAccess, draft: OrderDraftInput,
+    session: Session,
+    access: CompanyAccess,
+    draft: OrderDraftInput,
 ) -> CommercialContract | None:
     if draft.contract_id is None:
         return None
-    contract = session.scalar(select(CommercialContract).where(
-        CommercialContract.company_id == access.company_id,
-        CommercialContract.id == draft.contract_id,
-    ))
+    contract = session.scalar(
+        select(CommercialContract).where(
+            CommercialContract.company_id == access.company_id,
+            CommercialContract.id == draft.contract_id,
+        )
+    )
     if (
-        contract is None or contract.status != "active"
+        contract is None
+        or contract.status != "active"
         or contract.counterparty_id != draft.counterparty_id
         or contract.valid_from > draft.order_date
         or (contract.valid_to is not None and contract.valid_to < draft.order_date)

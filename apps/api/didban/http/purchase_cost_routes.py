@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header, status
+from fastapi import APIRouter, Header, Query, status
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.http.access_routes import company_scope
@@ -117,6 +117,17 @@ class CostOut(BaseModel):
     lines: list[dict[str, str]]
     posted_at: datetime | None
     created_at: datetime
+
+
+@router.get("", response_model=list[CostOut])
+def list_costs(
+    company_id: uuid.UUID, actor: CurrentActor,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[CostOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = purchase_costs.list_costs(session, access, limit, offset)
+        return [CostOut.model_validate(row) for row in rows]
 
 
 @router.post("", response_model=CostOut, status_code=status.HTTP_201_CREATED)

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from didban.errors import NotFoundError
 from didban.http.access_routes import company_scope
-from didban.http.journal_routes import Digest, JournalOut, journal_out
+from didban.http.journal_routes import Digest, JournalOut, LinkedCostJournalOut, journal_out
 from didban.http.security import CurrentActor
 from didban.ledger.journal_inputs import Side
 from didban.settlement import advance_applications, payment_promises, service
@@ -378,6 +378,7 @@ class AdvanceApplicationOut(BaseModel):
     invoice_reduction_irr: str | None = None
     evidence: str
     journal: JournalOut
+    linked_cost_journals: list[LinkedCostJournalOut] = Field(default_factory=list)
 
     @classmethod
     def from_record(cls, record: advance_applications.ApplicationRecord) -> AdvanceApplicationOut:
@@ -394,6 +395,9 @@ class AdvanceApplicationOut(BaseModel):
             ),
             evidence=row.evidence,
             journal=journal_out(record.journal),
+            linked_cost_journals=(record.journal.revision.operation or {}).get(
+                "linked_cost_journals", []
+            ),
         )
 
 

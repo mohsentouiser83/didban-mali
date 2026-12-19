@@ -77,6 +77,7 @@ class CardexOut(StockPositionOut):
     document_date: date
     movement_kind: str
     direction: str
+    source_kind: str
     source_document_id: uuid.UUID
     source_line_id: uuid.UUID
     journal_id: uuid.UUID | None
@@ -144,6 +145,23 @@ def stock_balances(
 ) -> list[StockBalanceOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = reports.stock_balances(session, access, filters=filters, limit=limit, offset=offset)
+        return [StockBalanceOut.model_validate(row) for row in rows]
+
+
+@router.get(
+    "/api/companies/{company_id}/inventory/warehouse-totals", response_model=list[StockBalanceOut]
+)
+def warehouse_totals(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    filters: StockQuery,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[StockBalanceOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = reports.warehouse_totals(
+            session, access, filters=filters, limit=limit, offset=offset
+        )
         return [StockBalanceOut.model_validate(row) for row in rows]
 
 

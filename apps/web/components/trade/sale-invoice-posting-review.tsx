@@ -57,13 +57,13 @@ export function SaleInvoicePostingReview({ posting, scope, listPage }: {
       </dl>
       <PanelTitle>{beforeDelivery ? 'اقلام تعهد تحویل' : 'اقلام فاکتور و تطبیق حواله‌ها'}</PanelTitle>
       <Table caption={beforeDelivery ? 'مقدار و مبلغ اقلام فاکتور پیش از تحویل' : 'مقدار و مبلغ فاکتور و انتقال از دارایی قرارداد به حساب دریافتنی'}>
-        <THead><tr><TH>کالا</TH><TH>مقدار</TH><TH className="text-end">مبلغ خالص</TH>{beforeDelivery ? null : <TH>مقدار و مبلغ تطبیق حواله</TH>}</tr></THead>
+        <THead><tr><TH>کالا</TH><TH>مقدار</TH><TH className="text-end">تخفیف ردیف</TH><TH className="text-end">سهم تخفیف فاکتور</TH><TH className="text-end">مبلغ خالص</TH>{beforeDelivery ? null : <TH>مقدار و مبلغ تطبیق حواله</TH>}</tr></THead>
         <tbody>
           {posting.lines.map((line) => (
             <TR key={line.invoice_line_id}>
               <TD>{line.item_name}</TD>
               <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
-              <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.net_irr)}</TD>
+              <TD>{formatOrderAmount(line.line_discount_irr??'0')}</TD><TD>{formatOrderAmount(line.invoice_discount_irr??'0')}</TD><TD className="whitespace-nowrap text-end">{formatOrderAmount(line.net_irr)}</TD>
               {beforeDelivery ? null : <TD>
                 <ul>
                   {line.matches.map((match, index) => (

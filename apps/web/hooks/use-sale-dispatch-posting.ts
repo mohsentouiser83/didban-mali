@@ -23,6 +23,7 @@ export function useSaleDispatchPreparation(scope: TradePostingScope, dispatchId:
   initial: SaleDispatchPosting | null, onPrepared: (next: SaleDispatchPosting) => void) {
   const toast = useToast();
   const [basis, setBasis] = useState(initial);
+  const [marginReason,setMarginReason]=useState(initial?.margin_review?.exception_reason??'');
   const [confirmed, setConfirmed] = useState<DispatchConfirmations>({
     control_confirmed: false, contract_confirmed: false, no_vat_confirmed: false,
   });
@@ -81,6 +82,7 @@ export function useSaleDispatchPreparation(scope: TradePostingScope, dispatchId:
           contract_evidence: contract,
           no_vat_confirmed: true,
           vat_basis: vat,
+          margin_exception_reason:marginReason.trim()||null,
         });
       } catch (error) {
         if (tradePostingVersionConflict(error)) setStale(true);
@@ -94,6 +96,6 @@ export function useSaleDispatchPreparation(scope: TradePostingScope, dispatchId:
   }
 
   return {
-    confirmed, evidence, setConfirmation, setEvidenceValue, busy, fieldErrors, formError, stale, latest, useLatest, onSubmit,
+    confirmed, evidence, marginReason,setMarginReason,setConfirmation, setEvidenceValue, busy, fieldErrors, formError, stale, latest, useLatest, onSubmit,
   };
 }

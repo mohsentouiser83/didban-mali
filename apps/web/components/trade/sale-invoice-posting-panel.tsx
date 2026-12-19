@@ -20,13 +20,14 @@ function SaleInvoicePostingContent({ scope, invoice, listPage, onPosted }: Props
   const { can } = useCompany();
   const resource = useSaleInvoicePosting(scope, invoice.id);
   const canPrepare = can('sales', 'create') && can('journals', 'create') && (!resource.data || can('journals', 'edit'));
-  const canPost = can('sales', 'approve') && can('journals', 'approve') && can('journals', 'post');
+  const requiresDiscountApproval=Boolean(resource.data?.discount_evidence);
+  const canPost = (!requiresDiscountApproval||can('sales','approve_discount')) && can('sales', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return (
     <DocumentPostingPanel companyId={scope.companyId} document={invoice} resource={resource} label="فاکتور فروش"
       amount={(posting) => posting.receivable_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => saleInvoicePostingApi.post(scope, invoice.id, approval)}
-      renderPreparation={(form) => <SaleInvoicePreparationForm scope={scope} invoiceId={invoice.id} listPage={listPage} {...form} />}
+      renderPreparation={(form) => <SaleInvoicePreparationForm scope={scope} invoiceId={invoice.id} invoice={invoice} listPage={listPage} {...form} />}
       renderReview={(posting) => <SaleInvoicePostingReview posting={posting} scope={scope} listPage={listPage} />} />
   );
 }

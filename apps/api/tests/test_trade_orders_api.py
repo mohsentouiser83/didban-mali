@@ -168,7 +168,8 @@ def test_purchase_and_sale_drafts_enforce_current_scope_and_validate_references(
     assert selected.get(f"{sale}/{south_response.json()['id']}").status_code == 404
     assert [order["id"] for order in selected.get(sale).json()] == [order_id]
     assert {row["order_id"] for row in _trade_audit(selected, base)} == {
-        order_id, purchase_order.json()["id"],
+        order_id,
+        purchase_order.json()["id"],
     }
 
     membership_id = scoped.json()["member"]["membership_id"]
@@ -218,3 +219,106 @@ def _assert_order_tables_are_isolated(company: str, order_id: str, line_id: str)
     with transaction(uuid.UUID(company)) as session:
         assert session.get(TradeOrder, uuid.UUID(order_id)) is None
         assert session.get(TradeOrderLine, uuid.UUID(line_id)) is None
+
+
+def test_barcode_quantity_source_is_exact_and_preserved(admin: TestClient) -> None:
+    _user(admin, "unit-manager")
+    company = _company(admin, "Unit conversion")
+    _member(admin, company, "unit-manager", "finance_manager")
+    manager = _login("unit-manager@example.com")
+    base = f"/api/companies/{company}"
+    supplier = _register(manager, base, "counterparty", "Supplier")
+    item = _register(manager, base, "item", "Bulk", unit="kg")
+    item_root = f"{base}/master-data/item/{item}"
+    assert (
+        manager.post(
+            f"{item_root}/units", json={"unit": "pack", "base_quantity": "2.5"}
+        ).status_code
+        == 200
+    )
+    assert (
+        manager.post(
+            f"{item_root}/barcodes", json={"barcode": "0000123", "unit": "pack"}
+        ).status_code
+        == 200
+    )
+    barcode = manager.get(f"{base}/master-data/item-barcode-lookup", params={"barcode": "0000123"})
+    assert barcode.status_code == 200, barcode.text
+    assert barcode.json() == {"barcode": "0000123", "unit": "pack", "item_id": item}
+    path = f"{base}/trade/purchase/orders"
+    line = {
+        "item_id": item,
+        "quantity": "3.75",
+        "unit_price_irr": "200",
+        "quantity_source": {"quantity": "1.5", "unit": "pack", "barcode": "0000123"},
+    }
+    body = {"order_date": "2026-12-13", "counterparty_id": supplier, "lines": [line]}
+    key = {"Idempotency-Key": "unit-conversion"}
+    wrong = manager.post(path, headers=key, json={**body, "lines": [{**line, "quantity": "3"}]})
+    assert (wrong.status_code, wrong.json()["error"]["field"]) == (
+        422,
+        "lines.0.quantity_source.quantity",
+    )
+    response = manager.post(path, headers=key, json=body)
+    assert response.status_code == 201, response.text
+    order = response.json()
+    assert order["subtotal_irr"] == "750"
+    assert order["lines"][0]["quantity_evidence"] == {
+        "unit": "pack",
+        "quantity": "1.5",
+        "base_unit": "kg",
+        "base_quantity_per_unit": "2.5",
+        "profile_version": 1,
+        "barcode": "0000123",
+    }
+    assert manager.post(path, headers=key, json=body).json() == order
+    assert manager.get(f"{path}/{order['id']}").json() == order
+
+
+def test_counterparty_commercial_profile_versions_and_order_roles(admin: TestClient) -> None:
+    _user(admin, "party-profile-manager")
+    company = _company(admin, "Commercial party")
+    _member(admin, company, "party-profile-manager", "finance_manager")
+    manager = _login("party-profile-manager@example.com")
+    base = f"/api/companies/{company}"
+    party = _register(manager, base, "counterparty", "Partner")
+    item = _register(manager, base, "item", "Goods", unit="unit")
+    path = f"{base}/master-data/counterparty/{party}/commercial-profile"
+    original = manager.get(path).json()
+    assert original["version"] == 0 and original["role"] == "both"
+    details = {
+        "contacts": [{"name": "Synthetic contact", "phone": "0123"}],
+        "addresses": [{"label": "Delivery", "address": "Synthetic address"}],
+        "payment_terms": "30 days",
+        "guarantee_evidence": "Synthetic guarantee",
+        "credit_group": "standard",
+        "price_group": "retail",
+    }
+    profile = manager.put(path, json={"version": 0, "role": "customer", "details": details})
+    assert profile.status_code == 200, profile.text
+    assert profile.json()["version"] == 1
+    assert profile.json()["details"]["contacts"][0]["phone"] == "0123"
+    assert (
+        manager.put(path, json={"version": 0, "role": "supplier", "details": details}).status_code
+        == 409
+    )
+    order = {
+        "order_date": "2026-12-13",
+        "counterparty_id": party,
+        "lines": [{"item_id": item, "quantity": "1", "unit_price_irr": "200"}],
+    }
+    rejected = manager.post(
+        f"{base}/trade/purchase/orders", json=order, headers={"Idempotency-Key": "restricted-party"}
+    )
+    assert (rejected.status_code, rejected.json()["error"]["field"]) == (422, "counterparty_id")
+    sale = manager.post(
+        f"{base}/trade/sale/orders", json=order, headers={"Idempotency-Key": "profile-sale"}
+    )
+    assert sale.status_code == 201, sale.text
+    second = manager.put(path, json={"version": 1, "role": "both", "details": details})
+    assert second.status_code == 200 and second.json()["version"] == 2
+    purchase = manager.post(
+        f"{base}/trade/purchase/orders", json=order, headers={"Idempotency-Key": "restricted-party"}
+    )
+    assert purchase.status_code == 201, purchase.text
+    assert manager.get(path).json() == second.json()

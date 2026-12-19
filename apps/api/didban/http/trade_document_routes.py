@@ -60,7 +60,9 @@ class CreateTradeDocumentRequest(BaseModel):
     currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
     rate_effective_date: ISODate | None = None
     rate_version: int | None = Field(default=None, ge=1)
-    rate_irr: DecimalInput | None = None
+    rate_irr: str | None = Field(
+        default=None, strict=True, pattern=r"^[0-9]{1,20}(\.[0-9]{1,10})?$"
+    )
     rate_source: str | None = Field(default=None, min_length=1, max_length=120)
 
     def draft(self) -> documents.DraftInput:
@@ -98,6 +100,7 @@ class DocumentLineOut(BaseModel):
     order_unit_price_irr: str
     lot_id: uuid.UUID | None
     matches: list[DocumentMatchOut]
+    available_match_quantity: str | None = None
 
 
 class TradeDocumentOut(BaseModel):

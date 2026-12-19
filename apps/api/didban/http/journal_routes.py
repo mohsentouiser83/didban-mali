@@ -203,6 +203,21 @@ class AdjustmentEvidenceOut(BaseModel):
     recognized_irr: str | None = None
 
 
+class LinkedCostJournalEntryOut(BaseModel):
+    account_code: str
+    account_title: str
+    side: Side
+    amount_irr: str
+
+
+class LinkedCostJournalOut(BaseModel):
+    journal_id: uuid.UUID
+    branch_id: uuid.UUID | None
+    version: int
+    digest: str
+    entries: list[LinkedCostJournalEntryOut]
+
+
 class JournalOut(ReplacementOut):
     id: uuid.UUID
     provisional_number: str
@@ -226,7 +241,13 @@ class JournalOut(ReplacementOut):
     rate_confirmed_at: datetime | None
     original_currency_amount: str | None
     source_id: uuid.UUID | None
+    source_kind: str | None
     adjustment: AdjustmentEvidenceOut | None = None
+    branch_inventory_transfer: bool = False
+    promotional_inventory_issue: bool = False
+    purchase_transit_arrival: bool = False
+    linked_purchase_cost: bool = False
+    purchase_cost_reclassification: bool = False
     purchase_receipt: bool
     purchase_invoice: bool
     sales_dispatch: bool
@@ -375,7 +396,19 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
             else None
         ),
         source_id=journal.source_id,
+        source_kind=record.source_kind,
         adjustment=AdjustmentEvidenceOut.model_validate(adjustment) if adjustment else None,
+        branch_inventory_transfer=(
+            (revision.operation or {}).get("workflow") == "inventory_branch_transfer"
+        ),
+        promotional_inventory_issue=(
+            (revision.operation or {}).get("workflow") == "inventory_promotional_issue"
+        ),
+        purchase_transit_arrival=(revision.operation or {}).get("workflow")
+        == "purchase_transit_arrival",
+        linked_purchase_cost=(revision.operation or {}).get("workflow") == "linked_purchase_cost",
+        purchase_cost_reclassification=(revision.operation or {}).get("workflow")
+        == "purchase_cost_reclassification",
         purchase_receipt=journals.is_purchase_receipt_journal(journal),
         purchase_invoice=journal.purchase_invoice_id is not None,
         sales_dispatch=journal.sales_dispatch_id is not None,
@@ -426,6 +459,7 @@ def get_journals(
     actor: CurrentActor,
     fiscal_year: Year = None,
     status: JournalStatus | None = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[JournalOut]:
@@ -435,6 +469,7 @@ def get_journals(
             access,
             fiscal_year=fiscal_year,
             status=status,
+            search=search,
             offset=offset,
             limit=limit,
         )

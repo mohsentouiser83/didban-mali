@@ -64,7 +64,7 @@ export function UsersView() {
             }
           />
         ) : (
-          <Table caption="کاربران این نصب">
+          <Table stickyFirstColumn caption="کاربران این نصب">
             <THead>
               <tr>
                 <TH>نام</TH>

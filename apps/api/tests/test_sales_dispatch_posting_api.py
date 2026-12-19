@@ -360,6 +360,13 @@ def test_inventory_reservation_caps_sellable_stock_and_releases_it(
     }
     create = _created(manager.post(f"{books.base}/inventory/reservations", json=body))
     assert create["status"] == "active"
+    listed = _ok(manager.get(
+        f"{books.base}/inventory/reservations", params={"order_id": order["id"]},
+    ))
+    assert [row["id"] for row in listed] == [create["id"]]
+    _reject(manager.post(f"{books.base}/inventory/reservations", json={
+        **body, "order_line_id": books.order_lines[0],
+    }), "order_line_id")
     sellable = manager.post(f"{books.base}/inventory/sellable", json=body)
     assert sellable.status_code == 200, sellable.text
     assert Decimal(sellable.json()["quantity"]) == Decimal("0.5")

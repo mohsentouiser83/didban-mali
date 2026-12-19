@@ -62,7 +62,7 @@ export function AccessAuditView() {
           <EmptyState icon={<ClockCounterClockwiseIcon size={40} weight="duotone" />} title="هنوز رویدادی ثبت نشده است" />
         ) : (
           <>
-            <Table caption="رویدادهای دسترسی این شرکت، از تازهترین">
+            <Table stickyFirstColumn caption="رویدادهای دسترسی این شرکت، از تازهترین">
               <THead>
                 <tr>
                   <TH>زمان</TH>

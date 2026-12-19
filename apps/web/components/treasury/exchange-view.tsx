@@ -1,0 +1,117 @@
+'use client';
+
+import { CurrencyCircleDollarIcon } from '@phosphor-icons/react';
+import { useState } from 'react';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { AmountField } from '@/components/ui/amount-field';
+import { Dialog } from '@/components/ui/dialog';
+import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { SelectField } from '@/components/ui/selection';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH,THead,TR } from '@/components/ui/table';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useResource } from '@/hooks/use-resource';
+import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useToast } from '@/components/ui/toast';
+import { accessApi } from '@/lib/api/access';
+import { masterApi } from '@/lib/api/master-data';
+import { fxRatesApi, revaluationApi, type RevaluationKind } from '@/lib/api/fx-rates';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
+import { formatOrderAmount } from '@/lib/trade-orders';
+import { JournalPostingReview } from '@/components/trade/journal-posting-review';
+import type { Journal } from '@/lib/api/journals';
+
+function limitation(value:string){
+  const [code,detail]=value.split(':',2);
+  const labels:Record<string,string>={missing_closing_rate:'نرخ پایان دوره ثبت نشده است',missing_account_mapping:'حساب پیش‌فرض عملیاتی تعریف نشده است',fractional_rial_conversion:'تبدیل ارزی به مبلغ صحیح ریال امکان‌پذیر نیست',closing_date_already_revalued:'در این تاریخ تسعیر ثبت شده است',later_fx_activity:'گردش ارزی بعدی وجود دارد',later_instrument_revaluation:'تسعیر حساب در تاریخی بعد ثبت شده است',original_currency_balance_unverified:'مانده ارز اصلی قابل تأیید نیست'};
+  return `${labels[code]??code}${detail?` · ${detail}`:''}`;
+}
+const invoiceViewModules=['treasury','settlements','journals','purchasing','sales'];
+const instrumentViewModules=['treasury','journals','bank_accounts','cashboxes'];
+
+export function ExchangeView(){
+  const {company:{company_id:id},can}=useCompany();
+  const options=[...(invoiceViewModules.every(module=>can(module,'view'))?[{value:'invoices',label:'مانده فاکتورهای ارزی'}]:[]),...(instrumentViewModules.every(module=>can(module,'view'))?[{value:'instruments',label:'بانک و صندوق ارزی'}]:[])];
+  const [kind,setKind]=useState<RevaluationKind>((options[0]?.value??'invoices') as RevaluationKind),[date,setDate]=useState(journalDateInput),[branch,setBranch]=useState(''),[draft,setDraft]=useState<Journal|null>(null);
+  const iso=journalDateToIso(date);
+  const branches=useResource(can('branches','view')?`treasury-branches:${id}`:null,(signal)=>accessApi.listBranches(id,{signal}));
+  const instruments=useResource(kind==='instruments'&&can('bank_accounts','view')?`treasury-banks:${id}`:null,(signal)=>masterApi.list(id,'bank_account',signal));
+  const cash=useResource(kind==='instruments'&&can('cashboxes','view')?`treasury-cash:${id}`:null,(signal)=>masterApi.list(id,'cash_box',signal));
+  const preview=useResource(iso&&options.some(row=>row.value===kind)?`fx-preview:${id}:${kind}:${iso}:${branch}`:null,(signal)=>revaluationApi.preview(id,kind,iso!,branch,signal));
+  const {busy,formError,submit,clearErrors}=useFormSubmit('revaluation'),toast=useToast();
+  const rows=preview.data?.closing_positions?.length?preview.data.closing_positions:preview.data?.lines??[];
+  const positions=preview.data?.positions??[];
+  const hasChanges=kind==='invoices'?(preview.data?.lines?.length??0)>0:positions.some(row=>row.before_irr!==row.after_irr);
+  const canPrepare=can('treasury','create')&&can('journals','create')&&hasChanges&&!preview.data?.limitations.length;
+  async function prepare(){
+    if(!preview.data||!canPrepare)return;
+    const result=await submit(()=>revaluationApi.prepare(id,kind,{as_of:preview.data!.as_of,branch_id:preview.data!.branch_id,digest:preview.data!.digest}));
+    if(result){setDraft(result.journal);toast.success('پیش‌نویس تسعیر آماده شد.');}
+  }
+  function change(){setDraft(null);clearErrors();}
+  return <>
+    <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>} actions={<ButtonLink href={`/companies/${id}/treasury`}>خزانه‌داری</ButtonLink>}/>
+    {can('company_settings','view')&&<RatesPanel/>}
+    {options.length>0&&<Panel className="grid gap-4">
+      <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <SelectField id="fx-revaluation-kind" label="نوع مانده" value={kind} options={options} onChange={event=>{setKind(event.target.value as RevaluationKind);change();}}/>
+        <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
+        {branches.data?.length?<SelectField id="fx-revaluation-branch" label="شعبه" value={branch} options={[{value:'',label:'سطح شرکت'},...branches.data.map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setBranch(event.target.value);change();}}/>:null}
+      </div>
+      {preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
+        {preview.data.limitations.length>0&&<ul className="grid gap-2 rounded-control bg-warning-soft p-3 text-warning text-sm">{preview.data.limitations.map(value=><li key={value}>{limitation(value)}</li>)}</ul>}
+        {kind==='invoices'&&rows.length>0?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</ButtonLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
+        kind==='instruments'&&positions.length>0?<Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>:
+        <EmptyState icon={<CurrencyCircleDollarIcon size={32}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>}
+        {!hasChanges&&!preview.data.limitations.length&&<p className="text-sm text-muted">تعدیلی برای این مبنا لازم نیست.</p>}
+        {canPrepare&&<Button className="justify-self-start" busy={busy} onClick={prepare}>آماده‌سازی پیش‌نویس تسعیر</Button>}
+        <FormMessage>{formError}</FormMessage>
+      </>}
+      {draft&&<div className="grid gap-3 rounded-panel bg-canvas p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
+    </Panel>}
+  </>;
+}
+
+function RatesPanel(){
+  const {company:{company_id:id},can}=useCompany();
+  const currencies=useResource(`currencies:${id}`,(signal)=>masterApi.currencies(id,signal));
+  const [currency,setCurrency]=useState(''),[creating,setCreating]=useState(false);
+  const rates=useResource(currency?`fx-rates:${id}:${currency}`:null,(signal)=>fxRatesApi.list(id,currency,signal));
+  const active=currencies.data?.find(row=>row.code===currency);
+  return <Panel className="grid gap-3">
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink></div>
+    <div className="flex flex-wrap items-end gap-3"><SelectField id="fx-rate-currency" label="ارز" placeholder="انتخاب ارز" value={currency} options={(currencies.data??[]).filter(row=>row.code!=='IRR').map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>setCurrency(event.target.value)}/>
+      {active&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
+    {rates.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currency&&!rates.data?.length?<p className="text-sm text-muted">نرخی ثبت نشده است.</p>:rates.data&&<Table caption="سوابق نرخ ارز"><THead><tr><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data.map(row=><TR key={`${row.effective_date}:${row.version}`}><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
+    {creating&&active&&<RateCreateDialog currency={currency} defaultSource={active.default_rate_source??''} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}
+  </Panel>;
+}
+
+function RateCreateDialog({currency,defaultSource,onClose,onSaved}:{currency:string;defaultSource:string;onClose:()=>void;onSaved:()=>void}){
+  const {company:{company_id:id}}=useCompany();
+  const [date,setDate]=useState(journalDateInput),[rate,setRate]=useState(''),[source,setSource]=useState(defaultSource),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
+  const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('rate-create'),toast=useToast();
+  async function save(){
+    const iso=journalDateToIso(date),errors:Record<string,string>={};
+    if(!iso)errors.effective_date='تاریخ معتبر وارد کنید.';
+    if(!/^\d{1,20}(?:\.\d{1,10})?$/.test(rate)||!/[1-9]/.test(rate))errors.rate_irr='نرخ مثبت معتبر وارد کنید.';
+    if(!source.trim())errors.source='منبع نرخ را وارد کنید.';
+    if(!evidence.trim())errors.source_evidence='مدرک نرخ را وارد کنید.';
+    if(!iso||Object.keys(errors).length){reject(errors);return;}
+    const result=await submit(()=>fxRatesApi.create(id,currency,{effective_date:iso,rate_irr:rate,source:source.trim(),source_evidence:evidence.trim(),reason:reason.trim()||null}));
+    if(result){toast.success('نسخه نرخ ثبت شد.');onSaved();}
+  }
+  return <Dialog open title={`ثبت نرخ ${currency}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}><div className="grid gap-3">
+    <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
+    <AmountField id="rate-create-rate_irr" label="نرخ تبدیل به ریال" required value={rate} onValueChange={setRate} error={fieldErrors.rate_irr}/>
+    <TextField id="rate-create-source" label="منبع" required value={source} maxLength={120} onChange={event=>setSource(event.target.value)} error={fieldErrors.source}/>
+    <TextAreaField id="rate-create-source_evidence" label="مدرک نرخ" required value={evidence} maxLength={500} onChange={event=>setEvidence(event.target.value)} error={fieldErrors.source_evidence}/>
+    <TextAreaField id="rate-create-reason" label="علت نرخ دستی یا اصلاح" value={reason} maxLength={500} onChange={event=>setReason(event.target.value)} error={fieldErrors.reason}/>
+    <FormMessage>{formError}</FormMessage>
+  </div></Dialog>;
+}

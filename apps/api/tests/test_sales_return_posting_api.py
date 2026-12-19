@@ -74,6 +74,7 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
     }
     first = _created(_submit(manager, root, first_body, "first-return"))
     assert _created(_submit(manager, root, first_body, "first-return")) == first
+    assert _ok(manager.get(root, params={"invoice_id": references["invoice_id"]})) == [first]
     first_path = f"{root}/{first['id']}/posting"
     prepared = _ok(manager.put(first_path, json={}))
     assert (prepared["receivable_reduction_irr"], prepared["restored_cost_irr"]) == ("200", "100")

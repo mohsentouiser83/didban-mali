@@ -37,7 +37,14 @@ Basis = Literal["value", "quantity", "weight"]
 _P = 50
 PURCHASE_ADVANCE_SOURCE = "purchase_advance_application"
 PURCHASE_VAT_SOURCE = "purchase_nonrecoverable_vat"
-PURCHASE_COST_SOURCES = (PURCHASE_ADVANCE_SOURCE, PURCHASE_VAT_SOURCE)
+PURCHASE_RETURN_VAT_SOURCE = "purchase_return_vat_cost"
+LINKED_PURCHASE_COST_SOURCE = "purchase_linked_cost"
+PURCHASE_COST_SOURCES = (
+    PURCHASE_ADVANCE_SOURCE,
+    PURCHASE_VAT_SOURCE,
+    PURCHASE_RETURN_VAT_SOURCE,
+    LINKED_PURCHASE_COST_SOURCE,
+)
 
 
 @dataclass(frozen=True, slots=True)

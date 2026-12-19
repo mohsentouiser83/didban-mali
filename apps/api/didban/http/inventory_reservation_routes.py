@@ -69,6 +69,16 @@ def create_reservation(
         return ReservationOut.model_validate(reservations.create(session, access, value=value))
 
 
+@router.get("/api/companies/{company_id}/inventory/reservations")
+def list_reservations(
+    company_id: uuid.UUID, order_id: uuid.UUID, actor: CurrentActor,
+) -> list[ReservationOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [ReservationOut.model_validate(row) for row in reservations.list_for_order(
+            session, access, order_id,
+        )]
+
+
 @router.get(
     "/api/companies/{company_id}/inventory/reservations/{reservation_id}",
     response_model=ReservationOut,

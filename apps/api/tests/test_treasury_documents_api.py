@@ -362,6 +362,8 @@ def test_completed_transfer_reverses_both_stages_and_can_be_replaced(books: Book
             headers={"Idempotency-Key": "transfer-reversal"},
         )
     )
+    assert _ok(books.manager.get(f"{path}/reversals")) == [reversal]
+    assert _ok(books.owner.get(f"{path}/reversals")) == [reversal]
     auth = {
         stage: {
             "version": reversal[f"{stage}_reversal"]["version"],
@@ -383,6 +385,7 @@ def test_completed_transfer_reverses_both_stages_and_can_be_replaced(books: Book
     assert final["receipt_reversal"]["status"] == final["dispatch_reversal"]["status"] == "posted"
     assert _ok(books.manager.post(url, json=auth)) == final
     assert _ok(books.manager.get(path))["status"] == "reversed"
+    assert _ok(books.manager.get(f"{path}/reversals")) == [final]
     replacement = _created(
         books.manager.post(
             f"{books.base}/treasury-transfers",
@@ -448,10 +451,12 @@ def test_bank_fee_posts_separately_and_requires_release_of_bank_match_before_rev
         )
     )
     reversal = _created(books.manager.post(reversal_path, **request))
-    _ok(
+    assert _ok(books.manager.get(reversal_path)) == [reversal]
+    posted_reversal = _ok(
         books.manager.post(
             f"{reversal_path}/{reversal['id']}/post",
             json={"version": reversal["version"], "digest": reversal["digest"]},
         )
     )
     assert _ok(books.manager.get(f"{_base(books)}/documents/{fee['id']}"))["status"] == "reversed"
+    assert _ok(books.manager.get(reversal_path)) == [posted_reversal]

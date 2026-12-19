@@ -1,0 +1,56 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { BankIcon } from '@phosphor-icons/react';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH,THead,TR } from '@/components/ui/table';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useResource } from '@/hooks/use-resource';
+import { creditInstrumentsApi, type InstallmentAmounts, type InstallmentRecord } from '@/lib/api/credit-instruments';
+import type { CommitmentEventKind } from '@/lib/api/treasury-documents';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { formatOrderAmount } from '@/lib/trade-orders';
+import { CommitmentBadge } from './commitments-view';
+import { commitmentLabels } from './commitment-create-dialog';
+import { CreditEventPanel } from './credit-event-panel';
+import { CreditEventDialog } from './credit-event-dialog';
+import { useCreditReferences } from './credit-controls';
+
+const columns: [keyof InstallmentAmounts,string][]=[['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']];
+export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
+  const {company:{company_id:id},can}=useCompany(),router=useRouter();
+  const result=useResource(`commitment:${id}:${commitmentId}`,(signal)=>creditInstrumentsApi.commitment(id,commitmentId,signal));
+  const row=result.data,refs=useCreditReferences(row?.branch_id??'');
+  const [event,setEvent]=useState<{kind:CommitmentEventKind;installment?:InstallmentRecord}|null>(null);
+  const base=`/companies/${id}/treasury`,create=can('treasury','create');
+  const loan=row?.kind==='loan';
+  return <>
+    <PageHeader title={row?commitmentLabels[row.kind]:'جزئیات تعهد'} icon={<BankIcon size={24}/>} actions={<ButtonLink href={`${base}/commitments`}>تسهیلات و ضمانت‌نامه‌ها</ButtonLink>}/>
+    {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
+      <Panel className="grid gap-4">
+        <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{row.reference}</PanelTitle><CommitmentBadge status={row.status}/></div>
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {[[ 'طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ قرارداد',formatDate(row.document_date)],['سررسید',formatDate(row.maturity_date)],...(loan?[['بانک',refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—'],['نوع تسهیلات',row.loan_class==='short_term'?'کوتاه‌مدت':'بلندمدت']]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
+        </dl><p className="text-sm">{row.evidence}</p>
+        <div className="flex flex-wrap gap-2">
+          {create&&row.status==='registered'&&<Button onClick={()=>setEvent({kind:loan?'loan_draw':'guarantee_record'})}>{loan?'ثبت دریافت تسهیلات':'ثبت انتظامی ضمانت‌نامه'}</Button>}
+          {create&&!loan&&row.status==='active'&&<Button onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
+        </div>
+      </Panel>
+      {loan&&<Panel className="grid gap-3"><PanelTitle>برنامه اقساط</PanelTitle>
+        <Table stickyFirstColumn caption="برنامه و ماندهٔ اقساط" className="[&_table]:min-w-[760px]"><THead><tr><TH>قسط و سررسید</TH>{columns.map(([field,label])=><TH key={field}>{label} برنامه‌ریزی‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>{label} پرداخت‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>مانده {label}</TH>)}</tr></THead><tbody>
+          {row.installments.map(item=><TR key={item.position}><TD><span>قسط {toPersianDigits(String(item.position))}</span><p className="text-xs text-muted whitespace-nowrap">{formatDate(item.due_date)}</p>{create&&row.status==='active'&&Object.values(item.remaining).some(value=>value!=='0')&&<Button variant="ghost" className="px-0" onClick={()=>setEvent({kind:'loan_payment',installment:item})}>ثبت پرداخت</Button>}</TD>
+            {([item.scheduled,item.paid,item.remaining]).flatMap((values,index)=>columns.map(([field])=><TD key={`${index}:${field}`} className="whitespace-nowrap">{formatOrderAmount(values[field])}</TD>))}
+          </TR>)}
+        </tbody></Table>
+      </Panel>}
+      <CreditEventPanel scope={row.id}/>
+      {event&&<CreditEventDialog kind={event.kind} scope={row.id} branch={row.branch_id} amount={row.amount_irr} installment={event.installment} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}
+    </>}
+  </>;
+}

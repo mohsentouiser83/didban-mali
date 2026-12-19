@@ -505,6 +505,26 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
     assert pdf.headers["cache-control"] == "private, no-store"
     assert pdf.content.startswith(b"%PDF-")
 
+    # Search applies to all authorized records, before pagination and export.
+    number = "JV-1405-000001"
+    localized_numbers = [
+        number.translate(str.maketrans("0123456789", "".join(chr(base + i) for i in range(10))))
+        for base in (0x06F0, 0x0660)
+    ]
+    for term in ("approved", number, *localized_numbers):
+        search_filters = {**filters, "search": term}
+        listed = _ok(manager.get(f"{base}/journals", params=search_filters))
+        assert [row["id"] for row in listed] == [posted["id"]]
+        result = manager.get(export_path, params=search_filters)
+        assert result.status_code == 200
+        filtered_rows = load_workbook(BytesIO(result.content), read_only=True).worksheets[0].values
+        assert list(filtered_rows) == rows
+    assert [row["id"] for row in _ok(manager.get(
+        f"{base}/journals", params={"search": draft["provisional_number"]}
+    ))] == [draft["id"]]
+    assert _ok(manager.get(f"{base}/journals", params={"search": "%"})) == []
+    assert manager.get(f"{books.other}/journals", params={"search": "approved"}).status_code == 404
+
     permission = f"{base}/members/{books.manager_membership}/permissions/journals/export"
     _ok(books.admin.put(permission, json={"version": 1, "effect": "deny"}))
     assert manager.get(export_path, params=filters).status_code == 403

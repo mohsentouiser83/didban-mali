@@ -770,6 +770,7 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     assert (draft["kind"], draft["status"], draft["source_id"]) == (
         "manual", "draft", preview["id"],
     )
+    assert draft["source_kind"] == "manual-journals"
     assert draft["description"] == "Reviewed deposit"
     assert [line["amount_irr"] for line in draft["lines"]] == ["1251", "1251"]
     approval = {key: draft[key] for key in ("version", "digest")}
@@ -1137,3 +1138,32 @@ def test_reupload_retries_failed_worker_only_after_import_authority_returns(
     assert replacement["status"] == "ready" and replacement["id"] == queued["id"]
     assert replacement["version"] > failed["version"]
     assert manager.post(path, **upload).json() == replacement
+
+
+def test_warehouse_workbook_preserves_storage_location_parent(companies) -> None:
+    base, _, manager, _, _ = companies
+    path = f"{base}/imports/warehouses"
+    content = _standard(manager, path,
+                        {"code": "BIN", "name": "Bin", "parent_warehouse_code": "ROOT"},
+                        {"code": "ROOT", "name": "Root warehouse"})
+    preview = _upload(manager, path, content)
+    assert preview["status"] == "ready"
+    _confirm(manager, path, preview)
+    records = {row["code"]: row for row in manager.get(f"{base}/master-data/warehouse").json()}
+    assert records["BIN"]["parent_warehouse_id"] == records["ROOT"]["id"]
+    exported = manager.get(f"{base}/exports/warehouses")
+    assert exported.status_code == 200
+    workbook = load_workbook(BytesIO(exported.content), read_only=True)
+    try:
+        rows = list(workbook.worksheets[0].values)
+        column = rows[0].index("کد انبار اصلی")
+        assert next(row for row in rows[1:] if row[0] == "BIN")[column] == "ROOT"
+    finally:
+        workbook.close()
+    legacy = Workbook()
+    legacy.active.title = "Import"
+    legacy.active.append(["code", "name", "branch_code", "is_active"])
+    legacy.active.append(["LEGACY", "Legacy warehouse", None, "true"])
+    previous = _upload(manager, path, _bytes(legacy))
+    assert previous["status"] == "ready"
+    _confirm(manager, path, previous)

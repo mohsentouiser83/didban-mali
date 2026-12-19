@@ -8,9 +8,10 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 
 from didban.http.access_routes import company_scope
+from didban.http.journal_routes import LinkedCostJournalOut
 from didban.http.receipt_posting_routes import PostReceiptPostingRequest, Version
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import DecimalInput, ISODate
@@ -105,6 +106,7 @@ class InvoicePostingOut(BaseModel):
     posted_at: datetime | None
     lines: list[InvoicePostingLineOut]
     entries: list[InvoicePostingEntryOut]
+    linked_cost_journals: list[LinkedCostJournalOut] = Field(default_factory=list)
 
 
 class WithdrawInvoiceRequest(BaseModel):

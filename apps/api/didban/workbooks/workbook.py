@@ -241,6 +241,10 @@ def propose(sheets: list[Sheet], fields: tuple[Field, ...]) -> Mapping | None:
 def standard_mapping(sheets: list[Sheet], fields: tuple[Field, ...]) -> Mapping:
     expected = [field.key for field in fields]
     sheet = next((sheet for sheet in sheets if sheet.name == "Import"), None)
+    if sheet is not None and "parent_warehouse_code" in expected:
+        previous = [key for key in expected if key != "parent_warehouse_code"]
+        if sheet.headers == previous:
+            return Mapping(sheet.name, {key: column for column, key in enumerate(previous, 1)})
     if sheet is None or sheet.headers != expected:
         raise InvalidInputError(
             "workbook headers do not match the standard template", field_name="file"

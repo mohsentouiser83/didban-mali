@@ -11,10 +11,12 @@ import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useTradeDocumentEditor } from '@/hooks/use-trade-document-editor';
 import { useOppositeTradeDocuments, useTradeDocumentAccess, useTradeDocumentWarehouses } from '@/hooks/use-trade-documents';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
-import type { MasterRecord } from '@/lib/api/master-data';
+import { warehouseLabel, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import type { TradeDocumentScope } from '@/lib/api/trade-documents';
 import type { Order } from '@/lib/api/trade-orders';
+import { FxRateFields } from './fx-rate-fields';
+import { journalDateToIso } from '@/lib/journal-format';
 import { matchReferences, tradeDocumentLabel, tradeDocumentLimits } from '@/lib/trade-documents';
 import { formatOrderAmount, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
@@ -61,7 +63,7 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
   const matching = matchingAllowed && Boolean(editor.warehouse);
   const opposite = useOppositeTradeDocuments(scope, matching ? editor.warehouse : null);
   const references = matchReferences(opposite.data ?? []);
-  const options = warehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouse.name} · ${warehouse.code}` }));
+  const options = warehouses.map((warehouse) => ({ value: warehouse.id, label: `${warehouseLabel(warehouses,warehouse.id)} · ${warehouse.code}` }));
 
   return (
     <form noValidate onSubmit={(event) => editor.onSubmit(event, references)} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
@@ -72,6 +74,8 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
         <SelectField id="trade-document-warehouse_id" label="انبار" icon={<BuildingsIcon size={16} />} required
           placeholder="انتخاب انبار" value={editor.warehouse} options={options} disabled={editor.busy}
           onChange={(event) => editor.chooseWarehouse(event.target.value)} error={editor.fieldErrors.warehouse_id} />
+        {invoice?<FxRateFields prefix="trade-document" currency={editor.currency} rate={editor.rate} setCurrency={editor.setCurrency} setRate={editor.setRate} date={journalDateToIso(editor.date)}/>:null}
+        {editor.fieldErrors.rate_version?<FormMessage>{editor.fieldErrors.rate_version}</FormMessage>:null}
       </Panel>
       <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines-title">
         <PanelTitle id="trade-document-lines-title">اقلام سفارش</PanelTitle>
@@ -87,9 +91,9 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
             invoice={invoice} matching={matching} references={references} />
         ))}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {order.lines.length > 1 ? (
+          {!invoice || order.lines.length > 1 ? (
             <Button variant="secondary" icon={<PlusIcon aria-hidden size={18} />} onClick={editor.addLine}
-              disabled={editor.busy || editor.lines.length >= Math.min(tradeDocumentLimits.lines, order.lines.length)}>افزودن ردیف</Button>
+              disabled={editor.busy || editor.lines.length >= (invoice ? Math.min(tradeDocumentLimits.lines, order.lines.length) : tradeDocumentLimits.lines)}>افزودن ردیف</Button>
           ) : null}
           {matching && editor.matchCount > 0 && !opposite.loading && !opposite.error ? (
             <Button variant="secondary" disabled={editor.busy} onClick={opposite.reload}>به‌روزرسانی اسناد قابل‌تطبیق</Button>

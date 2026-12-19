@@ -130,6 +130,21 @@ def create(
     return row
 
 
+def list_actions(
+    session: Session, access: CompanyAccess, limit: int, offset: int,
+    source_invoice_id: uuid.UUID | None = None,
+) -> list[SettlementAdjustment]:
+    access.require("settlements", "view")
+    query = select(SettlementAdjustment).where(SettlementAdjustment.company_id == access.company_id)
+    if source_invoice_id is not None:
+        query = query.where(SettlementAdjustment.source_invoice_id == source_invoice_id)
+    if access.branch_scope != "all":
+        query = query.where(SettlementAdjustment.branch_id.in_(access.branch_ids))
+    return list(session.scalars(query.order_by(
+        SettlementAdjustment.created_at.desc(), SettlementAdjustment.id,
+    ).limit(limit).offset(offset)))
+
+
 def get(
     session: Session,
     access: CompanyAccess,

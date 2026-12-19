@@ -11,6 +11,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { FileField, FormMessage } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { SkeletonRows } from '@/components/ui/states';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useWorkbookImport } from '@/hooks/use-workbook-import';
@@ -24,7 +25,8 @@ type Props = {
   title: string;
   onClose: () => void;
   onConfirmed: (item: WorkbookImport) => void;
-  renderResult: (item: WorkbookImport) => ReactNode;
+  canExportPreview: boolean;
+  renderResult?: (item: WorkbookImport) => ReactNode;
 };
 
 const rowErrors: Record<string, string> = {
@@ -45,7 +47,7 @@ const valueLabels: Record<string, Record<string, string>> = {
   unit: { rial: 'ریال', toman: 'تومان' },
 };
 
-export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfirmed, renderResult }: Props) {
+export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfirmed, renderResult, canExportPreview }: Props) {
   const { item, error, denied, setSubmitted } = useWorkbookImport(companyId, kind);
   const [file, setFile] = useState<File>();
   const [mode, setMode] = useState<WorkbookMode>('standard');
@@ -133,14 +135,20 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
             ) : item.status === 'confirmed' ? (
               <div role="status" className="flex flex-col items-start gap-3">
                 <Badge tone="success">ورود اطلاعات تأیید شد</Badge>
-                {renderResult(item)}
+                {renderResult?.(item)}
+                <ButtonLink href={workbooksApi.source(companyId, kind, item.id)} download prefetch={false}>دریافت فایل منبع</ButtonLink>
               </div>
             ) : item.status === 'needs_mapping' || showMapping ? (
               <MappingForm key={item.version} item={item} busy={busy} onReview={review} />
             ) : item.status === 'failed' ? (
               <FormMessage>{item.error === 'access_revoked' ? 'مجوز ورود اطلاعات لغو شده است.' : 'آماده‌سازی فایل انجام نشد.'}</FormMessage>
             ) : (
-              <WorkbookPreview item={item} onEditMapping={mode === 'external' ? () => setShowMapping(true) : undefined} />
+              <>
+                {canExportPreview ? <div className="flex flex-wrap gap-2">
+                  <TableDownloadLinks path={workbooksApi.preview(companyId, kind, item.id)} query={new URLSearchParams({ version: String(item.version) })} />
+                </div> : null}
+                <WorkbookPreview item={item} onEditMapping={mode === 'external' ? () => setShowMapping(true) : undefined} />
+              </>
             )}
           </>
         )}
@@ -220,7 +228,7 @@ function WorkbookPreview({ item, onEditMapping }: { item: WorkbookImport; onEdit
         </Badge>
         {onEditMapping ? <Button variant="secondary" onClick={onEditMapping}>اصلاح تطبیق ستون‌ها</Button> : null}
       </div>
-      <Table caption="پیش‌نمایش ردیف‌های فایل اکسل">
+      <Table stickyFirstColumn caption="پیش‌نمایش ردیف‌های فایل اکسل">
         <THead><tr><TH>ردیف</TH><TH>وضعیت</TH>{fields.map((field) => <TH key={field.key}>{field.label}</TH>)}</tr></THead>
         <tbody>
           {item.rows.map((row) => (

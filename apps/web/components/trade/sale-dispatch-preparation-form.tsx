@@ -53,6 +53,7 @@ export function SaleDispatchPreparationForm({ scope, dispatchId, listPage, initi
           </div>
         );
       })}
+      <TextField id="sale-dispatch-preparation-margin_exception_reason" label="دلیل استثنای حاشیه سود (در صورت نیاز)" value={editor.marginReason} maxLength={240} onChange={(e)=>editor.setMarginReason(e.target.value)} error={editor.fieldErrors.margin_exception_reason}/>
       <FormMessage>{editor.formError}</FormMessage>
       {editor.stale && editor.latest.loading ? <SkeletonRows rows={2} label="در حال بارگذاری نسخهٔ فعلی" /> : null}
       {editor.stale && editor.latest.error ? (

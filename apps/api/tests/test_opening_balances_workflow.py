@@ -144,6 +144,7 @@ def test_confirming_opening_workbook_creates_one_draft_and_posting_rechecks_year
     draft = client.get(journal_path).json()
     assert draft["status"] == "draft"
     assert draft["kind"] == "opening"
+    assert draft["source_kind"] == "opening-balances"
     assert draft["number"] is None
     assert draft["document_date"] == "2024-03-20"
     assert draft["total_debit_irr"] == draft["total_credit_irr"] == "1002"

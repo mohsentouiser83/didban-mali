@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Boolean, Computed, Integer, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from didban.persistence.base import Base, _created, _uuid
@@ -32,6 +34,7 @@ class MasterDataRecord(Base):
     code: Mapped[str] = mapped_column(String(40))
     name: Mapped[str] = mapped_column(String(200))
     branch_id: Mapped[uuid.UUID | None] = _uuid()
+    parent_warehouse_id: Mapped[uuid.UUID | None] = _uuid()
     currency_code: Mapped[str | None] = mapped_column(String(3))
     foreign_currency_code: Mapped[str | None] = mapped_column(
         String(3), Computed("nullif(currency_code, 'IRR')", persisted=True)
@@ -42,3 +45,15 @@ class MasterDataRecord(Base):
     updated_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
+
+
+class CounterpartyCommercialProfile(Base):
+    __tablename__ = "counterparty_commercial_profiles"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    counterparty_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    role: Mapped[str] = mapped_column(String(12))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()

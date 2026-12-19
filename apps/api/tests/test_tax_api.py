@@ -127,25 +127,43 @@ def test_vat_preview_uses_the_discount_in_the_current_invoice_journal_draft(
     sales._stock(books, "2", "400")
     documents, order_line, _ = sales._sale_order(books, "discounted-tax", "2")
     _, movement = sales._post_delivery(
-        books, documents, order_line, "2", "discounted-tax-dispatch", day=sales._DISPATCH_DATE,
+        books,
+        documents,
+        order_line,
+        "2",
+        "discounted-tax-dispatch",
+        day=sales._DISPATCH_DATE,
     )
     posting, invoice = sales._invoice(
-        books, documents, order_line, "discounted-tax-invoice", "2", (movement, "2"),
+        books,
+        documents,
+        order_line,
+        "discounted-tax-invoice",
+        "2",
+        (movement, "2"),
     )
     order_id = documents.split("/")[-3]
     path = f"{books.base}/tax/vat/invoices/sale/{order_id}/{invoice['id']}/preview"
     initial = _ok(manager.get(path))
     assert (initial["basis"], initial["calculated_vat_irr"]) == ("invoice_prices", "80")
-    prepared = _ok(manager.put(posting, json={
-        **sales._review("DISCOUNTED-TAX"),
-        "discount": {"invoice_irr": "100", "evidence": "Reviewed agreement"},
-    }))
+    prepared = _ok(
+        manager.put(
+            posting,
+            json={
+                **sales._review("DISCOUNTED-TAX"),
+                "discount": {"invoice_irr": "100", "evidence": "Reviewed agreement"},
+            },
+        )
+    )
     reviewed = _ok(manager.get(path))
     assert (reviewed["basis"], reviewed["basis_irr"], reviewed["calculated_vat_irr"]) == (
-        "prepared_invoice_lines", "700", "70",
+        "prepared_invoice_lines",
+        "700",
+        "70",
     )
     assert (reviewed["journal_version"], reviewed["journal_digest"]) == (
-        prepared["version"], prepared["digest"],
+        prepared["version"],
+        prepared["digest"],
     )
     _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
     assert _ok(manager.get(path)) == {**reviewed, "basis": "posted_invoice_lines"}
@@ -159,11 +177,18 @@ def test_posted_sales_vat_and_partial_return_use_the_discounted_line_basis(
     sales._stock(books, "2", "400")
     docs, source, _ = sales._sale_order(books, "taxable-sale", "2")
     _, movement = sales._post_delivery(
-        books, docs, source, "2", "vat-dispatch", day=sales._DISPATCH_DATE,
+        books,
+        docs,
+        source,
+        "2",
+        "vat-dispatch",
+        day=sales._DISPATCH_DATE,
     )
     posting, invoice = sales._invoice(books, docs, source, "vat-invoice", "2", (movement, "2"))
     evidence = {
-        **sales._review("TAXABLE-SALE"), "no_vat_confirmed": False, "expected_vat_irr": "70",
+        **sales._review("TAXABLE-SALE"),
+        "no_vat_confirmed": False,
+        "expected_vat_irr": "70",
         "vat_basis": "Reviewed taxable invoice with recorded discount",
         "discount": {"invoice_irr": "100", "evidence": "Reviewed agreement"},
     }
@@ -174,22 +199,35 @@ def test_posted_sales_vat_and_partial_return_use_the_discounted_line_basis(
     _ok(manager.post(f"{posting}/post", json=_approval(prepared)))
     assert _trial(books)["30201"] == ("0", "70")
     root = f"{books.base}/stage2/sales-returns"
-    returned = _created(_submit(manager, root, {
-        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
-        "dispatch_line_id": movement["lines"][0]["id"], "document_date": "2026-12-21",
-        "quantity": "1", "stock_state": "available", "reference": "Returned taxed sale",
-        "inspection_evidence": "Checked original invoice and returned item",
-    }, "taxable-sales-return"))
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": invoice["id"],
+                "invoice_line_id": invoice["lines"][0]["id"],
+                "dispatch_line_id": movement["lines"][0]["id"],
+                "document_date": "2026-12-21",
+                "quantity": "1",
+                "stock_state": "available",
+                "reference": "Returned taxed sale",
+                "inspection_evidence": "Checked original invoice and returned item",
+            },
+            "taxable-sales-return",
+        )
+    )
     correction = f"{root}/{returned['id']}/posting"
     draft = _ok(manager.put(correction, json={}))
     assert (draft["receivable_reduction_irr"], draft["vat_irr"]) == ("385", "35")
     _ok(manager.post(f"{correction}/post", json=_approval(draft)))
     assert _trial(books)["30201"] == ("0", "35")
     assert _ok(manager.get(posting))["outstanding_irr"] == "385"
-    reconciliation = _ok(manager.get(
-        f"{books.base}/tax/vat/reconciliation",
-        params={"through_date": "2026-12-21", "branch_id": books.north},
-    ))
+    reconciliation = _ok(
+        manager.get(
+            f"{books.base}/tax/vat/reconciliation",
+            params={"through_date": "2026-12-21", "branch_id": books.north},
+        )
+    )
     assert reconciliation["status"] == "matched"
     _, sales_vat = reconciliation["controls"]
     assert (sales_vat["source_irr"], sales_vat["ledger_irr"]) == ("35", "35")
@@ -204,17 +242,35 @@ def test_vat_on_billing_before_delivery_does_not_inflate_the_delivery_obligation
     docs, source, _ = sales._sale_order(books, "taxable-before-delivery", "2")
     sales._map_delivery_obligation(books, sales._OBLIGATION_ACCOUNT, 0)
     posting, invoice = sales._invoice(
-        books, docs, source, "vat-before-delivery", "2", day="2026-12-14",
+        books,
+        docs,
+        source,
+        "vat-before-delivery",
+        "2",
+        day="2026-12-14",
     )
-    reviewed = _ok(manager.put(posting, json={
-        **sales._review("TAXABLE-PREBILL"), "billing_timing": "before_delivery",
-        "delivery_obligation_evidence": "Reviewed advance billing right",
-        "no_vat_confirmed": False, "expected_vat_irr": "80",
-    }))
+    reviewed = _ok(
+        manager.put(
+            posting,
+            json={
+                **sales._review("TAXABLE-PREBILL"),
+                "billing_timing": "before_delivery",
+                "delivery_obligation_evidence": "Reviewed advance billing right",
+                "no_vat_confirmed": False,
+                "expected_vat_irr": "80",
+            },
+        )
+    )
     posted = _ok(manager.post(f"{posting}/post", json=_approval(reviewed)))
     assert (posted["undelivered_irr"], posted["receivable_irr"]) == ("800", "880")
     dispatch, _ = sales._matched_dispatch(
-        books, docs, source, invoice, "taxable-matched-delivery", "2", "2",
+        books,
+        docs,
+        source,
+        invoice,
+        "taxable-matched-delivery",
+        "2",
+        "2",
     )
     draft = _ok(manager.put(dispatch, json=sales._evidence()))
     _ok(manager.post(f"{dispatch}/post", json=_approval(draft)))
@@ -224,20 +280,31 @@ def test_vat_on_billing_before_delivery_does_not_inflate_the_delivery_obligation
 
 @pytest.mark.parametrize("recoverable", (True, False))
 def test_posted_purchase_vat_and_partial_return_follow_the_reviewed_treatment(
-    books: TradeDrafts, recoverable: bool,
+    books: TradeDrafts,
+    recoverable: bool,
 ) -> None:
     manager = books.manager
     _ok(_approve_rule(books, _rule(books)))
     movement = purchases._post_receipt(books, "vat-receipt", "1.25", "250")
     posting, invoice = purchases._invoice(books, "vat-bill", "1.25", (movement, "1.25"))
     evidence = {
-        **purchases._invoice_evidence("VAT-BILL"), "no_vat_confirmed": False,
-        "expected_vat_irr": "25", "vat_basis": "Reviewed recoverable tax evidence",
+        **purchases._invoice_evidence("VAT-BILL"),
+        "no_vat_confirmed": False,
+        "expected_vat_irr": "25",
+        "vat_basis": "Reviewed recoverable tax evidence",
     }
     _reject(manager.put(posting, json=evidence), "recoverable_vat_confirmed")
-    _reject(manager.put(posting, json={
-        **evidence, "recoverable_vat_confirmed": True, "nonrecoverable_vat_confirmed": True,
-    }), "nonrecoverable_vat_confirmed")
+    _reject(
+        manager.put(
+            posting,
+            json={
+                **evidence,
+                "recoverable_vat_confirmed": True,
+                "nonrecoverable_vat_confirmed": True,
+            },
+        ),
+        "nonrecoverable_vat_confirmed",
+    )
     field = "recoverable_vat_confirmed" if recoverable else "nonrecoverable_vat_confirmed"
     prepared = _ok(manager.put(posting, json={**evidence, field: True}))
     assert (prepared["payable_irr"], prepared["vat_irr"]) == ("275", "25")
@@ -247,29 +314,49 @@ def test_posted_purchase_vat_and_partial_return_follow_the_reviewed_treatment(
     assert trial.get("10401", ("0", "0")) == (("25", "0") if recoverable else ("0", "0"))
     assert trial["10501"] == (("250", "0") if recoverable else ("275", "0"))
     root = f"{books.base}/stage2/purchase-returns"
-    returned = _created(_submit(manager, root, {
-        "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
-        "receipt_line_id": movement["lines"][0]["id"], "document_date": "2026-12-21",
-        "quantity": "0.5", "reference": "Returned taxed purchase",
-        "return_evidence": "Checked supplier claim and original invoice",
-    }, "taxable-purchase-return"))
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": invoice["id"],
+                "invoice_line_id": invoice["lines"][0]["id"],
+                "receipt_line_id": movement["lines"][0]["id"],
+                "document_date": "2026-12-21",
+                "quantity": "0.5",
+                "reference": "Returned taxed purchase",
+                "return_evidence": "Checked supplier claim and original invoice",
+            },
+            "taxable-purchase-return",
+        )
+    )
     correction = f"{root}/{returned['id']}/posting"
     draft = _ok(manager.put(correction, json={}))
     assert (draft["payable_reduction_irr"], draft["inventory_cost_irr"], draft["vat_irr"]) == (
-        "110", "100" if recoverable else "110", "10",
+        "110",
+        "100" if recoverable else "110",
+        "10",
     )
     assert draft["nonrecoverable_vat_irr"] == (None if recoverable else "10")
     _ok(manager.post(f"{correction}/post", json=_approval(draft)))
     trial = _trial(books)
     assert trial.get("10401", ("0", "0")) == (("15", "0") if recoverable else ("0", "0"))
     assert trial["10501"] == (("150", "0") if recoverable else ("165", "0"))
-    controls = _ok(manager.get(f"{books.base}/tax/vat/reconciliation", params={
-        "through_date": "2026-12-21", "branch_id": books.north,
-    }))
+    controls = _ok(
+        manager.get(
+            f"{books.base}/tax/vat/reconciliation",
+            params={
+                "through_date": "2026-12-21",
+                "branch_id": books.north,
+            },
+        )
+    )
     input_vat, _ = controls["controls"]
     expected = "15" if recoverable else "0"
     assert (controls["status"], input_vat["source_irr"], input_vat["ledger_irr"]) == (
-        "matched", expected, expected,
+        "matched",
+        expected,
+        expected,
     )
     assert _ok(manager.get(posting))["outstanding_irr"] == "165"
 
@@ -279,28 +366,52 @@ def test_late_nonrecoverable_vat_costs_are_split_and_reconciled(sales_books: Tra
     manager = books.manager
     _ok(_approve_rule(books, _rule(books)))
     receipt_path, receipt, received = _receipt(
-        books, "before-tax", "2026-12-13", (books.order_lines[0], "2", "400"),
+        books,
+        "before-tax",
+        "2026-12-13",
+        (books.order_lines[0], "2", "400"),
     )
     _ok(manager.post(f"{receipt_path}/post", json=_approval(received)))
     order, line, _ = _sale_order(books, "before-vat", "0.5")
     _, early_issue = sales._post_delivery(
-        books, order, line, "0.5", "before-vat", day="2026-12-14",
+        books,
+        order,
+        line,
+        "0.5",
+        "before-vat",
+        day="2026-12-14",
     )
     sale_path, sale_invoice = sales._invoice(
-        books, order, line, "sale-before-vat", "0.5", (early_issue, "0.5"), day="2026-12-15",
+        books,
+        order,
+        line,
+        "sale-before-vat",
+        "0.5",
+        (early_issue, "0.5"),
+        day="2026-12-15",
     )
     sale = _ok(manager.put(sale_path, json=sales._review("SALE-BEFORE-VAT")))
     _ok(manager.post(f"{sale_path}/post", json=_approval(sale)))
 
     invoice_path, _ = purchases._invoice(books, "late-vat", "2", (receipt, "2"), day="2026-12-15")
-    draft = _ok(manager.put(invoice_path, json={
-        **purchases._invoice_evidence("LATE-VAT"),
-        "no_vat_confirmed": False, "nonrecoverable_vat_confirmed": True,
-        "expected_vat_irr": "40", "vat_basis": "Reviewed nonrecoverable purchase tax",
-    }))
-    assert {(entry["account_code"], entry["side"], entry["amount_irr"])
-            for entry in draft["entries"]} >= {
-        ("10501", "debit", "30"), ("70101", "debit", "10"), ("30101", "credit", "440"),
+    draft = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("LATE-VAT"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "40",
+                "vat_basis": "Reviewed nonrecoverable purchase tax",
+            },
+        )
+    )
+    assert {
+        (entry["account_code"], entry["side"], entry["amount_irr"]) for entry in draft["entries"]
+    } >= {
+        ("10501", "debit", "30"),
+        ("70101", "debit", "10"),
+        ("30101", "credit", "440"),
     }
     approval = _approval(draft)
     posted = _ok(manager.post(f"{invoice_path}/post", json=approval))
@@ -311,20 +422,38 @@ def test_late_nonrecoverable_vat_costs_are_split_and_reconciled(sales_books: Tra
     ledger = _trial(books)
     assert ledger["10501"] == ("110", "0")
     assert ledger["70101"] == ("330", "0")
-    inventory = _ok(manager.get(f"{books.base}/reconciliation/inventory-ledger", params={
-        "through_date": "2026-12-16",
-    }))
+    inventory = _ok(
+        manager.get(
+            f"{books.base}/reconciliation/inventory-ledger",
+            params={
+                "through_date": "2026-12-16",
+            },
+        )
+    )
     assert (inventory["status"], inventory["ledger_irr"], inventory["stock_irr"]) == (
-        "matched", "110", "110",
+        "matched",
+        "110",
+        "110",
     )
 
     root = f"{books.base}/stage2/sales-returns"
-    returned = _created(_submit(manager, root, {
-        "invoice_id": sale_invoice["id"], "invoice_line_id": sale_invoice["lines"][0]["id"],
-        "dispatch_line_id": early_issue["lines"][0]["id"], "document_date": "2026-12-17",
-        "quantity": "0.5", "stock_state": "available", "reference": "Returned after the VAT cost",
-        "inspection_evidence": "Checked original invoice and returned item",
-    }, "return-after-vat-cost"))
+    returned = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": sale_invoice["id"],
+                "invoice_line_id": sale_invoice["lines"][0]["id"],
+                "dispatch_line_id": early_issue["lines"][0]["id"],
+                "document_date": "2026-12-17",
+                "quantity": "0.5",
+                "stock_state": "available",
+                "reference": "Returned after the VAT cost",
+                "inspection_evidence": "Checked original invoice and returned item",
+            },
+            "return-after-vat-cost",
+        )
+    )
     return_path = f"{root}/{returned['id']}/posting"
     review = _ok(manager.put(return_path, json={}))
     assert review["restored_cost_irr"] == "110"
@@ -340,57 +469,111 @@ def test_late_purchase_vat_follows_transfer_stock_and_destination_sales(
     manager = books.manager
     _ok(_approve_rule(books, _rule(books)))
     receipt_path, receipt, received = _receipt(
-        books, "before-transfer", "2026-12-13", (books.order_lines[0], "2", "400"),
+        books,
+        "before-transfer",
+        "2026-12-13",
+        (books.order_lines[0], "2", "400"),
     )
     journal = _ok(manager.post(f"{receipt_path}/post", json=_approval(received)))
     invoice_path, _ = purchases._invoice(
-        books, "tax-after-transfer", "2", (receipt, "2"), day="2026-12-17",
+        books,
+        "tax-after-transfer",
+        "2",
+        (receipt, "2"),
+        day="2026-12-17",
     )
     invoice_review = {
-        **purchases._invoice_evidence("TAX-AFTER-TRANSFER"), "no_vat_confirmed": False,
-        "nonrecoverable_vat_confirmed": True, "expected_vat_irr": "40",
+        **purchases._invoice_evidence("TAX-AFTER-TRANSFER"),
+        "no_vat_confirmed": False,
+        "nonrecoverable_vat_confirmed": True,
+        "expected_vat_irr": "40",
     }
     before_transfer = _ok(manager.put(invoice_path, json=invoice_review))
     transfer_root = f"{books.base}/inventory/transfers"
     shared = {
-        "document_id": str(uuid4()), "journal_id": journal["journal_id"],
-        "item_id": _order(books)["lines"][0]["item_id"], "branch_id": books.north,
+        "document_id": str(uuid4()),
+        "journal_id": journal["journal_id"],
+        "item_id": _order(books)["lines"][0]["item_id"],
+        "branch_id": books.north,
         "destination_warehouse_id": books.annex,
     }
-    _created(manager.post(transfer_root, json={
-        **shared, "line_id": str(uuid4()), "document_date": "2026-12-14",
-        "source_warehouse_id": books.warehouse, "quantity": "1.5",
-    }))
-    _ok(manager.post(f"{transfer_root}/receive", json={
-        **shared, "line_id": str(uuid4()), "document_date": "2026-12-15",
-        "transit_warehouse_id": books.annex, "quantity": "1",
-    }))
+    _created(
+        manager.post(
+            transfer_root,
+            json={
+                **shared,
+                "line_id": str(uuid4()),
+                "document_date": "2026-12-14",
+                "source_warehouse_id": books.warehouse,
+                "quantity": "1.5",
+            },
+        )
+    )
+    _ok(
+        manager.post(
+            f"{transfer_root}/receive",
+            json={
+                **shared,
+                "line_id": str(uuid4()),
+                "document_date": "2026-12-15",
+                "transit_warehouse_id": books.annex,
+                "quantity": "1",
+            },
+        )
+    )
     order, line, _ = _sale_order(books, "annex-before-tax", "0.5")
     dispatch, _ = _dispatch(
-        books, order, line, "0.5", "annex-before-tax", day="2026-12-16", warehouse=books.annex,
+        books,
+        order,
+        line,
+        "0.5",
+        "annex-before-tax",
+        day="2026-12-16",
+        warehouse=books.annex,
     )
     review = _ok(manager.put(dispatch, json=_evidence()))
     _ok(manager.post(f"{dispatch}/post", json=_approval(review)))
 
     _reject(
         manager.post(f"{invoice_path}/post", json=_approval(before_transfer)),
-        "version", status=409,
+        "version",
+        status=409,
     )
-    prepared = _ok(manager.put(invoice_path, json={
-        **invoice_review, "version": before_transfer["version"],
-    }))
+    prepared = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **invoice_review,
+                "version": before_transfer["version"],
+            },
+        )
+    )
     _ok(manager.post(f"{invoice_path}/post", json=_approval(prepared)))
     ledger = _trial(books)
     assert (ledger["10501"], ledger["70101"]) == (("330", "0"), ("110", "0"))
     for warehouse, expected in ((books.warehouse, "110"), (books.annex, "220")):
-        cardex = _ok(manager.get(f"{books.base}/inventory/cardex", params={
-            "item_id": shared["item_id"], "warehouse_id": warehouse,
-        }))
+        cardex = _ok(
+            manager.get(
+                f"{books.base}/inventory/cardex",
+                params={
+                    "item_id": shared["item_id"],
+                    "warehouse_id": warehouse,
+                },
+            )
+        )
         assert cardex[-1]["value_balance_irr"] == expected
-    received = _ok(manager.post(f"{transfer_root}/receive", json={
-        **shared, "line_id": str(uuid4()), "document_date": "2026-12-18",
-        "transit_warehouse_id": books.annex, "quantity": "0.5",
-    }))
+    received = _ok(
+        manager.post(
+            f"{transfer_root}/receive",
+            json={
+                **shared,
+                "line_id": str(uuid4()),
+                "document_date": "2026-12-18",
+                "transit_warehouse_id": books.annex,
+                "quantity": "0.5",
+            },
+        )
+    )
     assert received["inbound"]["value_irr"] == "110"
 
 
@@ -401,25 +584,45 @@ def test_late_purchase_vat_uses_remaining_sold_quantity_after_an_earlier_return(
     manager = books.manager
     _ok(_approve_rule(books, _rule(books)))
     receipt_path, receipt, received = _receipt(
-        books, "before-return", "2026-12-13", (books.order_lines[0], "2", "400"),
+        books,
+        "before-return",
+        "2026-12-13",
+        (books.order_lines[0], "2", "400"),
     )
     _ok(manager.post(f"{receipt_path}/post", json=_approval(received)))
     order, line, _ = _sale_order(books, "before-return", "1")
     _, delivery = sales._post_delivery(books, order, line, "1", "before-return", day="2026-12-14")
     sale_path, sold_invoice = sales._invoice(
-        books, order, line, "before-return", "1", (delivery, "1"), day="2026-12-15",
+        books,
+        order,
+        line,
+        "before-return",
+        "1",
+        (delivery, "1"),
+        day="2026-12-15",
     )
     sale = _ok(manager.put(sale_path, json=sales._review("BEFORE-RETURN")))
     _ok(manager.post(f"{sale_path}/post", json=_approval(sale)))
 
     def return_part(day: str, expected: str) -> None:
         root = f"{books.base}/stage2/sales-returns"
-        returned = _created(_submit(manager, root, {
-            "invoice_id": sold_invoice["id"], "invoice_line_id": sold_invoice["lines"][0]["id"],
-            "dispatch_line_id": delivery["lines"][0]["id"], "document_date": day,
-            "quantity": "0.25", "stock_state": "available", "reference": f"Returned on {day}",
-            "inspection_evidence": "Checked original invoice and returned item",
-        }, f"return-{day}"))
+        returned = _created(
+            _submit(
+                manager,
+                root,
+                {
+                    "invoice_id": sold_invoice["id"],
+                    "invoice_line_id": sold_invoice["lines"][0]["id"],
+                    "dispatch_line_id": delivery["lines"][0]["id"],
+                    "document_date": day,
+                    "quantity": "0.25",
+                    "stock_state": "available",
+                    "reference": f"Returned on {day}",
+                    "inspection_evidence": "Checked original invoice and returned item",
+                },
+                f"return-{day}",
+            )
+        )
         path = f"{root}/{returned['id']}/posting"
         review = _ok(manager.put(path, json={}))
         assert review["restored_cost_irr"] == expected
@@ -427,12 +630,23 @@ def test_late_purchase_vat_uses_remaining_sold_quantity_after_an_earlier_return(
 
     return_part("2026-12-16", "50")
     invoice_path, _ = purchases._invoice(
-        books, "vat-after-return", "2", (receipt, "2"), day="2026-12-17",
+        books,
+        "vat-after-return",
+        "2",
+        (receipt, "2"),
+        day="2026-12-17",
     )
-    invoice = _ok(manager.put(invoice_path, json={
-        **purchases._invoice_evidence("VAT-AFTER-RETURN"), "no_vat_confirmed": False,
-        "nonrecoverable_vat_confirmed": True, "expected_vat_irr": "40",
-    }))
+    invoice = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("VAT-AFTER-RETURN"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "40",
+            },
+        )
+    )
     _ok(manager.post(f"{invoice_path}/post", json=_approval(invoice)))
     ledger = _trial(books)
     assert (ledger["10501"], ledger["70101"]) == (("275", "0"), ("165", "0"))
@@ -450,50 +664,93 @@ def test_purchase_vat_can_mix_recoverability_by_line_and_preserve_it_on_returns(
     second = purchases._post_receipt(books, "capitalized-vat-receipt", "1", "200")
     receipt_ids = [receipt["lines"][0]["id"] for receipt in (first, second)]
     invoices = f"{books.documents}/invoice"
-    invoice = _created(_submit(manager, invoices, {
-        **_document(books.warehouse, *[
-            _line(books.order_lines[0], "1", (receipt_id, "1"), price="200")
-            for receipt_id in receipt_ids
-        ]), "document_date": "2026-12-14",
-    }, "mixed-vat-invoice"))
+    invoice = _created(
+        _submit(
+            manager,
+            invoices,
+            {
+                **_document(
+                    books.warehouse,
+                    *[
+                        _line(books.order_lines[0], "1", (receipt_id, "1"), price="200")
+                        for receipt_id in receipt_ids
+                    ],
+                ),
+                "document_date": "2026-12-14",
+            },
+            "mixed-vat-invoice",
+        )
+    )
     recoverable, capitalized = (line["id"] for line in invoice["lines"])
     path = f"{invoices}/{invoice['id']}/posting"
     review = {
-        **purchases._invoice_evidence("MIXED-VAT"), "no_vat_confirmed": False,
-        "expected_vat_irr": "40", "nonrecoverable_vat_line_ids": [capitalized],
+        **purchases._invoice_evidence("MIXED-VAT"),
+        "no_vat_confirmed": False,
+        "expected_vat_irr": "40",
+        "nonrecoverable_vat_line_ids": [capitalized],
     }
     _reject(manager.put(path, json=review), "recoverable_vat_confirmed")
-    _reject(manager.put(path, json={
-        **review, "nonrecoverable_vat_line_ids": [capitalized, capitalized],
-    }), "nonrecoverable_vat_line_ids")
+    _reject(
+        manager.put(
+            path,
+            json={
+                **review,
+                "nonrecoverable_vat_line_ids": [capitalized, capitalized],
+            },
+        ),
+        "nonrecoverable_vat_line_ids",
+    )
     prepared = _ok(manager.put(path, json={**review, "recoverable_vat_confirmed": True}))
     assert (prepared["payable_irr"], prepared["vat_irr"], prepared["nonrecoverable_vat_irr"]) == (
-        "440", "40", "20",
+        "440",
+        "40",
+        "20",
     )
     assert prepared["nonrecoverable_vat_line_ids"] == [capitalized]
     _ok(manager.post(f"{path}/post", json=_approval(prepared)))
     ledger = _trial(books)
     assert (ledger["10501"], ledger["10401"]) == (("420", "0"), ("20", "0"))
-    controls = _ok(manager.get(f"{books.base}/tax/vat/reconciliation", params={
-        "through_date": "2026-12-20", "branch_id": books.north,
-    }))
+    controls = _ok(
+        manager.get(
+            f"{books.base}/tax/vat/reconciliation",
+            params={
+                "through_date": "2026-12-20",
+                "branch_id": books.north,
+            },
+        )
+    )
     assert controls["status"] == "matched"
     assert controls["controls"][0]["source_irr"] == "20"
 
     return_root = f"{books.base}/stage2/purchase-returns"
-    for idx, (invoice_line, quantity, inventory, vat) in enumerate((
-        (recoverable, "1", "200", "20"), (capitalized, "0.5", "110", "10"),
-    )):
-        returned = _created(_submit(manager, return_root, {
-            "invoice_id": invoice["id"], "invoice_line_id": invoice_line,
-            "receipt_line_id": receipt_ids[idx], "document_date": f"2026-12-{21 + idx}",
-            "quantity": quantity, "reference": "Returned taxed purchase",
-            "return_evidence": "Checked supplier claim and original invoice",
-        }, f"return-mixed-vat-{idx}"))
+    for idx, (invoice_line, quantity, inventory, vat) in enumerate(
+        (
+            (recoverable, "1", "200", "20"),
+            (capitalized, "0.5", "110", "10"),
+        )
+    ):
+        returned = _created(
+            _submit(
+                manager,
+                return_root,
+                {
+                    "invoice_id": invoice["id"],
+                    "invoice_line_id": invoice_line,
+                    "receipt_line_id": receipt_ids[idx],
+                    "document_date": f"2026-12-{21 + idx}",
+                    "quantity": quantity,
+                    "reference": "Returned taxed purchase",
+                    "return_evidence": "Checked supplier claim and original invoice",
+                },
+                f"return-mixed-vat-{idx}",
+            )
+        )
         correction = f"{return_root}/{returned['id']}/posting"
         draft = _ok(manager.put(correction, json={}))
         assert (draft["inventory_cost_irr"], draft["vat_irr"], draft["nonrecoverable_vat_irr"]) == (
-            inventory, vat, vat if invoice_line == capitalized else None,
+            inventory,
+            vat,
+            vat if invoice_line == capitalized else None,
         )
         _ok(manager.post(f"{correction}/post", json=_approval(draft)))
     ledger = _trial(books)
@@ -512,12 +769,22 @@ def test_late_purchase_vat_excludes_goods_already_returned_to_supplier(books: Tr
 
     def return_part(invoice: dict, day: str, quantity: str, expected: str) -> None:
         root = f"{books.base}/stage2/purchase-returns"
-        returned = _created(_submit(manager, root, {
-            "invoice_id": invoice["id"], "invoice_line_id": invoice["lines"][0]["id"],
-            "receipt_line_id": receipt_line, "document_date": day,
-            "quantity": quantity, "reference": "Returned purchase",
-            "return_evidence": "Checked supplier claim and original invoice",
-        }, f"supplier-return-{day}"))
+        returned = _created(
+            _submit(
+                manager,
+                root,
+                {
+                    "invoice_id": invoice["id"],
+                    "invoice_line_id": invoice["lines"][0]["id"],
+                    "receipt_line_id": receipt_line,
+                    "document_date": day,
+                    "quantity": quantity,
+                    "reference": "Returned purchase",
+                    "return_evidence": "Checked supplier claim and original invoice",
+                },
+                f"supplier-return-{day}",
+            )
+        )
         path = f"{root}/{returned['id']}/posting"
         draft = _ok(manager.put(path, json={}))
         assert draft["inventory_cost_irr"] == expected
@@ -525,16 +792,178 @@ def test_late_purchase_vat_excludes_goods_already_returned_to_supplier(books: Tr
 
     return_part(first, "2026-12-15", "1", "200")
     path, later = purchases._invoice(
-        books, "later-partial-bill", "1", (receipt, "1"), day="2026-12-16",
+        books,
+        "later-partial-bill",
+        "1",
+        (receipt, "1"),
+        day="2026-12-16",
     )
-    review = _ok(manager.put(path, json={
-        **purchases._invoice_evidence("LATER-BILL"), "no_vat_confirmed": False,
-        "nonrecoverable_vat_confirmed": True, "expected_vat_irr": "20",
-    }))
+    review = _ok(
+        manager.put(
+            path,
+            json={
+                **purchases._invoice_evidence("LATER-BILL"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "20",
+            },
+        )
+    )
     _ok(manager.post(f"{path}/post", json=_approval(review)))
     assert _trial(books)["10501"] == ("220", "0")
     return_part(later, "2026-12-17", "0.5", "110")
     assert _trial(books)["10501"] == ("110", "0")
+
+
+def _return_shared_sale(books: TradeDrafts, sold_invoice: dict, dispatch: dict) -> None:
+    manager = books.manager
+    root = f"{books.base}/stage2/sales-returns"
+    sale_return = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "invoice_id": sold_invoice["id"],
+                "invoice_line_id": sold_invoice["lines"][0]["id"],
+                "dispatch_line_id": dispatch["lines"][0]["id"],
+                "document_date": "2026-12-18",
+                "quantity": "1",
+                "stock_state": "available",
+                "reference": "Returned sale from shared stock",
+                "inspection_evidence": "Reviewed original sale and supplier return adjustment",
+            },
+            "sale-return-shared-receipt",
+        )
+    )
+    endpoint = f"{root}/{sale_return['id']}/posting"
+    review = _ok(manager.put(endpoint, json={}))
+    assert review["restored_cost_irr"] == "200"
+    _ok(manager.post(f"{endpoint}/post", json=_approval(review)))
+
+
+@pytest.mark.parametrize(("returned_index", "sell_first"), ((0, False), (1, False), (1, True)))
+def test_mixed_purchase_vat_can_share_a_fifo_receipt(
+    sales_books: TradeDrafts,
+    returned_index: int,
+    sell_first: bool,
+) -> None:
+    books = sales_books
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    receipt = purchases._post_receipt(books, "shared-vat-receipt", "2", "400")
+    receipt_line_id = receipt["lines"][0]["id"]
+    invoices = f"{books.documents}/invoice"
+    line = _line(books.order_lines[0], "1", (receipt_line_id, "1"), price="200")
+    invoice = _created(
+        _submit(
+            manager,
+            invoices,
+            {
+                **_document(books.warehouse, line, line),
+                "document_date": "2026-12-14",
+            },
+            "shared-vat-invoice",
+        )
+    )
+    recoverable, capitalized = (line["id"] for line in invoice["lines"])
+    path = f"{invoices}/{invoice['id']}/posting"
+    review = _ok(
+        manager.put(
+            path,
+            json={
+                **purchases._invoice_evidence("SHARED-VAT"),
+                "no_vat_confirmed": False,
+                "expected_vat_irr": "40",
+                "nonrecoverable_vat_line_ids": [capitalized],
+                "recoverable_vat_confirmed": True,
+            },
+        )
+    )
+    _ok(manager.post(f"{path}/post", json=_approval(review)))
+    trial = _trial(books)
+    assert (trial["10501"], trial["10401"]) == (("420", "0"), ("20", "0"))
+    if sell_first:
+        order, order_line, _ = _sale_order(books, "before-shared-vat-return", "1")
+        _, dispatch = sales._post_delivery(
+            books,
+            order,
+            order_line,
+            "1",
+            "before-shared-vat-return",
+            day="2026-12-15",
+        )
+        sale_path, sold_invoice = sales._invoice(
+            books,
+            order,
+            order_line,
+            "shared-vat-sale",
+            "1",
+            (dispatch, "1"),
+            day="2026-12-16",
+        )
+        sale = _ok(manager.put(sale_path, json=sales._review("SHARED-VAT-SALE")))
+        _ok(manager.post(f"{sale_path}/post", json=_approval(sale)))
+        assert _trial(books)["70101"] == ("210", "0")
+
+    def return_line(line_id: str, day: str) -> dict:
+        root = f"{books.base}/stage2/purchase-returns"
+        record = _created(
+            _submit(
+                manager,
+                root,
+                {
+                    "invoice_id": invoice["id"],
+                    "invoice_line_id": line_id,
+                    "receipt_line_id": receipt_line_id,
+                    "document_date": day,
+                    "quantity": "1",
+                    "reference": "Returned from a shared receipt",
+                    "return_evidence": "Reviewed source line and supplier tax credit",
+                },
+                f"return-shared-vat-{day}",
+            )
+        )
+        endpoint = f"{root}/{record['id']}/posting"
+        draft = _ok(manager.put(endpoint, json={}))
+        approval = _approval(draft)
+        posted = _ok(manager.post(f"{endpoint}/post", json=approval))
+        assert _ok(manager.post(f"{endpoint}/post", json=approval)) == posted
+        return posted
+
+    invoice_lines = (recoverable, capitalized)
+    returned = return_line(invoice_lines[returned_index], "2026-12-17")
+    assert (
+        returned["inventory_cost_irr"],
+        returned["payable_reduction_irr"],
+        returned["vat_irr"],
+    ) == ("210", "220", "20")
+    assert returned["vat_cost_reallocation_irr"] == ("10" if returned_index == 0 else "-10")
+    trial = _trial(books)
+    expected = "0" if sell_first else "220" if returned_index == 0 else "200"
+    assert trial.get("10501", ("0", "0")) == (expected, "0")
+    assert trial.get("10401", ("0", "0")) == ("20" if returned_index == 1 else "0", "0")
+    if sell_first:
+        assert trial["70101"] == ("200", "0")
+        _return_shared_sale(books, sold_invoice, dispatch)
+        expected = "200"
+    else:
+        final = return_line(invoice_lines[1 - returned_index], "2026-12-18")
+        assert final["inventory_cost_irr"] == expected
+        assert final["vat_cost_reallocation_irr"] is None
+        expected = "0"
+    report = _ok(
+        manager.get(
+            f"{books.base}/reconciliation/inventory-ledger",
+            params={
+                "through_date": "2026-12-18",
+            },
+        )
+    )
+    assert (report["status"], report["ledger_irr"], report["stock_irr"]) == (
+        "matched",
+        expected,
+        expected,
+    )
 
 
 def _observation(books: TradeDrafts) -> dict:
@@ -702,3 +1131,110 @@ def test_sale_fiscal_match_keeps_observed_acceptance_separate_from_local_posting
     assert observed["snapshot"]["journal_digest"] == source["journal_digest"]
     assert _ok(manager.get(unmatched, params=query)) == []
     assert _trial(books) == trial
+
+
+def test_late_purchase_tax_routes_to_original_promotional_expense(books: TradeDrafts) -> None:
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    receipt_path, receipt, received = _receipt(
+        books,
+        "gift-before-tax",
+        "2026-12-13",
+        (books.order_lines[0], "2", "400"),
+    )
+    _ok(manager.post(f"{receipt_path}/post", json=_approval(received)))
+    accounts = {
+        row["code"]: row["id"]
+        for row in _ok(manager.get(f"{books.base}/chart-of-accounts/accounts"))
+    }
+    root = f"{books.base}/inventory/promotional-issues"
+    promotion = _ok(
+        manager.post(
+            root,
+            json={
+                "issue_id": str(uuid4()),
+                "warehouse_id": books.warehouse,
+                "item_id": _order(books)["lines"][0]["item_id"],
+                "document_date": "2026-12-14",
+                "quantity": "0.5",
+                "expense_account_id": accounts["80102"],
+                "reference": "Reviewed promotional gift before invoice",
+            },
+        )
+    )
+    journal = promotion["journal"]
+    _ok(manager.post(f"{root}/{journal['id']}/post", json=_approval(journal)))
+    invoice_path, _ = purchases._invoice(
+        books, "gift-late-vat", "2", (receipt, "2"), day="2026-12-15"
+    )
+    draft = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("GIFT-LATE-VAT"),
+                "no_vat_confirmed": False,
+                "nonrecoverable_vat_confirmed": True,
+                "expected_vat_irr": "40",
+                "vat_basis": "Reviewed nonrecoverable purchase tax",
+            },
+        )
+    )
+    assert {
+        (entry["account_code"], entry["side"], entry["amount_irr"]) for entry in draft["entries"]
+    } >= {
+        ("10501", "debit", "30"),
+        ("80102", "debit", "10"),
+        ("30101", "credit", "440"),
+    }
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(draft)))
+    balances = _trial(books)
+    assert balances["10501"] == ("330", "0")
+    assert balances["80102"] == ("110", "0")
+
+
+def test_purchase_transit_capitalized_vat_reclassifies_on_physical_arrival(
+    books: TradeDrafts,
+) -> None:
+    from tests.test_purchase_receipt_posting_api import _preparation
+    from tests.test_purchase_receipt_posting_api import _receipt as receipt_draft
+
+    manager = books.manager
+    _ok(_approve_rule(books, _rule(books)))
+    path, receipt = receipt_draft(books, "vat-transit", (books.order_lines[0], "2"))
+    evidence = _preparation(receipt, "400")
+    evidence.update(
+        in_transit=True, control_evidence="Confirmed supplier invoice and control transfer"
+    )
+    draft = _ok(manager.put(path, json=evidence))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    invoice_path, _ = purchases._invoice(books, "vat-transit-invoice", "2", (receipt, "2"))
+    invoice = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **purchases._invoice_evidence("TAXED-TRANSIT"),
+                "no_vat_confirmed": False,
+                "expected_vat_irr": "40",
+                "nonrecoverable_vat_confirmed": True,
+                "vat_basis": "Approved nonrecoverable purchase tax",
+            },
+        )
+    )
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(invoice)))
+    assert _trial(books)["10502"] == ("440", "0")
+    arrival = _ok(
+        manager.post(
+            f"{path}/arrivals",
+            json={
+                "arrival_id": str(uuid4()),
+                "receipt_line_id": receipt["lines"][0]["id"],
+                "document_date": "2026-12-17",
+                "quantity": "1.5",
+                "evidence": "Signed partial delivery",
+            },
+        )
+    )
+    journal = arrival["journal"]
+    _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    assert _trial(books)["10501"] == ("330", "0")
+    assert _trial(books)["10502"] == ("110", "0")

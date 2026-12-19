@@ -7,12 +7,17 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Final, Literal
 
-from sqlalchemy import Select, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, and_, func, select, text
+from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, required_text
+from didban.persistence.inventory_ledger_models import (
+    InventoryCostLayer,
+    InventoryLayerConsumption,
+    InventoryMovement,
+)
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.trade_models import PurchaseShipment, PurchaseShipmentEvent, TradeOrder
 from didban.trade import documents, orders
@@ -163,31 +168,88 @@ def _check_event(
 
 
 def _require_receipt(
-    session: Session, access: CompanyAccess, order: TradeOrder, receipt_id: uuid.UUID, on: date,
+    session: Session,
+    access: CompanyAccess,
+    order: TradeOrder,
+    receipt_id: uuid.UUID,
+    on: date,
 ) -> None:
     _, receipt = documents.get_document(
-        session, access, kind="purchase", order_id=order.id,
-        document_type="movement", document_id=receipt_id,
+        session,
+        access,
+        kind="purchase",
+        order_id=order.id,
+        document_type="movement",
+        document_id=receipt_id,
     )
     _lock(session, f"didban.purchase.shipment_receipt:{order.company_id}:{receipt_id}")
-    posted = session.scalar(select(PurchaseReceiptLayer.receipt_id).where(
-        PurchaseReceiptLayer.company_id == order.company_id,
-        PurchaseReceiptLayer.order_id == order.id, PurchaseReceiptLayer.receipt_id == receipt_id,
-    ).limit(1))
+    posted = session.scalar(
+        select(PurchaseReceiptLayer.receipt_id)
+        .where(
+            PurchaseReceiptLayer.company_id == order.company_id,
+            PurchaseReceiptLayer.order_id == order.id,
+            PurchaseReceiptLayer.receipt_id == receipt_id,
+        )
+        .limit(1)
+    )
     if posted is None:
         raise ConflictError("post the purchase receipt before linking it", field_name="receipt_id")
-    if receipt.document_date != on:
+    physical_date = receipt.document_date
+    original = aliased(InventoryMovement)
+    arrival = aliased(InventoryMovement)
+    layer, used = InventoryCostLayer, InventoryLayerConsumption
+    transit = select(original.id).where(
+        original.company_id == order.company_id,
+        original.source_document_id == receipt_id,
+        original.source_kind == "purchase_receipt",
+        original.stock_state == "in_transit",
+    )
+    if session.scalar(transit.limit(1)) is not None:
+        quantities = session.execute(
+            select(
+                layer.quantity,
+                func.coalesce(func.sum(used.quantity).filter(arrival.id.is_not(None)), 0),
+                func.max(arrival.document_date),
+            )
+            .join_from(
+                layer,
+                original,
+                and_(original.company_id == layer.company_id, original.id == layer.movement_id),
+            )
+            .outerjoin(used, and_(used.company_id == layer.company_id, used.layer_id == layer.id))
+            .outerjoin(
+                arrival,
+                and_(
+                    arrival.company_id == used.company_id,
+                    arrival.id == used.movement_id,
+                    arrival.source_kind == "purchase_transit_arrival",
+                ),
+            )
+            .where(layer.company_id == order.company_id, original.id.in_(transit))
+            .group_by(layer.id, layer.quantity)
+        ).all()
+        if any(total != received or arrived is None for total, received, arrived in quantities):
+            raise ConflictError(
+                "complete physical delivery before linking the receipt", field_name="receipt_id"
+            )
+        physical_date = max(arrived for _, _, arrived in quantities)
+    if physical_date != on:
         raise InvalidInputError("use the posted receipt date", field_name="occurred_on")
-    linked = session.scalar(select(PurchaseShipmentEvent.shipment_id).where(
-        PurchaseShipmentEvent.company_id == order.company_id,
-        PurchaseShipmentEvent.receipt_id == receipt_id,
-    ))
+    linked = session.scalar(
+        select(PurchaseShipmentEvent.shipment_id).where(
+            PurchaseShipmentEvent.company_id == order.company_id,
+            PurchaseShipmentEvent.receipt_id == receipt_id,
+        )
+    )
     if linked is not None:
         raise ConflictError("purchase receipt is already linked", field_name="receipt_id")
 
 
 def append_event(
-    session: Session, access: CompanyAccess, order_id: uuid.UUID, shipment_id: uuid.UUID,
+    session: Session,
+    access: CompanyAccess,
+    order_id: uuid.UUID,
+    shipment_id: uuid.UUID,
     values: EventInput,
 ) -> PurchaseShipmentEvent:
     access = orders.lock_current_membership(session, access)

@@ -32,9 +32,7 @@ _CUTOFF = "2026-12-14"
 
 def _prepare_stock(books: TradeDrafts, *, day: str, quantity: str, cost: str) -> str:
     source = books.order_lines[0]
-    path, _, draft = dispatch_api._receipt(
-        books, f"count-{day}", day, (source, quantity, cost)
-    )
+    path, _, draft = dispatch_api._receipt(books, f"count-{day}", day, (source, quantity, cost))
     _ok(books.manager.post(f"{path}/post", json=_approval(draft)))
     order = _ok(books.manager.get(books.documents.removesuffix("/documents")))
     return next(row["item_id"] for row in order["lines"] if row["id"] == source)
@@ -53,8 +51,12 @@ def _state_change(books: TradeDrafts, item: str, action: str, quantity: str) -> 
     response = books.manager.post(
         f"{books.base}/inventory/{action}",
         json={
-            "item_id": item, "warehouse_id": books.warehouse, "branch_id": books.north,
-            "line_id": str(uuid4()), "document_id": str(uuid4()), "document_date": _CUTOFF,
+            "item_id": item,
+            "warehouse_id": books.warehouse,
+            "branch_id": books.north,
+            "line_id": str(uuid4()),
+            "document_id": str(uuid4()),
+            "document_date": _CUTOFF,
             "quantity": quantity,
         },
     )
@@ -75,11 +77,13 @@ def test_count_preserves_quantity_at_cutoff_and_confirms_without_financial_effec
         {"item_id": item, "stock_state": "quarantined", "counted_quantity": "0.5"},
     )
     initial = _ok(_submit(manager, url, body, "matched-count"))
+    assert _ok(manager.get(url)) == [initial]
     assert initial["branch_id"] == books.north
     assert initial["status"] == "draft"
     assert initial["ledger_based"] is True
     assert [Decimal(row["expected_quantity"]) for row in initial["lines"]] == [
-        Decimal(1), Decimal("0.5"),
+        Decimal(1),
+        Decimal("0.5"),
     ]
     assert all(Decimal(row["difference_quantity"]) == 0 for row in initial["lines"])
     assert _ok(_submit(manager, url, body, "matched-count")) == initial
@@ -93,8 +97,7 @@ def test_count_preserves_quantity_at_cutoff_and_confirms_without_financial_effec
     movements = _ok(manager.get(f"{books.base}/inventory/cardex"))
     with ThreadPoolExecutor(max_workers=2) as pool:
         posts = [
-            pool.submit(manager.post, f"{details}/post", json={"version": 1})
-            for _ in range(2)
+            pool.submit(manager.post, f"{details}/post", json={"version": 1}) for _ in range(2)
         ]
         confirmed, retry = [_ok(post.result()) for post in posts]
     assert confirmed == retry == _ok(manager.get(details))
@@ -134,13 +137,18 @@ def test_discrepancies_remain_drafts_and_server_rejects_stale_count_basis(
             json=_count_input(
                 books,
                 {"item_id": item, "counted_quantity": "1.25", "reason": "Short by a quarter"},
-                {"item_id": item, "stock_state": "quarantined", "counted_quantity": "0.75",
-                 "reason": "Surplus by a quarter"},
+                {
+                    "item_id": item,
+                    "stock_state": "quarantined",
+                    "counted_quantity": "0.75",
+                    "reason": "Surplus by a quarter",
+                },
             ),
         )
     )
     assert [Decimal(row["difference_quantity"]) for row in draft["lines"]] == [
-        Decimal("-0.25"), Decimal("0.25"),
+        Decimal("-0.25"),
+        Decimal("0.25"),
     ]
     details = f"{url}/{draft['id']}"
     shortage, surplus = _ok(manager.get(f"{details}/variances"))
@@ -180,7 +188,8 @@ def test_discrepancies_remain_drafts_and_server_rejects_stale_count_basis(
 
 
 def test_count_access_is_scoped_by_branch_company_and_action(
-    books: TradeDrafts, admin: TestClient,
+    books: TradeDrafts,
+    admin: TestClient,
 ) -> None:
     from didban.persistence.database import transaction
 
@@ -189,14 +198,20 @@ def test_count_access_is_scoped_by_branch_company_and_action(
     url = f"{books.base}/stage2/stocktakes"
     request = _count_input(books, {"item_id": item, "counted_quantity": "1"})
     draft = _ok(books.manager.post(url, json=request))
-    for user, role, branch in (("count-viewer", "viewer", books.north),
-                               ("count-south", "finance_manager", south)):
+    for user, role, branch in (
+        ("count-viewer", "viewer", books.north),
+        ("count-south", "finance_manager", south),
+    ):
         _user(admin, user)
         _created(
             admin.post(
                 f"{books.base}/members",
-                json={"email": f"{user}@example.com", "role": role,
-                      "branch_scope": "selected", "branch_ids": [branch]},
+                json={
+                    "email": f"{user}@example.com",
+                    "role": role,
+                    "branch_scope": "selected",
+                    "branch_ids": [branch],
+                },
             )
         )
     details = f"{url}/{draft['id']}"
@@ -220,8 +235,11 @@ def _shortage_accounts(books: TradeDrafts) -> tuple[str, str]:
         manager.post(
             f"{chart}/accounts",
             json={
-                "code": "80499", "parent_id": accounts["804"], "level": "subsidiary",
-                "normal_balance": "debit", "title": "Stocktake shortage expense",
+                "code": "80499",
+                "parent_id": accounts["804"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Stocktake shortage expense",
             },
         )
     )
@@ -229,15 +247,24 @@ def _shortage_accounts(books: TradeDrafts) -> tuple[str, str]:
         manager.post(
             f"{chart}/accounts",
             json={
-                "code": "10599", "parent_id": accounts["105"], "level": "subsidiary",
-                "normal_balance": "debit", "title": "Inventory used for future purchases",
+                "code": "10599",
+                "parent_id": accounts["105"],
+                "level": "subsidiary",
+                "normal_balance": "debit",
+                "title": "Inventory used for future purchases",
             },
         )
     )
     role = next(row for row in _ok(manager.get(f"{chart}/roles")) if row["role"] == "inventory")
-    _ok(manager.put(f"{chart}/roles/inventory", json={
-        "account_id": replacement["id"], "version": role["version"],
-    }))
+    _ok(
+        manager.put(
+            f"{chart}/roles/inventory",
+            json={
+                "account_id": replacement["id"],
+                "version": role["version"],
+            },
+        )
+    )
     return expense["id"], replacement["id"]
 
 
@@ -249,12 +276,21 @@ def test_shortage_posts_once_to_historical_inventory_and_approved_expense(
     expense, unused_inventory = _shortage_accounts(books)
     manager = books.manager
     base = f"{books.base}/stage2/stocktakes"
-    count = _ok(manager.post(base, json=_count_input(
-        books,
-        {"item_id": item, "counted_quantity": "1.5", "reason": "Missing half a unit"},
-        {"item_id": item, "stock_state": "quarantined", "counted_quantity": "0.25",
-         "reason": "Missing quarter unit from quarantine"},
-    )))
+    count = _ok(
+        manager.post(
+            base,
+            json=_count_input(
+                books,
+                {"item_id": item, "counted_quantity": "1.5", "reason": "Missing half a unit"},
+                {
+                    "item_id": item,
+                    "stock_state": "quarantined",
+                    "counted_quantity": "0.25",
+                    "reason": "Missing quarter unit from quarantine",
+                },
+            ),
+        )
+    )
     path = f"{base}/{count['id']}/posting"
     preparation = {"count_version": 1, "journal_version": None, "expense_account_id": expense}
     _reject(
@@ -279,10 +315,17 @@ def test_shortage_posts_once_to_historical_inventory_and_approved_expense(
     order = _ok(manager.get(docs.removesuffix("/documents/movement")))
     reservations = f"{books.base}/inventory/reservations"
     reservation = _created(
-        manager.post(reservations, json={
-            "order_id": order["id"], "order_line_id": order_line, "item_id": item,
-            "warehouse_id": books.warehouse, "branch_id": books.north, "quantity": "1.75",
-        })
+        manager.post(
+            reservations,
+            json={
+                "order_id": order["id"],
+                "order_line_id": order_line,
+                "item_id": item,
+                "warehouse_id": books.warehouse,
+                "branch_id": books.north,
+                "quantity": "1.75",
+            },
+        )
     )
     initial_ledger = _trial(books)
     _reject(manager.post(f"{path}/post", json=approval), "lines.0.counted_quantity", status=409)
@@ -290,19 +333,25 @@ def test_shortage_posts_once_to_historical_inventory_and_approved_expense(
     _ok(manager.post(f"{reservations}/{reservation['id']}/release", json={"version": 1}))
 
     months = f"{books.base}/periods/1405/months"
-    month = next(row for row in _ok(manager.get(months))
-                 if row["start_date"] <= _CUTOFF <= row["end_date"])
+    month = next(
+        row for row in _ok(manager.get(months)) if row["start_date"] <= _CUTOFF <= row["end_date"]
+    )
     lock = f"{months}/{month['month']}/lock"
     closed = _ok(manager.put(lock, json={"is_closed": True, "reason": "Reviewed", "version": 1}))
     assert manager.post(f"{path}/post", json=approval).status_code == 409
     assert _trial(books) == initial_ledger
-    _ok(manager.put(lock, json={
-        "is_closed": False, "reason": "Approved stocktake adjustment", "version": closed["version"],
-    }))
+    _ok(
+        manager.put(
+            lock,
+            json={
+                "is_closed": False,
+                "reason": "Approved stocktake adjustment",
+                "version": closed["version"],
+            },
+        )
+    )
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first, second = [
-            pool.submit(manager.post, f"{path}/post", json=approval) for _ in range(2)
-        ]
+        first, second = [pool.submit(manager.post, f"{path}/post", json=approval) for _ in range(2)]
         posted = _ok(first.result())
         assert _ok(second.result()) == posted
     assert posted["status"] == "posted"
@@ -331,17 +380,30 @@ def test_shortage_journal_cannot_commit_without_inventory_effects(books: TradeDr
     expense, _ = _shortage_accounts(books)
     base = f"{books.base}/stage2/stocktakes"
     manager = books.manager
-    count = _ok(manager.post(base, json=_count_input(
-        books, {"item_id": item, "counted_quantity": "0.75", "reason": "Short quarter"}
-    )))
+    count = _ok(
+        manager.post(
+            base,
+            json=_count_input(
+                books, {"item_id": item, "counted_quantity": "0.75", "reason": "Short quarter"}
+            ),
+        )
+    )
     path = f"{base}/{count['id']}/posting"
-    draft = _ok(manager.put(path, json={
-        "count_version": 1, "journal_version": None, "expense_account_id": expense,
-    }))
+    draft = _ok(
+        manager.put(
+            path,
+            json={
+                "count_version": 1,
+                "journal_version": None,
+                "expense_account_id": expense,
+            },
+        )
+    )
     company_id = UUID(books.company)
-    with pytest.raises(IntegrityError, match="requires every shortage movement"), transaction(
-        company_id
-    ) as session:
+    with (
+        pytest.raises(IntegrityError, match="requires every shortage movement"),
+        transaction(company_id) as session,
+    ):
         actor = service.resolve_session(session, manager.cookies.get(SESSION_COOKIE))
         assert actor is not None
         access = service.load_access(session, actor, company_id)
@@ -356,3 +418,89 @@ def test_shortage_journal_cannot_commit_without_inventory_effects(books: TradeDr
     assert _ok(manager.get(path)) == draft
     assert _trial(books)["10501"] == ("100", "0")
     assert "80499" not in _trial(books)
+
+
+def test_documented_surplus_and_shortage_post_atomically_and_feed_fifo(books: TradeDrafts) -> None:
+    item = _prepare_stock(books, day="2026-12-13", quantity="2", cost="200")
+    _state_change(books, item, "quarantine", "0.5")
+    expense, inventory = _shortage_accounts(books)
+    manager = books.manager
+    chart = f"{books.base}/chart-of-accounts"
+    accounts = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
+    income = _created(
+        manager.post(
+            f"{chart}/accounts",
+            json={
+                "code": "60399",
+                "parent_id": accounts["603"],
+                "level": "subsidiary",
+                "normal_balance": "credit",
+                "title": "Stocktake surplus income",
+            },
+        )
+    )["id"]
+    base = f"{books.base}/stage2/stocktakes"
+    count = _ok(
+        manager.post(
+            base,
+            json=_count_input(
+                books,
+                {"item_id": item, "counted_quantity": "2", "reason": "Verified surplus"},
+                {
+                    "item_id": item,
+                    "stock_state": "quarantined",
+                    "counted_quantity": "0.25",
+                    "reason": "Missing quarter",
+                },
+            ),
+        )
+    )
+    path = f"{base}/{count['id']}/posting"
+    preparation = {
+        "count_version": 1,
+        "journal_version": None,
+        "expense_account_id": expense,
+        "income_account_id": income,
+        "surpluses": [{"position": 1, "value_irr": "75", "evidence": "Cost review A"}],
+    }
+    _reject(
+        manager.put(path, json={**preparation, "surpluses": []}),
+        "lines.0.counted_quantity",
+        status=409,
+    )
+    _reject(
+        manager.put(path, json={**preparation, "income_account_id": expense}), "income_account_id"
+    )
+    draft = _ok(manager.put(path, json=preparation))
+    assert draft["surpluses"][0]["evidence"] == "Cost review A"
+    assert draft["surpluses"][0]["inventory_account_id"] == inventory
+    assert Decimal(draft["surplus_value_irr"]) == 75
+    assert Decimal(draft["value_irr"]) == 25
+    initial = _trial(books)
+    approval = {"count_version": 1, **_approval(draft)}
+    _reject(
+        manager.post(f"{path}/post", json={**approval, "digest": "0" * 64}), "version", status=409
+    )
+    assert _trial(books) == initial
+    posted = _ok(manager.post(f"{path}/post", json=approval))
+    assert _ok(manager.post(f"{path}/post", json=approval)) == posted
+    assert _ok(manager.get(f"{base}/{count['id']}"))["status"] == "adjusted"
+    balances = _ok(manager.get(f"{books.base}/inventory/balances"))
+    assert sum(Decimal(row["quantity"]) for row in balances) == Decimal("2.25")
+    assert sum(Decimal(row["value_irr"]) for row in balances) == 250
+    # The next count consumes both an original receipt layer and the new surplus layer.
+    next_body = _count_input(
+        books, {"item_id": item, "counted_quantity": "0", "reason": "Verified subsequent shortage"}
+    )
+    next_count = _ok(manager.post(base, json={**next_body, "count_date": "2026-12-15"}))
+    next_path = f"{base}/{next_count['id']}/posting"
+    next_draft = _ok(
+        manager.put(
+            next_path,
+            json={"count_version": 1, "journal_version": None, "expense_account_id": expense},
+        )
+    )
+    assert Decimal(next_draft["value_irr"]) == 225
+    _ok(manager.post(f"{next_path}/post", json={"count_version": 1, **_approval(next_draft)}))
+    remaining = _ok(manager.get(f"{books.base}/inventory/balances"))
+    assert sum(Decimal(row["value_irr"]) for row in remaining) == 25

@@ -35,6 +35,8 @@ export function ReceiptPreparationForm({ scope, receipt, initial, onPrepared, on
           onChange={(event) => editor.setConfirmed(event.target.checked)} label="انتقال کنترل کالا در تاریخ رسید را تأیید می‌کنم" />
         <FieldError id="receipt-control-confirmed-error">{checkboxError}</FieldError>
       </div>
+      <CheckboxField id="receipt-preparation-in_transit" checked={editor.inTransit} disabled={editor.busy}
+        onChange={(event) => editor.setInTransit(event.target.checked)} label="کالا هنوز در راه است و تحویل فیزیکی انجام نشده" />
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id="receipt-preparation-control_evidence" label="مرجع انتقال کنترل" icon={<FileTextIcon size={16} />}
           required maxLength={240} value={editor.controlEvidence} disabled={editor.busy} error={editor.fieldErrors.control_evidence}

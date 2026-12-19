@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
@@ -63,14 +63,26 @@ class ConfirmRequest(BaseModel):
 Version = Annotated[int, Field(strict=True, ge=1)]
 
 
+class SurplusInputRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    position: int = Field(strict=True, ge=1)
+    value_irr: Decimal = Field(gt=0, lt=10**24, decimal_places=0)
+    evidence: str = Field(min_length=1, max_length=500)
+
+
 class PrepareShortageRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     count_version: Version
     journal_version: Version | None
-    expense_account_id: uuid.UUID
+    expense_account_id: uuid.UUID | None = None
     expense_detail1_id: uuid.UUID | None = None
     expense_detail2_id: uuid.UUID | None = None
+    income_account_id: uuid.UUID | None = None
+    surpluses: list[SurplusInputRequest] = Field(
+        default_factory=list, max_length=stocktakes.MAX_LINES
+    )
 
 
 class PostShortageRequest(BaseModel):
@@ -141,6 +153,11 @@ class ShortageLineOut(BaseModel):
     reason: str | None
 
 
+class SurplusLineOut(ShortageLineOut):
+    evidence: str
+    inventory_account_id: uuid.UUID
+
+
 class ShortagePostingOut(BaseModel):
     stocktake_id: uuid.UUID
     count_version: int
@@ -149,22 +166,27 @@ class ShortagePostingOut(BaseModel):
     version: int
     digest: str
     status: Literal["draft", "posted"]
-    expense_account_id: uuid.UUID
+    expense_account_id: uuid.UUID | None
     expense_detail1_id: uuid.UUID | None
     expense_detail2_id: uuid.UUID | None
     value_irr: Decimal
     shortages: list[ShortageLineOut]
+    income_account_id: uuid.UUID | None = None
+    surplus_value_irr: Decimal = Decimal(0)
+    surpluses: list[SurplusLineOut] = Field(default_factory=list)
 
 
 def _shortage_out(record: journals.JournalRecord) -> ShortagePostingOut:
-    return ShortagePostingOut.model_validate({
-        **(record.revision.operation or {}),
-        "journal_id": record.id,
-        "journal_number": record.journal.number,
-        "version": record.version,
-        "digest": record.digest,
-        "status": "posted" if record.journal.posted_at is not None else "draft",
-    })
+    return ShortagePostingOut.model_validate(
+        {
+            **(record.revision.operation or {}),
+            "journal_id": record.id,
+            "journal_number": record.journal.number,
+            "version": record.version,
+            "digest": record.digest,
+            "status": "posted" if record.journal.posted_at is not None else "draft",
+        }
+    )
 
 
 def _count_out(record: stocktakes.CountRecord) -> CountOut:
@@ -185,6 +207,17 @@ def _count_out(record: stocktakes.CountRecord) -> CountOut:
         posted_at=header.posted_at,
         lines=[CountLineOut.model_validate(line) for line in record.lines],
     )
+
+
+@router.get("", response_model=list[CountOut])
+def list_stocktakes(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[CountOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [_count_out(row) for row in stocktakes.list_counts(session, access, limit, offset)]
 
 
 @router.post("", response_model=CountOut)
@@ -251,6 +284,10 @@ def prepare_shortage(
                 expense=stocktake_shortages.ExpenseInput(
                     body.expense_account_id, body.expense_detail1_id, body.expense_detail2_id
                 ),
+                income_account_id=body.income_account_id,
+                surplus_inputs=tuple(
+                    stocktake_shortages.SurplusInput(**row.model_dump()) for row in body.surpluses
+                ),
             )
         )
 
@@ -265,7 +302,11 @@ def post_shortage(
     with company_scope(actor, company_id) as (session, access):
         return _shortage_out(
             stocktake_shortages.post(
-                session, access, stocktake_id=stocktake_id, count_version=body.count_version,
-                version=body.version, approved_digest=body.digest,
+                session,
+                access,
+                stocktake_id=stocktake_id,
+                count_version=body.count_version,
+                version=body.version,
+                approved_digest=body.digest,
             )
         )

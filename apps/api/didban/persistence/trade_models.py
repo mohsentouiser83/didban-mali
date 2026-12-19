@@ -54,6 +54,7 @@ class TradeOrderLine(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     unit_price_irr: Mapped[Decimal] = mapped_column(Numeric)
     price_rule_id: Mapped[uuid.UUID | None] = _uuid()
+    quantity_evidence: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class PurchaseOrderApproval(Base):

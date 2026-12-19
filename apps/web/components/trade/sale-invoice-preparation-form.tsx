@@ -2,6 +2,7 @@
 
 import { CalendarBlankIcon, FileTextIcon, HashIcon } from '@phosphor-icons/react';
 
+import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
 import { FieldError, FormMessage, TextField } from '@/components/ui/field';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
@@ -9,14 +10,14 @@ import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { VersionReview } from '@/components/ui/version-review';
 import { useSaleInvoicePreparation } from '@/hooks/use-sale-invoice-posting';
 import { errorMessage } from '@/lib/api/messages';
-import type { SaleInvoicePosting, TradePostingScope } from '@/lib/api/trade-documents';
+import type { SaleInvoicePosting, TradeDocument, TradePostingScope } from '@/lib/api/trade-documents';
 import { isSaleInvoiceBillingTiming, saleInvoiceBillingTimingLabels } from '@/lib/trade-documents';
 
 import type { PostingPreparationProps } from './document-posting-panel';
 import { SaleInvoicePostingReview } from './sale-invoice-posting-review';
 
-export function SaleInvoicePreparationForm({ scope, invoiceId, listPage, initial, onPrepared, onCancel }:
-  PostingPreparationProps<SaleInvoicePosting> & { scope: TradePostingScope; invoiceId: string; listPage: number }) {
+export function SaleInvoicePreparationForm({ scope, invoiceId, invoice, listPage, initial, onPrepared, onCancel }:
+  PostingPreparationProps<SaleInvoicePosting> & { scope: TradePostingScope; invoiceId: string; invoice: TradeDocument; listPage: number }) {
   const editor = useSaleInvoicePreparation(scope, invoiceId, initial, onPrepared);
   const entitlementError = editor.fieldErrors.entitlement_confirmed;
   const noVatError = editor.fieldErrors.no_vat_confirmed;
@@ -33,8 +34,8 @@ export function SaleInvoicePreparationForm({ scope, invoiceId, listPage, initial
           }} />
         {editor.billingTiming ? (
           <p className="self-center text-sm text-muted">{beforeDelivery
-            ? 'فاکتور بدون مالیات پیش از تحویل، مبلغ دریافتنی و تعهد تحویلِ صورتحساب‌شده را ثبت می‌کند.'
-            : 'آماده‌سازی برای فاکتور بدون مالیات بر ارزش افزوده با تطبیق کامل حواله‌های ثبت‌شده و مبلغ برابر با درآمد ثبت‌شدهٔ آن‌ها انجام می‌شود.'}</p>
+            ? 'فاکتور پیش از تحویل، مبلغ دریافتنی و تعهد تحویلِ صورتحساب‌شده را ثبت می‌کند.'
+            : 'فاکتور پس از تحویل به حواله‌های ثبت‌شده تطبیق می‌خورد.'}</p>
         ) : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -66,13 +67,19 @@ export function SaleInvoicePreparationForm({ scope, invoiceId, listPage, initial
         ) : null}
       </div>
       <div className="min-w-0 space-y-2 rounded-control border border-border p-3">
-        <CheckboxField id="sale-invoice-preparation-no_vat_confirmed" required checked={editor.noVatConfirmed} disabled={editor.busy}
+        <CheckboxField id="sale-invoice-preparation-no_vat_confirmed" checked={editor.noVatConfirmed} disabled={editor.busy}
           aria-invalid={noVatError ? true : undefined} aria-describedby={noVatError ? 'sale-invoice-no-vat-error' : undefined}
           onChange={(event) => editor.setNoVatConfirmed(event.target.checked)} label="تأیید می‌کنم این فاکتور مالیات بر ارزش افزوده ندارد" />
         <FieldError id="sale-invoice-no-vat-error">{noVatError}</FieldError>
-        <TextField id="sale-invoice-preparation-vat_basis" label="مبنای مستند ثبت بدون مالیات" icon={<FileTextIcon size={16} />}
+        {!editor.noVatConfirmed ? <AmountField id="sale-invoice-preparation-expected_vat_irr" label="مالیات بر ارزش افزوده (ریال)" required value={editor.vatAmount} onValueChange={editor.setVatAmount} error={editor.fieldErrors.expected_vat_irr}/> : null}
+        <TextField id="sale-invoice-preparation-vat_basis" label="مبنای مستند مالیات" icon={<FileTextIcon size={16} />}
           required maxLength={240} value={editor.vatBasis} disabled={editor.busy} error={editor.fieldErrors.vat_basis}
           onChange={(event) => editor.setVatBasis(event.target.value)} />
+      </div>
+      <div className="space-y-3 rounded-control border border-border p-3">
+        <AmountField id="sale-invoice-preparation-discount" label="تخفیف کل فاکتور (ریال)" value={editor.discount} onValueChange={editor.setDiscount} error={editor.fieldErrors.discount}/>
+        {invoice.lines.map((line)=><AmountField key={line.id} id={`sale-invoice-discount-${line.id}`} label={`تخفیف ${line.item_name} (ریال)`} value={editor.lineDiscounts[line.id]??'0'} onValueChange={(value)=>editor.setLineDiscounts((current)=>({...current,[line.id]:value}))}/>)}
+        <TextField id="sale-invoice-preparation-discount_evidence" label="مستند تخفیف" value={editor.discountEvidence} onChange={(e)=>editor.setDiscountEvidence(e.target.value)} error={editor.fieldErrors.discount_evidence}/>
       </div>
       <FormMessage>{editor.formError}</FormMessage>
       {editor.stale && editor.latest.loading ? <SkeletonRows rows={2} label="در حال بارگذاری نسخهٔ فعلی" /> : null}

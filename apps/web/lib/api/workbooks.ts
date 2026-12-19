@@ -1,7 +1,7 @@
 import { apiRequest } from './client';
 
 export type WorkbookKind = 'opening-balances' | 'chart' | 'counterparties' | 'items'
-  | 'warehouses' | 'bank-accounts' | 'cashboxes' | 'dimensions';
+  | 'warehouses' | 'bank-accounts' | 'cashboxes' | 'dimensions' | 'manual-journals' | 'employees' | 'opening-inventory' | 'purchase-orders' | 'sales-orders' | 'bank-statements';
 export type WorkbookMode = 'standard' | 'external';
 export type WorkbookMapping = { sheet: string; header_row: number; columns: Record<string, number> };
 
@@ -29,6 +29,7 @@ const entry = (companyId: string, kind: WorkbookKind, id: string) => `${base(com
 
 export const workbooksApi = {
   template: (companyId: string, kind: WorkbookKind) => `${base(companyId, kind)}/template`,
+  preview: (companyId: string, kind: WorkbookKind, id: string) => `${entry(companyId, kind, id)}/preview`,
   source: (companyId: string, kind: WorkbookKind, id: string) => `${entry(companyId, kind, id)}/source`,
   upload(companyId: string, kind: WorkbookKind, mode: WorkbookMode, file: File) {
     const query = new URLSearchParams({ mode });

@@ -90,7 +90,7 @@ export function NumberSeriesView() {
           <SkeletonRows rows={2} />
         ) : (
           <>
-            <Table caption="سریهای شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
+            <Table stickyFirstColumn caption="سریهای شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
               <THead>
                 <tr>
                   <TH>نوع سند</TH>

@@ -168,7 +168,12 @@ def _expense_debits(
 ) -> dict[str, JournalLine]:
     move, journal, version, line = InventoryMovement, Journal, JournalVersion, JournalLine
     original_account = case(
-        (move.source_kind == "stocktake_shortage", version.operation["expense_account_id"].astext),
+        (
+            move.source_kind.in_(
+                ("stocktake_shortage", "promotional_issue", "branch_transfer_loss")
+            ),
+            version.operation["expense_account_id"].astext,
+        ),
         else_=version.operation["account_mappings"]["sales"]["cogs"]["account_id"].astext,
     )
     query = (
@@ -214,6 +219,12 @@ def _expense_debits(
     return debits
 
 
+@dataclass(frozen=True, slots=True)
+class PendingPurchaseReturn:
+    quantity: Decimal
+    fifo_cost: Decimal
+
+
 def plan(
     session: Session,
     access: CompanyAccess,
@@ -221,6 +232,8 @@ def plan(
     day: date,
     branch_id: uuid.UUID | None,
     shares: Mapping[uuid.UUID, int],
+    returned: PendingPurchaseReturn | None = None,
+    linked: bool = False,
 ) -> tuple[LayerCost, ...]:
     shares = {key: value for key, value in shares.items() if value}
     if not shares:
@@ -234,8 +247,60 @@ def plan(
         root = roots[receipt_id]
         if debit is None or root.branch_id != branch_id or root.received_on > day:
             raise ConflictError("the original inventory debit is unavailable")
+        if not linked and (
+            session.scalar(
+                select(InventoryCostLayer.id)
+                .where(
+                    InventoryCostLayer.company_id == company,
+                    InventoryCostLayer.fifo_root_layer_id == root.id,
+                    InventoryCostLayer.accounting_movement_id.is_not(None),
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise ConflictError(
+                "purchase cost adjustment after physical transit arrival "
+                "requires a reviewed cost route",
+                field_name="document_date",
+            )
+        # A single-branch purchase journal cannot update the clearing balance or
+        # inventory accounts belonging to a different branch after dispatch.
+        transferred = session.scalar(
+            select(InventoryCostLayer.id)
+            .join(
+                InventoryMovement,
+                and_(
+                    InventoryMovement.company_id == InventoryCostLayer.company_id,
+                    InventoryMovement.id == InventoryCostLayer.movement_id,
+                ),
+            )
+            .where(
+                InventoryCostLayer.company_id == company,
+                InventoryCostLayer.fifo_root_layer_id == root.id,
+                InventoryMovement.source_kind.in_(
+                    ("branch_transfer_dispatch", "branch_transfer_receipt")
+                ),
+            )
+            .limit(1)
+        )
+        if transferred is not None and not linked:
+            raise ConflictError(
+                "purchase cost adjustment after cross-branch dispatch "
+                "requires linked branch journals",
+                field_name="document_date",
+            )
         effects = session.scalar(
-            select(func.didban_purchase_cost_route(company, root.id, day, amount))
+            select(
+                func.didban_purchase_cost_route(
+                    company,
+                    root.id,
+                    day,
+                    amount,
+                    returned.quantity if returned else Decimal(0),
+                    returned.fifo_cost if returned else Decimal(0),
+                )
+            )
         )
         if effects is None:
             raise ConflictError(
@@ -250,7 +315,7 @@ def plan(
         direct_quantity = Decimal(only["remaining_quantity"]) + sum(
             Decimal(issue["basis_quantity"]) for issue in only["issues"]
         )
-        routed = len(effects) > 1 or direct_quantity != root.quantity
+        routed = returned is not None or len(effects) > 1 or direct_quantity != root.quantity
         if not routed and moves:
             routed = (
                 session.scalar(
@@ -268,8 +333,15 @@ def plan(
     return tuple(result)
 
 
-def journal_lines(costs: tuple[LayerCost, ...]) -> tuple[LineInput, ...]:
+def journal_lines(
+    costs: tuple[LayerCost, ...],
+    *,
+    inventory_credit: tuple[LedgerLeg, int] | None = None,
+) -> tuple[LineInput, ...]:
     by_leg = defaultdict(int)
+    if inventory_credit is not None:
+        leg, amount = inventory_credit
+        by_leg[leg] -= amount
     for cost in costs:
         stock_leg = LedgerLeg.from_line(cost.debit)
         for effect in cost.effects:

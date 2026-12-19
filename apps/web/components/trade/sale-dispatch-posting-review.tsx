@@ -103,6 +103,7 @@ export function SaleDispatchPostingReview({ posting, scope, listPage }: {
           </Table>
         </>
       ) : null}
+      {posting.margin_review?<><PanelTitle>کنترل حاشیه سود</PanelTitle><Table caption="حاشیه سود و حداقل مصوب"><THead><tr><TH>کالا</TH><TH>حاشیه سود</TH><TH>حداقل حاشیه واحد</TH><TH>وضعیت</TH></tr></THead><tbody>{posting.margin_review.lines.map((line)=><TR key={line.dispatch_line_id}><TD>{posting.lines.find((row)=>row.dispatch_line_id===line.dispatch_line_id)?.item_name??line.dispatch_line_id}</TD><TD>{formatOrderAmount(line.margin_irr)}</TD><TD>{formatOrderAmount(line.unit_margin_floor_irr)}</TD><TD>{line.below_floor?'کمتر از حداقل':'مجاز'}</TD></TR>)}</tbody></Table>{posting.margin_review.exception_reason?<p>{posting.margin_review.exception_reason}</p>:null}</>:null}
       <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری حواله" />
     </div>
   );

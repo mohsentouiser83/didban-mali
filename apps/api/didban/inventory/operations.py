@@ -21,8 +21,10 @@ from didban.inventory.ledger import (
     complete_transfer,
     transfer,
 )
+from didban.ledger import periods
 from didban.ledger.journal_references import branch_visible
 from didban.persistence.inventory_ledger_models import InventoryMovement
+from didban.persistence.models import FiscalPeriod
 from didban.trade.documents import get_active_warehouse
 from didban.trade.orders import lock_current_membership
 
@@ -116,6 +118,17 @@ def _check_warehouses(
             raise InvalidInputError("select the warehouse branch", field_name="branch_id")
 
 
+def _require_open_date(session: Session, access: CompanyAccess, document_date: date) -> None:
+    year = session.scalar(select(FiscalPeriod.fiscal_year).where(
+        FiscalPeriod.company_id == access.company_id,
+        FiscalPeriod.start_date <= document_date,
+        FiscalPeriod.end_date >= document_date,
+    ))
+    if year is None:
+        raise InvalidInputError("select a date in a fiscal period", field_name="document_date")
+    periods.require_open_for_commit(session, access, year=year, document_date=document_date)
+
+
 def create_transfer(
     session: Session,
     access: CompanyAccess,
@@ -123,7 +136,7 @@ def create_transfer(
     document_id: uuid.UUID,
     line_id: uuid.UUID,
     document_date: date,
-    journal_id: uuid.UUID,
+    journal_id: uuid.UUID | None,
     item_id: uuid.UUID,
     source_warehouse_id: uuid.UUID,
     destination_warehouse_id: uuid.UUID,
@@ -153,6 +166,7 @@ def create_transfer(
     if existing is not None:
         return existing
     _check_warehouses(session, access, source, destination)
+    _require_open_date(session, access, document_date)
     outbound, inbound = transfer(
         session,
         company_id=access.company_id,
@@ -171,7 +185,7 @@ def receive_transfer(
     document_id: uuid.UUID,
     line_id: uuid.UUID,
     document_date: date,
-    journal_id: uuid.UUID,
+    journal_id: uuid.UUID | None,
     item_id: uuid.UUID,
     transit_warehouse_id: uuid.UUID,
     destination_warehouse_id: uuid.UUID,
@@ -200,6 +214,7 @@ def receive_transfer(
     if existing is not None:
         return existing
     _check_warehouses(session, access, transit, destination)
+    _require_open_date(session, access, document_date)
     outbound, inbound = complete_transfer(
         session,
         company_id=access.company_id,
@@ -250,6 +265,7 @@ def change_stock_state(
     if existing is not None:
         return existing
     _check_warehouses(session, access, source, destination)
+    _require_open_date(session, access, document_date)
     outbound, inbound = change_state(
         session,
         company_id=access.company_id,

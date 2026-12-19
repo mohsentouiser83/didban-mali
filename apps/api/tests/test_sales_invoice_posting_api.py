@@ -171,9 +171,14 @@ def _check_posting_exports(
             ]
         elif section == "matches":
             assert [row[2:] for row in rows] == [
-                (match["dispatch_id"], match["dispatch_line_id"], match["quantity"],
-                 match["cleared_irr"])
-                for line in posted["lines"] for match in line["matches"]
+                (
+                    match["dispatch_id"],
+                    match["dispatch_line_id"],
+                    match["quantity"],
+                    match["cleared_irr"],
+                )
+                for line in posted["lines"]
+                for match in line["matches"]
             ]
         else:
             assert [(row[1], row[4]) for row in rows] == [
@@ -195,7 +200,8 @@ def _check_posting_exports(
         workbook.close()
     assert {row[3:] for row in rows} == {
         (match["dispatch_id"], match["dispatch_line_id"], match["quantity"])
-        for line in posted["lines"] for match in line["matches"]
+        for line in posted["lines"]
+        for match in line["matches"]
     }
 
 
@@ -529,7 +535,9 @@ def test_assistant_invoice_clarification_and_exact_posting_use_the_trade_workflo
         "document_date": _INVOICE_DATE,
         "lines": [
             {
-                "order_line_id": order_line, "quantity": "2", "unit_price_irr": "400",
+                "order_line_id": order_line,
+                "quantity": "2",
+                "unit_price_irr": "400",
                 "matches": [{"document_line_id": movement["lines"][0]["id"], "quantity": "2"}],
             }
         ],
@@ -848,3 +856,102 @@ def test_invoice_workbook_preserves_exact_cells_and_requires_a_reviewed_mapping(
     assert receipt["status"] == "draft_created"
     assert _ok(manager.get(receipt["snapshot"]["record_path"]))["status"] == "draft"
     assert manager.get(f"{path}/source").content == file.getvalue()
+
+
+def test_bundled_promotional_goods_allocate_sale_discount_and_fifo(
+    sales_books: TradeDrafts,
+) -> None:
+    from tests.test_trade_orders_api import _register
+
+    books = sales_books
+    manager = books.manager
+    first, second = books.order_lines
+    path, _, draft = _receipt(
+        books, "bundle-stock", _ORDER_DATE, (first, "2", "240"), (second, "2", "100")
+    )
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    purchase = _ok(manager.get(books.documents.removesuffix("/documents")))
+    customer = _register(manager, books.base, "counterparty", "bundle-customer")
+    order = _created(
+        _submit(
+            manager,
+            f"{books.base}/trade/sale/orders",
+            {
+                "order_date": _ORDER_DATE,
+                "branch_id": books.north,
+                "counterparty_id": customer,
+                "lines": [
+                    {
+                        "item_id": purchase["lines"][0]["item_id"],
+                        "quantity": "1",
+                        "unit_price_irr": "400",
+                    },
+                    {
+                        "item_id": purchase["lines"][1]["item_id"],
+                        "quantity": "1",
+                        "unit_price_irr": "100",
+                    },
+                ],
+            },
+            "bundle-sale",
+        )
+    )
+    orders = f"{books.base}/trade/sale/orders/{order['id']}/documents"
+    lines = order["lines"]
+    _map_delivery_obligation(books, _OBLIGATION_ACCOUNT, 0)
+    bill = _created(
+        _submit(
+            manager,
+            f"{orders}/invoice",
+            {
+                **_document(
+                    books.warehouse,
+                    _line(lines[0]["id"], "1", price="400"),
+                    _line(lines[1]["id"], "1", price="100"),
+                ),
+                "document_date": _ORDER_DATE,
+            },
+            "bundle-invoice",
+        )
+    )
+    invoice_path = f"{orders}/invoice/{bill['id']}/posting"
+    review = _ok(
+        manager.put(
+            invoice_path,
+            json={
+                **_prebill("BUNDLE-400"),
+                "discount": {"invoice_irr": "100", "evidence": "Paid sale with promotional item"},
+            },
+        )
+    )
+    assert review["receivable_irr"] == "400"
+    assert [row["invoice_discount_irr"] for row in review["lines"]] == ["80", "20"]
+    assert [row["net_irr"] for row in review["lines"]] == ["320", "80"]
+    _ok(manager.post(f"{invoice_path}/post", json=_approval(review)))
+    movement = _created(
+        _submit(
+            manager,
+            f"{orders}/movement",
+            {
+                **_document(
+                    books.warehouse,
+                    *[
+                        _line(line["id"], "1", (billed["id"], "1"))
+                        for line, billed in zip(lines, bill["lines"], strict=True)
+                    ],
+                ),
+                "document_date": _DISPATCH_DATE,
+            },
+            "bundle-delivery",
+        )
+    )
+    dispatch_path = f"{orders}/movement/{movement['id']}/posting"
+    prepared = _ok(manager.put(dispatch_path, json=_evidence()))
+    posted = _ok(manager.post(f"{dispatch_path}/post", json=_approval(prepared)))
+    assert posted["revenue_irr"] == "500"
+    assert posted["cost_irr"] == "240"
+    assert _ok(manager.get(invoice_path))["undelivered_irr"] == "0"
+    balances = _trial(books)
+    assert balances.get(_OBLIGATION_ACCOUNT, ("0", "0")) == ("0", "0")
+    assert balances[_RECEIVABLE_ACCOUNT] == ("400", "0")
+    assert balances[_COGS_ACCOUNT] == ("240", "0")

@@ -41,7 +41,7 @@ from didban.ledger.landed_cost_evidence import (
     landed_cost_evidence,
     posted_landed_cost_debits,
 )
-from didban.ledger.receipt_evidence import posted_inventory_debits
+from didban.ledger.receipt_evidence import layer_inventory_debits
 from didban.persistence.journal_models import JournalLine
 from didban.persistence.models import ChartAccount, ChartAccountRole, Company
 from didban.persistence.sales_dispatch_models import (
@@ -380,11 +380,10 @@ def _planned_lines(
         ),
     )
     fulfilled = plan_invoice_fulfillment(session, order, dispatch, source_lines)
-    historical_debits = posted_inventory_debits(
+    historical_debits = layer_inventory_debits(
         session,
         dispatch.company_id,
-        {allocation.receipt_line_id for allocation in allocations},
-        include_opening=True,
+        {allocation.layer_id: allocation.receipt_line_id for allocation in allocations},
     )
     landed_debits = posted_landed_cost_debits(
         session, dispatch.company_id,
@@ -404,8 +403,8 @@ def _planned_lines(
             )
         layers = []
         for allocation in by_line[line.id]:
-            debit = historical_debits.get(allocation.receipt_line_id)
-            if debit is None or debit.journal_id != allocation.receipt_journal_id:
+            debit = historical_debits.get(allocation.layer_id)
+            if debit is None:
                 raise InvalidInputError(
                     "receipt inventory debit evidence is unavailable",
                     field_name=f"lines.{index}.quantity",

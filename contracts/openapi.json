@@ -1175,6 +1175,96 @@
         "title": "AdjustmentEvidenceOut",
         "type": "object"
       },
+      "AdjustmentOut": {
+        "properties": {
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "direction": {
+            "enum": [
+              "refund",
+              "offset",
+              "write_off",
+              "allowance",
+              "release"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "source_invoice_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Invoice Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "direction",
+          "counterparty_id",
+          "amount_irr",
+          "reference",
+          "id",
+          "journal_id",
+          "status",
+          "version"
+        ],
+        "title": "AdjustmentOut",
+        "type": "object"
+      },
       "AdjustmentPostingOut": {
         "properties": {
           "adjustment_basis": {
@@ -2821,6 +2911,90 @@
         "title": "BankFee",
         "type": "object"
       },
+      "BarcodeLookupOut": {
+        "properties": {
+          "barcode": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Barcode",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "barcode",
+          "item_id"
+        ],
+        "title": "BarcodeLookupOut",
+        "type": "object"
+      },
+      "BarcodeOut": {
+        "properties": {
+          "barcode": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Barcode",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "barcode"
+        ],
+        "title": "BarcodeOut",
+        "type": "object"
+      },
+      "BarcodeRequest": {
+        "properties": {
+          "barcode": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Barcode",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "barcode"
+        ],
+        "title": "BarcodeRequest",
+        "type": "object"
+      },
       "Basis": {
         "properties": {
           "branch_id": {
@@ -3030,6 +3204,112 @@
         "title": "BranchCurrencyBasisOut",
         "type": "object"
       },
+      "BranchDispatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "clearing_account_id": {
+            "format": "uuid",
+            "title": "Clearing Account Id",
+            "type": "string"
+          },
+          "destination_warehouse_id": {
+            "format": "uuid",
+            "title": "Destination Warehouse Id",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "lot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "source_warehouse_id": {
+            "format": "uuid",
+            "title": "Source Warehouse Id",
+            "type": "string"
+          },
+          "transfer_id": {
+            "format": "uuid",
+            "title": "Transfer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transfer_id",
+          "source_warehouse_id",
+          "destination_warehouse_id",
+          "item_id",
+          "document_date",
+          "quantity",
+          "clearing_account_id",
+          "reference"
+        ],
+        "title": "BranchDispatchRequest",
+        "type": "object"
+      },
+      "BranchLossRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "expense_account_id": {
+            "format": "uuid",
+            "title": "Expense Account Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_date",
+          "reason",
+          "expense_account_id"
+        ],
+        "title": "BranchLossRequest",
+        "type": "object"
+      },
       "BranchOut": {
         "properties": {
           "code": {
@@ -3062,6 +3342,184 @@
           "version"
         ],
         "title": "BranchOut",
+        "type": "object"
+      },
+      "BranchReceiptRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          }
+        },
+        "required": [
+          "document_date"
+        ],
+        "title": "BranchReceiptRequest",
+        "type": "object"
+      },
+      "BranchTransferPostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest"
+        ],
+        "title": "BranchTransferPostRequest",
+        "type": "object"
+      },
+      "BranchTransferStageOut": {
+        "properties": {
+          "clearing_account_id": {
+            "format": "uuid",
+            "title": "Clearing Account Id",
+            "type": "string"
+          },
+          "destination_branch_id": {
+            "format": "uuid",
+            "title": "Destination Branch Id",
+            "type": "string"
+          },
+          "destination_warehouse_id": {
+            "format": "uuid",
+            "title": "Destination Warehouse Id",
+            "type": "string"
+          },
+          "dispatch_journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatch Journal Id"
+          },
+          "dispatched_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dispatched Quantity"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "lot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "source_branch_id": {
+            "format": "uuid",
+            "title": "Source Branch Id",
+            "type": "string"
+          },
+          "source_warehouse_id": {
+            "format": "uuid",
+            "title": "Source Warehouse Id",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "dispatch",
+              "receipt",
+              "loss"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "transfer_id": {
+            "format": "uuid",
+            "title": "Transfer Id",
+            "type": "string"
+          },
+          "value_irr": {
+            "title": "Value Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transfer_id",
+          "stage",
+          "source_warehouse_id",
+          "destination_warehouse_id",
+          "source_branch_id",
+          "destination_branch_id",
+          "item_id",
+          "lot_id",
+          "quantity",
+          "value_irr",
+          "reference",
+          "clearing_account_id",
+          "journal"
+        ],
+        "title": "BranchTransferStageOut",
         "type": "object"
       },
       "BudgetReview": {
@@ -5642,6 +6100,57 @@
         "title": "Collection",
         "type": "object"
       },
+      "CommercialAddress": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Address",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "address"
+        ],
+        "title": "CommercialAddress",
+        "type": "object"
+      },
+      "CommercialContact": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "default": "",
+            "maxLength": 180,
+            "title": "Email",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CommercialContact",
+        "type": "object"
+      },
       "CommercialReview": {
         "properties": {
           "actions": {
@@ -6786,6 +7295,55 @@
         "title": "ConsignmentMovementRequest",
         "type": "object"
       },
+      "ConsignmentOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "warehouse_id": {
+            "format": "uuid",
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "warehouse_id",
+          "owner_id",
+          "quantity",
+          "reference",
+          "id",
+          "status"
+        ],
+        "title": "ConsignmentOut",
+        "type": "object"
+      },
       "ConsignmentRequest": {
         "properties": {
           "item_id": {
@@ -6830,6 +7388,67 @@
           "reference"
         ],
         "title": "ConsignmentRequest",
+        "type": "object"
+      },
+      "ContractOut": {
+        "properties": {
+          "contract_kind": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Contract Kind",
+            "type": "string"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "terms": {
+            "additionalProperties": true,
+            "title": "Terms",
+            "type": "object"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counterparty_id",
+          "contract_kind",
+          "valid_from",
+          "terms",
+          "id",
+          "status",
+          "version"
+        ],
+        "title": "ContractOut",
         "type": "object"
       },
       "ContractRequest": {
@@ -7682,6 +8301,82 @@
         "title": "CountRequest",
         "type": "object"
       },
+      "CounterpartyCommercialDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/CommercialAddress"
+            },
+            "maxItems": 20,
+            "title": "Addresses",
+            "type": "array"
+          },
+          "contacts": {
+            "items": {
+              "$ref": "#/components/schemas/CommercialContact"
+            },
+            "maxItems": 20,
+            "title": "Contacts",
+            "type": "array"
+          },
+          "credit_group": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Credit Group",
+            "type": "string"
+          },
+          "guarantee_evidence": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Guarantee Evidence",
+            "type": "string"
+          },
+          "payment_terms": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Payment Terms",
+            "type": "string"
+          },
+          "price_group": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Price Group",
+            "type": "string"
+          }
+        },
+        "title": "CounterpartyCommercialDetails",
+        "type": "object"
+      },
+      "CounterpartyCommercialRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/CounterpartyCommercialDetails"
+          },
+          "role": {
+            "enum": [
+              "customer",
+              "supplier",
+              "both"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "role",
+          "details"
+        ],
+        "title": "CounterpartyCommercialRequest",
+        "type": "object"
+      },
       "CounterpartyDifference": {
         "properties": {
           "branch_id": {
@@ -8505,7 +9200,7 @@
           },
           "lines": {
             "items": {
-              "$ref": "#/components/schemas/OrderLineRequest"
+              "$ref": "#/components/schemas/OrderDraftLineRequest"
             },
             "maxItems": 100,
             "minItems": 1,
@@ -9020,7 +9715,7 @@
           "rate_irr": {
             "anyOf": [
               {
-                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
                 "type": "string"
               },
               {
@@ -9212,6 +9907,149 @@
         "title": "CreditBalance",
         "type": "object"
       },
+      "CreditGroupOut": {
+        "properties": {
+          "credit_group": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Credit Group",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_irr": {
+            "title": "Limit Irr",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "credit_group",
+          "limit_irr",
+          "valid_from",
+          "id",
+          "version"
+        ],
+        "title": "CreditGroupOut",
+        "type": "object"
+      },
+      "CreditGroupRequest": {
+        "properties": {
+          "credit_group": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Credit Group",
+            "type": "string"
+          },
+          "limit_irr": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Limit Irr"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          }
+        },
+        "required": [
+          "credit_group",
+          "limit_irr",
+          "valid_from"
+        ],
+        "title": "CreditGroupRequest",
+        "type": "object"
+      },
+      "CreditOut": {
+        "properties": {
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "limit_irr": {
+            "title": "Limit Irr",
+            "type": "string"
+          },
+          "valid_from": {
+            "format": "date",
+            "title": "Valid From",
+            "type": "string"
+          },
+          "valid_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid To"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "counterparty_id",
+          "limit_irr",
+          "valid_from",
+          "id",
+          "version"
+        ],
+        "title": "CreditOut",
+        "type": "object"
+      },
       "CreditRequest": {
         "properties": {
           "counterparty_id": {
@@ -9282,6 +10120,17 @@
             ],
             "title": "Coverage",
             "type": "string"
+          },
+          "credit_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Group"
           },
           "limit_id": {
             "anyOf": [
@@ -10126,6 +10975,17 @@
       },
       "DocumentLineOut": {
         "properties": {
+          "available_match_quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Match Quantity"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10889,6 +11749,30 @@
       },
       "EffectivePriceOut": {
         "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "contract_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Id"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10917,6 +11801,18 @@
           "price_group": {
             "title": "Price Group",
             "type": "string"
+          },
+          "sales_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Channel Id"
           },
           "unit_price_irr": {
             "title": "Unit Price Irr",
@@ -13683,6 +14579,11 @@
             ],
             "title": "Branch Id"
           },
+          "branch_inventory_transfer": {
+            "default": false,
+            "title": "Branch Inventory Transfer",
+            "type": "boolean"
+          },
           "correction_reason": {
             "anyOf": [
               {
@@ -13753,6 +14654,11 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "linked_purchase_cost": {
+            "default": false,
+            "title": "Linked Purchase Cost",
+            "type": "boolean"
           },
           "number": {
             "anyOf": [
@@ -13837,6 +14743,11 @@
             ],
             "title": "Prior Year Treatment"
           },
+          "promotional_inventory_issue": {
+            "default": false,
+            "title": "Promotional Inventory Issue",
+            "type": "boolean"
+          },
           "provisional_number": {
             "title": "Provisional Number",
             "type": "string"
@@ -13847,6 +14758,11 @@
           },
           "purchase_receipt": {
             "title": "Purchase Receipt",
+            "type": "boolean"
+          },
+          "purchase_transit_arrival": {
+            "default": false,
+            "title": "Purchase Transit Arrival",
             "type": "boolean"
           },
           "rate_confirmation_id": {
@@ -14016,6 +14932,17 @@
             ],
             "title": "Source Id"
           },
+          "source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Kind"
+          },
           "status": {
             "enum": [
               "draft",
@@ -14087,6 +15014,7 @@
           "rate_confirmed_at",
           "original_currency_amount",
           "source_id",
+          "source_kind",
           "purchase_receipt",
           "purchase_invoice",
           "sales_dispatch",
@@ -14968,6 +15896,155 @@
           "currency_code"
         ],
         "title": "LineOut",
+        "type": "object"
+      },
+      "LinkedPurchaseCostApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "journal_id": {
+            "format": "uuid",
+            "title": "Journal Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "digest",
+          "journal_id"
+        ],
+        "title": "LinkedPurchaseCostApproval",
+        "type": "object"
+      },
+      "LinkedPurchaseCostOut": {
+        "properties": {
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "clearing_account_id": {
+            "format": "uuid",
+            "title": "Clearing Account Id",
+            "type": "string"
+          },
+          "correction_id": {
+            "format": "uuid",
+            "title": "Correction Id",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "plan_digest": {
+            "title": "Plan Digest",
+            "type": "string"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "correction_id",
+          "receipt_line_id",
+          "document_date",
+          "amount_irr",
+          "clearing_account_id",
+          "reference",
+          "plan_digest",
+          "member_count",
+          "journal"
+        ],
+        "title": "LinkedPurchaseCostOut",
+        "type": "object"
+      },
+      "LinkedPurchaseCostPostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/LinkedPurchaseCostApproval"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Approvals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "approvals"
+        ],
+        "title": "LinkedPurchaseCostPostRequest",
+        "type": "object"
+      },
+      "LinkedPurchaseCostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "integer"
+          },
+          "clearing_account_id": {
+            "format": "uuid",
+            "title": "Clearing Account Id",
+            "type": "string"
+          },
+          "correction_id": {
+            "format": "uuid",
+            "title": "Correction Id",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "correction_id",
+          "receipt_line_id",
+          "document_date",
+          "amount_irr",
+          "clearing_account_id",
+          "reference"
+        ],
+        "title": "LinkedPurchaseCostRequest",
         "type": "object"
       },
       "ListOut": {
@@ -17156,6 +18233,55 @@
         "title": "OpeningRow",
         "type": "object"
       },
+      "OrderDraftLineRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "price_rule_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Rule Id"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "quantity_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantitySourceRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit_price_irr": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Unit Price Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity",
+          "unit_price_irr"
+        ],
+        "title": "OrderDraftLineRequest",
+        "type": "object"
+      },
       "OrderLineOut": {
         "properties": {
           "id": {
@@ -17191,6 +18317,30 @@
           "quantity": {
             "title": "Quantity",
             "type": "string"
+          },
+          "quantity_evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Evidence"
           },
           "subtotal_irr": {
             "title": "Subtotal Irr",
@@ -19052,6 +20202,55 @@
       "PreparePurchaseReturnRequest": {
         "additionalProperties": false,
         "properties": {
+          "landed_claim_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landed Claim Account Id"
+          },
+          "landed_claim_counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landed Claim Counterparty Id"
+          },
+          "landed_claim_irr": {
+            "default": 0,
+            "exclusiveMaximum": 1e+24,
+            "minimum": 0.0,
+            "title": "Landed Claim Irr",
+            "type": "integer"
+          },
+          "landed_evidence": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Landed Evidence",
+            "type": "string"
+          },
+          "landed_expense_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landed Expense Account Id"
+          },
           "supplier_claim_account_id": {
             "anyOf": [
               {
@@ -19099,6 +20298,11 @@
             "minLength": 1,
             "title": "Cost Evidence",
             "type": "string"
+          },
+          "in_transit": {
+            "default": false,
+            "title": "In Transit",
+            "type": "boolean"
           },
           "lines": {
             "items": {
@@ -19471,9 +20675,16 @@
             "type": "integer"
           },
           "expense_account_id": {
-            "format": "uuid",
-            "title": "Expense Account Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expense Account Id"
           },
           "expense_detail1_id": {
             "anyOf": [
@@ -19499,6 +20710,18 @@
             ],
             "title": "Expense Detail2 Id"
           },
+          "income_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Income Account Id"
+          },
           "journal_version": {
             "anyOf": [
               {
@@ -19510,12 +20733,19 @@
               }
             ],
             "title": "Journal Version"
+          },
+          "surpluses": {
+            "items": {
+              "$ref": "#/components/schemas/SurplusInputRequest"
+            },
+            "maxItems": 500,
+            "title": "Surpluses",
+            "type": "array"
           }
         },
         "required": [
           "count_version",
-          "journal_version",
-          "expense_account_id"
+          "journal_version"
         ],
         "title": "PrepareShortageRequest",
         "type": "object"
@@ -19563,6 +20793,30 @@
       },
       "PriceRequest": {
         "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "contract_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract Id"
+          },
           "item_id": {
             "format": "uuid",
             "title": "Item Id",
@@ -19600,6 +20854,18 @@
             "minLength": 1,
             "title": "Price Group",
             "type": "string"
+          },
+          "sales_channel_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sales Channel Id"
           },
           "unit_price_irr": {
             "anyOf": [
@@ -19864,6 +21130,149 @@
           "evidence"
         ],
         "title": "Promise",
+        "type": "object"
+      },
+      "PromotionalIssueOut": {
+        "properties": {
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "expense_account_id": {
+            "format": "uuid",
+            "title": "Expense Account Id",
+            "type": "string"
+          },
+          "issue_id": {
+            "format": "uuid",
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "lot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Id"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "value_irr": {
+            "title": "Value Irr",
+            "type": "string"
+          },
+          "warehouse_id": {
+            "format": "uuid",
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "warehouse_id",
+          "item_id",
+          "document_date",
+          "quantity",
+          "expense_account_id",
+          "reference",
+          "value_irr",
+          "journal"
+        ],
+        "title": "PromotionalIssueOut",
+        "type": "object"
+      },
+      "PromotionalIssueRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "expense_account_id": {
+            "format": "uuid",
+            "title": "Expense Account Id",
+            "type": "string"
+          },
+          "issue_id": {
+            "format": "uuid",
+            "title": "Issue Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "lot_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lot Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "reference": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "warehouse_id": {
+            "format": "uuid",
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issue_id",
+          "warehouse_id",
+          "item_id",
+          "document_date",
+          "quantity",
+          "expense_account_id",
+          "reference"
+        ],
+        "title": "PromotionalIssueRequest",
         "type": "object"
       },
       "Proposal": {
@@ -20371,6 +21780,28 @@
             ],
             "title": "Journal Number"
           },
+          "landed_claim_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landed Claim Irr"
+          },
+          "landed_expense_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landed Expense Irr"
+          },
           "nonrecoverable_vat_irr": {
             "anyOf": [
               {
@@ -20446,6 +21877,17 @@
             "title": "Supplier Id",
             "type": "string"
           },
+          "vat_cost_reallocation_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Cost Reallocation Irr"
+          },
           "vat_irr": {
             "anyOf": [
               {
@@ -20490,6 +21932,46 @@
           "return_version"
         ],
         "title": "PurchaseReturnOut",
+        "type": "object"
+      },
+      "QuantitySourceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "barcode": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Barcode"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "quantity"
+        ],
+        "title": "QuantitySourceRequest",
         "type": "object"
       },
       "Question": {
@@ -21149,6 +22631,10 @@
             "title": "Entries",
             "type": "array"
           },
+          "in_transit": {
+            "title": "In Transit",
+            "type": "boolean"
+          },
           "journal_id": {
             "format": "uuid",
             "title": "Journal Id",
@@ -21219,7 +22705,8 @@
           "total_irr",
           "lines",
           "entries",
-          "posted_at"
+          "posted_at",
+          "in_transit"
         ],
         "title": "ReceiptPostingOut",
         "type": "object"
@@ -21364,6 +22851,18 @@
             "title": "Name",
             "type": "string"
           },
+          "parent_warehouse_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Warehouse Id"
+          },
           "tracks_lots": {
             "default": false,
             "title": "Tracks Lots",
@@ -21433,6 +22932,18 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "parent_warehouse_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Warehouse Id"
           },
           "unit": {
             "anyOf": [
@@ -21518,6 +23029,18 @@
             "title": "Name",
             "type": "string"
           },
+          "parent_warehouse_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Warehouse Id"
+          },
           "unit": {
             "anyOf": [
               {
@@ -21542,6 +23065,7 @@
           "is_active",
           "version",
           "branch_id",
+          "parent_warehouse_id",
           "currency_code",
           "unit"
         ],
@@ -26866,9 +28390,16 @@
             "type": "string"
           },
           "expense_account_id": {
-            "format": "uuid",
-            "title": "Expense Account Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expense Account Id"
           },
           "expense_detail1_id": {
             "anyOf": [
@@ -26893,6 +28424,18 @@
               }
             ],
             "title": "Expense Detail2 Id"
+          },
+          "income_account_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Income Account Id"
           },
           "journal_id": {
             "format": "uuid",
@@ -26929,6 +28472,18 @@
             "format": "uuid",
             "title": "Stocktake Id",
             "type": "string"
+          },
+          "surplus_value_irr": {
+            "default": "0",
+            "title": "Surplus Value Irr",
+            "type": "string"
+          },
+          "surpluses": {
+            "items": {
+              "$ref": "#/components/schemas/SurplusLineOut"
+            },
+            "title": "Surpluses",
+            "type": "array"
           },
           "value_irr": {
             "title": "Value Irr",
@@ -28249,6 +29804,94 @@
         "title": "SupplierQuoteOut",
         "type": "object"
       },
+      "SurplusInputRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "position": {
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "value_irr": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+24,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value Irr"
+          }
+        },
+        "required": [
+          "position",
+          "value_irr",
+          "evidence"
+        ],
+        "title": "SurplusInputRequest",
+        "type": "object"
+      },
+      "SurplusLineOut": {
+        "properties": {
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "inventory_account_id": {
+            "format": "uuid",
+            "title": "Inventory Account Id",
+            "type": "string"
+          },
+          "line_id": {
+            "format": "uuid",
+            "title": "Line Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "value_irr": {
+            "title": "Value Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_id",
+          "position",
+          "quantity",
+          "value_irr",
+          "reason",
+          "evidence",
+          "inventory_account_id"
+        ],
+        "title": "SurplusLineOut",
+        "type": "object"
+      },
       "TaxUnitOut": {
         "properties": {
           "address": {
@@ -28841,9 +30484,16 @@
             "type": "string"
           },
           "journal_id": {
-            "format": "uuid",
-            "title": "Journal Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
           },
           "line_id": {
             "format": "uuid",
@@ -28884,7 +30534,6 @@
           "document_id",
           "line_id",
           "document_date",
-          "journal_id",
           "item_id",
           "transit_warehouse_id",
           "destination_warehouse_id",
@@ -28929,9 +30578,16 @@
             "type": "string"
           },
           "journal_id": {
-            "format": "uuid",
-            "title": "Journal Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
           },
           "line_id": {
             "format": "uuid",
@@ -28972,7 +30628,6 @@
           "document_id",
           "line_id",
           "document_date",
-          "journal_id",
           "item_id",
           "source_warehouse_id",
           "destination_warehouse_id",
@@ -29049,6 +30704,92 @@
           "quantity"
         ],
         "title": "TransferSuggestion",
+        "type": "object"
+      },
+      "TransitArrivalOut": {
+        "properties": {
+          "arrival_id": {
+            "format": "uuid",
+            "title": "Arrival Id",
+            "type": "string"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalOut"
+          },
+          "physical_evidence": {
+            "title": "Physical Evidence",
+            "type": "string"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "string"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          },
+          "value_irr": {
+            "title": "Value Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "journal",
+          "arrival_id",
+          "receipt_line_id",
+          "quantity",
+          "value_irr",
+          "physical_evidence"
+        ],
+        "title": "TransitArrivalOut",
+        "type": "object"
+      },
+      "TransitArrivalRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "arrival_id": {
+            "format": "uuid",
+            "title": "Arrival Id",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "evidence": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Evidence",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "receipt_line_id": {
+            "format": "uuid",
+            "title": "Receipt Line Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "arrival_id",
+          "receipt_line_id",
+          "document_date",
+          "quantity",
+          "evidence"
+        ],
+        "title": "TransitArrivalRequest",
         "type": "object"
       },
       "TransitReport": {
@@ -29222,6 +30963,55 @@
           "closing_credit_irr"
         ],
         "title": "TrialRowOut",
+        "type": "object"
+      },
+      "UnitConversionOut": {
+        "properties": {
+          "base_quantity": {
+            "title": "Base Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "base_quantity"
+        ],
+        "title": "UnitConversionOut",
+        "type": "object"
+      },
+      "UnitConversionRequest": {
+        "properties": {
+          "base_quantity": {
+            "anyOf": [
+              {
+                "exclusiveMaximum": 1e+18,
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Base Quantity"
+          },
+          "unit": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "base_quantity"
+        ],
+        "title": "UnitConversionRequest",
         "type": "object"
       },
       "UnmatchedInvoiceOut": {
@@ -29773,6 +31563,92 @@
           "digest"
         ],
         "title": "ValuationApprove",
+        "type": "object"
+      },
+      "ValuationOut": {
+        "properties": {
+          "action_kind": {
+            "enum": [
+              "write_down",
+              "reversal"
+            ],
+            "title": "Action Kind",
+            "type": "string"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "title": "Evidence",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "journal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Journal Id"
+          },
+          "net_realizable_value_irr": {
+            "title": "Net Realizable Value Irr",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "warehouse_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
+          }
+        },
+        "required": [
+          "item_id",
+          "action_kind",
+          "as_of",
+          "amount_irr",
+          "net_realizable_value_irr",
+          "evidence",
+          "id",
+          "journal_id",
+          "status",
+          "version"
+        ],
+        "title": "ValuationOut",
         "type": "object"
       },
       "ValuationPostingOut": {
@@ -40161,6 +42037,23 @@
           },
           {
             "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
             "name": "format",
             "required": false,
             "schema": {
@@ -45442,6 +47335,345 @@
         ]
       }
     },
+    "/api/companies/{company_id}/inventory/branch-transfers": {
+      "get": {
+        "operationId": "list_branch_transfers_api_companies__company_id__inventory_branch_transfers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "transfer_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Transfer Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "posted_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Posted Only",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BranchTransferStageOut"
+                  },
+                  "title": "Response List Branch Transfers Api Companies  Company Id  Inventory Branch Transfers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Branch Transfers",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/branch-transfers/dispatch": {
+      "post": {
+        "operationId": "prepare_branch_dispatch_api_companies__company_id__inventory_branch_transfers_dispatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchDispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchTransferStageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Branch Dispatch",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/branch-transfers/{dispatch_id}/loss": {
+      "post": {
+        "operationId": "prepare_branch_loss_api_companies__company_id__inventory_branch_transfers__dispatch_id__loss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dispatch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dispatch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchLossRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchTransferStageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Branch Loss",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/branch-transfers/{dispatch_id}/receipt": {
+      "post": {
+        "operationId": "prepare_branch_receipt_api_companies__company_id__inventory_branch_transfers__dispatch_id__receipt_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "dispatch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dispatch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchTransferStageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Branch Receipt",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/branch-transfers/{journal_id}/post": {
+      "post": {
+        "operationId": "post_branch_transfer_api_companies__company_id__inventory_branch_transfers__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchTransferPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchTransferStageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Branch Transfer",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
     "/api/companies/{company_id}/inventory/cardex": {
       "get": {
         "operationId": "cardex_api_companies__company_id__inventory_cardex_get",
@@ -45612,7 +47844,254 @@
         ]
       }
     },
+    "/api/companies/{company_id}/inventory/linked-purchase-costs": {
+      "get": {
+        "operationId": "list_linked_purchase_costs_api_companies__company_id__inventory_linked_purchase_costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 26,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LinkedPurchaseCostOut"
+                  },
+                  "title": "Response List Linked Purchase Costs Api Companies  Company Id  Inventory Linked Purchase Costs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Linked Purchase Costs",
+        "tags": [
+          "inventory operations"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_linked_purchase_cost_api_companies__company_id__inventory_linked_purchase_costs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkedPurchaseCostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LinkedPurchaseCostOut"
+                  },
+                  "title": "Response Prepare Linked Purchase Cost Api Companies  Company Id  Inventory Linked Purchase Costs Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Linked Purchase Cost",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/linked-purchase-costs/{correction_id}/post": {
+      "post": {
+        "operationId": "post_linked_purchase_cost_api_companies__company_id__inventory_linked_purchase_costs__correction_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "correction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Correction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkedPurchaseCostPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LinkedPurchaseCostOut"
+                  },
+                  "title": "Response Post Linked Purchase Cost Api Companies  Company Id  Inventory Linked Purchase Costs  Correction Id  Post Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Linked Purchase Cost",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
     "/api/companies/{company_id}/inventory/lots": {
+      "get": {
+        "operationId": "list_lots_api_companies__company_id__inventory_lots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LotOut"
+                  },
+                  "title": "Response List Lots Api Companies  Company Id  Inventory Lots Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Lots",
+        "tags": [
+          "inventory operations"
+        ]
+      },
       "post": {
         "operationId": "register_lot_api_companies__company_id__inventory_lots_post",
         "parameters": [
@@ -45665,7 +48144,259 @@
         ]
       }
     },
+    "/api/companies/{company_id}/inventory/promotional-issues": {
+      "get": {
+        "operationId": "list_promotional_issues_api_companies__company_id__inventory_promotional_issues_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 26,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PromotionalIssueOut"
+                  },
+                  "title": "Response List Promotional Issues Api Companies  Company Id  Inventory Promotional Issues Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Promotional Issues",
+        "tags": [
+          "inventory operations"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_promotional_issue_api_companies__company_id__inventory_promotional_issues_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromotionalIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionalIssueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Promotional Issue",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/promotional-issues/{journal_id}/post": {
+      "post": {
+        "operationId": "post_promotional_issue_api_companies__company_id__inventory_promotional_issues__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchTransferPostRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromotionalIssueOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Promotional Issue",
+        "tags": [
+          "inventory operations"
+        ]
+      }
+    },
     "/api/companies/{company_id}/inventory/purchase-costs": {
+      "get": {
+        "operationId": "list_costs_api_companies__company_id__inventory_purchase_costs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostOut"
+                  },
+                  "title": "Response List Costs Api Companies  Company Id  Inventory Purchase Costs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Costs",
+        "tags": [
+          "purchase costs"
+        ]
+      },
       "post": {
         "operationId": "create_cost_api_companies__company_id__inventory_purchase_costs_post",
         "parameters": [
@@ -46068,6 +48799,61 @@
       }
     },
     "/api/companies/{company_id}/inventory/reservations": {
+      "get": {
+        "operationId": "list_reservations_api_companies__company_id__inventory_reservations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReservationOut"
+                  },
+                  "title": "Response List Reservations Api Companies  Company Id  Inventory Reservations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reservations",
+        "tags": [
+          "inventory reservations"
+        ]
+      },
       "post": {
         "operationId": "create_reservation_api_companies__company_id__inventory_reservations_post",
         "parameters": [
@@ -46581,6 +49367,165 @@
         "summary": "Receive Transfer",
         "tags": [
           "inventory operations"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/inventory/warehouse-totals": {
+      "get": {
+        "operationId": "warehouse_totals_api_companies__company_id__inventory_warehouse_totals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "warehouse_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Warehouse Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lot_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lot Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stock_state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "available",
+                    "in_transit",
+                    "quarantined"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stock State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StockBalanceOut"
+                  },
+                  "title": "Response Warehouse Totals Api Companies  Company Id  Inventory Warehouse Totals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Warehouse Totals",
+        "tags": [
+          "inventory reports"
         ]
       }
     },
@@ -47098,6 +50043,23 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
             }
           },
           {
@@ -48601,6 +51563,120 @@
         ]
       }
     },
+    "/api/companies/{company_id}/master-data/counterparty/{record_id}/commercial-profile": {
+      "get": {
+        "operationId": "get_commercial_profile_api_companies__company_id__master_data_counterparty__record_id__commercial_profile_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterpartyCommercialRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Commercial Profile",
+        "tags": [
+          "master data"
+        ]
+      },
+      "put": {
+        "operationId": "set_commercial_profile_api_companies__company_id__master_data_counterparty__record_id__commercial_profile_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CounterpartyCommercialRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CounterpartyCommercialRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Commercial Profile",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
     "/api/companies/{company_id}/master-data/currencies": {
       "get": {
         "operationId": "list_currencies_api_companies__company_id__master_data_currencies_get",
@@ -48706,6 +51782,178 @@
           }
         },
         "summary": "Set Currency",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/item-barcode-lookup": {
+      "get": {
+        "operationId": "lookup_barcode_api_companies__company_id__master_data_item_barcode_lookup_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "barcode",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Barcode",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarcodeLookupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Barcode",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/item/{record_id}/barcodes": {
+      "get": {
+        "operationId": "list_barcodes_api_companies__company_id__master_data_item__record_id__barcodes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BarcodeOut"
+                  },
+                  "title": "Response List Barcodes Api Companies  Company Id  Master Data Item  Record Id  Barcodes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Barcodes",
+        "tags": [
+          "master data"
+        ]
+      },
+      "post": {
+        "operationId": "register_barcode_api_companies__company_id__master_data_item__record_id__barcodes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BarcodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarcodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Barcode",
         "tags": [
           "master data"
         ]
@@ -48822,6 +52070,124 @@
           }
         },
         "summary": "Set Inventory Weight",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/item/{record_id}/units": {
+      "get": {
+        "operationId": "list_units_api_companies__company_id__master_data_item__record_id__units_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnitConversionOut"
+                  },
+                  "title": "Response List Units Api Companies  Company Id  Master Data Item  Record Id  Units Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Units",
+        "tags": [
+          "master data"
+        ]
+      },
+      "post": {
+        "operationId": "register_unit_api_companies__company_id__master_data_item__record_id__units_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnitConversionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnitConversionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Unit",
         "tags": [
           "master data"
         ]
@@ -58284,6 +61650,74 @@
       }
     },
     "/api/companies/{company_id}/stage2/consignments": {
+      "get": {
+        "operationId": "list_consignments_api_companies__company_id__stage2_consignments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConsignmentOut"
+                  },
+                  "title": "Response List Consignments Api Companies  Company Id  Stage2 Consignments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Consignments",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_consignment_api_companies__company_id__stage2_consignments_post",
         "parameters": [
@@ -58464,6 +61898,61 @@
       }
     },
     "/api/companies/{company_id}/stage2/contracts": {
+      "get": {
+        "operationId": "list_contracts_api_companies__company_id__stage2_contracts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counterparty_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Counterparty Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ContractOut"
+                  },
+                  "title": "Response List Contracts Api Companies  Company Id  Stage2 Contracts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Contracts",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_contract_api_companies__company_id__stage2_contracts_post",
         "parameters": [
@@ -58577,7 +62066,160 @@
         ]
       }
     },
+    "/api/companies/{company_id}/stage2/credit-group-limits": {
+      "get": {
+        "operationId": "list_credit_group_limits_api_companies__company_id__stage2_credit_group_limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CreditGroupOut"
+                  },
+                  "title": "Response List Credit Group Limits Api Companies  Company Id  Stage2 Credit Group Limits Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Credit Group Limits",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
+      "post": {
+        "operationId": "create_credit_group_limit_api_companies__company_id__stage2_credit_group_limits_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditGroupOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Credit Group Limit",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      }
+    },
     "/api/companies/{company_id}/stage2/credit-limits": {
+      "get": {
+        "operationId": "list_credit_limits_api_companies__company_id__stage2_credit_limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "counterparty_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Counterparty Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CreditOut"
+                  },
+                  "title": "Response List Credit Limits Api Companies  Company Id  Stage2 Credit Limits Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Credit Limits",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_credit_limit_api_companies__company_id__stage2_credit_limits_post",
         "parameters": [
@@ -58753,6 +62395,57 @@
               ],
               "title": "Quantity"
             }
+          },
+          {
+            "in": "query",
+            "name": "branch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Branch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sales_channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sales Channel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "contract_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Contract Id"
+            }
           }
         ],
         "responses": {
@@ -58843,6 +62536,61 @@
       }
     },
     "/api/companies/{company_id}/stage2/price-rules": {
+      "get": {
+        "operationId": "list_prices_api_companies__company_id__stage2_price_rules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EffectivePriceOut"
+                  },
+                  "title": "Response List Prices Api Companies  Company Id  Stage2 Price Rules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Prices",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_price_rule_api_companies__company_id__stage2_price_rules_post",
         "parameters": [
@@ -58894,6 +62642,61 @@
       }
     },
     "/api/companies/{company_id}/stage2/purchase-returns": {
+      "get": {
+        "operationId": "list_returns_for_invoice_api_companies__company_id__stage2_purchase_returns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PurchaseReturnOut"
+                  },
+                  "title": "Response List Returns For Invoice Api Companies  Company Id  Stage2 Purchase Returns Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Returns For Invoice",
+        "tags": [
+          "purchase returns"
+        ]
+      },
       "post": {
         "operationId": "create_purchase_return_api_companies__company_id__stage2_purchase_returns_post",
         "parameters": [
@@ -59975,6 +63778,61 @@
       }
     },
     "/api/companies/{company_id}/stage2/sales-returns": {
+      "get": {
+        "operationId": "list_returns_for_invoice_api_companies__company_id__stage2_sales_returns_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "invoice_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Invoice Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SalesReturnOut"
+                  },
+                  "title": "Response List Returns For Invoice Api Companies  Company Id  Stage2 Sales Returns Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Returns For Invoice",
+        "tags": [
+          "sales returns"
+        ]
+      },
       "post": {
         "operationId": "create_sales_return_api_companies__company_id__stage2_sales_returns_post",
         "parameters": [
@@ -60281,6 +64139,91 @@
       }
     },
     "/api/companies/{company_id}/stage2/settlement-adjustments": {
+      "get": {
+        "operationId": "list_adjustments_api_companies__company_id__stage2_settlement_adjustments_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_invoice_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Invoice Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdjustmentOut"
+                  },
+                  "title": "Response List Adjustments Api Companies  Company Id  Stage2 Settlement Adjustments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Adjustments",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_adjustment_api_companies__company_id__stage2_settlement_adjustments_post",
         "parameters": [
@@ -60509,6 +64452,74 @@
       }
     },
     "/api/companies/{company_id}/stage2/stocktakes": {
+      "get": {
+        "operationId": "list_stocktakes_api_companies__company_id__stage2_stocktakes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CountOut"
+                  },
+                  "title": "Response List Stocktakes Api Companies  Company Id  Stage2 Stocktakes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Stocktakes",
+        "tags": [
+          "inventory stocktake"
+        ]
+      },
       "post": {
         "operationId": "create_stocktake_api_companies__company_id__stage2_stocktakes_post",
         "parameters": [
@@ -60930,6 +64941,74 @@
       }
     },
     "/api/companies/{company_id}/stage2/valuation-actions": {
+      "get": {
+        "operationId": "list_valuation_actions_api_companies__company_id__stage2_valuation_actions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ValuationOut"
+                  },
+                  "title": "Response List Valuation Actions Api Companies  Company Id  Stage2 Valuation Actions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Valuation Actions",
+        "tags": [
+          "stage 2 commercial"
+        ]
+      },
       "post": {
         "operationId": "create_valuation_action_api_companies__company_id__stage2_valuation_actions_post",
         "parameters": [
@@ -63473,6 +67552,227 @@
         ]
       }
     },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/movement/{document_id}/posting/arrivals": {
+      "get": {
+        "operationId": "list_arrivals_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_arrivals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TransitArrivalOut"
+                  },
+                  "title": "Response List Arrivals Api Companies  Company Id  Trade Purchase Orders  Order Id  Documents Movement  Document Id  Posting Arrivals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Arrivals",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      },
+      "post": {
+        "operationId": "prepare_arrival_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_arrivals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransitArrivalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransitArrivalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Prepare Arrival",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/movement/{document_id}/posting/arrivals/{journal_id}/post": {
+      "post": {
+        "operationId": "post_arrival_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_arrivals__journal_id__post_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "journal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Journal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostReceiptPostingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransitArrivalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Arrival",
+        "tags": [
+          "purchase receipt posting"
+        ]
+      }
+    },
     "/api/companies/{company_id}/trade/purchase/orders/{order_id}/documents/movement/{document_id}/posting/post": {
       "post": {
         "operationId": "post_receipt_journal_api_companies__company_id__trade_purchase_orders__order_id__documents_movement__document_id__posting_post_post",
@@ -65552,6 +69852,61 @@
       }
     },
     "/api/companies/{company_id}/treasury-transfers/{transfer_id}/reversals": {
+      "get": {
+        "operationId": "list_reversals_api_companies__company_id__treasury_transfers__transfer_id__reversals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReversalOut"
+                  },
+                  "title": "Response List Reversals Api Companies  Company Id  Treasury Transfers  Transfer Id  Reversals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reversals",
+        "tags": [
+          "treasury"
+        ]
+      },
       "post": {
         "operationId": "prepare_reversal_api_companies__company_id__treasury_transfers__transfer_id__reversals_post",
         "parameters": [
@@ -67013,6 +71368,23 @@
               ],
               "title": "Kind"
             }
+          },
+          {
+            "in": "query",
+            "name": "scope_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope Id"
+            }
           }
         ],
         "responses": {
@@ -67340,6 +71712,61 @@
       }
     },
     "/api/companies/{company_id}/treasury/documents/{document_id}/reversals": {
+      "get": {
+        "operationId": "list_document_reversals_api_companies__company_id__treasury_documents__document_id__reversals_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentReversal"
+                  },
+                  "title": "Response List Document Reversals Api Companies  Company Id  Treasury Documents  Document Id  Reversals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Document Reversals",
+        "tags": [
+          "treasury"
+        ]
+      },
       "post": {
         "operationId": "prepare_document_reversal_api_companies__company_id__treasury_documents__document_id__reversals_post",
         "parameters": [

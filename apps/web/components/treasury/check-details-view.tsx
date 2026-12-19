@@ -1,0 +1,79 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { MoneyIcon } from '@phosphor-icons/react';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { FormMessage, TextAreaField } from '@/components/ui/field';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel, PanelTitle } from '@/components/ui/panel';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useResource } from '@/hooks/use-resource';
+import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useToast } from '@/components/ui/toast';
+import { creditInstrumentsApi, type TreasuryCheck } from '@/lib/api/credit-instruments';
+import { treasuryDocumentsApi, type CheckEventKind } from '@/lib/api/treasury-documents';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate } from '@/lib/format';
+import { formatOrderAmount } from '@/lib/trade-orders';
+import { CheckStatusBadge } from './checks-view';
+import { CheckCreateDialog } from './check-forms';
+import { CreditEventPanel } from './credit-event-panel';
+import { CreditEventDialog } from './credit-event-dialog';
+import { useCreditReferences } from './credit-controls';
+
+export function CheckDetailsView({checkId}:{checkId:string}) {
+  const {company:{company_id:id},can}=useCompany(),router=useRouter();
+  const result=useResource(`check:${id}:${checkId}`,(signal)=>creditInstrumentsApi.check(id,checkId,signal));
+  const row=result.data;
+  const refs=useCreditReferences(row?.branch_id??'');
+  const books=useResource(row?.checkbook_id?`checkbooks:${id}`:null,(signal)=>creditInstrumentsApi.checkbooks(id,signal));
+  const presentment=useResource(row?.presentment_id?`check-presentment:${id}:${row.presentment_id}`:null,(signal)=>treasuryDocumentsApi.get(id,row!.presentment_id!,signal));
+  const [cancel,setCancel]=useState(false),[replace,setReplace]=useState(false),[event,setEvent]=useState<CheckEventKind|null>(null);
+  const base=`/companies/${id}/treasury`;
+  const bank=presentment.data?.payload.instrument_id??books.data?.find(book=>book.id===row?.checkbook_id)?.bank_account_id;
+  const settlePath=`/companies/${id}/${row?.direction==='receipt'?'sales':'purchases'}/settlements`;
+  const create=can('treasury','create');
+  const eventReady=(!row?.checkbook_id||Boolean(bank))&&(!row?.presentment_id||Boolean(bank));
+  return <>
+    <PageHeader title="جزئیات چک" icon={<MoneyIcon size={24}/>} actions={<ButtonLink href={`${base}/checks`}>چک‌ها</ButtonLink>}/>
+    {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
+      <Panel className="grid gap-4">
+        <div className="flex items-center justify-between gap-2"><PanelTitle>{row.reference}</PanelTitle><CheckStatusBadge status={row.status}/></div>
+        <dl className="grid gap-3 sm:grid-cols-3">
+          {[[ 'نوع',row.direction==='receipt'?'دریافتی':'پرداختی'],['طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ چک',formatDate(row.instrument_date)],['سررسید',formatDate(row.due_date)],['شعبه',refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'سطح شرکت'], ...(row.leaf_number?[['شماره برگ',String(row.leaf_number)]]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
+        </dl>
+        <p className="text-sm">{row.evidence}</p>
+        {row.cancellation_reason&&<p className="text-sm">علت ابطال: {row.cancellation_reason}</p>}
+        <div className="flex flex-wrap gap-2">
+          {row.replaces_check_id&&<ButtonLink href={`${base}/checks/${row.replaces_check_id}`}>چک اصلی</ButtonLink>}
+          {row.opening_journal_id&&can('journals','view')&&<ButtonLink href={`/companies/${id}/journals/${row.opening_journal_id}`}>سند افتتاحیه</ButtonLink>}
+          {can('settlements','view')&&((row.status==='registered'&&can('settlements','create')&&create)||row.settlement_id)&&<ButtonLink href={`${settlePath}?${row.settlement_id?`settlement=${row.settlement_id}`:`check=${row.id}`}`}>{row.settlement_id?'مشاهدهٔ تسویه مرتبط':'ثبت دریافت یا پرداخت چک'}</ButtonLink>}
+          {row.status==='registered'&&can('treasury','approve')&&<Button variant="destructive" onClick={()=>setCancel(true)}>ابطال چک</Button>}
+          {create&&(row.status==='returned'||row.status==='cancelled')&&<Button onClick={()=>setReplace(true)}>ثبت جایگزین</Button>}
+          {create&&eventReady&&row.direction==='receipt'&&row.status==='outstanding'&&<Button onClick={()=>setEvent('check_presentment')}>واگذاری به بانک</Button>}
+          {create&&eventReady&&(row.status==='outstanding'||row.status==='presented')&&<Button onClick={()=>setEvent('check_clearance')}>{row.direction==='receipt'?'ثبت وصول':'ثبت پرداخت چک'}</Button>}
+        </div>
+        {Boolean(books.error||presentment.error)&&<FormMessage>{errorMessage(books.error||presentment.error)}</FormMessage>}
+      </Panel>
+      <CreditEventPanel scope={row.id}/>
+      {cancel&&<CancelCheckDialog record={row} onClose={()=>setCancel(false)} onSaved={(next)=>{setCancel(false);result.setData(next);}}/>}
+      {replace&&<CheckCreateDialog original={row} onClose={()=>setReplace(false)} onCreated={(next)=>{setReplace(false);router.push(`${base}/checks/${next.id}`);}}/>}
+      {event&&<CreditEventDialog kind={event} scope={row.id} branch={row.branch_id} amount={row.amount_irr} bankId={bank} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}
+    </>}
+  </>;
+}
+
+function CancelCheckDialog({record,onClose,onSaved}:{record:TreasuryCheck;onClose:()=>void;onSaved:(record:TreasuryCheck)=>void}){
+  const {company:{company_id:id}}=useCompany();
+  const [reason,setReason]=useState('');
+  const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('check-cancel'),toast=useToast();
+  async function save(){
+    if(!reason.trim()){reject({reason:'علت ابطال را وارد کنید.'});return;}
+    const row=await submit(()=>creditInstrumentsApi.cancelCheck(id,record.id,reason.trim()));
+    if(row){toast.success('چک باطل شد.');onSaved(row);}
+  }
+  return <Dialog open title="ابطال چک" onClose={()=>{if(!busy)onClose();}} footer={<Button variant="destructive" busy={busy} onClick={save}>تأیید ابطال</Button>}><div className="grid gap-3"><p>{record.reference} · {formatOrderAmount(record.amount_irr)}</p><TextAreaField id="check-cancel-reason" label="علت ابطال" required maxLength={240} value={reason} onChange={(event)=>setReason(event.target.value)} error={fieldErrors.reason}/><FormMessage>{formError}</FormMessage></div></Dialog>;
+}

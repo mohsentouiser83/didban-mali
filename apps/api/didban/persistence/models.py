@@ -78,7 +78,11 @@ from didban.persistence.liquidity_models import (
     CashForecastSnapshot,
     OperatingCashFloor,
 )
-from didban.persistence.master_data_models import CompanyCurrency, MasterDataRecord
+from didban.persistence.master_data_models import (
+    CompanyCurrency,
+    CounterpartyCommercialProfile,
+    MasterDataRecord,
+)
 from didban.persistence.messenger_models import MessengerPairing
 from didban.persistence.payroll_models import (
     EmployeeLoan,
@@ -524,6 +528,7 @@ REGISTRY: tuple[type[Base], ...] = (
     ChartAccountRole,
     CompanyCurrency,
     MasterDataRecord,
+    CounterpartyCommercialProfile,
     TradeOrder,
     TradeOrderLine,
     PurchaseOrderApproval,

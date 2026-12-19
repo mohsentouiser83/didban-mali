@@ -2,6 +2,7 @@
 
 import { ArchiveBoxIcon, ReceiptIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
+import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -16,16 +17,24 @@ import { formatDate, toPersianDigits } from '@/lib/format';
 import { oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
+import { DocumentReturnsPanel } from './document-returns-panel';
+import { PurchaseInvoiceMatchingPanel } from './purchase-invoice-matching-panel';
 import { DocumentStatusBadge } from './document-status-badge';
 import { PurchaseInvoicePostingPanel } from './purchase-invoice-posting-panel';
 import { ReceiptPostingPanel } from './receipt-posting-panel';
 import { SaleDispatchPostingPanel } from './sale-dispatch-posting-panel';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { InvoiceCommissionPanel } from './commission-panels';
+import { PaymentPromisesPanel } from './payment-promises-panel';
+import { SettlementAdjustmentsPanel } from './settlement-adjustments-panel';
 import { SaleInvoicePostingPanel } from './sale-invoice-posting-panel';
 
 export function DocumentRecordView({ scope, documentId, listPage }: { scope: TradeDocumentScope; documentId: string; listPage: number }) {
   const { companyId, kind, orderId, documentType } = scope;
+  const {can}=useCompany();
   const { canViewOpposite } = useTradeDocumentAccess(kind, documentType);
   const resource = useTradeDocument(scope, documentId);
+  const [postingRevision, setPostingRevision] = useState(0);
   const orderResource = useTradeOrder(kind, orderId);
   const document = resource.data;
   const order = orderResource.data;
@@ -57,6 +66,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
               <div><dt className="text-muted">تاریخ</dt><dd>{formatDate(document.document_date)}</dd></div>
               <div><dt className="text-muted">انبار</dt><dd className="wrap-anywhere">{document.warehouse_name}</dd></div>
+              {document.currency_code?<div><dt className="text-muted">مبلغ و نرخ ارز</dt><dd><bdi>{document.original_currency_amount} {document.currency_code}</bdi> · {document.rate_irr} ریال · {document.rate_source}</dd></div>:null}
               <div className="sm:col-span-2">
                 <dt className="text-muted">شناسهٔ {document.status === 'posted' ? label : 'پیش‌نویس'}</dt>
                 <dd className="wrap-anywhere font-mono"><bdi dir="ltr">{document.id}</bdi></dd>
@@ -107,17 +117,22 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </tbody>
             </Table>
           </Panel>
+          {invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null}
+          {invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null}
+          {invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id}/> : null}
+          {invoice&&document.status==='posted'&&kind==='sale'&&order.contract_id&&can('journals','view')?<InvoiceCommissionPanel orderId={order.id} invoiceId={document.id}/>:null}
           {kind === 'purchase' && documentType === 'movement' ? (
             <ReceiptPostingPanel scope={scope} receipt={document} onPosted={resource.reload} />
           ) : null}
-          {kind === 'purchase' && documentType === 'invoice' ? (
-            <PurchaseInvoicePostingPanel scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
+          {kind==='purchase'&&invoice?<PurchaseInvoiceMatchingPanel scope={scope} invoice={document} onWithdrawn={resource.reload}/>:null}
+          {kind === 'purchase' && documentType === 'invoice' && document.status!=='withdrawn' ? (
+            <PurchaseInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
           ) : null}
           {kind === 'sale' && documentType === 'movement' ? (
             <SaleDispatchPostingPanel scope={scope} dispatch={document} listPage={listPage} onPosted={resource.reload} />
           ) : null}
           {kind === 'sale' && documentType === 'invoice' ? (
-            <SaleInvoicePostingPanel scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
+            <SaleInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
           ) : null}
         </>
       )}

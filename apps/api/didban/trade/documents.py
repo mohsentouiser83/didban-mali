@@ -86,6 +86,7 @@ class LineRecord:
     order_unit_price_irr: str
     matches: tuple[MatchRecord, ...]
     lot_id: uuid.UUID | None = None
+    available_match_quantity: str | None = None
 
 
 @dataclass(frozen=True)
@@ -233,6 +234,11 @@ def _load_records(
     )
     entries = session.execute(query).all()
     matches = _visible_matches(session, access, document_type, [line.id for line, _ in entries])
+    matched_ids = {match.document_id for values in matches.values() for match in values}
+    withdrawn_matches = set(session.scalars(select(PurchaseInvoiceWithdrawal.invoice_id).where(
+        PurchaseInvoiceWithdrawal.company_id == access.company_id,
+        PurchaseInvoiceWithdrawal.invoice_id.in_(matched_ids),
+    ))) if document_type == "movement" and matched_ids else set()
     by_document: dict[uuid.UUID, list[LineRecord]] = defaultdict(list)
     for line, order_line in entries:
         by_document[line.document_id].append(
@@ -252,6 +258,13 @@ def _load_records(
                 order_unit_price_irr=money(order_line.unit_price_irr),
                 matches=tuple(matches.get(line.id, ())),
                 lot_id=line.lot_id,
+                available_match_quantity=(
+                    None if document_type == "invoice" and not access.can("inventory", "view")
+                    else money(max(Decimal(0), line.quantity - sum(
+                        Decimal(match.quantity) for match in matches.get(line.id, ())
+                        if match.document_id not in withdrawn_matches
+                    )))
+                ),
             )
         )
     sources = (

@@ -19,6 +19,7 @@ from didban.http.trade_order_routes import ISODate
 from didban.inventory import allowances, consignments
 from didban.inventory import replenishment as replenishment_service
 from didban.ledger import journals
+from didban.ledger.journal_references import require_branch
 from didban.settlement import adjustments
 from didban.stage2 import commercial
 from didban.trade import pricing
@@ -115,6 +116,9 @@ class ContractRequest(BaseModel):
 
 class PriceRequest(BaseModel):
     item_id: uuid.UUID
+    branch_id: uuid.UUID | None = None
+    sales_channel_id: uuid.UUID | None = None
+    contract_id: uuid.UUID | None = None
     price_group: str = Field(min_length=1, max_length=40)
     valid_from: date
     valid_to: date | None = None
@@ -130,11 +134,27 @@ class CreditRequest(BaseModel):
     valid_to: date | None = None
 
 
+class CreditGroupRequest(BaseModel):
+    credit_group: str = Field(min_length=1, max_length=40)
+    limit_irr: Decimal = Field(ge=0)
+    valid_from: date
+    valid_to: date | None = None
+
+
+class CreditGroupOut(CreditGroupRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    version: int
+
+
 class EffectivePriceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     item_id: uuid.UUID
+    branch_id: uuid.UUID | None = None
+    sales_channel_id: uuid.UUID | None = None
+    contract_id: uuid.UUID | None = None
     price_group: str
     valid_from: date
     valid_to: date | None
@@ -149,6 +169,7 @@ class CreditSnapshotOut(BaseModel):
     coverage: Literal["company", "visible_branches"]
     limit_id: uuid.UUID | None
     limit_irr: Decimal | None
+    credit_group: str | None = None
     open_receivables_irr: Decimal
     unbilled_deliveries_irr: Decimal
     posted_headroom_irr: Decimal | None
@@ -268,6 +289,59 @@ def create_lot(company_id: uuid.UUID, body: LotRequest, actor: CurrentActor):
         return _model(commercial.create_lot(session, access, **body.model_dump()))
 
 
+class ConsignmentOut(ConsignmentRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    status: str
+
+
+class ValuationOut(ValuationRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    journal_id: uuid.UUID | None
+    status: str
+    version: int
+
+
+class AdjustmentOut(AdjustmentRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    journal_id: uuid.UUID | None
+    status: str
+    version: int
+
+
+@router.get("/consignments")
+def list_consignments(
+    company_id: uuid.UUID, actor: CurrentActor,
+    limit: PlanningLimit = 50, offset: PlanningOffset = 0,
+) -> list[ConsignmentOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = consignments.list_consignments(session, access, limit, offset)
+        return [ConsignmentOut.model_validate(row) for row in rows]
+
+
+@router.get("/valuation-actions")
+def list_valuation_actions(
+    company_id: uuid.UUID, actor: CurrentActor,
+    limit: PlanningLimit = 50, offset: PlanningOffset = 0,
+) -> list[ValuationOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = allowances.list_actions(session, access, limit, offset)
+        return [ValuationOut.model_validate(row) for row in rows]
+
+
+@router.get("/settlement-adjustments")
+def list_adjustments(
+    company_id: uuid.UUID, actor: CurrentActor,
+    limit: PlanningLimit = 50, offset: PlanningOffset = 0,
+    source_invoice_id: uuid.UUID | None = None,
+) -> list[AdjustmentOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = adjustments.list_actions(session, access, limit, offset, source_invoice_id)
+        return [AdjustmentOut.model_validate(row) for row in rows]
+
+
 @router.post("/consignments")
 def create_consignment(company_id: uuid.UUID, body: ConsignmentRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
@@ -337,6 +411,63 @@ def post_valuation(
         ))
 
 
+class ContractOut(ContractRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    status: str
+    version: int
+
+
+class CreditOut(CreditRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    version: int
+
+
+@router.get("/contracts")
+def list_contracts(
+    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID,
+) -> list[ContractOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = commercial.list_contracts(session, access, counterparty_id)
+        return [ContractOut.model_validate(row) for row in rows]
+
+
+@router.get("/price-rules")
+def list_prices(
+    company_id: uuid.UUID, actor: CurrentActor, item_id: uuid.UUID,
+) -> list[EffectivePriceOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = commercial.list_prices(session, access, item_id)
+        return [EffectivePriceOut.model_validate(row) for row in rows]
+
+
+@router.get("/credit-limits")
+def list_credit_limits(
+    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID,
+) -> list[CreditOut]:
+    with company_scope(actor, company_id) as (session, access):
+        rows = commercial.list_credit_limits(session, access, counterparty_id)
+        return [CreditOut.model_validate(row) for row in rows]
+
+
+@router.get("/credit-group-limits", response_model=list[CreditGroupOut])
+def list_credit_group_limits(company_id: uuid.UUID, actor: CurrentActor) -> list[CreditGroupOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            CreditGroupOut.model_validate(row)
+            for row in commercial.list_credit_group_limits(session, access)
+        ]
+
+
+@router.post("/credit-group-limits", response_model=CreditGroupOut)
+def create_credit_group_limit(company_id: uuid.UUID, body: CreditGroupRequest, actor: CurrentActor):
+    with company_scope(actor, company_id) as (session, access):
+        return CreditGroupOut.model_validate(
+            commercial.create_credit_group_limit(session, access, **body.model_dump())
+        )
+
+
 @router.post("/contracts")
 def create_contract(company_id: uuid.UUID, body: ContractRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
@@ -363,15 +494,26 @@ def effective_price(
     price_group: Annotated[str, Query(min_length=1, max_length=40)],
     order_date: date,
     quantity: Annotated[Decimal, Query(gt=0, lt=10**18, decimal_places=6)],
+    branch_id: uuid.UUID | None = None,
+    sales_channel_id: uuid.UUID | None = None,
+    contract_id: uuid.UUID | None = None,
 ) -> EffectivePriceOut | None:
     with company_scope(actor, company_id) as (session, access):
         access.require("sales", "view")
         master_data.require_reference(
             session, access, record_id=item_id, kind="item", field_name="item_id",
         )
+        require_branch(session, access, branch_id)
+        if sales_channel_id is not None:
+            master_data.require_reference(session, access, record_id=sales_channel_id,
+                                          kind="sales_channel", field_name="sales_channel_id",
+                                          branch_id=branch_id)
+        if contract_id is not None:
+            commercial.price_contract(session, access, contract_id, order_date)
         rule = pricing.effective_rule(
             session, access.company_id, item_id=item_id, group=price_group.strip(),
-            order_date=order_date, quantity=quantity,
+            order_date=order_date, quantity=quantity, branch_id=branch_id,
+            sales_channel_id=sales_channel_id, contract_id=contract_id,
         )
         return EffectivePriceOut.model_validate(rule) if rule is not None else None
 
@@ -389,6 +531,7 @@ def credit_snapshot(
             coverage="company" if access.branch_scope == "all" else "visible_branches",
             limit_id=rule.id if rule is not None else None,
             limit_irr=rule.limit_irr if rule is not None else None,
+            credit_group=rule.credit_group if rule is not None else None,
             open_receivables_irr=opened,
             unbilled_deliveries_irr=unbilled,
             posted_headroom_irr=headroom,

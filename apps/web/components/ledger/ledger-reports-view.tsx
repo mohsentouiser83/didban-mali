@@ -208,7 +208,7 @@ function AmountCell({ amount, unit }: { amount: string; unit: DisplayUnit }) {
 
 function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: DisplayUnit; onAccount: (account: Account) => void }) {
   return (
-    <Table caption={`تراز آزمایشی به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`تراز آزمایشی به ${unitLabel[unit]}`}>
       <THead><tr><TH>حساب</TH><TH>اول دوره بدهکار</TH><TH>اول دوره بستانکار</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH>
         <TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
@@ -229,7 +229,7 @@ function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: D
 
 function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[]; unit: DisplayUnit; companyPath?: string }) {
   return (
-    <Table caption={`دفتر و گردش حساب به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`دفتر و گردش حساب به ${unitLabel[unit]}`}>
       <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>حساب</TH><TH>بدهکار</TH><TH>بستانکار</TH><TH>شرح</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={`${row.journal_id}:${row.position}`}>
@@ -251,7 +251,7 @@ function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[];
 
 function DimensionsTable({ rows, unit, dimension }: { rows: LedgerDimensionRow[]; unit: DisplayUnit; dimension: LedgerDimension }) {
   return (
-    <Table caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`}>
       <THead><tr><TH>{dimensionLabels[dimension]}</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={row.dimension_id ?? 'unallocated'}>

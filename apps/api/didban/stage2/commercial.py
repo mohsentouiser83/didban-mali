@@ -15,12 +15,12 @@ from datetime import date
 from decimal import Decimal, localcontext
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
-from didban.errors import ConflictError, InvalidInputError
+from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from didban.ledger.journal_references import require_branch
 from didban.persistence.stage2_models import (
     CommercialContract,
@@ -201,6 +201,49 @@ def create_consign(
     return row
 
 
+def list_contracts(
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID,
+) -> list[CommercialContract]:
+    access.require("sales", "view")
+    master_data.require_reference(session, access, record_id=counterparty_id, kind="counterparty",
+                                  field_name="counterparty_id", allow_inactive=True)
+    return list(session.scalars(select(CommercialContract).where(
+        CommercialContract.company_id == access.company_id,
+        CommercialContract.counterparty_id == counterparty_id,
+    ).order_by(CommercialContract.valid_from.desc(), CommercialContract.id)))
+
+
+def list_prices(
+    session: Session, access: CompanyAccess, item_id: uuid.UUID,
+) -> list[CommercialPriceRule]:
+    access.require("sales", "view")
+    master_data.require_reference(session, access, record_id=item_id, kind="item",
+                                  field_name="item_id", allow_inactive=True)
+    query = select(CommercialPriceRule).where(
+        CommercialPriceRule.company_id == access.company_id,
+        CommercialPriceRule.item_id == item_id,
+    )
+    if access.branch_scope != "all":
+        query = query.where(or_(CommercialPriceRule.branch_id.is_(None),
+                                CommercialPriceRule.branch_id.in_(access.branch_ids)))
+    if not access.can("dimensions", "view"):
+        query = query.where(CommercialPriceRule.sales_channel_id.is_(None))
+    return list(session.scalars(query.order_by(CommercialPriceRule.valid_from.desc(),
+                                              CommercialPriceRule.id)))
+
+
+def list_credit_limits(
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID,
+) -> list[CommercialCreditLimit]:
+    access.require("sales", "view")
+    master_data.require_reference(session, access, record_id=counterparty_id, kind="counterparty",
+                                  field_name="counterparty_id", allow_inactive=True)
+    return list(session.scalars(select(CommercialCreditLimit).where(
+        CommercialCreditLimit.company_id == access.company_id,
+        CommercialCreditLimit.counterparty_id == counterparty_id,
+    ).order_by(CommercialCreditLimit.valid_from.desc(), CommercialCreditLimit.id)))
+
+
 def create_contract(
     session: Session,
     access: CompanyAccess,
@@ -239,6 +282,25 @@ def create_contract(
     return row
 
 
+def price_contract(
+    session: Session, access: CompanyAccess, contract_id: uuid.UUID, day: date,
+) -> CommercialContract:
+    contract = session.scalar(select(CommercialContract).where(
+        CommercialContract.company_id == access.company_id,
+        CommercialContract.id == contract_id,
+        CommercialContract.status == "active",
+        CommercialContract.valid_from <= day,
+        or_(CommercialContract.valid_to.is_(None), CommercialContract.valid_to >= day),
+    ))
+    if contract is None:
+        raise InvalidInputError("select an active contract for the date", field_name="contract_id")
+    master_data.require_reference(
+        session, access, kind="counterparty", record_id=contract.counterparty_id,
+        field_name="contract_id",
+    )
+    return contract
+
+
 def create_price_rule(
     session: Session,
     access: CompanyAccess,
@@ -250,13 +312,25 @@ def create_price_rule(
     min_quantity: Decimal,
     unit_price_irr: Decimal,
     margin_floor_irr: Decimal | None,
+    branch_id: uuid.UUID | None = None,
+    sales_channel_id: uuid.UUID | None = None,
+    contract_id: uuid.UUID | None = None,
 ) -> CommercialPriceRule:
     access = orders.lock_current_membership(session, access)
     access.require("sales", "create")
+    require_branch(session, access, branch_id, lock=True)
+    if sales_channel_id is not None:
+        master_data.require_reference(session, access, record_id=sales_channel_id,
+                                      kind="sales_channel", field_name="sales_channel_id",
+                                      branch_id=branch_id)
     master_data.require_reference(
         session, access, record_id=item_id, kind="item", field_name="item_id"
     )
     _valid_dates(valid_from, valid_to)
+    if contract_id is not None:
+        contract = price_contract(session, access, contract_id, valid_from)
+        if contract.valid_to is not None and (valid_to is None or valid_to > contract.valid_to):
+            raise InvalidInputError("price validity exceeds the contract", field_name="valid_to")
     if min_quantity <= 0 or unit_price_irr < 0 or (
         margin_floor_irr is not None and margin_floor_irr < 0
     ):
@@ -265,6 +339,9 @@ def create_price_rule(
         id=uuid.uuid4(),
         company_id=access.company_id,
         item_id=item_id,
+        branch_id=branch_id,
+        sales_channel_id=sales_channel_id,
+        contract_id=contract_id,
         price_group=_text(price_group, "price_group", 40),
         valid_from=valid_from,
         valid_to=valid_to,
@@ -323,6 +400,51 @@ def create_credit_limit(
     record_audit(
         session, access, event="commercial_credit_limit.created", detail={"id": str(row.id)}
     )
+    session.flush()
+    return row
+
+
+def list_credit_group_limits(
+    session: Session, access: CompanyAccess
+) -> list[CommercialCreditLimit]:
+    access.require("sales", "view")
+    if access.branch_scope != "all":
+        raise PermissionDeniedError("company-wide credit groups require all branches")
+    return list(session.scalars(select(CommercialCreditLimit).where(
+        CommercialCreditLimit.company_id == access.company_id,
+        CommercialCreditLimit.credit_group.is_not(None),
+    ).order_by(CommercialCreditLimit.credit_group, CommercialCreditLimit.valid_from.desc())))
+
+
+def create_credit_group_limit(
+    session: Session, access: CompanyAccess, *, credit_group: str, limit_irr: Decimal,
+    valid_from: date, valid_to: date | None,
+) -> CommercialCreditLimit:
+    access = orders.lock_current_membership(session, access)
+    access.require("sales", "approve")
+    if access.branch_scope != "all":
+        raise PermissionDeniedError("company-wide credit groups require all branches")
+    group = _text(credit_group, "credit_group", 40)
+    _valid_dates(valid_from, valid_to)
+    if limit_irr < 0:
+        raise InvalidInputError("credit limit cannot be negative", field_name="limit_irr")
+    sales_credit.lock_credit_group(session, access.company_id, group)
+    if session.scalar(select(CommercialCreditLimit.id).where(
+        CommercialCreditLimit.company_id == access.company_id,
+        CommercialCreditLimit.credit_group == group,
+        CommercialCreditLimit.valid_from == valid_from,
+    ).limit(1)) is not None:
+        raise ConflictError(
+            "a group credit limit already begins on this date", field_name="valid_from"
+        )
+    row = CommercialCreditLimit(
+        id=uuid.uuid4(), company_id=access.company_id, credit_group=group,
+        limit_irr=limit_irr, valid_from=valid_from, valid_to=valid_to,
+        version=1, created_by=access.actor.user_id,
+    )
+    session.add(row)
+    record_audit(session, access, event="commercial_credit_group_limit.created",
+                 detail={"id": str(row.id), "credit_group": group})
     session.flush()
     return row
 

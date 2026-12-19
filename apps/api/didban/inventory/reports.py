@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -35,6 +35,7 @@ from didban.persistence.inventory_ledger_models import (
     PurchaseCostDocument,
     PurchaseCostLine,
 )
+from didban.persistence.master_data_models import MasterDataRecord
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +73,7 @@ class CardexRow:
     document_date: date
     movement_kind: str
     direction: str
+    source_kind: str
     source_document_id: uuid.UUID
     source_line_id: uuid.UUID
     journal_id: uuid.UUID | None
@@ -298,6 +300,7 @@ def owned_stock_events(
         movement.document_date,
         movement.movement_kind,
         movement.direction,
+        movement.source_kind,
         movement.source_document_id,
         movement.source_line_id,
         movement.journal_id,
@@ -315,6 +318,7 @@ def owned_stock_events(
             adjustment.document_date,
             adjustment.adjustment_kind.label("movement_kind"),
             literal("adjustment").label("direction"),
+            adjustment.source_kind,
             adjustment.source_document_id,
             movement.source_line_id,
             adjustment.journal_id,
@@ -432,3 +436,32 @@ def stock_balance_query(access: CompanyAccess, filters: StockFilters) -> Select:
         case((sellable_position, balance.quantity - reserved), else_=0).label("sellable_quantity"),
         balance.value_irr,
     ).where(*_stock_scope(balance, access, filters))
+
+
+def warehouse_totals(
+    session: Session, access: CompanyAccess, *, filters: StockFilters,
+    limit: int | None, offset: int,
+) -> tuple[StockBalanceRow, ...]:
+    """Sum the root warehouse and its physical locations without counting any position twice."""
+    access.require("inventory", "view")
+    balance = stock_balance_query(access, replace(filters, warehouse_id=None)).subquery()
+    warehouse = MasterDataRecord
+    parent = func.coalesce(warehouse.parent_warehouse_id, warehouse.id).label("warehouse_id")
+    dimensions = (
+        balance.c.item_id, parent, balance.c.branch_id, balance.c.lot_id,
+        balance.c.stock_state, balance.c.ownership,
+    )
+    query = select(
+        *dimensions,
+        func.sum(balance.c.quantity).label("quantity"),
+        func.sum(balance.c.reserved_quantity).label("reserved_quantity"),
+        func.sum(balance.c.sellable_quantity).label("sellable_quantity"),
+        func.sum(balance.c.value_irr).label("value_irr"),
+    ).join_from(balance, warehouse, and_(
+        warehouse.company_id == access.company_id, warehouse.id == balance.c.warehouse_id,
+        warehouse.kind == "warehouse",
+    ))
+    if filters.warehouse_id is not None:
+        query = query.where(parent == filters.warehouse_id)
+    query = query.group_by(*dimensions).order_by(*dimensions).limit(limit).offset(offset)
+    return tuple(StockBalanceRow(**row) for row in session.execute(query).mappings())

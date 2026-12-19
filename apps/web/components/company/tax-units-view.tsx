@@ -72,7 +72,7 @@ export function TaxUnitsView() {
             action={addButton}
           />
         ) : (
-          <Table caption="واحدهای مالیاتی شعبه با کد و نشانی">
+          <Table stickyFirstColumn caption="واحدهای مالیاتی شعبه با کد و نشانی">
             <THead>
               <tr>
                 <TH>شعبه</TH>

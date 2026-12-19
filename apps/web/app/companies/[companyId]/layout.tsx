@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { AppHeader } from '@/components/workspace/app-header';
 import { CompanyAccessProvider } from '@/components/workspace/company-access-provider';
+import { GlobalSearch } from '@/components/workspace/global-search';
 import { SettingsMenu } from '@/components/workspace/settings-menu';
 import { CompanyPeriodProvider, WorkspacePeriod } from '@/components/workspace/company-period-provider';
 import { WorkspaceNavigation } from '@/components/workspace/workspace-navigation';
@@ -36,19 +37,20 @@ export default async function CompanyLayout({
       <CompanyPeriodProvider>
         <AppHeader
           user={state.me.user}
+          navigation={<WorkspaceNavigation mobile />}
           company={
-            <div className="flex min-w-0 items-center gap-2 border-s border-border ps-3">
+            <div className="flex min-w-0 items-center gap-2">
               <span className="sr-only">شرکت فعال:</span>
               <span className="truncate text-sm font-medium">{company.name}</span>
               <Badge>{profileLabels[company.profile]}</Badge>
             </div>
           }
           period={<WorkspacePeriod />}
-          actions={<SettingsMenu />}
+          actions={<><GlobalSearch /><SettingsMenu /></>}
         />
-        <div className="mx-auto grid max-w-7xl items-start gap-0 px-4 md:grid-cols-[10rem_minmax(0,1fr)] md:gap-6 md:px-7">
+        <div className="mx-auto grid max-w-[1600px] items-start gap-0 px-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)] md:gap-4 2xl:px-8">
           <WorkspaceNavigation />
-          <main className="flex min-w-0 animate-page-reveal flex-col gap-5 py-5 md:py-7">{children}</main>
+          <main className="flex min-w-0 animate-page-reveal flex-col gap-4 py-4 sm:py-5">{children}</main>
         </div>
       </CompanyPeriodProvider>
     </CompanyAccessProvider>

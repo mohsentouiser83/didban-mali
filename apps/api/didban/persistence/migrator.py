@@ -168,7 +168,8 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON company_currencies TO {quoted}",
         f"GRANT UPDATE (name, default_rate_source, version, updated_by, updated_at) "
         f"ON company_currencies TO {quoted}",
-        f"GRANT SELECT, INSERT ON master_data_records TO {quoted}",
+        f"GRANT SELECT, INSERT ON master_data_records, counterparty_commercial_profiles "
+        f"TO {quoted}",
         f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "
         f"ON master_data_records TO {quoted}",
         f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",

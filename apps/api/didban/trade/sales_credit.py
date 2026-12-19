@@ -7,13 +7,14 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
 
-from sqlalchemy import and_, func, or_, select, text
+from sqlalchemy import ColumnElement, and_, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest, money, required_text
+from didban.persistence.master_data_models import CounterpartyCommercialProfile, MasterDataRecord
 from didban.persistence.sales_dispatch_models import SalesDispatchPosted
 from didban.persistence.sales_invoice_models import (
     SalesInvoiceAllocation,
@@ -34,32 +35,55 @@ def lock_customer(session: Session, company_id: uuid.UUID, party_id: uuid.UUID) 
     )
 
 
-def effective_limit(
-    session: Session,
-    company_id: uuid.UUID,
-    party_id: uuid.UUID,
-    day: date,
+def lock_credit_group(session: Session, company_id: uuid.UUID, group: str) -> None:
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"didban.sales.credit-group:{company_id}:{group}"},
+    )
+
+
+def _credit_profile(
+    session: Session, company_id: uuid.UUID, party_id: uuid.UUID,
+) -> CounterpartyCommercialProfile | None:
+    # Commercial-profile amendments take an exclusive lock on the same party row.
+    session.scalar(select(MasterDataRecord.id).where(
+        MasterDataRecord.company_id == company_id, MasterDataRecord.id == party_id,
+    ).with_for_update(read=True))
+    return session.scalar(select(CounterpartyCommercialProfile).where(
+        CounterpartyCommercialProfile.company_id == company_id,
+        CounterpartyCommercialProfile.counterparty_id == party_id,
+    ).order_by(CounterpartyCommercialProfile.version.desc()).limit(1))
+
+
+def _dated_limit(
+    session: Session, company_id: uuid.UUID, day: date, scope: ColumnElement[bool]
 ) -> CommercialCreditLimit | None:
     limit = CommercialCreditLimit
-    records = list(
-        session.scalars(
-            select(limit)
-            .where(
-                limit.company_id == company_id,
-                limit.counterparty_id == party_id,
-                limit.valid_from <= day,
-                or_(limit.valid_to.is_(None), limit.valid_to >= day),
-            )
-            .order_by(limit.valid_from.desc(), limit.id)
-            .limit(2)
-        )
-    )
+    records = list(session.scalars(select(limit).where(
+        limit.company_id == company_id, scope, limit.valid_from <= day,
+        or_(limit.valid_to.is_(None), limit.valid_to >= day),
+    ).order_by(limit.valid_from.desc(), limit.id).limit(2)))
     if len(records) > 1 and records[0].valid_from == records[1].valid_from:
         raise ConflictError(
-            "overlapping credit limits require review",
-            field_name="counterparty_id",
+            "overlapping credit limits require review", field_name="counterparty_id"
         )
     return records[0] if records else None
+
+
+def effective_limit(
+    session: Session, company_id: uuid.UUID, party_id: uuid.UUID, day: date,
+) -> CommercialCreditLimit | None:
+    personal = _dated_limit(
+        session, company_id, day, CommercialCreditLimit.counterparty_id == party_id
+    )
+    if personal is not None:
+        return personal
+    profile = _credit_profile(session, company_id, party_id)
+    group = profile.details.get("credit_group") if profile is not None else None
+    if not isinstance(group, str) or not group:
+        return None
+    lock_credit_group(session, company_id, group)
+    return _dated_limit(session, company_id, day, CommercialCreditLimit.credit_group == group)
 
 
 def _quantity_as_of(posting, document_id, day: date):
@@ -282,6 +306,10 @@ def approve(
         raise PermissionDeniedError("a company-wide approver must review the credit exception")
     if reason is not None and not exceeds:
         raise InvalidInputError("credit exception is unnecessary", field_name="exception_reason")
+    profile = (
+        _credit_profile(session, access.company_id, order.counterparty_id)
+        if limit and limit.credit_group else None
+    )
     confirmation = SalesOrderConfirmation(
         company_id=access.company_id,
         order_id=order.id,
@@ -293,6 +321,8 @@ def approve(
         basis={
             "as_of": order.order_date.isoformat(),
             "limit_version": limit.version if limit else None,
+            "credit_group": limit.credit_group if limit else None,
+            **({"commercial_profile_version": profile.version} if profile else {}),
             "limit_irr": money(limit.limit_irr) if limit else None,
             "order_irr": money(amount),
             "before_irr": money(current.total),

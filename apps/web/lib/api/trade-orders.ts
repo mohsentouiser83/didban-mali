@@ -2,12 +2,16 @@ import { apiRequest } from './client';
 
 export type OrderKind = 'purchase' | 'sale';
 
+export type QuantitySource={unit:string|null;quantity:string;barcode:string|null};
+export type QuantityEvidence={unit:string;quantity:string;barcode:string|null;base_unit:string;base_quantity_per_unit:string;profile_version:number};
+
 export type OrderLine = OrderLineInput & {
   id: string;
   position: number;
   item_name: string;
   unit: string;
   subtotal_irr: string;
+  quantity_evidence?:QuantityEvidence|null;
 };
 
 export type OrderSummary = {
@@ -17,8 +21,13 @@ export type OrderSummary = {
   branch_id: string | null;
   counterparty_id: string;
   counterparty_name: string;
+  contract_id?: string | null;
+  contract_version?: number | null;
+  sales_channel_name?: string | null;
   version: number;
-  status: 'draft';
+  status: 'draft' | 'approved';
+  workbook_import_id: string | null;
+  workbook_import_version: number | null;
   subtotal_irr: string;
   created_at: string;
 };
@@ -27,12 +36,16 @@ export type OrderLineInput = {
   item_id: string;
   quantity: string;
   unit_price_irr: string;
+  price_rule_id?: string | null;
+  quantity_source?:QuantitySource|null;
 };
 
 export type OrderInput = {
   order_date: string;
   branch_id: string | null;
   counterparty_id: string;
+  sales_channel_id?: string | null;
+  contract_id?: string | null;
   lines: OrderLineInput[];
 };
 

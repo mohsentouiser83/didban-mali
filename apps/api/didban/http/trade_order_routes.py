@@ -48,6 +48,14 @@ def _require_iso_date(value: object) -> date:
 ISODate = Annotated[date, BeforeValidator(_require_iso_date)]
 
 
+class QuantitySourceRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    unit: str | None = Field(default=None, max_length=40)
+    quantity: DecimalInput
+    barcode: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class OrderLineRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -57,13 +65,17 @@ class OrderLineRequest(BaseModel):
     price_rule_id: uuid.UUID | None = None
 
 
+class OrderDraftLineRequest(OrderLineRequest):
+    quantity_source: QuantitySourceRequest | None = None
+
+
 class CreateOrderRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     order_date: ISODate
     branch_id: uuid.UUID | None = None
     counterparty_id: uuid.UUID
-    lines: list[OrderLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+    lines: list[OrderDraftLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
     sales_channel_id: uuid.UUID | None = None
     contract_id: uuid.UUID | None = None
     project_id: uuid.UUID | None = None
@@ -74,7 +86,15 @@ class CreateOrderRequest(BaseModel):
             order_date=self.order_date,
             branch_id=self.branch_id,
             counterparty_id=self.counterparty_id,
-            lines=tuple(orders.OrderLineInput(**line.model_dump()) for line in self.lines),
+            lines=tuple(
+                orders.OrderLineInput(
+                    **line.model_dump(exclude={"quantity_source"}),
+                    quantity_source=orders.QuantitySource(**line.quantity_source.model_dump())
+                    if line.quantity_source
+                    else None,
+                )
+                for line in self.lines
+            ),
             sales_channel_id=self.sales_channel_id,
             contract_id=self.contract_id,
             project_id=self.project_id,
@@ -118,6 +138,7 @@ class OrderLineOut(BaseModel):
     unit_price_irr: str
     subtotal_irr: str
     price_rule_id: uuid.UUID | None
+    quantity_evidence: dict[str, str | int | None] | None = None
 
 
 class OrderOut(OrderSummaryOut):
@@ -137,9 +158,10 @@ class PurchaseOrderApproveRequest(BaseModel):
     digest: Digest
     warehouse_id: uuid.UUID
     expected_receipt_date: ISODate
-    exception_reason: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
-    ] | None = None
+    exception_reason: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+        | None
+    ) = None
     exception_budget_digest: Digest | None = None
 
 
@@ -210,9 +232,10 @@ class SalesOrderApproveRequest(BaseModel):
 
     version: int = Field(strict=True, ge=1)
     digest: Digest
-    exception_reason: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
-    ] | None = None
+    exception_reason: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+        | None
+    ) = None
 
 
 class SalesOrderApprovalOut(BaseModel):
@@ -227,12 +250,16 @@ class SalesOrderApprovalOut(BaseModel):
 
 @sales_router.get("/{order_id}/approval")
 def get_sales_order_approval(
-    company_id: uuid.UUID, order_id: uuid.UUID, actor: CurrentActor,
+    company_id: uuid.UUID,
+    order_id: uuid.UUID,
+    actor: CurrentActor,
 ) -> SalesOrderApprovalOut:
     with company_scope(actor, company_id) as (session, access):
         order, saved = sales_credit.approval_details(session, access, order_id)
         return SalesOrderApprovalOut(
-            order_id=order.id, version=order.version, digest=sales_credit.review_digest(order),
+            order_id=order.id,
+            version=order.version,
+            digest=sales_credit.review_digest(order),
             approved_by=saved.approved_by if saved else None,
             approved_at=saved.approved_at if saved else None,
             exception_reason=(
@@ -244,16 +271,26 @@ def get_sales_order_approval(
 
 @sales_router.post("/{order_id}/approve")
 def approve_sales_order(
-    company_id: uuid.UUID, order_id: uuid.UUID, body: SalesOrderApproveRequest, actor: CurrentActor,
+    company_id: uuid.UUID,
+    order_id: uuid.UUID,
+    body: SalesOrderApproveRequest,
+    actor: CurrentActor,
 ) -> SalesOrderApprovalOut:
     with company_scope(actor, company_id) as (session, access):
         order, saved = sales_credit.approve(
-            session, access, order_id=order_id, version=body.version,
-            approved_digest=body.digest, exception_reason=body.exception_reason,
+            session,
+            access,
+            order_id=order_id,
+            version=body.version,
+            approved_digest=body.digest,
+            exception_reason=body.exception_reason,
         )
         return SalesOrderApprovalOut(
-            order_id=order.id, version=order.version, digest=sales_credit.review_digest(order),
-            approved_by=saved.approved_by, approved_at=saved.approved_at,
+            order_id=order.id,
+            version=order.version,
+            digest=sales_credit.review_digest(order),
+            approved_by=saved.approved_by,
+            approved_at=saved.approved_at,
             exception_reason=saved.exception_reason if access.branch_scope == "all" else None,
             credit_basis=saved.basis if access.branch_scope == "all" else None,
         )
@@ -432,7 +469,7 @@ def convert_sales_quote(
                 approved_digest=body.digest,
                 order_date=body.order_date,
                 acceptance_evidence=body.acceptance_evidence,
-            sales_channel_id=body.sales_channel_id,
+                sales_channel_id=body.sales_channel_id,
             )
         )
 

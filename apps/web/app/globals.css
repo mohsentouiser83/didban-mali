@@ -24,37 +24,56 @@
   --color-danger: #b34b59;
   --color-danger-soft: color-mix(in srgb, #b34b59 10%, white);
 
-  --radius-summary: 24px;
-  --radius-panel: 20px;
-  --radius-control: 12px;
+  /* Derive control surfaces from the approved Didban Mali palette. */
+  --color-field: color-mix(in srgb, #68718a 8%, #f6f7fc);
+  --color-field-hover: color-mix(in srgb, #68718a 13%, #f6f7fc);
+  --color-field-focus: #eeedff;
+
+  --radius-summary: 12px;
+  --radius-panel: 12px;
+  --radius-control: 8px;
 
   --shadow-overlay: 0 12px 32px -12px rgb(32 36 63 / 0.18);
 
   --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --duration-control: 200ms;
-  --duration-page: 280ms;
-  --duration-dialog: 240ms;
+  --duration-control: 150ms;
+  --duration-page: 220ms;
+  --duration-dialog: 210ms;
+  --duration-drawer: 220ms;
 
   /* `backwards`, not `both`: a retained end-state transform would make the element the
      containing block for `position: fixed` descendants and offset row-action menus. */
   --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) backwards;
   --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) backwards;
 
+  --animate-drawer-end: drawer-end var(--duration-drawer) var(--ease-reveal) backwards;
+  --animate-drawer-start: drawer-start var(--duration-drawer) var(--ease-reveal) backwards;
+
+  @keyframes drawer-end {
+    from { opacity: 0; transform: translateX(-1rem); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes drawer-start {
+    from { opacity: 0; transform: translateX(100%); }
+    to { opacity: 1; transform: none; }
+  }
+
   @keyframes dialog-reveal {
     from {
       opacity: 0;
-      transform: translateY(7px);
+      scale: 0.98;
     }
     to {
       opacity: 1;
-      transform: none;
+      scale: 1;
     }
   }
 
   @keyframes page-reveal {
     from {
       opacity: 0;
-      transform: translateY(5px);
+      transform: translateY(8px);
     }
     to {
       opacity: 1;

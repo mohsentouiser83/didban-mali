@@ -308,8 +308,11 @@ def _cost_allocations(
             InventoryCostLayer.id.in_({target.layer_id for target in targets}),
         )
     ):
-        if not branch_visible(access, layer.branch_id):
-            raise InvalidInputError("select posted purchase receipt lines", field_name="lines")
+        if not branch_visible(access, layer.branch_id) or layer.branch_id != cost.branch_id:
+            raise InvalidInputError(
+                "select posted purchase receipt lines from the cost document branch",
+                field_name="lines",
+            )
         warehouses[layer.warehouse_id].add(layer.item_id)
     for warehouse_id, item_ids in sorted(warehouses.items()):
         lock_stock_items(session, access.company_id, warehouse_id, item_ids)
@@ -428,6 +431,18 @@ def post(
         allocations=allocations,
     )
     return record(session, access, cost)
+
+
+def list_costs(
+    session: Session, access: CompanyAccess, limit: int, offset: int,
+) -> list[CostRecord]:
+    access.require("inventory", "view")
+    query = select(PurchaseCostDocument).where(PurchaseCostDocument.company_id == access.company_id)
+    if access.branch_scope != "all":
+        query = query.where(PurchaseCostDocument.branch_id.in_(access.branch_ids))
+    query = query.order_by(PurchaseCostDocument.created_at.desc(), PurchaseCostDocument.id)
+    rows = session.scalars(query.limit(limit).offset(offset))
+    return [record(session, access, cost) for cost in rows]
 
 
 def get(session: Session, access: CompanyAccess, cost_id: uuid.UUID) -> CostRecord:

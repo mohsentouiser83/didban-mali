@@ -59,6 +59,7 @@ def export_table(
     dimension: Dimension | None = None,
     membership_id: uuid.UUID | None = None,
     journal_status: Annotated[exports.JournalStatus | None, Query(alias="status")] = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
     file_format: ExportFormat = "xlsx",
 ) -> Response:
     with company_scope(actor, company_id) as (session, access):
@@ -75,7 +76,7 @@ def export_table(
             )
         elif kind == "journals":
             table = exports.journal_list(
-                session, access, fiscal_year=fiscal_year, status=journal_status
+                session, access, fiscal_year=fiscal_year, status=journal_status, search=search
             )
         elif kind in {"trial-balance", "journal-ledger", "dimension-balances"}:
             table = exports.report(

@@ -79,10 +79,10 @@ export function PermissionGrid({
   const actions = ACTION_ORDER.filter((action) => entries.some((entry) => entry.action === action));
 
   return (
-    <Table caption="مجوز مؤثر هر ماژول و عملیات و منبع آن">
+    <Table stickyFirstColumn caption="مجوز مؤثر هر ماژول و عملیات و منبع آن">
       <THead>
         <tr>
-          <TH className="sticky start-0 z-[2] bg-canvas">ماژول</TH>
+          <TH>ماژول</TH>
           {actions.map((action) => (
             <TH key={action}>{actionLabel(action)}</TH>
           ))}
@@ -91,7 +91,7 @@ export function PermissionGrid({
       <tbody>
         {modules.map((module) => (
           <TR key={module}>
-            <th scope="row" className="sticky start-0 z-[1] whitespace-nowrap bg-surface px-3 py-2.5 text-start font-medium">
+            <th scope="row" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
               {moduleLabel(module)}
             </th>
             {actions.map((action) => {

@@ -31,8 +31,9 @@ export function Dialog({
   children?: ReactNode;
   footer?: ReactNode;
   size?: 'md' | 'lg';
-  placement?: 'center' | 'end';
+  placement?: 'center' | 'end' | 'start';
 }) {
+  const isDrawer = placement !== 'center';
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
   const titleId = useId();
@@ -96,21 +97,26 @@ export function Dialog({
       }}
       className={cn(
         'overflow-hidden border border-border bg-surface p-0 text-foreground shadow-overlay',
-        'backdrop:bg-foreground/30 open:animate-dialog-reveal',
-        placement === 'end'
-          ? 'my-0 me-0 ms-auto h-dvh max-h-dvh w-full rounded-s-panel'
+        'backdrop:bg-foreground/30',
+        placement === 'center' && 'open:animate-dialog-reveal',
+        placement === 'end' && 'open:animate-drawer-end',
+        placement === 'start' && 'open:animate-drawer-start',
+        isDrawer
+          ? 'my-0 h-dvh max-h-dvh w-full max-w-none'
           : 'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] rounded-summary',
-        size === 'md' ? 'max-w-lg' : 'max-w-2xl',
+        placement === 'end' && 'me-0 ms-auto rounded-s-panel md:w-[640px] lg:w-[clamp(640px,52vw,800px)]',
+        placement === 'start' && 'ms-0 me-auto w-[min(100%,320px)] rounded-e-panel',
+        placement === 'center' && (size === 'md' ? 'max-w-lg' : 'max-w-2xl'),
       )}
     >
       {open ? (
         <div className={cn(
           'flex flex-col',
-          placement === 'end' ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
+          isDrawer ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
         )}>
-          <header className="flex items-start justify-between gap-3 px-5 pt-5 md:px-7 md:pt-7">
+          <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
             <div className="min-w-0">
-              <h2 id={titleId} className="flex items-center gap-2 text-xl font-medium leading-snug">
+              <h2 id={titleId} className="flex items-center gap-2 text-xl font-semibold leading-snug">
                 {icon ? (
                   <span aria-hidden className="text-primary">
                     {icon}
@@ -124,14 +130,14 @@ export function Dialog({
                 </div>
               ) : null}
             </div>
-            <Button variant="secondary" aria-label="بستن" onClick={onClose} className="px-0" icon={<XIcon size={18} aria-hidden />}>
+            <Button variant="ghost" aria-label="بستن" onClick={onClose} className="px-0" icon={<XIcon size={18} aria-hidden />}>
               <span className="sr-only">بستن</span>
             </Button>
           </header>
-          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-5 py-5 md:px-7">
+          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
             {children}
           </div>
-          {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-border px-5 py-4 md:px-7">{footer}</footer> : null}
+          {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-4 md:px-5">{footer}</footer> : null}
         </div>
       ) : null}
     </dialog>

@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.inventory.ledger import StockPosition, current_profile, lock_stock_items
+from didban.ledger.journal_references import require_branch
 from didban.persistence.inventory_ledger_models import InventoryReservation, InventoryStockBalance
+from didban.trade import orders
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +93,13 @@ def _balance(
 def create(
     session: Session, access: CompanyAccess, *, value: ReservationInput
 ) -> InventoryReservation:
+    access = orders.lock_current_membership(session, access)
     access.require("inventory", "create")
+    require_branch(session, access, value.branch_id)
+    order = orders.order_detail(session, access, kind="sale", order_id=value.order_id)
+    line = next((line for line in order.lines if line.id == value.order_line_id), None)
+    if line is None or line.item_id != value.item_id:
+        raise InvalidInputError("select a line of this sales order", field_name="order_line_id")
     _lock_position(session, access.company_id, value)
     profile = current_profile(session, access.company_id, value.item_id)
     if profile.tracks_lots and value.lot_id is None:
@@ -137,7 +145,23 @@ def get(
     )
     if reservation is None:
         raise NotFoundError("reservation not found")
+    require_branch(session, access, reservation.branch_id, allow_inactive=True)
     return reservation
+
+
+def list_for_order(
+    session: Session, access: CompanyAccess, order_id: uuid.UUID,
+) -> list[InventoryReservation]:
+    access.require("inventory", "view")
+    orders.get_order(session, access, kind="sale", order_id=order_id)
+    query = select(InventoryReservation).where(
+        InventoryReservation.company_id == access.company_id,
+        InventoryReservation.order_id == order_id,
+    )
+    if access.branch_scope != "all":
+        query = query.where(InventoryReservation.branch_id.in_(access.branch_ids))
+    query = query.order_by(InventoryReservation.created_at, InventoryReservation.id)
+    return list(session.scalars(query))
 
 
 def release(
@@ -147,7 +171,9 @@ def release(
     reservation_id: uuid.UUID,
     version: int,
 ) -> InventoryReservation:
+    access = orders.lock_current_membership(session, access)
     access.require("inventory", "edit")
+    get(session, access, reservation_id)
     query = select(InventoryReservation).where(
         InventoryReservation.company_id == access.company_id,
         InventoryReservation.id == reservation_id,
@@ -248,6 +274,7 @@ def sellable_quantity(
     session: Session, access: CompanyAccess, *, value: ReservationInput
 ) -> Decimal:
     access.require("inventory", "view")
+    require_branch(session, access, value.branch_id)
     return unreserved_quantity(session, access.company_id, value.position)
 
 

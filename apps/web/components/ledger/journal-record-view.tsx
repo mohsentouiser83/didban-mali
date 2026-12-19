@@ -28,6 +28,11 @@ import { JournalEditorView, JournalTotals } from './journal-editor-view';
 import { JournalStatusBadge } from './journal-list-view';
 
 function tradeJournalTitle(journal: Journal) {
+  if (journal.purchase_cost_reclassification) return 'سند مرتبط اصلاح بهای خرید';
+  if (journal.linked_purchase_cost) return 'اصلاح بهای خرید بین شعب';
+  if (journal.purchase_transit_arrival) return 'تحویل کالای در راه';
+  if (journal.promotional_inventory_issue) return 'خروج کالای تبلیغاتی';
+  if (journal.branch_inventory_transfer) return 'انتقال موجودی بین شعب';
   if (journal.sales_invoice) return 'فاکتور فروش';
   if (journal.sales_dispatch) return 'حوالهٔ فروش';
   if (journal.purchase_invoice) return 'فاکتور خرید';
@@ -162,9 +167,9 @@ function JournalDetail({ current, resource }: { current: Journal; resource: Reso
             {tradeDocument && visible.status === 'draft' ? (
               <p className="text-sm text-muted">بازبینی و ثبت قطعی این سند از {tradeTitle} انجام می‌شود.</p>
             ) : null}
-            {visible.kind === 'opening' && visible.source_id ? (
+            {visible.source_kind && visible.source_id ? (
               <div>
-                <ButtonLink href={workbooksApi.source(companyId, 'opening-balances', visible.source_id)} download prefetch={false}>
+                <ButtonLink href={workbooksApi.source(companyId, visible.source_kind, visible.source_id)} download prefetch={false}>
                   دریافت فایل اکسل مبدأ
                 </ButtonLink>
               </div>
@@ -236,7 +241,7 @@ function JournalLinesPanel({ title, description, lines, debit, credit, unit }: {
 
 function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; unit: DisplayUnit; caption: string }) {
   return (
-    <Table caption={caption}>
+    <Table stickyFirstColumn caption={caption}>
       <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
       <tbody>
         {lines.map((line, index) => (

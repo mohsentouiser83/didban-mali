@@ -21,11 +21,24 @@ export type MasterRecord = {
   is_active: boolean;
   version: number;
   branch_id: string | null;
+  parent_warehouse_id?: string | null;
   currency_code: string | null;
   unit: string | null;
 };
 
-export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'currency_code' | 'unit'>;
+export function warehouseLabel(warehouses: MasterRecord[], warehouseId: string): string {
+  const warehouse=warehouses.find(row=>row.id===warehouseId);
+  if(!warehouse)return warehouseId;
+  const parent=warehouses.find(row=>row.id===warehouse.parent_warehouse_id);
+  return parent?`${parent.name} / ${warehouse.name}`:warehouse.name;
+}
+
+export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'parent_warehouse_id' | 'currency_code' | 'unit'>;
+export type UnitConversion={unit:string;base_quantity:string};
+export type ItemBarcode={barcode:string;unit:string|null};
+export type CounterpartyCommercialDetails={contacts:{name:string;phone:string;email:string}[];addresses:{label:string;address:string}[];payment_terms:string;guarantee_evidence:string;credit_group:string;price_group:string};
+export type CounterpartyCommercialProfile={version:number;role:'customer'|'supplier'|'both';details:CounterpartyCommercialDetails};
+export type InventoryProfile={item_id:string;version:number;base_unit:string;quantity_scale:number;valuation_method:string;tracks_lots:boolean;tracks_serials:boolean;valuation_start_date:string;weight_per_base_unit:string|null};
 export type Currency = {
   code: string;
   name: string;
@@ -40,7 +53,7 @@ export const masterApi = {
     const filter = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : '';
     return apiRequest<MasterRecord[]>(`${root(id)}/${kind}${filter}`, { signal });
   },
-  create: (id: string, kind: MasterKind, body: MasterInput) =>
+  create: (id: string, kind: MasterKind, body: MasterInput & {tracks_lots?:boolean;tracks_serials?:boolean}) =>
     apiRequest<MasterRecord>(`${root(id)}/${kind}`, { method: 'POST', body }),
   update: (id: string, record: MasterRecord, body: MasterInput) =>
     apiRequest<MasterRecord>(`${root(id)}/${record.kind}/${record.id}`, {
@@ -50,6 +63,15 @@ export const masterApi = {
     apiRequest<MasterRecord>(`${root(id)}/${record.kind}/${record.id}/activation`, {
       method: 'PUT', body: { is_active: !record.is_active, version: record.version },
     }),
+  counterpartyProfile:(id:string,party:string,signal?:AbortSignal)=>apiRequest<CounterpartyCommercialProfile>(`${root(id)}/counterparty/${party}/commercial-profile`,{signal}),
+  saveCounterpartyProfile:(id:string,party:string,body:CounterpartyCommercialProfile)=>apiRequest<CounterpartyCommercialProfile>(`${root(id)}/counterparty/${party}/commercial-profile`,{method:'PUT',body}),
+  lookupBarcode:(id:string,barcode:string,signal?:AbortSignal)=>apiRequest<ItemBarcode&{item_id:string}>(`${root(id)}/item-barcode-lookup?${new URLSearchParams({barcode})}`,{signal}),
+  itemUnits:(id:string,item:string,signal?:AbortSignal)=>apiRequest<UnitConversion[]>(`${root(id)}/item/${item}/units`,{signal}),
+  registerUnit:(id:string,item:string,body:UnitConversion)=>apiRequest<UnitConversion>(`${root(id)}/item/${item}/units`,{method:'POST',body}),
+  itemBarcodes:(id:string,item:string,signal?:AbortSignal)=>apiRequest<ItemBarcode[]>(`${root(id)}/item/${item}/barcodes`,{signal}),
+  registerBarcode:(id:string,item:string,body:ItemBarcode)=>apiRequest<ItemBarcode>(`${root(id)}/item/${item}/barcodes`,{method:'POST',body}),
+  inventoryProfile:(id:string,item:string,signal?:AbortSignal)=>apiRequest<InventoryProfile>(`${root(id)}/item/${item}/inventory-profile`,{signal}),
+  setInventoryWeight:(id:string,item:string,version:number,weight_per_base_unit:string)=>apiRequest<InventoryProfile>(`${root(id)}/item/${item}/inventory-profile/weight`,{method:'PUT',body:{version,weight_per_base_unit}}),
   currencies: (id: string, signal?: AbortSignal) =>
     apiRequest<Currency[]>(`${root(id)}/currencies`, { signal }),
   setCurrency: (id: string, code: string, body: Omit<Currency, 'code'>) =>

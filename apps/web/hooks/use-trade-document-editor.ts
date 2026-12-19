@@ -8,6 +8,7 @@ import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { tradeDocumentsApi, type TradeDocumentInput, type TradeDocumentMatch, type TradeDocumentScope } from '@/lib/api/trade-documents';
 import type { Order } from '@/lib/api/trade-orders';
+import type { FxRate } from '@/lib/api/fx-rates';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { availableMatchQuantity, tradeDocumentLabel, tradeDocumentPath, type MatchReference } from '@/lib/trade-documents';
 import { orderDraftSubtotal, parseOrderDecimal, scaledTradeDecimal, withOrderListPage } from '@/lib/trade-orders';
@@ -17,12 +18,13 @@ type DraftLine = {
   key: number;
   order_line_id: string;
   quantity: string;
+  lot_id: string;
   unit_price_irr: string;
   matches: DraftMatch[];
 };
 
 const emptyLine = (key: number): DraftLine => ({
-  key, order_line_id: '', quantity: '', unit_price_irr: '', matches: [],
+  key, order_line_id: '', quantity: '', lot_id: '', unit_price_irr: '', matches: [],
 });
 
 function exactPositive(value: string) {
@@ -35,6 +37,7 @@ function lineValues(
   index: number,
   order: Order,
   invoice: boolean,
+  foreign: boolean,
   references: ReadonlyMap<string, MatchReference>,
   errors: FieldErrors,
 ) {
@@ -73,7 +76,7 @@ function lineValues(
     return { document_line_id: match.document_line_id, quantity: matchQuantity ?? '' };
   });
 
-  return { order_line_id: line.order_line_id, quantity: quantity ?? '', unit_price_irr: price, matches };
+  return { order_line_id: line.order_line_id, quantity: quantity ?? '', unit_price_irr: foreign ? null : price, ...(foreign ? {unit_price_currency:price} : {}), lot_id: invoice ? null : line.lot_id || null, matches };
 }
 
 export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, listPage: number) {
@@ -81,7 +84,11 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   const router = useRouter();
   const toast = useToast();
   const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit('trade-document');
-  const [date, setDate] = useState(journalDateInput);
+  const [date, setDateValue] = useState(journalDateInput);
+  const [currency,setCurrencyValue]=useState('');
+  const [rate,setRate]=useState<FxRate|null>(null);
+  function setDate(value:string){setDateValue(value);setRate(null);}
+  function setCurrency(value:string){setCurrencyValue(value);setRate(null);setLines(current=>current.map(line=>({...line,unit_price_irr:''})));}
   const [warehouse, setWarehouse] = useState('');
   const [lines, setLines] = useState(() => [emptyLine(0)]);
   const nextKey = useRef(1);
@@ -90,7 +97,7 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   function chooseWarehouse(value: string) {
     setWarehouse(value);
     clearErrors();
-    setLines((current) => current.map((line) => ({ ...line, matches: [] })));
+    setLines((current) => current.map((line) => ({ ...line, lot_id: '', matches: [] })));
   }
 
   function updateLine(index: number, update: (line: DraftLine) => DraftLine) {
@@ -98,9 +105,9 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   }
 
   function chooseOrderLine(index: number, id: string) {
-    const price = order.lines.find((line) => line.id === id)?.unit_price_irr ?? '';
+    const price = currency ? '' : order.lines.find((line) => line.id === id)?.unit_price_irr ?? '';
     clearErrors();
-    updateLine(index, (line) => ({ ...line, order_line_id: id, quantity: '', unit_price_irr: invoice ? price : '', matches: [] }));
+    updateLine(index, (line) => ({ ...line, order_line_id: id, quantity: '', lot_id: '', unit_price_irr: invoice ? price : '', matches: [] }));
   }
 
   function addLine() {
@@ -143,12 +150,13 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
     if (!documentDate) errors.document_date = 'تاریخ شمسی سند را وارد کنید.';
     if (!warehouse) errors.warehouse_id = 'انبار را انتخاب کنید.';
     const references = new Map(matches.map((reference) => [reference.line.id, reference]));
-    const normalized = lines.map((line, index) => lineValues(line, index, order, invoice, references, errors));
+    const normalized = lines.map((line, index) => lineValues(line, index, order, invoice, Boolean(currency), references, errors));
+    if(currency&&(!rate||rate.currency_code!==currency))errors.rate_version='نسخه نرخ را انتخاب کنید.';
     if (!documentDate || Object.keys(errors).length) {
       reject(errors);
       return;
     }
-    const body: TradeDocumentInput = { document_date: documentDate, warehouse_id: warehouse, lines: normalized };
+    const body: TradeDocumentInput = { document_date: documentDate, warehouse_id: warehouse, lines: normalized, ...(currency&&rate?{currency_code:currency,rate_effective_date:rate.effective_date,rate_version:rate.version,rate_irr:rate.rate_irr,rate_source:rate.source}:{}) };
     const saved = await submit(() => tradeDocumentsApi.create(scope, body, requestKey(body)));
     if (saved) {
       toast.success(`پیش‌نویس ${tradeDocumentLabel(scope.kind, scope.documentType)} ذخیره شد.`);
@@ -157,9 +165,9 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   }
 
   return {
-    date, setDate, warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
+    date, setDate, currency,setCurrency,rate,setRate,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
     addMatch, updateMatch, removeMatch, onSubmit, busy, fieldErrors, formError,
-    subtotal: invoice ? orderDraftSubtotal(lines) : null,
+    subtotal: invoice && !currency ? orderDraftSubtotal(lines) : null,
     matchCount: lines.reduce((count, line) => count + line.matches.length, 0),
   };
 }

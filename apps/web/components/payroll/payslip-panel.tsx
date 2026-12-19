@@ -1,0 +1,62 @@
+'use client';
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { FormMessage } from '@/components/ui/field';
+import { Dialog } from '@/components/ui/dialog';
+import { Panel,PanelTitle } from '@/components/ui/panel';
+import { ErrorState,SkeletonRows } from '@/components/ui/states';
+import { Table,TD,TH,THead,TR } from '@/components/ui/table';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useResource } from '@/hooks/use-resource';
+import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useToast } from '@/components/ui/toast';
+import { isApiError } from '@/lib/api/client';
+import { payrollApi,componentLabels,salaryOffsets,type Agreement,type Payment,type Payslip } from '@/lib/api/payroll';
+import type { MasterRecord } from '@/lib/api/master-data';
+import { formatOrderAmount } from '@/lib/trade-orders';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate } from '@/lib/format';
+import { JournalPostingReview } from '@/components/trade/journal-posting-review';
+import { PayrollPeriodFields, PayrollPosting,usePayrollPeriod } from './payroll-shared';
+import { PayslipDialog,PaymentDialog } from './payslip-forms';
+
+export function PayslipPanel({person,agreements}:{person:MasterRecord;agreements:Agreement[]}){
+  const {company:{company_id:id},can}=useCompany();
+  const period=usePayrollPeriod(),year=period.numericYear,month=period.month;
+  const slip=useResource(period.valid?`payroll-slip:${id}:${person.id}:${year}:${month}`:null,async signal=>{
+    try{return await payrollApi.payslip(id,person.id,year,month,signal);}catch(error){if(isApiError(error)&&error.status===404)return null;throw error;}
+  });
+  const [editor,setEditor]=useState(false);
+  const toast=useToast();
+  const record=slip.data;
+  const canPost=can('payroll','approve')&&can('payroll','post')&&can('journals','approve')&&can('journals','post');
+  return <Panel className="grid gap-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فیش حقوق و سند تعهد ماهانه</PanelTitle>{period.valid&&!slip.loading&&!slip.error&&person.is_active&&can('payroll','create')&&record?.journal.status!=='posted'&&<Button onClick={()=>setEditor(true)}>{record?'بازآماده‌سازی پیش‌نویس':'تهیه فیش حقوق'}</Button>}</div>
+    <PayrollPeriodFields {...period}/>
+    {slip.loading?<SkeletonRows/>:slip.error?<ErrorState message={errorMessage(slip.error)} action={<Button onClick={slip.reload}>تلاش مجدد</Button>}/>:record?<><div className="flex items-center gap-3"><Badge tone={record.journal.status==='posted'?'success':'warning'}>{record.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge><span className="text-sm text-muted">{record.evidence.payment_due_date?formatDate(record.evidence.payment_due_date):'سررسید نامشخص'}</span></div>
+    <div className="grid gap-3 sm:grid-cols-3">{[['حقوق ناخالص',record.evidence.amounts.gross_irr],['خالص پرداختنی',record.evidence.amounts.net_irr],['بیمه سهم کارفرما',record.evidence.amounts.employer_insurance_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-medium">{formatOrderAmount(value)}</p></div>)}</div>
+    <Table caption="اجزای فیش حقوق"><THead><tr><TH>شرح</TH><TH>مبلغ</TH></tr></THead><tbody>{Object.entries(componentLabels).map(([field,label])=><TR key={field}><TD>{label}</TD><TD>{formatOrderAmount(record.evidence.amounts[field as keyof typeof componentLabels])}</TD></TR>)}</tbody></Table><p className="text-sm">مدرک کارکرد {record.evidence.attendance_evidence}</p><p className="text-sm">مدرک نرخ‌ها {record.evidence.rates_evidence}</p><JournalPostingReview journal={record.journal}/>
+    {record.journal.status==='draft'&&canPost&&<div><PayrollPosting journal={record.journal} onPost={()=>payrollApi.post(id,person.id,year,month,record.journal)} onSaved={()=>{slip.reload();toast.success('سند حقوق ثبت قطعی شد.');}}/></div>}
+    {record.journal.status==='posted'&&<PaymentsPanel key={record.id} person={person} slip={record}/>}</>:period.valid?<p className="text-sm text-muted">فیش حقوق در این دوره ثبت نشده است.</p>:<p className="text-danger text-sm">سال مالی معتبر وارد کنید.</p>}
+    {editor&&<PayslipDialog person={person.id} year={year} month={month} previous={record??undefined} agreements={agreements} onClose={()=>setEditor(false)} onSaved={()=>{setEditor(false);slip.reload();toast.success('پیش‌نویس فیش آماده شد.');}}/>}
+  </Panel>;
+}
+
+function PaymentsPanel({person,slip}:{person:MasterRecord;slip:Payslip}){
+  const {company:{company_id:id},can}=useCompany();
+  const {fiscal_year:year,fiscal_month:month}=slip;
+  const payments=useResource(`payroll-payments:${id}:${slip.id}`,signal=>payrollApi.payments(id,person.id,year,month,signal));
+  const offsets=useResource(can('treasury','view')?`payroll-offsets:${id}:${slip.id}`:null,signal=>salaryOffsets(id,person.id,slip.id,signal));
+  const [creating,setCreating]=useState(false),[selected,setSelected]=useState<Payment|null>(null);
+  const form=useFormSubmit('payment-reprepare'),toast=useToast();
+  const net=slip.evidence.amounts.net_irr;
+  const paid=payments.data?.filter(p=>p.journal.status==='posted').reduce((total,row)=>total+BigInt(row.amount_irr),0n);
+  const balance=paid!==undefined&&offsets.data!==undefined&&!offsets.error?BigInt(net)-paid-offsets.data:undefined;
+  const canPost=can('payroll','approve')&&can('payroll','post')&&can('treasury','approve')&&can('journals','approve')&&can('journals','post');
+  return <div className="grid gap-3 border-t border-border pt-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>پرداخت‌های حقوق</PanelTitle>{paid!==undefined&&(balance===undefined||balance>0n)&&can('payroll','create')&&can('treasury','view')&&<Button onClick={()=>setCreating(true)}>ثبت پرداخت</Button>}</div>
+  {paid!==undefined&&<p className="text-sm">پرداخت قطعی {formatOrderAmount(paid.toString())}</p>}{balance!==undefined&&<p className="text-sm">مانده پرداختنی {formatOrderAmount(balance.toString())}</p>}{offsets.data!==undefined&&offsets.data>0n&&<p className="text-sm">کسر از حقوق بابت وام {formatOrderAmount(offsets.data.toString())}</p>}{!!offsets.error&&<ErrorState message="مانده پس از کسر وام قابل محاسبه نیست." action={<Button onClick={offsets.reload}>تلاش مجدد</Button>}/>}
+  {payments.loading?<SkeletonRows/>:payments.error?<ErrorState message={errorMessage(payments.error)} action={<Button onClick={payments.reload}>تلاش مجدد</Button>}/>:payments.data?.length?<Table caption="پرداخت‌های حقوق"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{payments.data.map(row=><TR key={row.id}><TD><Button variant="ghost" onClick={()=>setSelected(row)}>{row.reference}</Button></TD><TD>{formatDate(row.payment_date)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'warning'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">پرداختی ثبت نشده است.</p>}
+  {creating&&<PaymentDialog person={person.id} year={year} month={month} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);payments.reload();toast.success('پیش‌نویس پرداخت ثبت شد.');}}/>}
+  {selected&&<Dialog open title={selected.reference} size="lg" onClose={()=>{setSelected(null);form.clearErrors();}} footer={selected.journal.status==='draft'&&<>{can('payroll','edit')&&<Button variant="secondary" busy={form.busy} onClick={async()=>{const result=await form.submit(()=>payrollApi.preparePayment(id,person.id,year,month,selected));if(result){setSelected(result);payments.reload();}}}>بازآماده‌سازی</Button>}{canPost&&<PayrollPosting journal={selected.journal} onPost={()=>payrollApi.postPayment(id,person.id,year,month,selected)} onSaved={()=>{setSelected(null);payments.reload();toast.success('پرداخت ثبت قطعی شد.');}}/>}</>}><div className="grid gap-3"><p>{selected.evidence}</p><JournalPostingReview journal={selected.journal}/><FormMessage>{form.formError}</FormMessage></div></Dialog>}
+  </div>;
+}

@@ -7,6 +7,7 @@ import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { tradePostingVersionConflict } from '@/hooks/use-trade-posting-approval';
 import { saleInvoicePostingApi, type SaleInvoiceBillingTiming, type SaleInvoicePosting, type TradePostingScope } from '@/lib/api/trade-documents';
+import { parseOrderDecimal } from '@/lib/trade-orders';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 export function useSaleInvoicePosting(scope: TradePostingScope, invoiceId: string) {
@@ -24,7 +25,11 @@ export function useSaleInvoicePreparation(scope: TradePostingScope, invoiceId: s
   const [entitlementConfirmed, setEntitlementConfirmed] = useState(false);
   const [entitlementEvidence, setEntitlementEvidence] = useState(initial?.entitlement_evidence ?? '');
   const [deliveryObligationEvidence, setDeliveryObligationEvidence] = useState(initial?.delivery_obligation_evidence ?? '');
-  const [noVatConfirmed, setNoVatConfirmed] = useState(false);
+  const [noVatConfirmed, setNoVatConfirmed] = useState(initial?.vat_irr==='0');
+  const [vatAmount,setVatAmount]=useState(initial?.vat_irr??'');
+  const [discount,setDiscount]=useState(()=>String((initial?.lines??[]).reduce((total,line)=>total+BigInt(line.invoice_discount_irr??'0'),0n)));
+  const [lineDiscounts,setLineDiscounts]=useState<Record<string,string>>(()=>Object.fromEntries((initial?.lines??[]).map((line)=>[line.invoice_line_id,line.line_discount_irr??'0'])));
+  const [discountEvidence,setDiscountEvidence]=useState(initial?.discount_evidence??'');
   const [vatBasis, setVatBasis] = useState(initial?.vat_basis ?? '');
   const [dueDate, setDueDate] = useState(() => initial?.due_date ? journalDateInput(initial.due_date) : '');
   const [stale, setStale] = useState(false);
@@ -64,7 +69,13 @@ export function useSaleInvoicePreparation(scope: TradePostingScope, invoiceId: s
     if (billingTiming === 'before_delivery' && (!obligation || obligation.length > 240)) {
       errors.delivery_obligation_evidence = 'مرجع تعهد تحویل را تا ۲۴۰ نویسه وارد کنید.';
     }
-    if (!noVatConfirmed) errors.no_vat_confirmed = 'نبود مالیات بر ارزش افزوده در فاکتور را تأیید کنید.';
+    const vatValue=parseOrderDecimal(vatAmount);
+    if (!noVatConfirmed&&(!vatValue||vatValue==='0')) errors.expected_vat_irr='مبلغ مالیات مثبت را وارد کنید.';
+    const invoiceDiscount=parseOrderDecimal(discount);
+    const discounts=Object.entries(lineDiscounts).map(([invoice_line_id,amount])=>({invoice_line_id,amount_irr:parseOrderDecimal(amount||'0')}));
+    if(invoiceDiscount===null||discounts.some((line)=>line.amount_irr===null))errors.discount='مبالغ تخفیف را بررسی کنید.';
+    const hasDiscount=invoiceDiscount!=='0'||discounts.some((line)=>line.amount_irr!=='0');
+    if(hasDiscount&&!discountEvidence.trim())errors.discount_evidence='مدرک تخفیف را وارد کنید.';
     if (!vat || vat.length > 240) errors.vat_basis = 'مبنای مستند را تا ۲۴۰ نویسه وارد کنید.';
     if (!billingTiming || Object.keys(errors).length) {
       reject(errors);
@@ -78,7 +89,9 @@ export function useSaleInvoicePreparation(scope: TradePostingScope, invoiceId: s
           invoice_reference: invoiceReference,
           entitlement_confirmed: true,
           entitlement_evidence: entitlement,
-          no_vat_confirmed: true,
+          no_vat_confirmed: noVatConfirmed,
+          expected_vat_irr: noVatConfirmed?null:vatValue,
+          discount:hasDiscount?{invoice_irr:invoiceDiscount!,lines:discounts.filter((line)=>line.amount_irr!==null&&line.amount_irr!=='0').map((line)=>({...line,amount_irr:line.amount_irr!})),evidence:discountEvidence.trim()}:null,
           vat_basis: vat,
           due_date: due,
           billing_timing: billingTiming,
@@ -98,7 +111,7 @@ export function useSaleInvoicePreparation(scope: TradePostingScope, invoiceId: s
   return {
     reference, setReference, entitlementConfirmed, setEntitlementConfirmed, entitlementEvidence, setEntitlementEvidence,
     billingTiming, chooseBillingTiming, deliveryObligationEvidence, setDeliveryObligationEvidence,
-    noVatConfirmed, setNoVatConfirmed, vatBasis, setVatBasis, dueDate, setDueDate,
+    noVatConfirmed, setNoVatConfirmed, vatAmount,setVatAmount,discount,setDiscount,lineDiscounts,setLineDiscounts,discountEvidence,setDiscountEvidence,vatBasis, setVatBasis, dueDate, setDueDate,
     busy, fieldErrors, formError, stale, latest, useLatest, onSubmit,
   };
 }

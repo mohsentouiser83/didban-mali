@@ -327,12 +327,15 @@ def get(session: Session, access: CompanyAccess, document_id: uuid.UUID) -> Docu
 
 
 def list_documents(
-    session: Session, access: CompanyAccess, *, kind: DocumentKind | None = None
+    session: Session, access: CompanyAccess, *, kind: DocumentKind | None = None,
+    scope_id: uuid.UUID | None = None,
 ) -> list[DocumentRecord]:
     access.require("treasury", "view")
     query = select(TreasuryDocument).where(TreasuryDocument.company_id == access.company_id)
     if kind is not None:
         query = query.where(TreasuryDocument.kind == kind)
+    if scope_id is not None:
+        query = query.where(TreasuryDocument.scope_id == scope_id)
     if access.branch_scope != "all":
         query = query.where(
             or_(
@@ -1085,6 +1088,31 @@ def _reversal_record(
             for line in journal.lines
         ),
     )
+
+
+def list_reversals(
+    session: Session, access: CompanyAccess, document_id: uuid.UUID
+) -> list[DocumentReversal]:
+    access.require("treasury", "view")
+    access.require("journals", "view")
+    document = _get(session, access, document_id)
+    visible = _record(session, access, document)
+    if visible.journal_id is None:
+        return []
+    ids = session.scalars(
+        select(Journal.id)
+        .join(JournalVersion, journals.current_revision_join())
+        .where(
+            Journal.company_id == access.company_id,
+            Journal.reverses_id == visible.journal_id,
+            *journals.allowed_revisions(access),
+        )
+        .order_by(Journal.created_at.desc(), Journal.id)
+    )
+    return [
+        _reversal_record(document, journals.journal_detail(session, access, reversal_id))
+        for reversal_id in ids
+    ]
 
 
 def prepare_reversal(

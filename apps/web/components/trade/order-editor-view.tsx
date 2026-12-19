@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { BuildingsIcon, CalendarBlankIcon, HashIcon, PackageIcon, PlusIcon, TagIcon, TrashIcon, UserCircleIcon } from '@phosphor-icons/react';
 
 import { AmountField } from '@/components/ui/amount-field';
@@ -11,11 +12,15 @@ import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { orderLineLimit, useTradeOrderEditor, useTradeOrderOptions } from '@/hooks/use-trade-orders';
+import { commercialApi, type PriceRule } from '@/lib/api/commercial';
+import { useResource } from '@/hooks/use-resource';
+import { journalDateToIso } from '@/lib/journal-format';
 import { errorMessage } from '@/lib/api/messages';
 import type { OrderKind } from '@/lib/api/trade-orders';
 import { toPersianDigits } from '@/lib/format';
-import { formatOrderAmount, tradeOrderKind, tradeOrderPath } from '@/lib/trade-orders';
+import { formatOrderAmount, parseOrderDecimal, tradeOrderKind, tradeOrderPath } from '@/lib/trade-orders';
 
+import { OrderQuantitySourceFields } from './order-quantity-source-fields';
 import { orderIcons } from './order-icons';
 
 type Options = NonNullable<ReturnType<typeof useTradeOrderOptions>['data']>;
@@ -24,19 +29,19 @@ function nameAndCode({ id, name, code }: { id: string; name: string; code: strin
   return { value: id, label: `${name} · ${code}` };
 }
 
-export function OrderEditorView({ kind }: { kind: OrderKind }) {
+export function OrderEditorView({ kind, quote = false }: { kind: OrderKind; quote?: boolean }) {
   const { company: { company_id: id }, can } = useCompany();
   const options = useTradeOrderOptions();
   const config = tradeOrderKind[kind];
   const Icon = orderIcons[kind];
   const base = `/companies/${id}`;
-  const back = can(config.module, 'view') ? tradeOrderPath(id, kind) : base;
+  const back = can(config.module, 'view') ? `${tradeOrderPath(id, kind)}${quote ? "/quotes" : ""}` : base;
   const data = options.data;
   const missingBranches = options.branchRequired && !data?.branches.length;
 
   return (
     <>
-      <PageHeader icon={<Icon size={24} weight="duotone" />} title={`سفارش ${config.title} جدید`}
+      <PageHeader icon={<Icon size={24} weight="duotone" />} title={quote ? "پیشنهاد فروش جدید" : `سفارش ${config.title} جدید`}
         actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
       {options.loading ? <Panel><SkeletonRows rows={6} /></Panel> : !options.canChooseReferences ? (
         <Panel><ErrorState message="برای انتخاب طرف حساب، کالا و شعبهٔ الزامی، به مجوز مشاهدهٔ آن‌ها نیاز دارید." /></Panel>
@@ -64,13 +69,14 @@ export function OrderEditorView({ kind }: { kind: OrderKind }) {
             )}
           />
         </Panel>
-      ) : <OrderForm kind={kind} options={data} branchRequired={options.branchRequired} />}
+      ) : <OrderForm kind={kind} quote={quote} options={data} branchRequired={options.branchRequired} />}
     </>
   );
 }
 
-function OrderForm({ kind, options, branchRequired }: { kind: OrderKind; options: Options; branchRequired: boolean }) {
-  const editor = useTradeOrderEditor(kind, branchRequired);
+function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; quote: boolean; options: Options; branchRequired: boolean }) {
+  const {can}=useCompany();
+  const editor = useTradeOrderEditor(kind, branchRequired, quote);
   const config = tradeOrderKind[kind];
   const branches = options.branches.map(nameAndCode);
   if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
@@ -83,8 +89,9 @@ function OrderForm({ kind, options, branchRequired }: { kind: OrderKind; options
   return (
     <form noValidate onSubmit={editor.onSubmit} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
       <Panel aria-label="مشخصات سفارش" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <TextField id="trade-order-order_date" label="تاریخ سفارش (شمسی)" icon={<CalendarBlankIcon size={16} />} required ltr
+        <TextField id="trade-order-order_date" label={quote ? "تاریخ پیشنهاد (شمسی)" : "تاریخ سفارش (شمسی)"} icon={<CalendarBlankIcon size={16} />} required ltr
           value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.order_date} disabled={editor.busy} />
+        {quote ? <TextField id="trade-order-valid_until" label="اعتبار تا (شمسی)" required ltr value={editor.validUntil} onChange={(event) => editor.setValidUntil(event.target.value)} error={editor.fieldErrors.valid_until} disabled={editor.busy} /> : null}
         {branchRequired || options.branches.length ? (
           <SelectField id="trade-order-branch_id" label="شعبه" icon={<BuildingsIcon size={16} />} required={branchRequired}
             placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches} disabled={editor.busy}
@@ -93,6 +100,12 @@ function OrderForm({ kind, options, branchRequired }: { kind: OrderKind; options
         <SelectField id="trade-order-counterparty_id" label={config.party} icon={<UserCircleIcon size={16} />} required
           placeholder={`انتخاب ${config.party}`} value={editor.party} options={parties} disabled={editor.busy}
           onChange={(event) => editor.setParty(event.target.value)} error={editor.fieldErrors.counterparty_id} />
+        {kind === 'sale' && !quote ? <>
+          {editor.contracts.data?.length ? <SelectField id="trade-order-contract_id" label="قرارداد" value={editor.contract} options={[{value:'',label:'بدون قرارداد'},...editor.contracts.data.filter((contract)=>contract.status==='active'&&contract.valid_from<=(journalDateToIso(editor.date)??'')&&(!contract.valid_to||contract.valid_to>=(journalDateToIso(editor.date)??''))).map((contract)=>({value:contract.id,label:`${contract.contract_kind} · ${contract.valid_from}`}))]} onChange={(e)=>editor.setContract(e.target.value)} error={editor.fieldErrors.contract_id}/> : null}
+          {editor.channels.data?.length ? <SelectField id="trade-order-sales_channel_id" label="کانال فروش" value={editor.channel} options={[{value:'',label:'بدون کانال'},...editor.channels.data.filter((channel)=>channel.is_active&&(!channel.branch_id||channel.branch_id===editor.branch)).map(nameAndCode)]} onChange={(e)=>editor.setChannel(e.target.value)} error={editor.fieldErrors.sales_channel_id}/> : null}
+          {editor.contracts.error ? <FormMessage>{errorMessage(editor.contracts.error)}</FormMessage> : null}
+          {editor.channels.error ? <FormMessage>{errorMessage(editor.channels.error)}</FormMessage> : null}
+        </> : null}
       </Panel>
       <Panel aria-labelledby="trade-order-lines-title" className="flex min-w-0 flex-col gap-4">
         <PanelTitle id="trade-order-lines-title">اقلام سفارش</PanelTitle>
@@ -105,12 +118,14 @@ function OrderForm({ kind, options, branchRequired }: { kind: OrderKind; options
               <SelectField id={`trade-order-${field}.item_id`} label={`کالا · ردیف ${row}`} icon={<PackageIcon size={16} />} required
                 placeholder="انتخاب کالا" value={line.item_id} options={items} disabled={editor.busy}
                 onChange={(event) => editor.changeLine(line.key, 'item_id', event.target.value)} error={editor.fieldErrors[`${field}.item_id`]} />
-              <TextField id={`trade-order-${field}.quantity`} label="مقدار" icon={<HashIcon size={16} />} required ltr inputMode="decimal"
+              <TextField id={`trade-order-${field}.quantity`} label={line.quantity_source?"مقدار پایه":"مقدار"} icon={<HashIcon size={16} />} required ltr inputMode="decimal"
                 value={line.quantity} disabled={editor.busy}
                 onChange={(event) => editor.changeLine(line.key, 'quantity', event.target.value)} error={editor.fieldErrors[`${field}.quantity`]} />
               <AmountField id={`trade-order-${field}.unit_price_irr`} label="قیمت واحد (ریال)" icon={<TagIcon size={16} />} required
                 value={line.unit_price_irr} disabled={editor.busy}
                 onValueChange={(value) => editor.changeLine(line.key, 'unit_price_irr', value)} error={editor.fieldErrors[`${field}.unit_price_irr`]} />
+              {!quote&&can('inventory','view')?<div className="md:col-span-2 xl:col-span-full"><OrderQuantitySourceFields fieldId={`trade-order-${field}.quantity_source`} itemId={line.item_id} source={line.quantity_source??null} items={options.items} disabled={editor.busy} onItem={(itemId)=>editor.changeLine(line.key,'item_id',itemId)} onApply={(itemId,quantity,source)=>editor.applyQuantity(line.key,itemId,quantity,source)} errors={editor.fieldErrors}/></div>:null}
+              {kind === 'sale' && line.item_id ? <div className="md:col-span-2 xl:col-span-full"><PriceRulePicker key={`${line.item_id}:${editor.party}`} itemId={line.item_id} defaultGroup={editor.commercialProfile.data?.details.price_group??''} fieldId={`price-group-${line.key}`} date={editor.date} quantity={line.quantity} branch={editor.branch} channel={editor.channel} contract={editor.contract} selected={line.price_rule_id??null} onSelect={(rule)=>editor.applyPrice(line.key,rule)}/>{editor.fieldErrors[`${field}.price_rule_id`] ? <FormMessage>{editor.fieldErrors[`${field}.price_rule_id`]}</FormMessage> : null}</div> : null}
               {editor.lines.length > 1 ? (
                 <Button className="self-start xl:mt-6" variant="secondary" aria-label={`حذف ردیف ${row}`}
                   icon={<TrashIcon aria-hidden size={16} />} disabled={editor.busy} onClick={() => editor.removeLine(line.key)}>
@@ -130,8 +145,23 @@ function OrderForm({ kind, options, branchRequired }: { kind: OrderKind; options
       </Panel>
       <FormMessage>{editor.formError}</FormMessage>
       <div className="flex justify-end">
-        <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>
+        <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">{quote ? "ثبت پیشنهاد" : "ذخیرهٔ پیش‌نویس"}</Button>
       </div>
     </form>
   );
+}
+
+function PriceRulePicker({itemId,defaultGroup,fieldId,date,quantity,branch,channel,contract,selected,onSelect}:{itemId:string;defaultGroup:string;fieldId:string;date:string;quantity:string;branch:string;channel:string;contract:string;selected:string|null;onSelect:(rule:PriceRule)=>void}) {
+  const {company:{company_id:id},can}=useCompany();
+  const [chosenGroup,setGroup]=useState<string|null>(null);
+  const rules=useResource(can('sales','view')?`order-price-groups:${id}:${itemId}`:null,(signal)=>commercialApi.prices(id,itemId,signal));
+  const iso=journalDateToIso(date),qty=parseOrderDecimal(quantity);
+  const groups=[...new Set((rules.data??[]).filter((rule)=>(!rule.contract_id||rule.contract_id===contract)&&(!rule.branch_id||rule.branch_id===branch)&&(!rule.sales_channel_id||rule.sales_channel_id===channel)).map((rule)=>rule.price_group))];
+  const group=chosenGroup??(groups.includes(defaultGroup)?defaultGroup:'');
+  const price=useResource(group&&iso&&qty&&qty!=='0'?`order-price:${id}:${itemId}:${group}:${iso}:${qty}:${branch}:${channel}:${contract}`:null,(signal)=>commercialApi.effectivePrice(id,itemId,group,iso!,qty!,signal,branch,channel,contract));
+  if(!groups.length&&!rules.error)return null;
+  return <div className="flex flex-wrap items-end gap-2">
+    {rules.error?<FormMessage>{errorMessage(rules.error)}</FormMessage>:<SelectField id={fieldId} label="گروه قیمت" value={group} options={[{value:'',label:'انتخاب گروه'},...groups.map((value)=>({value,label:value}))]} onChange={(e)=>setGroup(e.target.value)}/>}
+    {price.loading?<SkeletonRows rows={1}/>:price.error?<FormMessage>{errorMessage(price.error)}</FormMessage>:price.data?<Button variant="secondary" disabled={selected===price.data.id} onClick={()=>onSelect(price.data!)}>{selected===price.data.id?'قیمت اعمال شد':`اعمال ${formatOrderAmount(price.data.unit_price_irr)}`}</Button>:group&&iso&&qty?<p className="text-sm text-muted">قیمت مؤثر یافت نشد.</p>:null}
+  </div>;
 }

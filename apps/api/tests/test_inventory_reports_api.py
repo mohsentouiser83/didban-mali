@@ -66,6 +66,7 @@ def _post_landed_cost(books: TradeDrafts, receipt_line_id: str, *, amount: str =
         "reference": "Freight",
     }
     cost = _created(_submit(manager, base, request, "report-freight"))
+    assert _ok(manager.get(base)) == [cost]
     assert _created(_submit(manager, base, request, "report-freight")) == cost
     _reject(
         _submit(manager, base, {**request, "amount_irr": str(int(amount) + 1)}, "report-freight"),
@@ -535,7 +536,8 @@ def _check_idle_stock(books: TradeDrafts, viewer: TestClient, south: str, tmp_pa
     assert report["gross_idle_stock_value_irr"] == "410"
     assert report["total_positions"] == 3
     assert {row["position"]["stock_state"] for row in report["rows"]} == {
-        "available", "quarantined",
+        "available",
+        "quarantined",
     }
     scoped = _ok(viewer.get(path, params={**params, "limit": 1}))
     assert scoped["gross_idle_stock_value_irr"] == "300" and scoped["total_positions"] == 2
@@ -556,9 +558,12 @@ def _check_idle_stock(books: TradeDrafts, viewer: TestClient, south: str, tmp_pa
     pdf = books.manager.get(f"{report['export_path']}&format=pdf")
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF-")
     (tmp_path / "idle-stock.pdf").write_bytes(pdf.content)
-    assert books.manager.get(
-        report["export_path"].replace(report["source_version"], "0" * 64)
-    ).status_code == 409
+    assert (
+        books.manager.get(
+            report["export_path"].replace(report["source_version"], "0" * 64)
+        ).status_code
+        == 409
+    )
 
 
 def test_inventory_export_includes_all_filtered_pages_and_requires_export_authority(
@@ -623,3 +628,37 @@ def test_inventory_export_includes_all_filtered_pages_and_requires_export_author
     assert pdf.headers["content-type"] == "application/pdf"
     assert pdf.content.startswith(b"%PDF-")
     (tmp_path / "stock-watch.pdf").write_bytes(pdf.content)
+
+
+def test_landed_cost_cannot_use_receipt_from_another_branch(books: TradeDrafts, admin) -> None:
+    manager = books.manager
+    receipt_path, receipt, draft = dispatch_api._receipt(
+        books, "branch-cost-receipt", _RECEIPT_DATE, (books.order_lines[0], "2", "400")
+    )
+    _ok(manager.post(f"{receipt_path}/post", json=_approval(draft)))
+    other = _branch(admin, books.company, "Wrong cost branch")
+    root = f"{books.base}/inventory/purchase-costs"
+    cost = _created(
+        _submit(
+            manager,
+            root,
+            {
+                "cost_date": _COST_DATE,
+                "branch_id": other,
+                "amount_irr": "80",
+                "reference": "Wrong branch",
+            },
+            "wrong-branch-freight",
+        )
+    )
+    _reject(
+        manager.put(
+            f"{root}/{cost['id']}/posting",
+            json={
+                "version": None,
+                "evidence": "Synthetic freight",
+                "lines": [{"receipt_line_id": receipt["lines"][0]["id"]}],
+            },
+        ),
+        "lines",
+    )

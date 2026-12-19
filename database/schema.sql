@@ -578,6 +578,63 @@ $$;
 
 
 --
+-- Name: didban_guard_branch_transfer_movement(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_branch_transfer_movement() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    op jsonb;
+    stage text;
+    expected_branch uuid;
+    expected_warehouse uuid;
+    expected_state text;
+BEGIN
+    SELECT revision.operation INTO op FROM journals AS journal
+    JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+        AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+        AND journal.posted_at IS NOT NULL AND revision.document_date = NEW.document_date
+        AND revision.branch_id::text = CASE WHEN revision.operation->>'stage' IN ('dispatch', 'loss')
+            THEN revision.operation->>'source_branch_id' ELSE revision.operation->>'destination_branch_id' END;
+    stage := op->>'stage';
+    IF stage = 'dispatch' THEN
+        expected_branch := (op->>'source_branch_id')::uuid;
+        expected_warehouse := (CASE WHEN NEW.direction = 'out' THEN op->>'source_warehouse_id' ELSE op->>'destination_warehouse_id' END)::uuid;
+        expected_state := CASE WHEN NEW.direction = 'out' THEN 'available' ELSE 'in_transit' END;
+    ELSIF stage = 'receipt' THEN
+        expected_branch := (CASE WHEN NEW.direction = 'out' THEN op->>'source_branch_id' ELSE op->>'destination_branch_id' END)::uuid;
+        expected_warehouse := (op->>'destination_warehouse_id')::uuid;
+        expected_state := CASE WHEN NEW.direction = 'out' THEN 'in_transit' ELSE 'available' END;
+    ELSIF stage = 'loss' THEN
+        expected_branch := (op->>'source_branch_id')::uuid;
+        expected_warehouse := (op->>'destination_warehouse_id')::uuid;
+        expected_state := 'in_transit';
+    END IF;
+    IF op IS NULL OR op->>'workflow' IS DISTINCT FROM 'inventory_branch_transfer'
+       OR NEW.source_kind IS DISTINCT FROM 'branch_transfer_' || stage
+       OR NEW.source_document_id IS DISTINCT FROM (op->>'transfer_id')::uuid
+       OR NEW.source_line_id IS DISTINCT FROM NEW.source_document_id
+       OR NEW.item_id IS DISTINCT FROM (op->>'item_id')::uuid
+       OR NEW.lot_id IS DISTINCT FROM (op->>'lot_id')::uuid
+       OR NEW.branch_id IS DISTINCT FROM expected_branch
+       OR NEW.warehouse_id IS DISTINCT FROM expected_warehouse
+       OR NEW.stock_state IS DISTINCT FROM expected_state
+       OR NEW.quantity IS DISTINCT FROM (op->>'quantity')::numeric
+       OR NEW.value_irr IS DISTINCT FROM (op->>'value_irr')::numeric
+       OR NEW.ownership <> 'owned'
+       OR (stage = 'loss' AND NEW.direction <> 'out')
+       OR NEW.movement_kind IS DISTINCT FROM (CASE WHEN stage = 'loss' THEN 'adjustment_out' WHEN NEW.direction = 'out' THEN 'transfer_out' ELSE 'transfer_in' END)
+    THEN
+       RAISE EXCEPTION 'branch transfer movement must match the approved branch journal' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_carried_landed_cost(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1597,7 +1654,7 @@ BEGIN
     WHERE adjustment.company_id = NEW.company_id AND adjustment.id = NEW.adjustment_id
       AND adjustment.adjustment_kind = 'landed_cost' AND adjustment.capitalized_quantity IS NOT NULL
       AND move.document_date >= adjustment.document_date
-      AND move.movement_kind IN ('sales_issue', 'adjustment_out', 'transfer_out', 'quarantine', 'release')
+      AND move.movement_kind IN ('sales_issue', 'purchase_return', 'adjustment_out', 'transfer_out', 'quarantine', 'release')
     FOR UPDATE OF adjustment;
 
     SELECT value_irr INTO issue_value FROM inventory_layer_consumptions
@@ -1612,6 +1669,34 @@ BEGIN
         RAISE EXCEPTION 'an issue cannot consume more than its capitalized landed cost'
             USING ERRCODE = 'check_violation';
     END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_linked_purchase_cost_effect(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_linked_purchase_cost_effect() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.adjustment_kind <> 'price_correction' OR NOT EXISTS (
+        SELECT 1 FROM journals AS journal
+        JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+            AND revision.journal_id = journal.id AND revision.version = journal.current_version
+        JOIN inventory_cost_layers AS layer ON layer.company_id = NEW.company_id AND layer.id = NEW.layer_id
+        CROSS JOIN LATERAL didban_purchase_cost_effect_rows(revision.operation->'purchase_costs') AS cost
+        WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+            AND journal.posted_at = NEW.posted_at AND revision.document_date = NEW.document_date
+            AND revision.branch_id IS NOT DISTINCT FROM layer.branch_id
+            AND revision.operation->>'workflow' = 'linked_purchase_cost'
+            AND revision.operation->>'correction_id' = NEW.source_document_id::text
+            AND cost.layer_id = NEW.layer_id AND cost.amount = NEW.amount_irr
+            AND cost.remaining = NEW.remaining_share_irr
+            AND cost.basis IS NOT DISTINCT FROM NEW.capitalized_quantity
+    ) THEN RAISE EXCEPTION 'linked purchase cost must match approved branch evidence' USING ERRCODE = 'check_violation'; END IF;
     RETURN NEW;
 END;
 $$;
@@ -1916,6 +2001,38 @@ $$;
 
 
 --
+-- Name: didban_guard_promotional_issue(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_promotional_issue() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb;
+BEGIN
+    SELECT revision.operation INTO op FROM journals AS journal
+    JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+        AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+        AND journal.posted_at IS NOT NULL AND revision.document_date = NEW.document_date
+        AND revision.branch_id IS NOT DISTINCT FROM NEW.branch_id;
+    IF op IS NULL OR op->>'workflow' IS DISTINCT FROM 'inventory_promotional_issue'
+        OR NEW.source_document_id IS DISTINCT FROM (op->>'issue_id')::uuid
+        OR NEW.source_line_id IS DISTINCT FROM NEW.source_document_id
+        OR NEW.warehouse_id IS DISTINCT FROM (op->>'warehouse_id')::uuid
+        OR NEW.item_id IS DISTINCT FROM (op->>'item_id')::uuid
+        OR NEW.lot_id IS DISTINCT FROM (op->>'lot_id')::uuid
+        OR NEW.quantity IS DISTINCT FROM (op->>'quantity')::numeric
+        OR NEW.value_irr IS DISTINCT FROM (op->>'value_irr')::numeric
+        OR NEW.direction <> 'out' OR NEW.movement_kind <> 'adjustment_out'
+        OR NEW.ownership <> 'owned' OR NEW.stock_state <> 'available'
+    THEN RAISE EXCEPTION 'promotional movement must match approved journal' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_purchase_budget_decision(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1968,7 +2085,7 @@ BEGIN
         AND revision.journal_id = journal.id AND revision.version = journal.current_version
     CROSS JOIN LATERAL didban_purchase_cost_effect_rows(revision.operation -> 'purchase_costs') AS cost
     WHERE adjustment.company_id = NEW.company_id AND adjustment.id = NEW.adjustment_id
-        AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+        AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat', 'purchase_return_vat_cost', 'purchase_linked_cost')
         AND cost.layer_id = adjustment.layer_id;
     IF FOUND THEN
         IF NOT EXISTS (
@@ -2234,6 +2351,8 @@ DECLARE
     invoice_journal uuid;
     vat_reversal numeric;
     capitalized_tax numeric;
+    return_revision journal_versions%ROWTYPE;
+    costs jsonb;
 BEGIN
     SELECT order_id INTO source_order FROM purchase_invoice_payables
     WHERE company_id = NEW.company_id AND invoice_id = NEW.invoice_id;
@@ -2257,8 +2376,12 @@ BEGIN
     JOIN inventory_movements AS original
       ON original.company_id = receipt.company_id AND original.source_line_id = receipt.receipt_line_id
       AND original.movement_kind = 'purchase_receipt' AND original.journal_id = receipt.journal_id
-    JOIN inventory_cost_layers AS layer
-      ON layer.company_id = original.company_id AND layer.movement_id = original.id
+    JOIN inventory_cost_layers AS root
+      ON root.company_id = original.company_id AND root.movement_id = original.id
+    JOIN inventory_cost_layers AS layer ON layer.company_id = root.company_id
+      AND (layer.id = root.id OR (layer.fifo_root_layer_id = root.id
+        AND layer.accounting_movement_id IS NOT NULL AND layer.warehouse_id = original.warehouse_id
+        AND layer.branch_id IS NOT DISTINCT FROM original.branch_id))
     JOIN journals AS entry
       ON entry.company_id = returned.company_id AND entry.purchase_return_id = returned.id
     WHERE billed.company_id = NEW.company_id AND billed.invoice_id = NEW.invoice_id
@@ -2296,11 +2419,37 @@ BEGIN
         NEW.company_id, invoice_journal, NEW.invoice_line_id, NEW.receipt_line_id,
         billed_quantity, returned_quantity, NEW.quantity
     );
+    SELECT revision.* INTO STRICT return_revision
+    FROM journals AS journal JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+        AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id;
+    costs := return_revision.operation -> 'purchase_costs';
+    IF NEW.vat_cost_reallocation_irr <> 0 THEN
+        IF credit IS DISTINCT FROM didban_purchase_return_base_fifo(
+               NEW.company_id, NEW.original_layer_id, NEW.quantity)
+           OR (return_revision.operation ->> 'vat_cost_reallocation_irr')::numeric
+               IS DISTINCT FROM NEW.vat_cost_reallocation_irr
+           OR jsonb_typeof(costs) IS DISTINCT FROM 'array' OR jsonb_array_length(costs) <> 1
+           OR (costs -> 0 ->> 'layer_id')::uuid IS DISTINCT FROM NEW.original_layer_id
+           OR (costs -> 0 ->> 'amount_irr')::numeric IS DISTINCT FROM NEW.vat_cost_reallocation_irr
+           OR jsonb_typeof(costs -> 0 -> 'route') IS DISTINCT FROM 'array'
+        THEN
+            RAISE EXCEPTION 'a supplier return tax correction must match its original receipt and credit'
+                USING ERRCODE = 'check_violation';
+        END IF;
+        PERFORM didban_verify_purchase_cost_lines(
+            NEW.company_id, NEW.journal_id, return_revision.version, return_revision.document_date,
+            costs, NEW.quantity, NEW.inventory_cost_irr - NEW.landed_expense_irr - NEW.landed_claim_irr
+        );
+    ELSIF costs IS NOT NULL THEN
+        RAISE EXCEPTION 'a supplier return without a tax difference has no cost reallocation'
+            USING ERRCODE = 'check_violation';
+    END IF;
     credit := credit + capitalized_tax;
     IF returned_quantity + NEW.quantity > billed_quantity
         OR NEW.payable_reduction_irr <> least(credit + vat_reversal, greatest(0, payable - paid - already_applied))
         OR NEW.supplier_claim_irr <> credit + vat_reversal - NEW.payable_reduction_irr
-        OR NEW.inventory_cost_irr <> credit
+        OR NEW.inventory_cost_irr - NEW.vat_cost_reallocation_irr - NEW.landed_expense_irr - NEW.landed_claim_irr <> credit
         OR NEW.vat_irr <> vat_reversal
     THEN
         RAISE EXCEPTION 'purchase return exceeds or misstates the remaining invoice or its stock cost'
@@ -2327,6 +2476,63 @@ BEGIN
     IF request_status IS DISTINCT FROM 'pending' OR NEW.quantity IS DISTINCT FROM requested_quantity THEN
         RAISE EXCEPTION 'a supplier quote must cover the quantity of a pending purchase requisition'
             USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_transit_arrival(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_transit_arrival() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb;
+BEGIN
+    SELECT revision.operation INTO op FROM journals AS journal
+    JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+        AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    WHERE journal.company_id = NEW.company_id AND journal.id = NEW.journal_id
+        AND journal.posted_at IS NOT NULL AND revision.document_date = NEW.document_date
+        AND revision.branch_id IS NOT DISTINCT FROM NEW.branch_id;
+    IF op->>'workflow' IS DISTINCT FROM 'purchase_transit_arrival'
+        OR NEW.source_document_id IS DISTINCT FROM (op->>'arrival_id')::uuid
+        OR NEW.source_line_id IS DISTINCT FROM NEW.source_document_id
+        OR NEW.warehouse_id IS DISTINCT FROM (op->>'warehouse_id')::uuid
+        OR NEW.item_id IS DISTINCT FROM (op->>'item_id')::uuid
+        OR NEW.lot_id IS DISTINCT FROM (op->>'lot_id')::uuid
+        OR NEW.quantity IS DISTINCT FROM (op->>'quantity')::numeric
+        OR NEW.value_irr IS DISTINCT FROM (op->>'value_irr')::numeric
+        OR NEW.ownership <> 'owned'
+        OR NOT ((NEW.direction = 'out' AND NEW.movement_kind = 'transfer_out' AND NEW.stock_state = 'in_transit')
+            OR (NEW.direction = 'in' AND NEW.movement_kind = 'transfer_in' AND NEW.stock_state = 'available'))
+    THEN RAISE EXCEPTION 'purchase arrival must match its approved journal' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_purchase_transit_layer(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_transit_layer() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE prior_anchor uuid; source_type text;
+BEGIN
+    SELECT source_kind INTO source_type FROM inventory_movements
+    WHERE company_id = NEW.company_id AND id = NEW.movement_id;
+    IF NEW.origin_layer_id IS NOT NULL THEN
+        SELECT accounting_movement_id INTO prior_anchor FROM inventory_cost_layers
+        WHERE company_id = NEW.company_id AND id = NEW.origin_layer_id;
+    END IF;
+    IF source_type = 'purchase_transit_arrival' THEN prior_anchor = NEW.movement_id; END IF;
+    IF NEW.accounting_movement_id IS DISTINCT FROM prior_anchor THEN
+      RAISE EXCEPTION 'stock debit witness must follow its acquisition lineage' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
 END;
@@ -2384,6 +2590,13 @@ BEGIN
                 OR (NEW.source_kind = 'purchase_nonrecoverable_vat'
                     AND journal.purchase_invoice_id = NEW.source_document_id
                     AND revision.operation #>> '{vat,capitalized}' = 'true' AND NEW.amount_irr > 0)
+                OR (NEW.source_kind = 'purchase_return_vat_cost'
+                    AND journal.purchase_return_id = NEW.source_document_id
+                    AND EXISTS (
+                        SELECT 1 FROM purchase_return_postings AS posting
+                        WHERE posting.company_id = NEW.company_id AND posting.journal_id = NEW.journal_id
+                          AND posting.return_id = NEW.source_document_id AND posting.vat_cost_reallocation_irr <> 0
+                    ))
             )
     ) THEN
         RAISE EXCEPTION 'the layer correction must match the approved purchase cost'
@@ -2680,6 +2893,12 @@ BEGIN
               AND registered.document_date <= dispatch.document_date)
           OR (receipt.movement_kind = 'opening' AND receipt.source_kind = 'opening_inventory'
               AND revision.is_opening AND revision.operation->>'workflow' = 'opening_inventory')
+          OR (receipt.movement_kind = 'adjustment_in' AND receipt.source_kind = 'stocktake_surplus'
+              AND opening.stocktake_id = receipt.source_document_id
+              AND revision.operation->>'surplus_policy' = 'documented-cost-v1'
+              AND EXISTS (SELECT 1 FROM jsonb_array_elements(revision.operation->'surpluses') AS evidence
+                  WHERE evidence->>'line_id' = receipt.source_line_id::text
+                  AND (evidence->>'value_irr')::numeric = receipt.value_irr))
       );
 
     IF (issued_quantity, issued_value) IS DISTINCT FROM (NEW.quantity, NEW.cost_irr) THEN
@@ -3572,6 +3791,49 @@ $$;
 
 
 --
+-- Name: didban_guard_warehouse_location(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_warehouse_location() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE parent master_data_records%ROWTYPE;
+BEGIN
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.parent_warehouse_id IS DISTINCT FROM OLD.parent_warehouse_id THEN
+            RAISE EXCEPTION 'warehouse location parent is immutable' USING ERRCODE = 'check_violation';
+        END IF;
+        IF NEW.branch_id IS DISTINCT FROM OLD.branch_id AND (
+            OLD.parent_warehouse_id IS NOT NULL OR EXISTS (SELECT 1 FROM master_data_records AS child
+                WHERE child.company_id = OLD.company_id AND child.parent_warehouse_id = OLD.id)
+        ) THEN RAISE EXCEPTION 'warehouse hierarchy branch is immutable' USING ERRCODE = 'check_violation';
+        END IF;
+        IF OLD.is_active AND NOT NEW.is_active THEN
+            IF EXISTS (SELECT 1 FROM master_data_records AS child WHERE child.company_id = OLD.company_id
+                AND child.parent_warehouse_id = OLD.id AND child.is_active) THEN
+                RAISE EXCEPTION 'archive active storage locations first' USING ERRCODE = 'check_violation';
+            END IF;
+            IF OLD.parent_warehouse_id IS NOT NULL AND EXISTS (SELECT 1 FROM inventory_stock_balances AS balance
+                WHERE balance.company_id = OLD.company_id AND balance.warehouse_id = OLD.id
+                    AND (balance.quantity <> 0 OR balance.value_irr <> 0)) THEN
+                RAISE EXCEPTION 'storage location still holds inventory' USING ERRCODE = 'check_violation';
+            END IF;
+        END IF;
+    END IF;
+    IF NEW.parent_warehouse_id IS NOT NULL THEN
+        SELECT * INTO parent FROM master_data_records WHERE company_id = NEW.company_id
+            AND id = NEW.parent_warehouse_id FOR SHARE;
+        IF NOT FOUND OR parent.kind <> 'warehouse' OR parent.parent_warehouse_id IS NOT NULL
+            OR parent.branch_id IS DISTINCT FROM NEW.branch_id OR (NEW.is_active AND NOT parent.is_active)
+        THEN RAISE EXCEPTION 'select active root warehouse in same branch' USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_withdrawn_purchase_invoice_posting(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3755,6 +4017,17 @@ $$;
 --
 
 CREATE FUNCTION public.didban_purchase_cost_route(company uuid, root uuid, day date, amount numeric) RETURNS jsonb
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT didban_purchase_cost_route(company, root, day, amount, 0, 0);
+$$;
+
+
+--
+-- Name: didban_purchase_cost_route(uuid, uuid, date, numeric, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_cost_route(company uuid, root uuid, day date, amount numeric, pending_quantity numeric, pending_value numeric) RETURNS jsonb
     LANGUAGE plpgsql STABLE
     AS $$
 DECLARE
@@ -3801,9 +4074,11 @@ BEGIN
         WHERE issue.movement_kind = 'purchase_return' AND posting.journal_id = issue.journal_id
     ), balances AS (
         SELECT layer.id, layer.posting_sequence, layer.movement_position, layer.quantity, layer.branch_id,
-               layer.quantity - coalesce(usage.quantity, 0) AS on_hand,
+               layer.quantity - coalesce(usage.quantity, 0)
+                   - CASE WHEN layer.id = root THEN pending_quantity ELSE 0 END AS on_hand,
                layer.value_irr + coalesce(correction.capitalized, 0) AS prior_cost,
-               layer.value_irr + coalesce(correction.capitalized, 0) - coalesce(usage.value, 0) AS on_hand_cost
+               layer.value_irr + coalesce(correction.capitalized, 0) - coalesce(usage.value, 0)
+                   - CASE WHEN layer.id = root THEN pending_value ELSE 0 END AS on_hand_cost
         FROM layers AS layer
         LEFT JOIN LATERAL (
             SELECT sum(issue.quantity) AS quantity, sum(issue.value_irr - issue.landed_value) AS value
@@ -3812,7 +4087,7 @@ BEGIN
         LEFT JOIN LATERAL (
             SELECT sum(adjustment.remaining_share_irr) AS capitalized FROM inventory_layer_adjustments AS adjustment
             WHERE adjustment.company_id = company AND adjustment.layer_id = layer.id
-              AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+              AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat', 'purchase_return_vat_cost', 'purchase_linked_cost')
         ) AS correction ON true
     ), outgoing AS (
         SELECT issue.*, issue.quantity - coalesce(returned.quantity, 0) AS outstanding,
@@ -3830,7 +4105,7 @@ BEGIN
                 AND correction.layer_id = issue.layer_id
         ) AS corrected ON true
         WHERE issue.movement_kind = 'sales_issue'
-           OR (issue.movement_kind = 'adjustment_out' AND issue.source_kind = 'stocktake_shortage')
+           OR (issue.movement_kind = 'adjustment_out' AND issue.source_kind IN ('stocktake_shortage', 'promotional_issue', 'branch_transfer_loss'))
     ), terminals AS (
         SELECT outgoing.layer_id, outgoing.movement_id, outgoing.posting_sequence,
                layer.posting_sequence AS layer_sequence,
@@ -3847,7 +4122,8 @@ BEGIN
         ) AS quantity_through
         FROM terminals
     ), attributable AS (
-        SELECT layer.quantity - coalesce((SELECT sum(quantity) FROM supplier_returns), 0) AS quantity
+        SELECT layer.quantity - coalesce((SELECT sum(quantity) FROM supplier_returns), 0)
+            - pending_quantity AS quantity
         FROM layers AS layer WHERE layer.id = root
     ), allocated AS (
         SELECT cumulative.*, didban_purchase_cost_round(amount * quantity_through, attributable.quantity) -
@@ -3877,12 +4153,11 @@ BEGIN
     SELECT jsonb_agg(effect ORDER BY posting_sequence, movement_position, id),
            (SELECT quantity FROM layers WHERE id = root),
            (SELECT sum(quantity) FROM terminals),
-           coalesce((SELECT sum(quantity) FROM supplier_returns), 0),
+           coalesce((SELECT sum(quantity) FROM supplier_returns), 0) + pending_quantity,
            coalesce(bool_and(valid), false)
            AND NOT EXISTS (SELECT 1 FROM allocated WHERE expense_value + share < 0)
            AND NOT EXISTS (
-               SELECT 1 FROM layers WHERE document_date > day OR branch_id IS DISTINCT FROM
-                   (SELECT branch_id FROM layers WHERE id = root)
+               SELECT 1 FROM layers WHERE document_date > day
            )
            AND NOT EXISTS (
                SELECT 1 FROM inventory_layer_adjustments AS adjustment
@@ -3914,11 +4189,41 @@ BEGIN
            )
     INTO route, original_quantity, terminal_quantity, returned_to_supplier, supported
     FROM evidence;
-    IF supported AND terminal_quantity > 0 AND terminal_quantity + returned_to_supplier = original_quantity THEN
+    IF pending_quantity >= 0 AND pending_value >= 0 AND supported AND terminal_quantity > 0 AND terminal_quantity + returned_to_supplier = original_quantity THEN
         RETURN route;
     END IF;
     RETURN NULL;
 END;
+$$;
+
+
+--
+-- Name: didban_purchase_return_base_fifo(uuid, uuid, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_purchase_return_base_fifo(company uuid, receipt_layer uuid, returned_now numeric) RETURNS numeric
+    LANGUAGE sql STABLE
+    AS $$
+    SELECT didban_purchase_cost_round(layer.value_irr * (coalesce(used.quantity, 0) + returned_now), layer.quantity)
+         - didban_purchase_cost_round(layer.value_irr * coalesce(used.quantity, 0), layer.quantity)
+    FROM inventory_cost_layers AS layer
+    LEFT JOIN LATERAL (
+        SELECT sum(entry.quantity) AS quantity
+        FROM inventory_layer_consumptions AS entry WHERE entry.company_id = company AND entry.layer_id = layer.id
+    ) AS used ON true
+    WHERE layer.company_id = company AND layer.id = receipt_layer
+      AND NOT EXISTS (
+          SELECT 1 FROM inventory_layer_adjustments AS adjustment
+          WHERE adjustment.company_id = company AND adjustment.layer_id = layer.id
+            AND adjustment.source_kind NOT IN ('purchase_nonrecoverable_vat', 'purchase_return_vat_cost')
+      )
+      AND EXISTS (
+          SELECT 1 FROM inventory_layer_adjustments AS adjustment
+          JOIN inventory_cost_layers AS stock ON stock.company_id = adjustment.company_id
+              AND stock.id = adjustment.layer_id
+          WHERE adjustment.company_id = company AND (stock.id = layer.id OR stock.fifo_root_layer_id = layer.id)
+            AND adjustment.source_kind IN ('purchase_nonrecoverable_vat', 'purchase_return_vat_cost')
+      );
 $$;
 
 
@@ -3944,6 +4249,83 @@ CREATE FUNCTION public.didban_purchase_vat_line_capitalized(vat jsonb, line_id u
     AS $$
     SELECT coalesce(vat ->> 'capitalized' = 'true'
         AND (NOT (vat ? 'nonrecoverable_line_ids') OR (vat -> 'nonrecoverable_line_ids') ? line_id::text), false);
+$$;
+
+
+--
+-- Name: didban_require_branch_transfer_effects(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_branch_transfer_effects() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    op jsonb;
+    stage text;
+    move_count integer;
+    debit_total numeric;
+    credit_total numeric;
+    closed_quantity numeric;
+    closed_value numeric;
+    corrected_value numeric;
+BEGIN
+    SELECT operation INTO op FROM journal_versions
+    WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+    IF op->>'workflow' IS DISTINCT FROM 'inventory_branch_transfer' THEN RETURN NULL; END IF;
+    stage := op->>'stage';
+    SELECT count(*) INTO move_count FROM inventory_movements WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND source_kind = 'branch_transfer_' || stage;
+    SELECT coalesce(sum(amount_irr) FILTER (WHERE side = 'debit'), 0),
+           coalesce(sum(amount_irr) FILTER (WHERE side = 'credit'), 0)
+        INTO debit_total, credit_total FROM journal_lines WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version AND NOT is_replacement;
+    IF stage NOT IN ('dispatch', 'receipt', 'loss') OR move_count <> (CASE WHEN stage = 'loss' THEN 1 ELSE 2 END)
+       OR debit_total <= 0 OR debit_total <> credit_total OR debit_total <> (op->>'value_irr')::numeric
+       OR (stage <> 'loss' AND NOT EXISTS (SELECT 1 FROM inventory_movements AS inbound JOIN inventory_movements AS outbound
+            ON outbound.company_id = inbound.company_id AND outbound.id = inbound.counterpart_movement_id
+            WHERE inbound.company_id = NEW.company_id AND inbound.journal_id = NEW.id AND outbound.journal_id = NEW.id
+                AND inbound.source_kind = 'branch_transfer_' || stage AND outbound.source_kind = inbound.source_kind))
+       OR (stage IN ('receipt', 'loss') AND NOT EXISTS (SELECT 1 FROM journals AS dispatch JOIN journal_versions AS revision
+            ON revision.company_id = dispatch.company_id AND revision.journal_id = dispatch.id AND revision.version = dispatch.current_version
+            WHERE dispatch.company_id = NEW.company_id AND dispatch.id = (op->>'dispatch_journal_id')::uuid
+                AND dispatch.posted_at IS NOT NULL AND revision.digest = op->>'dispatch_digest'
+                AND revision.operation->>'workflow' = 'inventory_branch_transfer'
+                AND revision.operation->>'stage' = 'dispatch'
+                AND revision.operation->>'transfer_id' = op->>'transfer_id'
+                AND revision.operation->>'quantity' = op->>'dispatched_quantity'
+                AND revision.operation->>'value_irr' = op->>'dispatch_value_irr'))
+       OR (stage = 'loss' AND (coalesce(length(trim(op->>'reason')),0) = 0 OR NOT EXISTS (
+           SELECT 1 FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
+               AND version = NEW.current_version AND side = 'debit' AND account_id::text = op->>'expense_account_id'
+               AND amount_irr = debit_total)))
+    THEN
+        RAISE EXCEPTION 'posted branch transfer must include both matching stock movements and their value' USING ERRCODE = 'check_violation';
+    END IF;
+    IF stage IN ('receipt','loss') THEN
+        SELECT coalesce(sum((revision.operation->>'quantity')::numeric),0),
+               coalesce(sum((revision.operation->>'value_irr')::numeric),0)
+        INTO closed_quantity, closed_value FROM journals AS journal
+        JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+            AND revision.journal_id = journal.id AND revision.version = journal.current_version
+        WHERE journal.company_id = NEW.company_id AND journal.posted_at IS NOT NULL
+            AND revision.operation->>'workflow' = 'inventory_branch_transfer'
+            AND revision.operation->>'transfer_id' = op->>'transfer_id'
+            AND revision.operation->>'stage' IN ('receipt','loss');
+        SELECT coalesce(sum(adjustment.remaining_share_irr),0) INTO corrected_value
+        FROM inventory_layer_adjustments AS adjustment JOIN inventory_cost_layers AS layer
+            ON layer.company_id = adjustment.company_id AND layer.id = adjustment.layer_id
+        JOIN inventory_movements AS move ON move.company_id = layer.company_id AND move.id = layer.movement_id
+        WHERE adjustment.company_id = NEW.company_id AND adjustment.source_kind = 'purchase_linked_cost'
+            AND move.source_kind = 'branch_transfer_dispatch' AND move.direction = 'in'
+            AND move.source_document_id::text = op->>'transfer_id';
+        IF closed_quantity > (op->>'dispatched_quantity')::numeric OR closed_value > (op->>'dispatch_value_irr')::numeric + corrected_value
+            OR (stage = 'loss' AND (closed_quantity <> (op->>'dispatched_quantity')::numeric
+                OR closed_value <> (op->>'dispatch_value_irr')::numeric + corrected_value)) THEN
+            RAISE EXCEPTION 'branch receipt and loss must reconcile to dispatched stock' USING ERRCODE = 'check_violation';
+        END IF;
+    END IF;
+    RETURN NULL;
+END;
 $$;
 
 
@@ -4081,6 +4463,50 @@ $$;
 
 
 --
+-- Name: didban_require_linked_purchase_cost(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_linked_purchase_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb; member_count integer; amount numeric;
+BEGIN
+    SELECT operation INTO op FROM journal_versions WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version;
+    IF op->>'workflow' IS DISTINCT FROM 'linked_purchase_cost' THEN RETURN NULL; END IF;
+    SELECT count(*), coalesce(sum(adjustment.amount_irr),0) INTO member_count, amount
+    FROM journals AS journal JOIN journal_versions AS revision ON revision.company_id = journal.company_id
+        AND revision.journal_id = journal.id AND revision.version = journal.current_version
+    LEFT JOIN inventory_layer_adjustments AS adjustment ON adjustment.company_id = journal.company_id
+        AND adjustment.journal_id = journal.id AND adjustment.source_kind = 'purchase_linked_cost'
+    WHERE journal.company_id = NEW.company_id AND journal.posted_at IS NOT NULL
+        AND revision.operation->>'workflow' = 'linked_purchase_cost'
+        AND revision.operation->>'correction_id' = op->>'correction_id'
+        AND revision.operation->>'plan_digest' = op->>'plan_digest';
+    IF amount <> (op->>'amount_irr')::numeric OR (
+        SELECT count(*) FROM journals AS journal JOIN journal_versions AS revision
+            ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+            AND revision.version = journal.current_version
+        WHERE journal.company_id = NEW.company_id AND journal.posted_at IS NOT NULL
+            AND revision.operation->>'workflow' = 'linked_purchase_cost'
+            AND revision.operation->>'correction_id' = op->>'correction_id'
+            AND revision.operation->>'plan_digest' = op->>'plan_digest'
+    ) <> jsonb_array_length(op->'members') THEN
+        RAISE EXCEPTION 'linked purchase cost requires every approved branch journal and its exact effects'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF EXISTS (SELECT 1 FROM didban_purchase_cost_effect_rows(op->'purchase_costs') AS cost
+        WHERE NOT EXISTS (SELECT 1 FROM inventory_layer_adjustments AS adjustment
+            WHERE adjustment.company_id = NEW.company_id AND adjustment.journal_id = NEW.id
+                AND adjustment.layer_id = cost.layer_id AND adjustment.amount_irr = cost.amount
+                AND adjustment.remaining_share_irr = cost.remaining AND adjustment.source_kind = 'purchase_linked_cost'))
+    THEN RAISE EXCEPTION 'linked purchase cost has missing stock effects' USING ERRCODE = 'check_violation'; END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: didban_require_paired_inventory_layers(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4108,6 +4534,36 @@ BEGIN
     THEN
         RAISE EXCEPTION 'a paired movement must conserve the outgoing layers and their costs'
             USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_promotional_issue(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_promotional_issue() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb; moves integer; debit_total numeric; credit_total numeric;
+BEGIN
+    SELECT operation INTO op FROM journal_versions WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version;
+    IF op->>'workflow' IS DISTINCT FROM 'inventory_promotional_issue' THEN RETURN NULL; END IF;
+    SELECT count(*) INTO moves FROM inventory_movements WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND source_kind = 'promotional_issue';
+    SELECT coalesce(sum(amount_irr) FILTER (WHERE side = 'debit'), 0),
+        coalesce(sum(amount_irr) FILTER (WHERE side = 'credit'), 0)
+        INTO debit_total, credit_total FROM journal_lines WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version AND NOT is_replacement;
+    IF moves <> 1 OR debit_total <= 0 OR debit_total <> credit_total
+        OR debit_total <> (op->>'value_irr')::numeric OR NOT EXISTS (
+            SELECT 1 FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
+            AND version = NEW.current_version AND side = 'debit'
+            AND account_id::text = op->>'expense_account_id' AND amount_irr = debit_total)
+    THEN RAISE EXCEPTION 'promotional journal requires matching stock and expense' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NULL;
 END;
@@ -4320,6 +4776,92 @@ $$;
 
 
 --
+-- Name: didban_require_purchase_return_landed_disposition(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_return_landed_disposition() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb; disposed numeric; consumed numeric; expiry numeric; claim numeric;
+BEGIN
+    SELECT operation INTO op FROM journal_versions WHERE company_id = NEW.company_id
+        AND journal_id = NEW.journal_id AND version = (SELECT current_version FROM journals
+            WHERE company_id = NEW.company_id AND id = NEW.journal_id);
+    disposed := NEW.landed_expense_irr + NEW.landed_claim_irr;
+    SELECT coalesce(sum(cost.value_irr),0) INTO consumed FROM inventory_landed_cost_consumptions AS cost
+    JOIN inventory_movements AS move ON move.company_id = cost.company_id AND move.id = cost.movement_id
+    WHERE cost.company_id = NEW.company_id AND move.journal_id = NEW.journal_id
+        AND move.source_kind = 'purchase_return' AND cost.layer_id = NEW.original_layer_id;
+    IF disposed <> consumed THEN
+        RAISE EXCEPTION 'returned landed cost must equal its exact FIFO disposition' USING ERRCODE = 'check_violation';
+    END IF;
+    IF disposed = 0 THEN RETURN NULL; END IF;
+    IF coalesce(length(btrim(op->>'landed_evidence')),0) = 0
+        OR NEW.landed_expense_irr IS DISTINCT FROM (op->>'landed_expense_irr')::numeric
+        OR NEW.landed_claim_irr IS DISTINCT FROM (op->>'landed_claim_irr')::numeric
+    THEN RAISE EXCEPTION 'returned landed cost requires sealed evidence' USING ERRCODE = 'check_violation'; END IF;
+    SELECT coalesce(sum(line.amount_irr),0) INTO expiry FROM journal_lines AS line
+    WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.journal_id
+        AND line.side = 'debit' AND line.account_id::text = op->>'landed_expense_account_id';
+    SELECT coalesce(sum(line.amount_irr),0) INTO claim FROM journal_lines AS line
+    WHERE line.company_id = NEW.company_id AND line.journal_id = NEW.journal_id
+        AND line.side = 'debit' AND line.account_id::text = op->>'landed_claim_account_id'
+        AND (line.detail1_id::text = op->>'landed_claim_counterparty_id' OR line.detail2_id::text = op->>'landed_claim_counterparty_id');
+    IF expiry < NEW.landed_expense_irr OR claim < NEW.landed_claim_irr THEN
+        RAISE EXCEPTION 'returned landed cost requires the reviewed expense and claim' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_return_vat_costs(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_return_vat_costs() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM didban_require_purchase_cost_effects(
+        NEW.company_id, NEW.id, 'purchase_return_vat_cost', revision.operation -> 'purchase_costs'
+    )
+    FROM journal_versions AS revision
+    WHERE revision.company_id = NEW.company_id AND revision.journal_id = NEW.id
+      AND revision.version = NEW.current_version;
+    RETURN NULL;
+END;
+$$;
+
+
+--
+-- Name: didban_require_purchase_transit_arrival(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_require_purchase_transit_arrival() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE op jsonb; moves integer; debit_total numeric; credit_total numeric;
+BEGIN
+    SELECT operation INTO op FROM journal_versions WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version;
+    IF op->>'workflow' IS DISTINCT FROM 'purchase_transit_arrival' THEN RETURN NULL; END IF;
+    SELECT count(*) INTO moves FROM inventory_movements WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND source_kind = 'purchase_transit_arrival';
+    SELECT coalesce(sum(amount_irr) FILTER (WHERE side = 'debit' AND account_id::text = op->>'inventory_account_id'), 0),
+        coalesce(sum(amount_irr) FILTER (WHERE side = 'credit' AND account_id::text = op->>'transit_account_id'), 0)
+        INTO debit_total, credit_total FROM journal_lines WHERE company_id = NEW.company_id
+        AND journal_id = NEW.id AND version = NEW.current_version AND NOT is_replacement;
+    IF moves <> 2 OR debit_total <= 0 OR debit_total <> credit_total
+        OR debit_total <> coalesce((op->>'reclassified_irr')::numeric, (op->>'value_irr')::numeric)
+    THEN RAISE EXCEPTION 'purchase arrival journal requires matching stock and inventory reclassification' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+
+--
 -- Name: didban_require_purchase_vat_cost_effects(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4339,15 +4881,6 @@ BEGIN
     PERFORM didban_require_purchase_cost_effects(
         NEW.company_id, NEW.id, 'purchase_nonrecoverable_vat', approved -> 'purchase_costs'
     );
-    IF EXISTS (
-        SELECT 1 FROM purchase_invoice_allocations AS matched
-        WHERE matched.company_id = NEW.company_id AND matched.invoice_id = NEW.purchase_invoice_id
-        GROUP BY matched.receipt_line_id
-        HAVING bool_or(didban_purchase_vat_line_capitalized(approved -> 'vat', matched.invoice_line_id))
-           AND NOT bool_and(didban_purchase_vat_line_capitalized(approved -> 'vat', matched.invoice_line_id))
-    ) THEN
-        RAISE EXCEPTION 'each VAT treatment requires traceable receipt costs' USING ERRCODE = 'check_violation';
-    END IF;
     WITH basis AS (
         SELECT matched.receipt_line_id, matched.cleared_irr, tax.amount_irr, tax.basis_irr,
                sum(matched.cleared_irr) OVER (
@@ -4763,24 +5296,24 @@ BEGIN
         WHERE company_id = NEW.company_id AND id = NEW.stocktake_id AND status = 'adjusted'
           AND posted_by = NEW.posted_by AND posted_at = NEW.posted_at
     ) OR EXISTS (
-        SELECT 1
-        FROM inventory_stocktake_lines AS line
+        SELECT 1 FROM inventory_stocktake_lines AS line
         LEFT JOIN inventory_movements AS move
           ON move.company_id = line.company_id AND move.source_line_id = line.id
-          AND move.source_kind = 'stocktake_shortage' AND move.journal_id = NEW.id
+          AND move.journal_id = NEW.id
+          AND move.source_kind = CASE WHEN line.counted_quantity > line.expected_quantity
+            THEN 'stocktake_surplus' ELSE 'stocktake_shortage' END
         WHERE line.company_id = NEW.company_id AND line.stocktake_id = NEW.stocktake_id
-          AND (line.counted_quantity > line.expected_quantity
-               OR (line.counted_quantity < line.expected_quantity AND move.id IS NULL))
+          AND line.counted_quantity <> line.expected_quantity AND move.id IS NULL
     ) THEN
-        RAISE EXCEPTION 'a posted stocktake requires every shortage movement and no surplus'
+        RAISE EXCEPTION 'a posted stocktake requires every shortage movement and surplus movement'
             USING ERRCODE = 'check_violation';
     END IF;
     SELECT coalesce(sum(value_irr), 0) INTO adjusted_value
     FROM inventory_movements
-    WHERE company_id = NEW.company_id AND journal_id = NEW.id AND source_kind = 'stocktake_shortage';
-    SELECT coalesce(sum(amount_irr), 0) INTO debit_value
-    FROM journal_lines
     WHERE company_id = NEW.company_id AND journal_id = NEW.id
+      AND source_kind IN ('stocktake_shortage', 'stocktake_surplus');
+    SELECT coalesce(sum(amount_irr), 0) INTO debit_value
+    FROM journal_lines WHERE company_id = NEW.company_id AND journal_id = NEW.id
       AND version = NEW.current_version AND side = 'debit' AND NOT is_replacement;
     IF adjusted_value <= 0 OR adjusted_value <> debit_value THEN
         RAISE EXCEPTION 'stocktake valuation must equal the posted journal'
@@ -5027,7 +5560,7 @@ CREATE FUNCTION public.didban_sales_return_cost(company uuid, original_movement 
             AND adjustment.id = issue.adjustment_id
         WHERE issue.company_id = company AND issue.movement_id = original_movement
             AND adjustment.layer_id = original_layer
-            AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+            AND adjustment.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat', 'purchase_return_vat_cost', 'purchase_linked_cost')
     ), returns AS (
         SELECT posting.restored_cost_irr, sum(posting.quantity) OVER (ORDER BY move.posting_sequence) AS returned
         FROM sales_return_postings AS posting
@@ -5112,6 +5645,53 @@ $$;
 
 
 --
+-- Name: didban_stocktake_surplus_source(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_stocktake_surplus_source() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM inventory_stocktakes AS count
+        JOIN inventory_stocktake_lines AS line
+          ON line.company_id = count.company_id AND line.stocktake_id = count.id
+        JOIN journals AS journal
+          ON journal.company_id = count.company_id AND journal.stocktake_id = count.id
+        JOIN journal_versions AS revision
+          ON revision.company_id = journal.company_id AND revision.journal_id = journal.id
+          AND revision.version = journal.current_version
+        CROSS JOIN LATERAL jsonb_array_elements(revision.operation -> 'surpluses') AS evidence
+        JOIN journal_lines AS entry ON entry.company_id = journal.company_id
+          AND entry.journal_id = journal.id AND entry.version = journal.current_version
+          AND entry.position = (evidence ->> 'inventory_entry_position')::integer
+        WHERE count.company_id = NEW.company_id AND count.id = NEW.source_document_id
+          AND count.ledger_based AND count.status = 'draft'
+          AND count.version::text = revision.operation ->> 'count_version'
+          AND revision.operation ->> 'surplus_policy' = 'documented-cost-v1'
+          AND line.id = NEW.source_line_id AND evidence ->> 'line_id' = line.id::text
+          AND length(trim(evidence ->> 'evidence')) > 0
+          AND NEW.value_irr > 0 AND NEW.value_irr = (evidence ->> 'value_irr')::numeric
+          AND entry.side = 'debit' AND entry.amount_irr = NEW.value_irr
+          AND entry.account_id::text = evidence ->> 'inventory_account_id'
+          AND journal.id = NEW.journal_id AND journal.posted_at IS NOT NULL
+          AND NEW.document_date = count.count_date AND NEW.document_date = revision.document_date
+          AND NEW.branch_id IS NOT DISTINCT FROM count.branch_id
+          AND NEW.branch_id IS NOT DISTINCT FROM revision.branch_id
+          AND NEW.warehouse_id = count.warehouse_id AND NEW.item_id = line.item_id
+          AND NEW.lot_id IS NOT DISTINCT FROM line.lot_id AND NEW.stock_state = line.stock_state
+          AND NEW.ownership = 'owned' AND NEW.movement_kind = 'adjustment_in'
+          AND NEW.direction = 'in' AND NEW.quantity = line.counted_quantity - line.expected_quantity
+    ) THEN
+        RAISE EXCEPTION 'a surplus movement requires its exact approved count and journal'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -5132,6 +5712,17 @@ $$;
 --
 
 CREATE FUNCTION public.didban_verify_purchase_cost_lines(company uuid, journal_id uuid, revision integer, day date, costs jsonb) RETURNS integer
+    LANGUAGE sql
+    AS $$
+    SELECT didban_verify_purchase_cost_lines(company, journal_id, revision, day, costs, 0, 0);
+$$;
+
+
+--
+-- Name: didban_verify_purchase_cost_lines(uuid, uuid, integer, date, jsonb, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_verify_purchase_cost_lines(company uuid, journal_id uuid, revision integer, day date, costs jsonb, pending_quantity numeric, pending_value numeric) RETURNS integer
     LANGUAGE plpgsql
     AS $$
 DECLARE
@@ -5159,7 +5750,7 @@ BEGIN
                layer.value_irr + coalesce((
                    SELECT sum(previous.remaining_share_irr) FROM inventory_layer_adjustments AS previous
                    WHERE previous.company_id = company AND previous.layer_id = layer.id
-                     AND previous.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat')
+                     AND previous.source_kind IN ('purchase_advance_application', 'purchase_nonrecoverable_vat', 'purchase_return_vat_cost')
                ), 0) AS prior_cost
         INTO inventory
         FROM inventory_cost_layers AS layer
@@ -5186,13 +5777,18 @@ BEGIN
         THEN
             RAISE EXCEPTION 'purchase cost must use verified receipt evidence' USING ERRCODE = 'check_violation';
         END IF;
-        current_route := didban_purchase_cost_route(company, cost.layer_id, day, cost.amount_irr);
+        current_route := didban_purchase_cost_route(
+            company, cost.layer_id, day, cost.amount_irr, pending_quantity, pending_value
+        );
         IF current_route IS NULL OR (cost.route IS NOT NULL AND cost.route <> current_route)
             OR (cost.route IS NULL AND jsonb_array_length(current_route) <> 1)
         THEN
             RAISE EXCEPTION 'purchase cost must reconcile its stock and expense destinations'
                 USING ERRCODE = 'check_violation';
         END IF;
+        expected_legs := expected_legs || jsonb_build_array(
+            inventory.leg || jsonb_build_object('amount_irr', -pending_value)
+        );
         legacy_issues := '[]'::jsonb;
         legacy_quantity := 0;
         FOR effect IN SELECT * FROM jsonb_array_elements(current_route) LOOP
@@ -5211,7 +5807,7 @@ BEGIN
                 JOIN journal_lines AS original ON original.company_id = witness.company_id
                     AND original.journal_id = witness.journal_id AND original.version = witness.version
                     AND original.side = 'debit' AND NOT original.is_replacement
-                    AND original.account_id::text = CASE WHEN move.source_kind = 'stocktake_shortage'
+                    AND original.account_id::text = CASE WHEN move.source_kind IN ('stocktake_shortage', 'promotional_issue')
                         THEN witness.operation ->> 'expense_account_id'
                         ELSE witness.operation #>> '{account_mappings,sales,cogs,account_id}' END
                 WHERE move.company_id = company AND move.id = (adjustment ->> 'movement_id')::uuid
@@ -5650,13 +6246,15 @@ CREATE TABLE public.commercial_contracts (
 CREATE TABLE public.commercial_credit_limits (
     id uuid NOT NULL,
     company_id uuid NOT NULL,
-    counterparty_id uuid NOT NULL,
+    counterparty_id uuid,
     limit_irr numeric NOT NULL,
     valid_from date NOT NULL,
     valid_to date,
     version integer NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    credit_group character varying(40),
+    CONSTRAINT commercial_credit_limit_scope CHECK ((((counterparty_id IS NOT NULL) AND (credit_group IS NULL)) OR ((counterparty_id IS NULL) AND (credit_group IS NOT NULL) AND (length(btrim((credit_group)::text)) > 0)))),
     CONSTRAINT commercial_credit_limits_limit_irr_check CHECK ((limit_irr >= (0)::numeric))
 );
 
@@ -5679,6 +6277,10 @@ CREATE TABLE public.commercial_price_rules (
     version integer NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    branch_id uuid,
+    sales_channel_id uuid,
+    sales_channel_kind character varying(20) GENERATED ALWAYS AS ('sales_channel'::character varying) STORED,
+    contract_id uuid,
     CONSTRAINT commercial_price_rules_min_quantity_check CHECK ((min_quantity > (0)::numeric)),
     CONSTRAINT commercial_price_rules_unit_price_irr_check CHECK ((unit_price_irr >= (0)::numeric))
 );
@@ -5799,6 +6401,27 @@ CREATE TABLE public.company_settings_versions (
 );
 
 ALTER TABLE ONLY public.company_settings_versions FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: counterparty_commercial_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.counterparty_commercial_profiles (
+    company_id uuid NOT NULL,
+    counterparty_id uuid NOT NULL,
+    counterparty_kind character varying(20) GENERATED ALWAYS AS ('counterparty'::character varying) STORED,
+    version integer NOT NULL,
+    role character varying(12) NOT NULL,
+    details jsonb NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT counterparty_commercial_profiles_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
+    CONSTRAINT counterparty_commercial_profiles_role_check CHECK (((role)::text = ANY ((ARRAY['customer'::character varying, 'supplier'::character varying, 'both'::character varying])::text[]))),
+    CONSTRAINT counterparty_commercial_profiles_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.counterparty_commercial_profiles FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -6851,6 +7474,7 @@ CREATE TABLE public.inventory_cost_layers (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     movement_position integer DEFAULT 1 NOT NULL,
     fifo_root_layer_id uuid,
+    accounting_movement_id uuid,
     CONSTRAINT inventory_cost_layers_movement_position_check CHECK ((movement_position > 0)),
     CONSTRAINT inventory_cost_layers_posting_sequence_check CHECK ((posting_sequence > 0)),
     CONSTRAINT inventory_cost_layers_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
@@ -7049,7 +7673,12 @@ CREATE TABLE public.inventory_movements (
     CONSTRAINT inventory_movements_check1 CHECK (((counterpart_movement_id IS NOT NULL) = (((direction)::text = 'in'::text) AND ((movement_kind)::text = ANY ((ARRAY['transfer_in'::character varying, 'quarantine'::character varying, 'release'::character varying])::text[]))))),
     CONSTRAINT inventory_movements_check2 CHECK (((owner_id IS NOT NULL) = ((ownership)::text = 'consigned'::text))),
     CONSTRAINT inventory_movements_check3 CHECK ((((ownership)::text = 'owned'::text) OR (value_irr = (0)::numeric))),
-    CONSTRAINT inventory_movements_check4 CHECK (((journal_id IS NULL) = (((ownership)::text = 'consigned'::text) OR ((movement_kind)::text = ANY ((ARRAY['quarantine'::character varying, 'release'::character varying])::text[]))))),
+    CONSTRAINT inventory_movements_check4 CHECK (
+CASE
+    WHEN (((ownership)::text = 'consigned'::text) OR ((movement_kind)::text = ANY ((ARRAY['quarantine'::character varying, 'release'::character varying])::text[]))) THEN (journal_id IS NULL)
+    WHEN ((movement_kind)::text = ANY ((ARRAY['transfer_in'::character varying, 'transfer_out'::character varying])::text[])) THEN true
+    ELSE (journal_id IS NOT NULL)
+END),
     CONSTRAINT inventory_movements_check5 CHECK (((reverses_movement_id IS NULL) OR (reverses_movement_id <> id))),
     CONSTRAINT inventory_movements_check6 CHECK (((counterpart_movement_id IS NULL) OR (counterpart_movement_id <> id))),
     CONSTRAINT inventory_movements_direction_check CHECK (((direction)::text = ANY ((ARRAY['in'::character varying, 'out'::character varying])::text[]))),
@@ -7408,6 +8037,7 @@ CREATE TABLE public.master_data_records (
     updated_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    parent_warehouse_id uuid,
     CONSTRAINT master_data_records_check CHECK (((branch_id IS NULL) OR ((kind)::text = ANY ((ARRAY['warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check1 CHECK (((currency_code IS NOT NULL) = ((kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check2 CHECK (((unit IS NOT NULL) = ((kind)::text = 'item'::text))),
@@ -7416,7 +8046,8 @@ CREATE TABLE public.master_data_records (
     CONSTRAINT master_data_records_kind_check CHECK (((kind)::text = ANY ((ARRAY['counterparty'::character varying, 'item'::character varying, 'warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying, 'project'::character varying, 'cost_center'::character varying, 'sales_channel'::character varying])::text[]))),
     CONSTRAINT master_data_records_name_check CHECK ((length(btrim((name)::text)) > 0)),
     CONSTRAINT master_data_records_unit_check CHECK ((length(btrim((unit)::text)) > 0)),
-    CONSTRAINT master_data_records_version_check CHECK ((version >= 1))
+    CONSTRAINT master_data_records_version_check CHECK ((version >= 1)),
+    CONSTRAINT master_warehouse_location_kind CHECK (((parent_warehouse_id IS NULL) OR (((kind)::text = 'warehouse'::text) AND (parent_warehouse_id <> id))))
 );
 
 ALTER TABLE ONLY public.master_data_records FORCE ROW LEVEL SECURITY;
@@ -8135,11 +8766,17 @@ CREATE TABLE public.purchase_return_postings (
     supplier_claim_irr numeric NOT NULL,
     inventory_cost_irr numeric NOT NULL,
     vat_irr numeric DEFAULT 0 NOT NULL,
-    CONSTRAINT purchase_return_postings_amount_matches CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND ((inventory_cost_irr + vat_irr) = (payable_reduction_irr + supplier_claim_irr)))),
+    vat_cost_reallocation_irr numeric DEFAULT 0 NOT NULL,
+    landed_expense_irr numeric DEFAULT 0 NOT NULL,
+    landed_claim_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT purchase_return_postings_amount_matches CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND (((((inventory_cost_irr - vat_cost_reallocation_irr) - landed_expense_irr) - landed_claim_irr) + vat_irr) = (payable_reduction_irr + supplier_claim_irr)))),
     CONSTRAINT purchase_return_postings_inventory_cost_irr_check CHECK ((inventory_cost_irr > (0)::numeric)),
+    CONSTRAINT purchase_return_postings_landed_claim_irr_check CHECK (((landed_claim_irr >= (0)::numeric) AND (scale(landed_claim_irr) = 0))),
+    CONSTRAINT purchase_return_postings_landed_expense_irr_check CHECK (((landed_expense_irr >= (0)::numeric) AND (scale(landed_expense_irr) = 0))),
     CONSTRAINT purchase_return_postings_payable_reduction_irr_check CHECK ((payable_reduction_irr >= (0)::numeric)),
     CONSTRAINT purchase_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
     CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric)),
+    CONSTRAINT purchase_return_postings_vat_cost_reallocation_irr_check CHECK (((abs(vat_cost_reallocation_irr) < '1000000000000000000000000'::numeric) AND (scale(vat_cost_reallocation_irr) = 0))),
     CONSTRAINT purchase_return_postings_vat_irr_check CHECK (((vat_irr >= (0)::numeric) AND (scale(vat_irr) = 0)))
 );
 
@@ -8933,11 +9570,13 @@ CREATE TABLE public.trade_order_lines (
     quantity numeric NOT NULL,
     unit_price_irr numeric NOT NULL,
     price_rule_id uuid,
+    quantity_evidence jsonb,
     CONSTRAINT trade_order_lines_item_name_check CHECK ((length(btrim((item_name)::text)) > 0)),
     CONSTRAINT trade_order_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
     CONSTRAINT trade_order_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
     CONSTRAINT trade_order_lines_unit_check CHECK ((length(btrim((unit)::text)) > 0)),
-    CONSTRAINT trade_order_lines_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6)))
+    CONSTRAINT trade_order_lines_unit_price_irr_check CHECK (((unit_price_irr >= (0)::numeric) AND (unit_price_irr < '1000000000000000000'::numeric) AND (scale(unit_price_irr) <= 6))),
+    CONSTRAINT trade_order_quantity_evidence_check CHECK (((quantity_evidence IS NULL) OR ((jsonb_typeof(quantity_evidence) = 'object'::text) AND (quantity_evidence ?& ARRAY['unit'::text, 'quantity'::text, 'base_unit'::text, 'base_quantity_per_unit'::text, 'profile_version'::text, 'barcode'::text]) AND (((quantity_evidence ->> 'quantity'::text))::numeric > (0)::numeric) AND (((quantity_evidence ->> 'base_quantity_per_unit'::text))::numeric > (0)::numeric) AND (quantity = (((quantity_evidence ->> 'quantity'::text))::numeric * ((quantity_evidence ->> 'base_quantity_per_unit'::text))::numeric)))))
 );
 
 ALTER TABLE ONLY public.trade_order_lines FORCE ROW LEVEL SECURITY;
@@ -9703,6 +10342,14 @@ ALTER TABLE ONLY public.company_settings
 
 ALTER TABLE ONLY public.company_settings_versions
     ADD CONSTRAINT company_settings_versions_pkey PRIMARY KEY (company_id, version);
+
+
+--
+-- Name: counterparty_commercial_profiles counterparty_commercial_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.counterparty_commercial_profiles
+    ADD CONSTRAINT counterparty_commercial_profiles_pkey PRIMARY KEY (company_id, counterparty_id, version);
 
 
 --
@@ -12315,6 +12962,20 @@ CREATE INDEX chart_accounts_parent ON public.chart_accounts USING btree (company
 
 
 --
+-- Name: commercial_credit_group_start_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX commercial_credit_group_start_unique ON public.commercial_credit_limits USING btree (company_id, credit_group, valid_from) WHERE (credit_group IS NOT NULL);
+
+
+--
+-- Name: commercial_price_rule_contract_lookup; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX commercial_price_rule_contract_lookup ON public.commercial_price_rules USING btree (company_id, contract_id, item_id, price_group, valid_from) WHERE (contract_id IS NOT NULL);
+
+
+--
 -- Name: currency_rate_confirmations_lookup; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12497,6 +13158,13 @@ CREATE UNIQUE INDEX inventory_purchase_advance_layer ON public.inventory_layer_a
 
 
 --
+-- Name: inventory_purchase_return_vat_layer; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX inventory_purchase_return_vat_layer ON public.inventory_layer_adjustments USING btree (company_id, journal_id, layer_id) WHERE ((source_kind)::text = 'purchase_return_vat_cost'::text);
+
+
+--
 -- Name: inventory_purchase_vat_layer; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -12592,6 +13260,13 @@ CREATE INDEX journals_posted_company ON public.journals USING btree (company_id,
 --
 
 CREATE INDEX master_data_records_branch ON public.master_data_records USING btree (company_id, branch_id);
+
+
+--
+-- Name: master_warehouse_locations_parent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX master_warehouse_locations_parent ON public.master_data_records USING btree (company_id, parent_warehouse_id) WHERE (parent_warehouse_id IS NOT NULL);
 
 
 --
@@ -13057,6 +13732,13 @@ CREATE TRIGGER fixed_assets_source_guard BEFORE INSERT ON public.fixed_assets FO
 
 
 --
+-- Name: inventory_movements inventory_branch_transfer_movement_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_branch_transfer_movement_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = ANY ((ARRAY['branch_transfer_dispatch'::character varying, 'branch_transfer_receipt'::character varying, 'branch_transfer_loss'::character varying])::text[]))) EXECUTE FUNCTION public.didban_guard_branch_transfer_movement();
+
+
+--
 -- Name: inventory_carried_landed_costs inventory_carried_landed_cost_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13075,6 +13757,20 @@ CREATE TRIGGER inventory_landed_cost_consumption_guard BEFORE INSERT ON public.i
 --
 
 CREATE CONSTRAINT TRIGGER inventory_landed_cost_destination_guard AFTER INSERT ON public.inventory_landed_cost_consumptions DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_require_landed_cost_destination();
+
+
+--
+-- Name: inventory_cost_layers inventory_layer_accounting_movement_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_layer_accounting_movement_guard BEFORE INSERT ON public.inventory_cost_layers FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_transit_layer();
+
+
+--
+-- Name: inventory_layer_adjustments inventory_linked_purchase_cost_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_linked_purchase_cost_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = 'purchase_linked_cost'::text)) EXECUTE FUNCTION public.didban_guard_linked_purchase_cost_effect();
 
 
 --
@@ -13099,6 +13795,13 @@ CREATE CONSTRAINT TRIGGER inventory_paired_layers_guard AFTER INSERT ON public.i
 
 
 --
+-- Name: inventory_movements inventory_promotional_issue_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_promotional_issue_source_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = 'promotional_issue'::text)) EXECUTE FUNCTION public.didban_guard_promotional_issue();
+
+
+--
 -- Name: inventory_adjustment_consumptions inventory_purchase_cost_issue_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13106,10 +13809,17 @@ CREATE TRIGGER inventory_purchase_cost_issue_guard BEFORE INSERT ON public.inven
 
 
 --
+-- Name: inventory_movements inventory_purchase_transit_arrival_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_purchase_transit_arrival_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = 'purchase_transit_arrival'::text)) EXECUTE FUNCTION public.didban_guard_purchase_transit_arrival();
+
+
+--
 -- Name: inventory_layer_adjustments inventory_receipt_cost_effect_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
-CREATE TRIGGER inventory_receipt_cost_effect_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = ANY ((ARRAY['purchase_advance_application'::character varying, 'purchase_nonrecoverable_vat'::character varying])::text[]))) EXECUTE FUNCTION public.didban_guard_receipt_cost_effect();
+CREATE TRIGGER inventory_receipt_cost_effect_guard BEFORE INSERT ON public.inventory_layer_adjustments FOR EACH ROW WHEN (((new.source_kind)::text = ANY ((ARRAY['purchase_advance_application'::character varying, 'purchase_nonrecoverable_vat'::character varying, 'purchase_return_vat_cost'::character varying])::text[]))) EXECUTE FUNCTION public.didban_guard_receipt_cost_effect();
 
 
 --
@@ -13131,6 +13841,13 @@ CREATE TRIGGER inventory_stocktake_line_draft_guard BEFORE INSERT ON public.inve
 --
 
 CREATE TRIGGER inventory_stocktake_shortage_source_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = 'stocktake_shortage'::text)) EXECUTE FUNCTION public.didban_stocktake_shortage_source();
+
+
+--
+-- Name: inventory_movements inventory_stocktake_surplus_source_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER inventory_stocktake_surplus_source_guard BEFORE INSERT ON public.inventory_movements FOR EACH ROW WHEN (((new.source_kind)::text = 'stocktake_surplus'::text)) EXECUTE FUNCTION public.didban_stocktake_surplus_source();
 
 
 --
@@ -13246,6 +13963,27 @@ CREATE TRIGGER journals_payroll_payment_guard BEFORE UPDATE ON public.journals F
 
 
 --
+-- Name: journals journals_require_branch_transfer_effects; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_branch_transfer_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_branch_transfer_effects();
+
+
+--
+-- Name: journals journals_require_linked_purchase_cost; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_linked_purchase_cost AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_linked_purchase_cost();
+
+
+--
+-- Name: journals journals_require_promotional_issue; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_promotional_issue AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_promotional_issue();
+
+
+--
 -- Name: journals journals_require_purchase_advance_effects; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -13278,6 +14016,20 @@ CREATE CONSTRAINT TRIGGER journals_require_purchase_receipt_layers AFTER UPDATE 
 --
 
 CREATE CONSTRAINT TRIGGER journals_require_purchase_return_effects AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_return_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_return_effects();
+
+
+--
+-- Name: journals journals_require_purchase_return_vat_costs; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_return_vat_costs AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_return_id IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_return_vat_costs();
+
+
+--
+-- Name: journals journals_require_purchase_transit_arrival; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER journals_require_purchase_transit_arrival AFTER UPDATE ON public.journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL))) EXECUTE FUNCTION public.didban_require_purchase_transit_arrival();
 
 
 --
@@ -13348,6 +14100,13 @@ CREATE CONSTRAINT TRIGGER journals_require_treasury_reversal_pair AFTER UPDATE O
 --
 
 CREATE TRIGGER journals_transitions BEFORE INSERT OR UPDATE ON public.journals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_journal_transition();
+
+
+--
+-- Name: master_data_records master_warehouse_location_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER master_warehouse_location_guard BEFORE INSERT OR UPDATE OF parent_warehouse_id, branch_id, is_active ON public.master_data_records FOR EACH ROW WHEN ((((new.kind)::text = 'warehouse'::text) OR (new.parent_warehouse_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_warehouse_location();
 
 
 --
@@ -13425,6 +14184,13 @@ CREATE TRIGGER purchase_requisitions_quote_selection_guard BEFORE UPDATE ON publ
 --
 
 CREATE TRIGGER purchase_requisitions_review_guard BEFORE INSERT OR UPDATE ON public.purchase_requisitions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_requisition_review();
+
+
+--
+-- Name: purchase_return_postings purchase_return_landed_disposition_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER purchase_return_landed_disposition_guard AFTER INSERT ON public.purchase_return_postings DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.didban_require_purchase_return_landed_disposition();
 
 
 --
@@ -13916,6 +14682,30 @@ ALTER TABLE ONLY public.commercial_credit_limits
 
 
 --
+-- Name: commercial_price_rules commercial_price_rule_branch; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rule_branch FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rule_channel; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rule_channel FOREIGN KEY (company_id, sales_channel_id, sales_channel_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: commercial_price_rules commercial_price_rule_contract; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.commercial_price_rules
+    ADD CONSTRAINT commercial_price_rule_contract FOREIGN KEY (company_id, contract_id) REFERENCES public.commercial_contracts(company_id, id);
+
+
+--
 -- Name: commercial_price_rules commercial_price_rules_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -14009,6 +14799,30 @@ ALTER TABLE ONLY public.company_settings_versions
 
 ALTER TABLE ONLY public.company_settings_versions
     ADD CONSTRAINT company_settings_versions_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
+
+
+--
+-- Name: counterparty_commercial_profiles counterparty_commercial_profi_company_id_counterparty_id_c_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.counterparty_commercial_profiles
+    ADD CONSTRAINT counterparty_commercial_profi_company_id_counterparty_id_c_fkey FOREIGN KEY (company_id, counterparty_id, counterparty_kind) REFERENCES public.master_data_records(company_id, id, kind);
+
+
+--
+-- Name: counterparty_commercial_profiles counterparty_commercial_profiles_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.counterparty_commercial_profiles
+    ADD CONSTRAINT counterparty_commercial_profiles_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: counterparty_commercial_profiles counterparty_commercial_profiles_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.counterparty_commercial_profiles
+    ADD CONSTRAINT counterparty_commercial_profiles_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -14828,6 +15642,14 @@ ALTER TABLE ONLY public.inventory_landed_cost_consumptions
 
 
 --
+-- Name: inventory_cost_layers inventory_layer_accounting_movement; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.inventory_cost_layers
+    ADD CONSTRAINT inventory_layer_accounting_movement FOREIGN KEY (company_id, accounting_movement_id) REFERENCES public.inventory_movements(company_id, id);
+
+
+--
 -- Name: inventory_layer_adjustments inventory_layer_adjustments_company_id_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -15617,6 +16439,14 @@ ALTER TABLE ONLY public.master_data_records
 
 ALTER TABLE ONLY public.master_data_records
     ADD CONSTRAINT master_data_records_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
+-- Name: master_data_records master_warehouse_location_parent_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.master_data_records
+    ADD CONSTRAINT master_warehouse_location_parent_fk FOREIGN KEY (company_id, parent_warehouse_id) REFERENCES public.master_data_records(company_id, id);
 
 
 --
@@ -18126,6 +18956,19 @@ ALTER TABLE public.company_settings_versions ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY company_settings_versions_company_isolation ON public.company_settings_versions USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: counterparty_commercial_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.counterparty_commercial_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: counterparty_commercial_profiles counterparty_commercial_profiles_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY counterparty_commercial_profiles_company ON public.counterparty_commercial_profiles USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

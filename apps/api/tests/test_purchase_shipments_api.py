@@ -99,12 +99,52 @@ def test_shipment_reads_check_current_company_and_purchase_permissions(
     assert viewer.get(path.replace(books.company, other)).status_code == 404
     assert _ok(books.manager.get(root, params={"offset": 1})) == []
     member = next(
-        row for row in _ok(admin.get(f"{books.base}/members"))
+        row
+        for row in _ok(admin.get(f"{books.base}/members"))
         if row["email"] == "shipment-viewer@example.com"
     )
-    changed = admin.patch(f"{books.base}/members/{member['membership_id']}", json={
-        "version": member["version"], "branch_scope": "selected",
-        "branch_ids": [_branch(admin, books.company, "South")],
-    })
+    changed = admin.patch(
+        f"{books.base}/members/{member['membership_id']}",
+        json={
+            "version": member["version"],
+            "branch_scope": "selected",
+            "branch_ids": [_branch(admin, books.company, "South")],
+        },
+    )
     assert changed.status_code == 200, changed.text
     assert viewer.get(path).status_code == 404
+
+
+def test_transit_recognition_cannot_link_shipment_until_physical_delivery(
+    books: TradeDrafts,
+) -> None:
+    from uuid import uuid4
+
+    manager = books.manager
+    _approve_order(books)
+    root = f"{books.documents.removesuffix('/documents')}/shipments"
+    shipment = _created(_submit(manager, root, _registration("TRANSIT-SHIP"), "ship-transit"))
+    events = f"{root}/{shipment['id']}/events"
+    _created(manager.post(events, json=_event("dispatched", 1)))
+    _created(manager.post(events, json=_event("arrived", 2, occurred_on="2026-12-15")))
+    path, receipt = _receipt(books, "shipment-transit-receipt", (books.order_lines[0], "1"))
+    draft = _ok(manager.put(path, json={**_preparation(receipt, "200"), "in_transit": True}))
+    _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    link = _event("receipt_linked", 3, receipt_id=receipt["id"], occurred_on="2026-12-15")
+    assert manager.post(events, json=link).status_code == 409
+    for qty in ("0.5", "0.5"):
+        arrival = _ok(
+            manager.post(
+                f"{path}/arrivals",
+                json={
+                    "arrival_id": str(uuid4()),
+                    "receipt_line_id": receipt["lines"][0]["id"],
+                    "document_date": "2026-12-15",
+                    "quantity": qty,
+                    "evidence": "Signed physical delivery",
+                },
+            )
+        )
+        journal = arrival["journal"]
+        _ok(manager.post(f"{path}/arrivals/{journal['id']}/post", json=_approval(journal)))
+    assert _created(manager.post(events, json=link))["receipt_id"] == receipt["id"]

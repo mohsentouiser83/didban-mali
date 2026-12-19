@@ -113,6 +113,10 @@ def test_loan_instalment_keeps_principal_interest_and_penalty_distinct(books: Bo
         ("80207", "debit", "20"),
     }
     _assert_verified_bank_balance_tracks_reconciliation(books, bank, draw, payment)
+    scope = f"{books.base}/treasury/documents"
+    scoped_documents = _ok(books.manager.get(scope, params={"scope_id": loan["id"]}))
+    assert {row["id"] for row in scoped_documents} == {draw["id"], payment["id"]}
+    assert _ok(books.manager.get(scope, params={"scope_id": bank})) == []
     current = _ok(books.manager.get(f"{books.base}/treasury/commitments/{loan['id']}"))
     assert current["installments"][0]["remaining"] == {
         "principal_irr": "500",

@@ -40,6 +40,11 @@ class PreparePurchaseReturnRequest(BaseModel):
 
     version: Version | None = None
     supplier_claim_account_id: uuid.UUID | None = None
+    landed_expense_account_id: uuid.UUID | None = None
+    landed_claim_account_id: uuid.UUID | None = None
+    landed_claim_counterparty_id: uuid.UUID | None = None
+    landed_claim_irr: int = Field(default=0, ge=0, lt=10**24)
+    landed_evidence: str = Field(default="", max_length=500)
 
 
 class PostPurchaseReturnRequest(BaseModel):
@@ -70,8 +75,11 @@ class PurchaseReturnOut(BaseModel):
     payable_reduction_irr: str | None = None
     supplier_claim_irr: str | None = None
     inventory_cost_irr: str | None = None
+    landed_expense_irr: str | None = None
+    landed_claim_irr: str | None = None
     vat_irr: str | None = None
     nonrecoverable_vat_irr: str | None = None
+    vat_cost_reallocation_irr: str | None = None
     posted_at: datetime | None = None
 
     @classmethod
@@ -99,10 +107,24 @@ class PurchaseReturnOut(BaseModel):
             payable_reduction_irr=operation.get("payable_reduction_irr"),
             supplier_claim_irr=operation.get("supplier_claim_irr"),
             inventory_cost_irr=operation.get("inventory_cost_irr"),
+            landed_expense_irr=operation.get("landed_expense_irr"),
+            landed_claim_irr=operation.get("landed_claim_irr"),
             vat_irr=operation.get("vat_irr"),
             nonrecoverable_vat_irr=operation.get("nonrecoverable_vat_irr"),
+            vat_cost_reallocation_irr=operation.get("vat_cost_reallocation_irr"),
             posted_at=source.posted_at,
         )
+
+
+@router.get("")
+def list_returns_for_invoice(
+    company_id: uuid.UUID, invoice_id: uuid.UUID, actor: CurrentActor,
+) -> list[PurchaseReturnOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            PurchaseReturnOut.from_record(record)
+            for record in purchase_returns.list_for_invoice(session, access, invoice_id)
+        ]
 
 
 @router.post("", status_code=201)
@@ -148,6 +170,13 @@ def prepare_purchase_return(
                 return_id=return_id,
                 version=body.version,
                 supplier_claim_account_id=body.supplier_claim_account_id,
+                disposition=purchase_returns.LandedDisposition(
+                    body.landed_expense_account_id,
+                    body.landed_claim_account_id,
+                    body.landed_claim_counterparty_id,
+                    body.landed_claim_irr,
+                    body.landed_evidence,
+                ),
             )
         )
 

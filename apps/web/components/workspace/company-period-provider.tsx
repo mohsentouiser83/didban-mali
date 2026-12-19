@@ -41,7 +41,7 @@ export function WorkspacePeriod() {
   const { period, data, error } = useCompanyPeriod();
   if (!can('periods', 'view')) return null;
   return (
-    <div className="order-last w-full md:order-none md:w-auto" aria-live="polite">
+    <div className="min-w-0 flex-1 md:flex-none" aria-live="polite">
       {period ? (
         <Badge tone={period.is_closed ? 'neutral' : 'success'}>
           سال مالی {toPersianDigits(String(period.fiscal_year))} · {period.is_closed ? 'بسته' : 'باز'}

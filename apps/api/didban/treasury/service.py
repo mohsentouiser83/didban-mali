@@ -755,6 +755,23 @@ def _reversal(
     return pair
 
 
+def list_reversals(
+    session: Session, access: CompanyAccess, transfer_id: uuid.UUID
+) -> list[ReversalRecord]:
+    access.require("treasury", "view")
+    access.require("journals", "view")
+    _scoped_transfer(session, access, transfer_id)
+    pairs = session.scalars(
+        select(TreasuryTransferReversal)
+        .where(
+            TreasuryTransferReversal.company_id == access.company_id,
+            TreasuryTransferReversal.transfer_id == transfer_id,
+        )
+        .order_by(TreasuryTransferReversal.document_date.desc(), TreasuryTransferReversal.id)
+    )
+    return [_reversal_record(session, access, pair) for pair in pairs]
+
+
 def get_reversal(
     session: Session, access: CompanyAccess, transfer_id: uuid.UUID, reversal_id: uuid.UUID
 ) -> ReversalRecord:

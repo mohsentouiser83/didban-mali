@@ -10,8 +10,8 @@ export function AuthShell({ title, description, children }: { title: string; des
           <ShieldCheckIcon aria-hidden size={28} weight="duotone" className="text-primary" />
           <span className="text-base font-medium">دیدبان مالی</span>
         </div>
-        <section className="rounded-summary border border-border bg-surface p-5 md:p-7">
-          <h1 className="text-2xl font-medium leading-snug">{title}</h1>
+        <section className="rounded-summary bg-surface p-4 md:p-5">
+          <h1 className="text-2xl font-semibold leading-snug">{title}</h1>
           <p className="mt-1 mb-6 text-sm text-muted">{description}</p>
           {children}
         </section>

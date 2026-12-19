@@ -9,7 +9,7 @@ from decimal import Decimal, localcontext
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, case, func, select, text, tuple_
+from sqlalchemy import String, and_, case, cast, func, or_, select, text, tuple_
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, load_access
@@ -18,7 +18,14 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError, Permi
 from didban.fixed_assets import impairment_basis
 from didban.fx_rates import carrying, instrument_revaluation, revaluation
 from didban.fx_rates import service as rates
-from didban.inventory import allowances
+from didban.inventory import (
+    allowances,
+    branch_transfer_evidence,
+    linked_purchase_cost_evidence,
+    promotional_evidence,
+    purchase_cost_reclassification_evidence,
+    purchase_transit_evidence,
+)
 from didban.inventory import opening as opening_inventory
 from didban.ledger import (
     adjustment_evidence,
@@ -66,6 +73,7 @@ from didban.persistence.models import (
     Membership,
     PermissionOverride,
     User,
+    WorkbookImport,
 )
 from didban.persistence.reconciliation_models import (
     ReconciliationMatch,
@@ -155,6 +163,7 @@ class JournalRecord:
     lines: tuple[JournalLine, ...]
     replacement_lines: tuple[JournalLine, ...]
     links: PostingLinks
+    source_kind: str | None = None
 
     @property
     def id(self) -> uuid.UUID:
@@ -307,12 +316,19 @@ def _record(
 ) -> JournalRecord:
     revision = revision or _get_revision(session, access, journal)
     saved = _lines(session, revision) if lines is None else lines
+    source_kind = None
+    if journal.source_id is not None:
+        source_kind = session.scalar(select(WorkbookImport.kind).where(
+            WorkbookImport.company_id == access.company_id,
+            WorkbookImport.id == journal.source_id,
+        ))
     return JournalRecord(
         journal,
         revision,
         tuple(line for line in saved if not line.is_replacement),
         tuple(line for line in saved if line.is_replacement),
         _links(session, access, journal) if include_links else PostingLinks(),
+        source_kind,
     )
 
 
@@ -369,6 +385,7 @@ def _query_journal_list(
     *,
     fiscal_year: int | None,
     status: Literal["draft", "posted"] | None,
+    search: str | None = None,
 ):
     statement = (
         select(Journal, JournalVersion)
@@ -382,6 +399,17 @@ def _query_journal_list(
         statement = statement.where(
             Journal.posted_at.is_not(None) if status == "posted" else Journal.posted_at.is_(None)
         )
+    if search and (term := search.strip()):
+        identifier_term = term.translate(
+            str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        )
+        statement = statement.where(
+            or_(
+                Journal.number.icontains(identifier_term, autoescape=True),
+                ("D-" + cast(Journal.id, String)).icontains(identifier_term, autoescape=True),
+                JournalVersion.description.icontains(term, autoescape=True),
+            )
+        )
     return statement
 
 
@@ -391,11 +419,12 @@ def list_journals(
     *,
     fiscal_year: int | None,
     status: Literal["draft", "posted"] | None,
+    search: str | None = None,
     offset: int,
     limit: int,
 ) -> list[JournalRecord]:
     access.require("journals", "view")
-    statement = _query_journal_list(access, fiscal_year=fiscal_year, status=status)
+    statement = _query_journal_list(access, fiscal_year=fiscal_year, status=status, search=search)
     statement = statement.offset(offset).limit(limit)
     entries = session.execute(statement).all()
     if not entries:
@@ -432,9 +461,10 @@ def journal_export_rows(
     *,
     fiscal_year: int | None,
     status: Literal["draft", "posted"] | None,
+    search: str | None = None,
 ) -> list[tuple[Journal, JournalVersion, Decimal, Decimal]]:
     access.require("journals", "export")
-    statement = _query_journal_list(access, fiscal_year=fiscal_year, status=status)
+    statement = _query_journal_list(access, fiscal_year=fiscal_year, status=status, search=search)
     statement = (
         statement.add_columns(
             func.sum(case((JournalLine.side == "debit", JournalLine.amount_irr), else_=0)),
@@ -1637,6 +1667,11 @@ def copy_as_template(
         or impairment_basis.managed(source.revision.operation)
         or loan_evidence.managed(source.revision.operation)
         or sales_commissions.managed(source.revision.operation)
+        or branch_transfer_evidence.managed(source.revision.operation)
+        or promotional_evidence.managed(source.revision.operation)
+        or purchase_transit_evidence.managed(source.revision.operation)
+        or linked_purchase_cost_evidence.managed(source.revision.operation)
+        or purchase_cost_reclassification_evidence.managed(source.revision.operation)
         or remittances.managed(source.revision.operation)
         or opening_inventory.rows(source.revision.operation)
     ):
@@ -1776,6 +1811,11 @@ def update_draft(
         or impairment_basis.managed(current.operation)
         or loan_evidence.managed(current.operation)
         or sales_commissions.managed(current.operation)
+        or branch_transfer_evidence.managed(current.operation)
+        or promotional_evidence.managed(current.operation)
+        or purchase_transit_evidence.managed(current.operation)
+        or linked_purchase_cost_evidence.managed(current.operation)
+        or purchase_cost_reclassification_evidence.managed(current.operation)
         or remittances.managed(current.operation)
         or fiscal_carryforward.workflow(current) in fiscal_carryforward.MANAGED
     ):
@@ -1963,9 +2003,13 @@ def _correction_original(
 ) -> JournalRecord:
     original_journal = _get_journal(session, access, journal_id, lock=True)
     original = _record(session, access, original_journal, include_links=False)
-    if allowances.managed(original.revision.operation) or sales_commissions.managed(
-        original.revision.operation
-    ):
+    if (allowances.managed(original.revision.operation)
+            or sales_commissions.managed(original.revision.operation)
+            or branch_transfer_evidence.managed(original.revision.operation)
+            or promotional_evidence.managed(original.revision.operation)
+        or purchase_transit_evidence.managed(original.revision.operation)
+        or linked_purchase_cost_evidence.managed(original.revision.operation)
+        or purchase_cost_reclassification_evidence.managed(original.revision.operation)):
         raise ConflictError("correct this journal from its originating workflow")
     if is_purchase_receipt_journal(original_journal):
         raise ConflictError("purchase receipt correction requires an inventory reversal")
@@ -2540,6 +2584,11 @@ def post(
     impairment_asset_id: uuid.UUID | None = None,
     employee_loan_id: uuid.UUID | None = None,
     commission_invoice_id: uuid.UUID | None = None,
+    branch_transfer_id: uuid.UUID | None = None,
+    promotional_issue_id: uuid.UUID | None = None,
+    purchase_transit_arrival_id: uuid.UUID | None = None,
+    linked_purchase_cost_id: uuid.UUID | None = None,
+    purchase_cost_reclassification_id: uuid.UUID | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "approve", "post")
     journal = _get_journal(session, access, journal_id, lock=True)
@@ -2580,6 +2629,36 @@ def post(
             uuid.UUID(revision.operation["loan_id"])
             if loan_evidence.managed(revision.operation) else None,
             employee_loan_id,
+        ),
+        (
+            "branch inventory transfer",
+            uuid.UUID(revision.operation["transfer_id"])
+            if branch_transfer_evidence.managed(revision.operation) else None,
+            branch_transfer_id,
+        ),
+        (
+            "promotional inventory issue",
+            uuid.UUID(revision.operation["issue_id"])
+            if promotional_evidence.managed(revision.operation) else None,
+            promotional_issue_id,
+        ),
+        (
+            "purchase transit arrival",
+            uuid.UUID(revision.operation["arrival_id"])
+            if purchase_transit_evidence.managed(revision.operation) else None,
+            purchase_transit_arrival_id,
+        ),
+        (
+            "linked purchase cost",
+            uuid.UUID(revision.operation["correction_id"])
+            if linked_purchase_cost_evidence.managed(revision.operation) else None,
+            linked_purchase_cost_id,
+        ),
+        (
+            "purchase cost reclassification",
+            uuid.UUID(revision.operation["source_id"])
+            if purchase_cost_reclassification_evidence.managed(revision.operation) else None,
+            purchase_cost_reclassification_id,
         ),
         (
             "sales commission",

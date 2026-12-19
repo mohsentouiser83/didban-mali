@@ -261,6 +261,17 @@ def create(
     return CountRecord(row, tuple(lines))
 
 
+def list_counts(
+    session: Session, access: CompanyAccess, limit: int, offset: int,
+) -> list[CountRecord]:
+    access.require("inventory", "view")
+    query = select(InventoryStocktake).where(InventoryStocktake.company_id == access.company_id)
+    if access.branch_scope != "all":
+        query = query.where(InventoryStocktake.branch_id.in_(access.branch_ids))
+    query = query.order_by(InventoryStocktake.created_at.desc(), InventoryStocktake.id)
+    return [_record(session, row) for row in session.scalars(query.limit(limit).offset(offset))]
+
+
 def get(session: Session, access: CompanyAccess, stocktake_id: uuid.UUID) -> CountRecord:
     access.require("inventory", "view")
     return _record(session, _scoped(session, access, stocktake_id))

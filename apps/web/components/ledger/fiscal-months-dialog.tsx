@@ -174,7 +174,7 @@ export function FiscalMonthsDialog({ companyId, period, onClose }: {
           <p className="text-sm text-muted">
             هر ماه جداگانه بسته و بازگشایی می‌شود. سال مالی فقط وقتی همهٔ ماه‌هایش بسته باشند بسته می‌شود.
           </p>
-          <Table caption={`نام، تاریخ آغاز، تاریخ پایان و وضعیت ماه‌های دورهٔ ${digits(year)}`}>
+          <Table stickyFirstColumn caption={`نام، تاریخ آغاز، تاریخ پایان و وضعیت ماه‌های دورهٔ ${digits(year)}`}>
             <THead>
               <tr>
                 <TH>ماه</TH>

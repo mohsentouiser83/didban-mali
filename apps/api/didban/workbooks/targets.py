@@ -31,6 +31,7 @@ from didban.inventory import replenishment
 from didban.ledger import chart
 from didban.ledger.journal_inputs import LineInput, line_amount, optional_text, required_text
 from didban.payroll import personnel
+from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import Branch, ChartAccount
 from didban.reconciliation import service as reconciliation
 from didban.settlement import opening_invoices
@@ -102,6 +103,7 @@ _NAME = Field("name", "نام", aliases=("عنوان", "title"))
 _BRANCH = Field("branch_code", "کد شعبه", required=False)
 _CURRENCY = Field("currency_code", "کد ارز", required=False)
 _ACTIVE = Field("is_active", "فعال", required=False, cell_type="boolean")
+_PARENT_WAREHOUSE = Field("parent_warehouse_code", "کد انبار اصلی", required=False)
 _PAYROLL_EVIDENCE_FIELDS = (
     Field("employee_id", "شناسهٔ کارمند"),
     Field("previous_version", "نسخهٔ فعلی", cell_type="amount"),
@@ -234,7 +236,9 @@ TARGETS: dict[Kind, Target] = {
     ),
     "counterparties": Target("counterparties", (_CODE, _NAME, _ACTIVE), "counterparty"),
     "items": Target("items", (_CODE, _NAME, Field("unit", "واحد کالا"), _ACTIVE), "item"),
-    "warehouses": Target("warehouses", (_CODE, _NAME, _BRANCH, _ACTIVE), "warehouse"),
+    "warehouses": Target(
+        "warehouses", (_CODE, _NAME, _BRANCH, _PARENT_WAREHOUSE, _ACTIVE), "warehouse"
+    ),
     "bank-accounts": Target(
         "bank_accounts", (_CODE, _NAME, _BRANCH, _CURRENCY, _ACTIVE), "bank_account"
     ),
@@ -476,6 +480,20 @@ def _record_writer(
         kind = target.record_kind or _choice(
             values.get("kind"), {item: item for item in _DIMENSIONS}, "kind"
         )
+        parent_id = None
+        if kind == "warehouse" and (parent_code := values.get("parent_warehouse_code")):
+            parent = session.scalar(select(MasterDataRecord).where(
+                MasterDataRecord.company_id == access.company_id,
+                MasterDataRecord.kind == "warehouse",
+                MasterDataRecord.code == parent_code,
+                MasterDataRecord.is_active.is_(True),
+                MasterDataRecord.parent_warehouse_id.is_(None),
+            ))
+            if parent is None or not access.can_see_branch(parent.branch_id):
+                raise InvalidInputError(
+                    "parent warehouse is unavailable", field_name="parent_warehouse_code"
+                )
+            parent_id = parent.id
         result = master_data.create_record(
             session,
             access,
@@ -484,6 +502,7 @@ def _record_writer(
                 code=values["code"] or "",
                 name=values["name"] or "",
                 branch_id=_branch(session, access, values.get("branch_code")),
+                parent_warehouse_id=parent_id,
                 currency_code=values.get("currency_code"),
                 unit=values.get("unit"),
                 is_active=_boolean(values, "is_active", default=True),
@@ -544,6 +563,8 @@ def _resources(
     ordered = (
         sorted(rows, key=lambda row: len(row.values["code"] or "")) if kind == "chart" else rows
     )
+    if kind == "warehouses":
+        ordered = sorted(rows, key=lambda row: bool(row.values.get("parent_warehouse_code")))
     return _write_rows(session, rows, ordered, writer, preview=preview)
 
 

@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.budgets import purchases
+from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.inventory.costing import PURCHASE_VAT_SOURCE
+from didban.inventory import receipt_costs
+from didban.inventory.costing import PURCHASE_RETURN_VAT_SOURCE, PURCHASE_VAT_SOURCE
 from didban.inventory.ledger import (
     LayerConsumption,
     StockPosition,
     StockSource,
-    lock_stock_items,
     plan_outbound,
     post_outbound,
 )
@@ -27,9 +28,12 @@ from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, digest, money, required_text
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import get_accounts, require_branch
-from didban.ledger.receipt_evidence import posted_inventory_debits
-from didban.persistence.inventory_ledger_models import InventoryLayerAdjustment
+from didban.ledger.landed_cost_evidence import posted_landed_cost_debits
+from didban.ledger.receipt_evidence import layer_inventory_debits
+from didban.persistence.inventory_ledger_models import InventoryCostLayer, InventoryLayerAdjustment
 from didban.persistence.inventory_models import PurchaseReceiptLayer
+from didban.persistence.journal_models import JournalLine
+from didban.persistence.models import ChartAccount
 from didban.persistence.purchase_invoice_models import (
     PurchaseInvoiceAllocation,
     PurchaseInvoicePayable,
@@ -68,12 +72,25 @@ class ReturnRecord:
 
 
 @dataclass(frozen=True, slots=True)
+class LandedDisposition:
+    expense_account_id: uuid.UUID | None = None
+    claim_account_id: uuid.UUID | None = None
+    claim_counterparty_id: uuid.UUID | None = None
+    claim_irr: int = 0
+    evidence: str = ""
+
+
+_NO_LANDED_DISPOSITION = LandedDisposition()
+
+
+@dataclass(frozen=True, slots=True)
 class _Plan:
     posting: PurchaseReturnPosting
     position: StockPosition
     consumed: LayerConsumption
     operation: dict[str, object]
     entries: tuple[LineInput, ...]
+    tax_costs: tuple[receipt_costs.LayerCost, ...]
 
 
 def _require_view(access: CompanyAccess) -> None:
@@ -162,6 +179,21 @@ def get(session: Session, access: CompanyAccess, return_id: uuid.UUID) -> Return
     _require_view(access)
     row, line = _scoped(session, access, return_id)
     return ReturnRecord(row, line, journals.purchase_return_detail(session, access, row.id))
+
+
+def list_for_invoice(
+    session: Session, access: CompanyAccess, invoice_id: uuid.UUID,
+) -> list[ReturnRecord]:
+    _require_view(access)
+    _invoice(session, access, invoice_id)
+    ids = session.scalars(
+        select(TradeReturn.id).where(
+            TradeReturn.company_id == access.company_id,
+            TradeReturn.source_purchase_invoice_id == invoice_id,
+            TradeReturn.direction == "purchase",
+        ).order_by(TradeReturn.created_at, TradeReturn.id)
+    )
+    return [get(session, access, return_id) for return_id in ids]
 
 
 def create(
@@ -292,7 +324,6 @@ def _fifo_issue(
     row: TradeReturn,
     line: TradeReturnLine,
     receipt: PurchaseReceiptLayer,
-    capitalized_vat_invoice: uuid.UUID | None,
 ) -> tuple[StockPosition, LayerConsumption]:
     source = session.get(TradeDocumentLine, receipt.receipt_line_id)
     if source is None:
@@ -310,26 +341,118 @@ def _fifo_issue(
         layers[0].source_kind != "purchase_receipt"
         or layers[0].source_line_id != receipt.receipt_line_id
         or layers[0].journal_id != receipt.journal_id
-        or layers[0].moved
     ):
         raise InvalidInputError(
             "FIFO does not select the original receipt layer", field_name="receipt_line_id"
         )
     layer = layers[0]
+    current = session.get(InventoryCostLayer, layer.layer_id)
+    if layer.moved and (current is None or current.accounting_movement_id is None):
+        raise InvalidInputError(
+            "FIFO does not select the original receipt layer", field_name="receipt_line_id"
+        )
     adjustment = InventoryLayerAdjustment
     unsupported = select(adjustment.id).where(
-        adjustment.company_id == row.company_id, adjustment.layer_id == layer.layer_id,
+        adjustment.company_id == row.company_id,
+        adjustment.layer_id == layer.layer_id,
+        adjustment.source_kind.not_in((PURCHASE_VAT_SOURCE, PURCHASE_RETURN_VAT_SOURCE)),
+        adjustment.adjustment_kind != "landed_cost",
     )
-    if capitalized_vat_invoice is not None:
-        unsupported = unsupported.where(~and_(
-            adjustment.source_kind == PURCHASE_VAT_SOURCE,
-            adjustment.source_document_id == capitalized_vat_invoice,
-        ))
-    if layer.landed_cost is not None or session.scalar(unsupported.limit(1)) is not None:
+    if session.scalar(unsupported.limit(1)) is not None:
         raise InvalidInputError(
             "the original receipt layer has cost adjustments", field_name="receipt_line_id"
         )
     return position, layer
+
+
+def _landed_account_ids(
+    session: Session,
+    access: CompanyAccess,
+    posting: PurchaseReturnPosting,
+    consumed: LayerConsumption,
+    disposition: LandedDisposition,
+    ids: set[uuid.UUID],
+) -> JournalLine | None:
+    landed = consumed.landed_cost
+    landed_entry = None
+    if landed is not None and landed.value_irr:
+        landed_entry = posted_landed_cost_debits(
+            session, access.company_id, {landed.adjustment_id}
+        ).get(landed.adjustment_id)
+        if landed_entry is None or landed_entry.journal_id != landed.journal_id:
+            raise ConflictError("capitalized landed cost evidence unavailable")
+        ids.add(landed_entry.account_id)
+    if posting.landed_expense_irr:
+        if disposition.expense_account_id is None:
+            raise InvalidInputError(
+                "select an expense account for unrecoverable landed cost",
+                field_name="landed_expense_account_id",
+            )
+        ids.add(disposition.expense_account_id)
+    if posting.landed_claim_irr:
+        if disposition.claim_account_id is None or disposition.claim_counterparty_id is None:
+            raise InvalidInputError(
+                "select a claim account and counterparty", field_name="landed_claim_account_id"
+            )
+        ids.add(disposition.claim_account_id)
+    return landed_entry
+
+
+def _landed_disposition_entries(
+    session: Session,
+    access: CompanyAccess,
+    posting: PurchaseReturnPosting,
+    disposition: LandedDisposition,
+    accounts: dict[uuid.UUID, ChartAccount],
+    inventory: LedgerLeg,
+    landed_entry: JournalLine | None,
+    branch_id: uuid.UUID | None,
+) -> list[LineInput]:
+    entries: list[LineInput] = []
+    if posting.landed_expense_irr:
+        expense = accounts[disposition.expense_account_id]
+        if (
+            expense.level != "subsidiary"
+            or expense.normal_balance != "debit"
+            or not expense.code.startswith(("7", "8"))
+            or expense.detail1_required
+            or expense.detail2_required
+        ):
+            raise InvalidInputError(
+                "select an active landed cost expense account",
+                field_name="landed_expense_account_id",
+            )
+        entries.extend(
+            LedgerLeg(expense.id, None, None).whole_rial_lines(
+                int(posting.landed_expense_irr), "debit"
+            )
+        )
+    if posting.landed_claim_irr:
+        claim = accounts[disposition.claim_account_id]
+        if (
+            claim.level != "subsidiary"
+            or claim.normal_balance != "debit"
+            or not claim.code.startswith("104")
+            or "counterparty" not in (claim.detail1_type, claim.detail2_type)
+            or claim.id in {inventory.account_id, landed_entry.account_id if landed_entry else None}
+        ):
+            raise InvalidInputError(
+                "select an active separate receivable account", field_name="landed_claim_account_id"
+            )
+        master_data.require_reference(
+            session,
+            access,
+            record_id=disposition.claim_counterparty_id,
+            kind="counterparty",
+            field_name="landed_claim_counterparty_id",
+            branch_id=branch_id,
+        )
+        entries.extend(
+            counterparty_leg(claim, disposition.claim_counterparty_id).whole_rial_lines(
+                int(posting.landed_claim_irr), "debit"
+            )
+        )
+    return entries
 
 
 def _entries(
@@ -339,6 +462,9 @@ def _entries(
     receipt: PurchaseReceiptLayer,
     posting: PurchaseReturnPosting,
     supplier_claim_account_id: uuid.UUID | None,
+    tax_costs: tuple[receipt_costs.LayerCost, ...],
+    consumed: LayerConsumption,
+    disposition: LandedDisposition,
 ) -> tuple[tuple[LineInput, ...], dict[str, object]]:
     chart.lock_chart(session, access.company_id, for_posting=True)
     invoice_version = posted_revision(session, access.company_id, payable.journal_id)
@@ -349,13 +475,11 @@ def _entries(
         .get("account_id")
     )
     supplier_payable = original_leg(session, invoice_version, account_id, "credit")
-    receipt_entry = posted_inventory_debits(
+    receipt_entry = layer_inventory_debits(
         session,
         access.company_id,
-        {receipt.receipt_line_id},
-        warehouse_id=receipt.warehouse_id,
-        branch_id=receipt.branch_id,
-    ).get(receipt.receipt_line_id)
+        {consumed.layer_id: receipt.receipt_line_id},
+    ).get(consumed.layer_id)
     if receipt_entry is None:
         raise ConflictError("original inventory debit evidence is unavailable")
     inventory = LedgerLeg.from_line(receipt_entry)
@@ -366,6 +490,7 @@ def _entries(
                 "select the supplier claim account", field_name="supplier_claim_account_id"
             )
         ids.add(supplier_claim_account_id)
+    landed_entry = _landed_account_ids(session, access, posting, consumed, disposition, ids)
     accounts = get_accounts(session, access, ids)
     if accounts.keys() != ids or not all(account.is_active for account in accounts.values()):
         raise InvalidInputError(
@@ -391,10 +516,40 @@ def _entries(
                 "debit",
             )
         )
-    entries.extend(inventory.whole_rial_lines(int(posting.inventory_cost_irr), "credit"))
-    entries.extend(invoice_vat.reversal_lines(
-        session, invoice_version, posting.vat_irr, purchase=True, other_accounts=ids,
-    ))
+    landed_total = int(posting.landed_expense_irr + posting.landed_claim_irr)
+    entries.extend(
+        _landed_disposition_entries(
+            session,
+            access,
+            posting,
+            disposition,
+            accounts,
+            inventory,
+            landed_entry,
+            receipt.branch_id,
+        )
+    )
+    stock_entries = receipt_costs.journal_lines(
+        tax_costs,
+        inventory_credit=(inventory, int(posting.inventory_cost_irr) - landed_total),
+    )
+    if landed_entry is not None:
+        stock_entries += tuple(
+            LedgerLeg.from_line(landed_entry).whole_rial_lines(landed_total, "credit")
+        )
+    stock_accounts = {inventory.account_id} | ({landed_entry.account_id} if landed_entry else set())
+    if any(entry.account_id in ids - stock_accounts for entry in stock_entries):
+        raise InvalidInputError("use separate purchase cost accounts", field_name="account_mapping")
+    entries.extend(stock_entries)
+    entries.extend(
+        invoice_vat.reversal_lines(
+            session,
+            invoice_version,
+            posting.vat_irr,
+            purchase=True,
+            other_accounts=ids | {entry.account_id for entry in stock_entries},
+        )
+    )
     return tuple(entries), {
         "invoice_digest": invoice_version.digest,
         "receipt_journal_id": str(receipt_entry.journal_id),
@@ -412,6 +567,7 @@ def _plan(
     row: TradeReturn,
     line: TradeReturnLine,
     supplier_claim_account_id: uuid.UUID | None,
+    disposition: LandedDisposition = _NO_LANDED_DISPOSITION,
 ) -> _Plan:
     payable, invoice = _invoice(session, access, row.source_purchase_invoice_id)
     documents.lock_order_documents(session, access.company_id, payable.order_id)
@@ -423,9 +579,9 @@ def _plan(
     if warehouse.branch_id is not None and warehouse.branch_id != row.branch_id:
         raise ConflictError("the return warehouse branch changed", field_name="warehouse_id")
     require_branch(session, access, row.branch_id, lock=True)
-    lock_stock_items(session, access.company_id, warehouse.id, (line.item_id,))
-    _reject_later_invoice_effect(session, row, invoice.id)
     billed, receipt = _allocation(session, invoice, line.source_line_id, line.receipt_line_id)
+    receipt_costs.lock_receipt_stock(session, access.company_id, {receipt.receipt_line_id})
+    _reject_later_invoice_effect(session, row, invoice.id)
     posted = PurchaseReturnPosting
     prior = session.scalar(
         select(func.coalesce(func.sum(posted.quantity), 0)).where(
@@ -440,23 +596,76 @@ def _plan(
         )
     invoice_version = posted_revision(session, access.company_id, payable.journal_id)
     capitalized = invoice_vat.is_capitalized_line(
-        (invoice_version.operation or {}).get("vat", {}), str(billed.invoice_line_id),
+        (invoice_version.operation or {}).get("vat", {}),
+        str(billed.invoice_line_id),
     )
-    position, consumed = _fifo_issue(
-        session, row, line, receipt, invoice.id if capitalized else None,
-    )
-    capitalized_tax = session.scalar(select(func.didban_returned_capitalized_vat(
-        access.company_id, payable.journal_id, billed.invoice_line_id, receipt.receipt_line_id,
-        billed.quantity, prior, line.quantity,
-    ))) if capitalized else Decimal(0)
-    credit = Decimal(rounded_share(billed.cleared_irr, billed.quantity, prior, line.quantity))
-    credit += capitalized_tax
-    if not credit or credit != consumed.value_irr:
-        raise InvalidInputError(
-            "the invoice credit differs from the returnable FIFO cost", field_name="quantity"
+    position, consumed = _fifo_issue(session, row, line, receipt)
+    capitalized_tax = (
+        session.scalar(
+            select(
+                func.didban_returned_capitalized_vat(
+                    access.company_id,
+                    payable.journal_id,
+                    billed.invoice_line_id,
+                    receipt.receipt_line_id,
+                    billed.quantity,
+                    prior,
+                    line.quantity,
+                )
+            )
         )
-    tax = 0 if capitalized else invoice_vat.returned_amount(
-        session, invoice_version, billed.invoice_line_id, line.quantity, purchase=True,
+        if capitalized
+        else Decimal(0)
+    )
+    net_credit = Decimal(rounded_share(billed.cleared_irr, billed.quantity, prior, line.quantity))
+    credit = net_credit + capitalized_tax
+    if not credit:
+        raise InvalidInputError("the supplier credit must have a value", field_name="quantity")
+    landed_total = consumed.landed_cost.value_irr if consumed.landed_cost else Decimal(0)
+    claim = Decimal(disposition.claim_irr)
+    if claim < 0 or claim > landed_total:
+        raise InvalidInputError(
+            "claim must not exceed the returned landed cost", field_name="landed_claim_irr"
+        )
+    landed_expense = landed_total - claim
+    proof = (
+        required_text(disposition.evidence, "landed_evidence", maximum=500) if landed_total else ""
+    )
+    reallocation = consumed.value_irr - landed_total - credit
+    costs = ()
+    if reallocation:
+        unadjusted = session.scalar(
+            select(
+                func.didban_purchase_return_base_fifo(
+                    access.company_id,
+                    consumed.layer_id,
+                    line.quantity,
+                )
+            )
+        )
+        if unadjusted != net_credit:
+            raise InvalidInputError(
+                "the invoice net credit differs from the returnable FIFO cost",
+                field_name="quantity",
+            )
+        costs = receipt_costs.plan(
+            session,
+            access,
+            day=row.document_date,
+            branch_id=row.branch_id,
+            shares={receipt.receipt_line_id: int(reallocation)},
+            returned=receipt_costs.PendingPurchaseReturn(line.quantity, consumed.value_irr),
+        )
+    tax = (
+        0
+        if capitalized
+        else invoice_vat.returned_amount(
+            session,
+            invoice_version,
+            billed.invoice_line_id,
+            line.quantity,
+            purchase=True,
+        )
     )
     gross = credit + tax
     applied = min(gross, max(Decimal(0), outstanding(session, payable)))
@@ -470,11 +679,22 @@ def _plan(
         quantity=line.quantity,
         payable_reduction_irr=applied,
         supplier_claim_irr=gross - applied,
-        inventory_cost_irr=credit,
+        inventory_cost_irr=consumed.value_irr,
+        vat_cost_reallocation_irr=reallocation,
+        landed_expense_irr=landed_expense,
+        landed_claim_irr=claim,
         vat_irr=Decimal(tax),
     )
     entries, evidence = _entries(
-        session, access, payable, receipt, posting, supplier_claim_account_id
+        session,
+        access,
+        payable,
+        receipt,
+        posting,
+        supplier_claim_account_id,
+        costs,
+        consumed,
+        disposition,
     )
     operation = {
         "return_id": str(row.id),
@@ -487,19 +707,56 @@ def _plan(
         "return_evidence": line.inspection_evidence,
         "payable_reduction_irr": money(applied),
         "supplier_claim_irr": money(posting.supplier_claim_irr),
-        "inventory_cost_irr": money(credit),
-        **({
-            "vat_irr": str(tax), "vat_account_id": invoice_version.operation["vat"]["account_id"],
-        } if tax else {}),
-        **({
-            "vat_irr": money(capitalized_tax), "nonrecoverable_vat_irr": money(capitalized_tax),
-        } if capitalized else {}),
+        "inventory_cost_irr": money(consumed.value_irr),
+        **(
+            {
+                "landed_expense_irr": money(landed_expense),
+                "landed_claim_irr": money(claim),
+                "landed_evidence": proof,
+                "landed_expense_account_id": str(disposition.expense_account_id)
+                if disposition.expense_account_id
+                else None,
+                "landed_claim_account_id": str(disposition.claim_account_id)
+                if disposition.claim_account_id
+                else None,
+                "landed_claim_counterparty_id": str(disposition.claim_counterparty_id)
+                if disposition.claim_counterparty_id
+                else None,
+                "landed_adjustment_id": str(consumed.landed_cost.adjustment_id),
+            }
+            if landed_total
+            else {}
+        ),
+        **(
+            {
+                "vat_cost_reallocation_irr": money(reallocation),
+                "purchase_costs": [cost.evidence() for cost in costs],
+            }
+            if costs
+            else {}
+        ),
+        **(
+            {
+                "vat_irr": str(tax),
+                "vat_account_id": invoice_version.operation["vat"]["account_id"],
+            }
+            if tax
+            else {}
+        ),
+        **(
+            {
+                "vat_irr": money(capitalized_tax),
+                "nonrecoverable_vat_irr": money(capitalized_tax),
+            }
+            if capitalized
+            else {}
+        ),
         "supplier_claim_account_id": str(supplier_claim_account_id)
         if supplier_claim_account_id
         else None,
         "original_entries": evidence,
     }
-    return _Plan(posting, position, consumed, operation, entries)
+    return _Plan(posting, position, consumed, operation, entries, costs)
 
 
 def prepare(
@@ -509,13 +766,14 @@ def prepare(
     return_id: uuid.UUID,
     version: int | None,
     supplier_claim_account_id: uuid.UUID | None,
+    disposition: LandedDisposition = _NO_LANDED_DISPOSITION,
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
     access.require("purchasing", "create")
     access.require("inventory", "create")
     row, line = _scoped(session, access, return_id)
-    plan = _plan(session, access, row, line, supplier_claim_account_id)
+    plan = _plan(session, access, row, line, supplier_claim_account_id, disposition)
     journal = journals.prepare_purchase_return(
         session,
         access,
@@ -558,9 +816,26 @@ def post(
     purchases.lock_order_scope(session, order)
     approved = draft.revision.operation or {}
     claim_account = approved.get("supplier_claim_account_id")
+
+    def approved_id(key: str) -> uuid.UUID | None:
+        value = approved.get(key)
+        return uuid.UUID(value) if value else None
+
+    disposition = LandedDisposition(
+        approved_id("landed_expense_account_id"),
+        approved_id("landed_claim_account_id"),
+        approved_id("landed_claim_counterparty_id"),
+        int(approved.get("landed_claim_irr", "0")),
+        approved.get("landed_evidence", ""),
+    )
     try:
         plan = _plan(
-            session, access, row, line, uuid.UUID(claim_account) if claim_account else None
+            session,
+            access,
+            row,
+            line,
+            uuid.UUID(claim_account) if claim_account else None,
+            disposition,
         )
     except InvalidInputError as exc:
         raise ConflictError(
@@ -591,6 +866,16 @@ def post(
     )
     if issued.consumptions != (plan.consumed,):
         raise ConflictError("purchase return FIFO evidence changed", field_name="version")
+    if plan.tax_costs:
+        receipt_costs.apply(
+            session,
+            access,
+            PURCHASE_RETURN_VAT_SOURCE,
+            row.id,
+            journal.journal,
+            row.document_date,
+            plan.tax_costs,
+        )
     row.status = "posted"
     row.version += 1
     row.posted_at = journal.journal.posted_at

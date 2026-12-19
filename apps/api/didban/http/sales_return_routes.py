@@ -122,6 +122,17 @@ class SalesReturnOut(BaseModel):
         )
 
 
+@router.get("")
+def list_returns_for_invoice(
+    company_id: uuid.UUID, invoice_id: uuid.UUID, actor: CurrentActor,
+) -> list[SalesReturnOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            SalesReturnOut.from_record(record)
+            for record in sales_returns.list_for_invoice(session, access, invoice_id)
+        ]
+
+
 @router.post("", status_code=201)
 def create_sales_return(
     company_id: uuid.UUID,

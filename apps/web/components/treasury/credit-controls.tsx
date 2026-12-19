@@ -1,0 +1,24 @@
+'use client';
+
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useResource } from '@/hooks/use-resource';
+import { accessApi } from '@/lib/api/access';
+import { masterApi } from '@/lib/api/master-data';
+
+export function useCreditReferences(branch: string) {
+  const { company: { company_id: id }, can, access } = useCompany();
+  const branches = useResource(can('branches','view') ? `treasury-branches:${id}` : null, (signal) => accessApi.listBranches(id, { signal }));
+  const parties = useResource(can('counterparties','view') ? `treasury-parties:${id}` : null, (signal) => masterApi.list(id,'counterparty',signal));
+  const banks = useResource(can('bank_accounts','view') ? `treasury-banks:${id}` : null, (signal) => masterApi.list(id,'bank_account',signal));
+  const branchRequired = access?.branch_scope === 'selected';
+  return {
+    branches, parties, banks, branchRequired,
+    branchOptions: [{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'سطح شرکت' }, ...(branches.data ?? [])
+      .filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))],
+    partyOptions: (parties.data ?? []).filter((row) => row.is_active && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),
+    bankOptions: (banks.data ?? []).filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),
+  };
+}
+
+export const wholeRial = (value: string) => /^\d{1,24}$/.test(value);
+export const positiveRial = (value: string) => wholeRial(value) && /[1-9]/.test(value);

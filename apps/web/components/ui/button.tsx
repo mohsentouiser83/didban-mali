@@ -3,9 +3,9 @@ import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'destructive' | 'ghost';
 
-// design.md: every button has a visible surface, a 44 px target, and distinct
+// design.md: shared button variants, a 44 px target, and distinct
 // hover, focus, pressed, busy, and disabled feedback.
 const base =
   'inline-flex min-h-11 min-w-11 select-none items-center justify-center gap-2 rounded-control px-4 text-sm font-medium ' +
@@ -15,9 +15,10 @@ const base =
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-surface hover:bg-primary-hover',
-  secondary: 'border border-border bg-surface text-foreground hover:border-lilac hover:bg-lilac-soft',
+  secondary: 'bg-field text-foreground hover:bg-field-hover active:bg-field-focus',
   soft: 'bg-primary-soft text-primary hover:bg-lilac-soft',
-  destructive: 'bg-danger-soft text-danger hover:bg-danger hover:text-surface',
+  destructive: 'border border-danger text-danger hover:bg-danger-soft',
+  ghost: 'bg-transparent text-primary hover:bg-primary-soft',
 };
 
 export function buttonClasses(variant: ButtonVariant = 'primary', className?: string): string {

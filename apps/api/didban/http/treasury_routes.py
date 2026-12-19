@@ -233,6 +233,17 @@ def post_stage(
         return TransferOut.model_validate(record)
 
 
+@router.get("/{transfer_id}/reversals", response_model=list[ReversalOut])
+def list_reversals(
+    company_id: uuid.UUID, transfer_id: uuid.UUID, actor: CurrentActor
+) -> list[ReversalOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            ReversalOut.model_validate(record)
+            for record in service.list_reversals(session, access, transfer_id)
+        ]
+
+
 @router.post("/{transfer_id}/reversals", response_model=ReversalOut, status_code=201)
 def prepare_reversal(
     company_id: uuid.UUID,

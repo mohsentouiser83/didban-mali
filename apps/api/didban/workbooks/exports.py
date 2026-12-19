@@ -198,6 +198,13 @@ def references(
     records = master_data.list_records(
         session, access, kind=record_kind, branch_id=branch_id, permission="export"
     )
+    if kind == "warehouses":
+        codes = {record.id: record.code for record in records}
+        return ExportTable(
+            ("کد", "نام", "شناسهٔ شعبه", "کد انبار اصلی", "فعال", "شناسه"),
+            ((record.code, record.name, record.branch_id, codes.get(record.parent_warehouse_id),
+              _yes_no(record.is_active), record.id) for record in records),
+        )
     return ExportTable(
         ("کد", "نام", "واحد پایه", "ارز", "شناسهٔ شعبه", "فعال", "شناسه"),
         (
@@ -221,8 +228,11 @@ def journal_list(
     *,
     fiscal_year: int | None,
     status: JournalStatus | None,
+    search: str | None = None,
 ) -> ExportTable:
-    records = journals.journal_export_rows(session, access, fiscal_year=fiscal_year, status=status)
+    records = journals.journal_export_rows(
+        session, access, fiscal_year=fiscal_year, status=status, search=search
+    )
     unit = company_settings.ensure_settings(session, access).display_unit
     status_label = {"draft": "پیش‌نویس", "posted": "ثبت قطعی"}
     all_statuses = "همهٔ وضعیت‌ها"  # noqa: RUF001 - Persian label
@@ -267,6 +277,7 @@ def journal_list(
         basis=(
             ("فیلتر سال مالی", fiscal_year),
             ("فیلتر وضعیت", status_label[status] if status else all_statuses),
+            *([("جست‌وجو", search)] if search else []),
             ("واحد مبلغ", "تومان" if unit == "IRT" else "ریال"),
         ),
     )

@@ -10,6 +10,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
+import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useTradeOrderList } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -41,12 +43,28 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
         ) : null}
       />
       <Panel aria-label={`فهرست سفارش‌های ${config.title}`} className="flex min-w-0 flex-col gap-4" aria-busy={resource.loading}>
+        <div className="flex flex-wrap gap-2">
+          {kind === 'sale' ? <><ButtonLink href={`${path}/quotes`}>پیشنهادهای فروش</ButtonLink><ButtonLink href={`${path}/commercial`}>شرایط تجاری</ButtonLink></> : null}
+          {kind === 'purchase' && can('inventory','view') ? <ButtonLink href={`${path}/requisitions`}>درخواست‌های خرید</ButtonLink> : null}
+          {can(config.module, 'import') ? <WorkbookImportButton
+            kind={kind === 'purchase' ? 'purchase-orders' : 'sales-orders'}
+            onConfirmed={resource.reload}
+            renderResult={(item) => item.effects.map((effect) => (
+              <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ سفارش</ButtonLink>
+            ))}
+          /> : null}
+          {can('settlements', 'view') ? <>
+            <ButtonLink href={`${path}/open-items`}>{kind === 'purchase' ? 'بدهی‌های باز' : 'مطالبات باز'}</ButtonLink>
+            <ButtonLink href={`${path}/settlements`}>{kind === 'purchase' ? 'پرداخت‌ها' : 'دریافت‌ها'}</ButtonLink>
+          </> : null}
+          {can(config.module, 'export') ? <TableDownloadLinks path={`/api/companies/${id}/exports/trade/${kind}/orders`} /> : null}
+        </div>
         {resource.loading ? <SkeletonRows /> : resource.error ? (
           <ErrorState message={errorMessage(resource.error)} action={
             <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>
           } />
         ) : rows.length ? (
-          <Table caption={`تاریخ، طرف حساب، جمع و وضعیت سفارش‌های ${config.title}`}>
+          <Table stickyFirstColumn caption={`تاریخ، طرف حساب، جمع و وضعیت سفارش‌های ${config.title}`}>
             <THead><tr><TH>{config.party}</TH><TH>تاریخ سفارش</TH><TH className="text-end">جمع سفارش</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {rows.map((row) => {
@@ -59,7 +77,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
                     </Link></TD>
                     <TD className="whitespace-nowrap">{date}</TD>
                     <TD className="whitespace-nowrap text-end">{formatOrderAmount(row.subtotal_irr)}</TD>
-                    <TD><Badge tone="neutral">پیش‌نویس</Badge></TD>
+                    <TD><Badge tone={row.status === 'approved' ? 'success' : 'neutral'}>{row.status === 'approved' ? 'تأییدشده' : 'پیش‌نویس'}</Badge></TD>
                   </TR>
                 );
               })}

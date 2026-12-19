@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -33,10 +34,12 @@ export function JournalListView() {
   const [year, setYear] = useState<number>();
   const [status, setStatus] = useState<JournalStatus>();
   const [page, setPage] = useState(0);
+  const [searchText, setSearchText] = useState('');
+  const [search, setSearch] = useState('');
   const companyId = company.company_id;
   const path = `/companies/${companyId}/journals`;
-  const result = useResource(`journals:${companyId}:${year ?? ''}:${status ?? ''}:${page}`, (signal) =>
-    journalsApi.list(companyId, { year, status, limit: pageSize + 1, offset: page * pageSize }, signal),
+  const result = useResource(`journals:${companyId}:${year ?? ''}:${status ?? ''}:${search}:${page}`, (signal) =>
+    journalsApi.list(companyId, { year, status, search, limit: pageSize + 1, offset: page * pageSize }, signal),
   );
   const rows = result.data?.slice(0, pageSize);
   const canImport = can('journals', 'import') && can('journals', 'create');
@@ -52,20 +55,48 @@ export function JournalListView() {
         {canImport || canExport ? (
           <div className="flex flex-wrap gap-2">
             {canImport ? (
-              <WorkbookImportButton
-                kind="opening-balances"
-                title="ورود مانده‌های افتتاحیه از اکسل"
-                onConfirmed={result.reload}
-                renderResult={(item) => item.effects.map((effect) => (
-                  <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>
-                ))}
-              />
+              <>
+                <WorkbookImportButton
+                  kind="manual-journals"
+                  label="ورود اسناد از اکسل"
+                  title="ورود اسناد حسابداری از اکسل"
+                  onConfirmed={result.reload}
+                  renderResult={(item) => item.effects.map((effect) => (
+                    <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند</ButtonLink>
+                  ))}
+                />
+                <WorkbookImportButton
+                  kind="opening-balances"
+                  label="ورود مانده افتتاحیه از اکسل"
+                  title="ورود مانده‌های افتتاحیه از اکسل"
+                  onConfirmed={result.reload}
+                  renderResult={(item) => item.effects.map((effect) => (
+                    <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>
+                  ))}
+                />
+              </>
             ) : null}
             {canExport ? (
-              <WorkbookExportLink companyId={companyId} kind="journals" filters={{ fiscal_year: year, status }} />
+              <WorkbookExportLink companyId={companyId} kind="journals" filters={{ fiscal_year: year, status, search: search || undefined }} />
             ) : null}
           </div>
         ) : null}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          setSearch(searchText.trim());
+          setPage(0);
+        }}>
+          <div className="min-w-0 flex-1">
+            <TextField id="journal-search" label="جست‌وجوی سند" value={searchText}
+              maxLength={120} onChange={(event) => setSearchText(event.target.value)} />
+          </div>
+          <Button type="submit" variant="secondary">جست‌وجو</Button>
+          {search || searchText ? <Button variant="ghost" onClick={() => {
+            setSearchText('');
+            setSearch('');
+            setPage(0);
+          }}>پاک کردن</Button> : null}
+        </form>
         <div className="grid gap-3 sm:grid-cols-2">
           {periods?.periods.length ? (
             <SelectField id="journal-filter-year" label="سال مالی" value={year ? String(year) : ''}
@@ -88,7 +119,7 @@ export function JournalListView() {
             }} />
         </div>
         {result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : rows?.length ? (
-          <Table caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری">
+          <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری">
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {rows.map((row) => (
@@ -105,7 +136,7 @@ export function JournalListView() {
           </Table>
         ) : (
           <EmptyState icon={<NotebookIcon size={40} weight="duotone" />}
-            title={year || status ? 'سندی با این فیلترها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />
+            title={year || status || search ? 'سندی با این فیلترها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />
         )}
         {result.data && (page > 0 || result.data.length > pageSize) ? (
           <nav aria-label="صفحات اسناد" className="flex items-center justify-between gap-2">

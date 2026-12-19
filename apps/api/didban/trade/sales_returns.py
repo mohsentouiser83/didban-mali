@@ -28,7 +28,7 @@ from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, digest, money, required_text
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import get_accounts, require_branch
-from didban.ledger.receipt_evidence import posted_inventory_debits
+from didban.ledger.receipt_evidence import layer_inventory_debits
 from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.inventory_ledger_models import (
     InventoryAdjustmentConsumption,
@@ -193,6 +193,21 @@ def foreign_credit_balance(
     return foreign_credits.balance(session, posting, day)
 
 
+def list_for_invoice(
+    session: Session, access: CompanyAccess, invoice_id: uuid.UUID,
+) -> list[ReturnRecord]:
+    _require_view(access)
+    _invoice(session, access, invoice_id)
+    ids = session.scalars(
+        select(TradeReturn.id).where(
+            TradeReturn.company_id == access.company_id,
+            TradeReturn.source_invoice_id == invoice_id,
+            TradeReturn.direction == "sale",
+        ).order_by(TradeReturn.created_at, TradeReturn.id)
+    )
+    return [get(session, access, return_id) for return_id in ids]
+
+
 def create(
     session: Session,
     access: CompanyAccess,
@@ -341,12 +356,12 @@ def _issue(
     if (
         source is None
         or source.company_id != company_id
-        or source.source_kind not in {"purchase_receipt", "opening_inventory"}
+        or source.source_kind not in {"purchase_receipt", "opening_inventory", "stocktake_surplus"}
     ):
         raise ConflictError("original stock layer evidence is unavailable")
-    debit = posted_inventory_debits(
-        session, company_id, {source.source_line_id}, include_opening=True,
-    ).get(source.source_line_id)
+    debit = layer_inventory_debits(
+        session, company_id, {allocation.layer_id: source.source_line_id},
+    ).get(allocation.layer_id)
     if debit is None:
         raise ConflictError("original inventory debit evidence is unavailable")
     return issue, allocation, LedgerLeg.from_line(debit)

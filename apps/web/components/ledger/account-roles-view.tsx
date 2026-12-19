@@ -76,7 +76,7 @@ export function AccountRolesView() {
           />
         ) : (
           <>
-            <Table caption="هر عملیات و حساب معین پیش‌فرض آن">
+            <Table stickyFirstColumn caption="هر عملیات و حساب معین پیش‌فرض آن">
               <THead>
                 <tr>
                   <TH>عملیات</TH>

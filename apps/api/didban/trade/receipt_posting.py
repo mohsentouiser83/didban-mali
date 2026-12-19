@@ -67,6 +67,7 @@ class PreparationInput:
     control_evidence: str
     cost_evidence: str
     lines: tuple[LineInputValue, ...]
+    in_transit: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ class _Operation(TypedDict):
     control_evidence: str
     cost_evidence: str
     lines: list[_LineEvidence]
+    in_transit: NotRequired[bool]
 
 
 @dataclass(frozen=True)
@@ -111,6 +113,7 @@ class PostingRecord:
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
     posted_at: datetime | None
+    in_transit: bool = False
 
 
 @dataclass(frozen=True)
@@ -252,8 +255,13 @@ def _valued_lines(
     )
 
 
-def _account_mappings(session: Session, company_id: uuid.UUID) -> dict[str, _AccountMapping]:
+def _account_mappings(
+    session: Session, company_id: uuid.UUID, *, in_transit: bool = False
+) -> dict[str, _AccountMapping]:
     chart.lock_chart(session, company_id, for_posting=True)
+    role_sides = dict(_ROLE_SIDES)
+    if in_transit:
+        role_sides["goods_in_transit"] = "debit"
     query = (
         select(ChartAccountRole, ChartAccount)
         .join(
@@ -263,7 +271,7 @@ def _account_mappings(session: Session, company_id: uuid.UUID) -> dict[str, _Acc
                 ChartAccount.id == ChartAccountRole.account_id,
             ),
         )
-        .where(ChartAccountRole.company_id == company_id, ChartAccountRole.role.in_(_ROLE_SIDES))
+        .where(ChartAccountRole.company_id == company_id, ChartAccountRole.role.in_(role_sides))
         .order_by(ChartAccountRole.role)
         .with_for_update(of=ChartAccountRole, read=True)
         .execution_options(populate_existing=True)
@@ -272,12 +280,16 @@ def _account_mappings(session: Session, company_id: uuid.UUID) -> dict[str, _Acc
         mapping.role: _AccountMapping(account, mapping.version)
         for mapping, account in session.execute(query)
     }
-    if mappings.keys() != _ROLE_SIDES.keys():
+    if mappings.keys() != role_sides.keys():
         raise InvalidInputError(
             "configure the inventory and goods received not invoiced accounts",
             field_name="account_mapping",
         )
-    for role, line_side in _ROLE_SIDES.items():
+    if in_transit and mappings["inventory"].account.id == mappings["goods_in_transit"].account.id:
+        raise InvalidInputError(
+            "configure a separate goods-in-transit account", field_name="account_mapping"
+        )
+    for role, line_side in role_sides.items():
         account = mappings[role].account
         if (
             not account.is_active
@@ -349,6 +361,7 @@ def _posting_record(receipt_id: uuid.UUID, record: journals.JournalRecord) -> Po
             for line in record.lines
         ),
         posted_at=record.journal.posted_at,
+        in_transit=evidence.get("in_transit", False),
     )
 
 
@@ -381,7 +394,8 @@ def prepare(
     cost = required_text(review.cost_evidence, "cost_evidence", maximum=MAX_EVIDENCE_LENGTH)
     source = _validated_source(session, access, order, receipt)
     lines = _valued_lines(session, receipt, review.lines)
-    accounts = _account_mappings(session, access.company_id)
+    accounts = _account_mappings(session, access.company_id, in_transit=review.in_transit)
+    asset_role = "goods_in_transit" if review.in_transit else "inventory"
     record = journals.prepare_purchase_receipt(
         session,
         access,
@@ -394,13 +408,14 @@ def prepare(
             tuple(
                 _journal_line(order, line, accounts[role].account, side)
                 for line in lines
-                for role, side in _ROLE_SIDES.items()
+                for role, side in ((asset_role, "debit"), ("goods_received_not_invoiced", "credit"))
             ),
         ),
         operation={
             "policy": _POLICY,
             "source": source,
             "control_confirmed": True,
+            **({"in_transit": True} if review.in_transit else {}),
             "control_evidence": control,
             "cost_evidence": cost,
             "account_mappings": _mapping_evidence(accounts),
@@ -434,6 +449,7 @@ def post(
         return _posting_record(receipt.id, record)
 
     evidence = _operation(record)
+    in_transit = evidence.get("in_transit", False)
     source = _validated_source(session, access, order, receipt)
     lines = _valued_lines(
         session,
@@ -456,7 +472,8 @@ def post(
     for warehouse_id in sorted(warehouses):
         lock_stock_items(session, access.company_id, warehouse_id, item_ids)
     for position in dict.fromkeys(
-        StockPosition(layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id)
+        StockPosition(layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id,
+                      "in_transit" if in_transit else "available")
         for layer in layers
     ):
         reject_later_issue(
@@ -476,7 +493,7 @@ def post(
     # The ledger acquires the fiscal locks before the chart lock. Revalidate the
     # mapping under that lock so a mismatch rolls back the journal and number.
     try:
-        accounts = _account_mappings(session, access.company_id)
+        accounts = _account_mappings(session, access.company_id, in_transit=in_transit)
     except InvalidInputError:
         raise ConflictError(
             "receipt posting account mapping changed", field_name="version"
@@ -490,7 +507,8 @@ def post(
             company_id=access.company_id,
             kind="purchase_receipt",
             position=StockPosition(
-                layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id
+                layer.item_id, receipt.warehouse_id, receipt.branch_id, layer.lot_id,
+                "in_transit" if in_transit else "available",
             ),
             source=StockSource(
                 kind=RECEIPT_SOURCE_KIND,

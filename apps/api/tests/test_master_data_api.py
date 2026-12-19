@@ -138,3 +138,24 @@ def test_item_inventory_weight_is_versioned_and_stale_versions_are_rejected(
     assert (first.json()["version"], first.json()["weight_per_base_unit"]) == (2, "2.5")
     stale = manager.put(path, json={"version": 1, "weight_per_base_unit": "3"})
     assert stale.status_code == 409, stale.text
+
+
+def test_inventory_unit_and_barcode_registry_preserves_exact_mappings(admin: TestClient) -> None:
+    _user(admin, "manager")
+    company = _company(admin, "Conversions")
+    _member(admin, company, "manager", "finance_manager")
+    manager = _login("manager@example.com")
+    base = f"/api/companies/{company}/master-data/item"
+    item = manager.post(base, json={"code": "U1", "name": "Item", "unit": "each"}).json()
+    root = f"{base}/{item['id']}"
+    conversion = {"unit": "pack", "base_quantity": "2.5"}
+    registered = manager.post(f"{root}/units", json=conversion)
+    assert registered.status_code == 200, registered.text
+    assert registered.json() == conversion
+    assert manager.get(f"{root}/units").json() == [conversion]
+    conflicting = manager.post(f"{root}/units", json={**conversion, "base_quantity": "3"})
+    assert conflicting.status_code == 409
+    barcode = {"barcode": "001234567890", "unit": "pack"}
+    assert manager.post(f"{root}/barcodes", json=barcode).json() == barcode
+    assert manager.get(f"{root}/barcodes").json() == [barcode]
+    assert manager.post(f"{root}/barcodes", json={**barcode, "unit": None}).status_code == 409

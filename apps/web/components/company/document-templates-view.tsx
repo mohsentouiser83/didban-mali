@@ -61,7 +61,7 @@ export function DocumentTemplatesView() {
         ) : templates.data === undefined ? (
           <SkeletonRows rows={2} />
         ) : (
-          <Table caption="قالب چاپی هر نوع سند">
+          <Table stickyFirstColumn caption="قالب چاپی هر نوع سند">
             <THead>
               <tr>
                 <TH>نوع سند</TH>

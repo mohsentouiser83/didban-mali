@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
-from didban.inventory import advance_costs, receipt_costs
+from didban.inventory import advance_costs, purchase_cost_reclassification, receipt_costs
 from didban.inventory.costing import PURCHASE_ADVANCE_SOURCE
 from didban.ledger import journals
 from didban.ledger.journal_inputs import DraftInput, digest, money, required_text
@@ -299,9 +299,17 @@ def _draft(
         side = "credit" if difference > 0 else "debit"
         lines.extend(revenue.whole_rial_lines(abs(difference), side))
         delivery_evidence = {
-            "delivery_journal_id": str(delivery.journal_id), "delivery_digest": delivery.digest,
-            "invoice_reduction_irr": str(reduction), "revenue_change_irr": str(difference),
+            "delivery_journal_id": str(delivery.journal_id),
+            "delivery_digest": delivery.digest,
+            "invoice_reduction_irr": str(reduction),
+            "revenue_change_irr": str(difference),
         }
+    reclassifications = purchase_cost_reclassification.drafts(
+        session, access, costs, source.branch_id, row.document_date
+    )
+    linked = purchase_cost_reclassification.prepare(
+        session, access, "advance_application", row.id, reclassifications
+    )
     return journals.prepare_advance_application(
         session,
         access,
@@ -323,15 +331,24 @@ def _draft(
             "amount_irr": money(row.amount_irr),
             "evidence": row.evidence,
             **delivery_evidence,
-            **({
-                "invoice_reduction_irr": str(reduction),
-                "purchase_costs": [cost.evidence() for cost in costs],
-            } if costs else {}),
-            **({
-                "currency_code": source.currency_code,
-                "original_amount": money(row.original_amount),
-                "advance_rate_irr": money(source.settlement_rate_irr),
-            } if row.original_amount is not None else {}),
+            **({"linked_cost_journals": linked} if linked else {}),
+            **(
+                {
+                    "invoice_reduction_irr": str(reduction),
+                    "purchase_costs": [cost.evidence() for cost in costs],
+                }
+                if costs
+                else {}
+            ),
+            **(
+                {
+                    "currency_code": source.currency_code,
+                    "original_amount": money(row.original_amount),
+                    "advance_rate_irr": money(source.settlement_rate_irr),
+                }
+                if row.original_amount is not None
+                else {}
+            ),
         },
     )
 
@@ -489,6 +506,16 @@ def post(
         cost.evidence() for cost in costs
     ]:
         raise ConflictError("the reviewed purchase cost has changed", field_name="version")
+    related = purchase_cost_reclassification.verify(
+        session,
+        access,
+        "advance_application",
+        row.id,
+        draft.revision.operation or {},
+        purchase_cost_reclassification.drafts(
+            session, access, costs, source.branch_id, row.document_date
+        ),
+    )
     journal = journals.post(
         session,
         access,
@@ -497,6 +524,7 @@ def post(
         approved_digest=approved_digest,
         advance_application_id=row.id,
     )
+    purchase_cost_reclassification.post(session, access, row.id, related)
     if costs:
         receipt_costs.apply(
             session, access, PURCHASE_ADVANCE_SOURCE, row.id, journal.journal,

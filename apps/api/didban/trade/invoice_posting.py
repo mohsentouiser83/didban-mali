@@ -17,7 +17,7 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates.carrying import lock_invoices_book
-from didban.inventory import receipt_costs
+from didban.inventory import purchase_cost_reclassification, receipt_costs
 from didban.inventory.costing import PURCHASE_VAT_SOURCE
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import (
@@ -104,6 +104,7 @@ class _Operation(TypedDict):
     lines: list[_LineEvidence]
     vat: NotRequired[dict]
     purchase_costs: NotRequired[list[dict]]
+    linked_cost_journals: NotRequired[list[dict]]
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,7 @@ class PostingRecord:
     entries: tuple[EntryRecord, ...]
     vat_irr: str | None = None
     nonrecoverable_vat_irr: str | None = None
+    linked_cost_journals: tuple[dict, ...] = ()
     nonrecoverable_vat_line_ids: tuple[uuid.UUID, ...] = ()
 
 
@@ -586,6 +588,7 @@ def _posting_record(
         ),
         outstanding_irr=money(outstanding(session, payable)) if payable is not None else None,
         posted_at=record.journal.posted_at,
+        linked_cost_journals=tuple(evidence.get("linked_cost_journals", ())),
         lines=evidence["lines"],
         entries=tuple(
             EntryRecord(line.account_code, line.account_title, line.side, money(line.amount_irr))
@@ -760,27 +763,23 @@ def _capitalized_vat_costs(
         row["invoice_line_id"]: int(row["amount_irr"]) for row in vat["lines"]
         if invoice_vat.is_capitalized_line(vat, row["invoice_line_id"])
     }
-    recoverable_receipts = {
-        match["receipt_line_id"] for line in lines if line["invoice_line_id"] not in taxes
-        for match in line["matches"]
-    } if "nonrecoverable_line_ids" in vat else set()
     shares: dict[uuid.UUID, int] = defaultdict(int)
     for line in lines:
         tax = taxes.get(line["invoice_line_id"], 0)
         if tax:
             matches = sorted(line["matches"], key=lambda match: match["receipt_line_id"])
-            if any(match["receipt_line_id"] in recoverable_receipts for match in matches):
-                raise InvalidInputError(
-                    "different tax treatments require separate receipt layers",
-                    field_name="nonrecoverable_vat_line_ids",
-                )
             allocated = receipt_costs.apportioned(
                 tax, [Decimal(match["cleared_irr"]) for match in matches],
             )
             for match, amount in zip(matches, allocated, strict=True):
                 shares[uuid.UUID(match["receipt_line_id"])] += amount
     return receipt_costs.plan(
-        session, access, day=invoice.document_date, branch_id=invoice.branch_id, shares=shares,
+        session,
+        access,
+        day=invoice.document_date,
+        branch_id=invoice.branch_id,
+        shares=shares,
+        linked=True,
     )
 
 
@@ -809,20 +808,38 @@ def prepare(
     lines = _planned_lines(session, order, invoice)
     if review.nonrecoverable_vat_confirmed or review.nonrecoverable_vat_line_ids:
         receipt_costs.lock_receipt_stock(
-            session, access.company_id,
+            session,
+            access.company_id,
             {match.layer.receipt_line_id for line in lines for match in line.matches},
         )
     accounts = _account_mappings(session, access, lines)
     line_evidence = [line.evidence() for line in lines]
     net = {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence}
     vat = invoice_vat.plan(
-        session, access, invoice, "purchase", net, expected=review.expected_vat_irr,
-        no_vat_confirmed=review.no_vat_confirmed, recoverable=review.recoverable_vat_confirmed,
+        session,
+        access,
+        invoice,
+        "purchase",
+        net,
+        expected=review.expected_vat_irr,
+        no_vat_confirmed=review.no_vat_confirmed,
+        recoverable=review.recoverable_vat_confirmed,
         nonrecoverable=review.nonrecoverable_vat_confirmed,
         nonrecoverable_line_ids=review.nonrecoverable_vat_line_ids,
     )
     costs = _capitalized_vat_costs(
-        session, access, invoice, line_evidence, vat.evidence, approving=False,
+        session,
+        access,
+        invoice,
+        line_evidence,
+        vat.evidence,
+        approving=False,
+    )
+    reclassifications = purchase_cost_reclassification.drafts(
+        session, access, costs, invoice.branch_id, invoice.document_date
+    )
+    linked = purchase_cost_reclassification.prepare(
+        session, access, "purchase_invoice", invoice.id, reclassifications
     )
     payable = sum(net.values()) + vat.total
     if payable > _MAX_PAYABLE_RIAL:
@@ -840,12 +857,16 @@ def prepare(
         ),
         operation={
             "policy": {
-                **_POLICY, "scope": "domestic_irr_reviewed_vat",
-            } if vat.evidence else _POLICY,
+                **_POLICY,
+                "scope": "domestic_irr_reviewed_vat",
+            }
+            if vat.evidence
+            else _POLICY,
             "source": source,
             "no_vat_confirmed": review.no_vat_confirmed,
             **({"vat": vat.evidence} if vat.evidence else {}),
             **({"purchase_costs": [cost.evidence() for cost in costs]} if costs else {}),
+            **({"linked_cost_journals": linked} if linked else {}),
             "invoice_reference": reference,
             "reference_key": reference_key,
             "vat_basis": basis,
@@ -939,6 +960,16 @@ def post(
     )
     if evidence.get("purchase_costs", []) != [cost.evidence() for cost in costs]:
         raise ConflictError("the reviewed purchase cost has changed", field_name="version")
+    related = purchase_cost_reclassification.verify(
+        session,
+        access,
+        "purchase_invoice",
+        invoice.id,
+        evidence,
+        purchase_cost_reclassification.drafts(
+            session, access, costs, invoice.branch_id, invoice.document_date
+        ),
+    )
     posted = journals.post(
         session,
         access,
@@ -962,6 +993,7 @@ def post(
         {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence},
     )
     _record_payable(session, order, invoice, posted.id, evidence)
+    purchase_cost_reclassification.post(session, access, invoice.id, related)
     if costs:
         receipt_costs.apply(
             session, access, PURCHASE_VAT_SOURCE, invoice.id, posted.journal,

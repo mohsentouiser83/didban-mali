@@ -29,8 +29,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback(
     (tone: ToastTone, message: string) => {
       const id = next.current++;
-      setItems((current) => [...current.slice(-3), { id, tone, message }]);
-      if (tone !== 'error') window.setTimeout(() => dismiss(id), 5000);
+      setItems((current) => [...current.slice(-2), { id, tone, message }]);
+      if (tone !== 'error') window.setTimeout(() => dismiss(id), 6000);
     },
     [dismiss],
   );
@@ -40,7 +40,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4 md:bottom-6">
+      <div className="pointer-events-none fixed start-0 top-4 z-50 flex w-full max-w-md flex-col items-start gap-2 px-4 md:top-6">
         <div role="status" aria-live="polite" className="contents">
           {items
             .filter((item) => item.tone !== 'error')

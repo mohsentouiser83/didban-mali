@@ -35,7 +35,7 @@ export function EmptyState({
       <span aria-hidden className="text-primary">
         {icon}
       </span>
-      <h3 className="text-xl font-medium">{title}</h3>
+      <h3 className="text-xl font-semibold">{title}</h3>
       {description ? <p className="max-w-md text-sm text-muted">{description}</p> : null}
       {action}
     </div>

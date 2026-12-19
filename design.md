@@ -6,16 +6,16 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 ### Approved Baseline
 
-- Approval covers the palette, composition, surfaces, spacing, typography, and motion in this specification. Apply the same baseline to new pages according to their purpose. Seek the user's direction before changing the visual style, increasing heading sizes or weights, or restoring a previous palette.
+- The visual baseline covers palette, composition, surfaces, spacing, typography, and motion in this specification. Apply the same baseline to new pages according to their purpose. Seek the user's direction before changing the visual style, increasing heading sizes or weights, or restoring a previous palette.
 - Build shared product components with actual data and behavior. Examples, sample figures, and labels in this specification are illustrative. Verify the model provider integration, unimplemented states, and reduced-motion behavior separately.
 - This specification complements [repository instructions](AGENTS.md).
 
 ### Art Direction
 
-- Keep the interface modern, bright, refined, and fluid. Use purposeful feedback so automatic work feels continuous.
-- Use the approved indigo palette and the tokens in this specification. Apply the approved design to new pages and states and verify those pages and states in the product.
-- Use precise hierarchy, typography, spacing, surfaces, and feedback to achieve the intended visual quality. Use glow, color, and gradients only where they preserve readability, speed, and recognition of status.
-- Preserve the requirements for readability, accessibility, and shared components in every new design.
+- The December 19, 2026 visual baseline draws on the local KhoshHesab admin interface specification (`KhoshHesab/design.md`) and its shared interaction patterns. Apply its calm, compact workspace structure throughout Didban Mali using the original approved Didban Mali indigo palette.
+- Create hierarchy through typography, spacing, indentation, and quiet surface changes. Place page headings directly on the canvas. Use borderless white sections, tinted controls, and fine separators only where they communicate structure. Reserve shadows for floating menus, dialogs, drawers, and toasts.
+- Keep routine accounting screens dense and readable, with clear actions, restrained charts, and concise Persian labels. Group related information using spacing and softly tinted surfaces. Use shared primitives for both ready and loading states.
+- Apply the visual baseline to Didban Mali's own financial workflows, navigation, permissions, and evidence requirements throughout this specification.
 
 ## Visual Foundation
 
@@ -39,41 +39,37 @@ This specification is the sole design reference for the Didban Mali user interfa
 | Warning                  | `#93631B` |
 | Error                    | `#B34B59` |
 
-- Use the approved indigo theme. The earlier jade option was exploratory and is not approved. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Reserve a subtle gradient for the financial summary. Define these values as semantic tokens and consume them through Tailwind.
+- Use the approved indigo theme. The earlier jade option was exploratory and is not approved. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Define these values as semantic tokens and consume them through Tailwind.
 - Use indigo for primary actions and selections, teal for selected analytical series such as the cash chart, and muted lilac for soft summary surfaces and subtle borders. On lilac surfaces, use the primary text token or indigo. Keep success, warning, and error colors consistent. Use the 70/20/10 ratio as a guide to relative emphasis among the brand colors.
 
 ### Typography
 
-| Role                                 | Font               | Size  | Weight                        |
-| ------------------------------------ | ------------------ | ----- | ----------------------------- |
-| Page title                           | IRANYekanX Medium  | 24 px | 500                           |
-| Dialog and empty-state title         | IRANYekanX Medium  | 20 px | 500                           |
-| Large section, case, or report title | IRANYekanX Medium  | 18 px | 500                           |
-| Product name in navigation           | IRANYekanX Medium  | 16 px | 500                           |
-| Standard section and chart title     | IRANYekanX Medium  | 14 px | 500                           |
-| Primary cash summary figure          | IRANYekanX Medium  | 48 px | 500                           |
-| Featured liquidity figure            | IRANYekanX Medium  | 36 px | 500                           |
-| Period metric figure                 | IRANYekanX Medium  | 28 px | 500                           |
-| Body text                            | IRANYekanX Regular | 14 px | 400                           |
-| Standard control and action          | IRANYekanX Medium  | 14 px | 500                           |
-| Compact control and supporting text  | IRANYekanX         | 12 px | 500 for actions, 400 for text |
+| Role | Font | Size | Weight |
+| --- | --- | --- | --- |
+| Page title | IRANYekanX | 24 px | 600 |
+| Dialog and empty-state title | IRANYekanX | 20 px | 600 |
+| Major section or report title | IRANYekanX | 20 px | 500 |
+| Standard section and chart title | IRANYekanX | 16 px | 500 |
+| Product name in navigation | IRANYekanX | 16 px | 500 |
+| Dashboard and period metric | IRANYekanX | 28 px | 600 |
+| Body text | IRANYekanX | 14 px | 400 |
+| Standard control and action | IRANYekanX | 14 px | 500 |
+| Secondary metadata | IRANYekanX | 12 px | 400 |
 
-- Use 11 px for minor supporting details. Give validation, financial limitations, and essential copy a readable size. Use tabular numerals in tables and metrics. Let headings wrap on mobile at the approved sizes and weights, with room for their full text.
-- Use IRANYekanX for headings, body text, code, Persian text, Latin text, and numerals throughout the interface. Register the actual Regular, Medium, Bold, and ExtraBold files as weights 400, 500, 700, and 800. Use the matching file for each weight and disable synthetic bold and font substitution. Use weight 500 as the default heading weight, including in drawers. Follow the separate [PDF requirements](#print-and-pdf).
+- Preserve the Didban Mali IRANYekanX font family for Persian and Latin text, identifiers, and numerals. Register actual Regular, Medium, DemiBold, Bold, and ExtraBold weights at 400, 500, 600, 700, and 800, using available project font files and disabling synthetic bold. Use tabular numerals for comparable amounts. Preserve readable mixed-direction text and let headings wrap on narrow screens.
+- Keep validation errors and information that affects a financial decision at body size. Follow the separate [PDF requirements](#print-and-pdf).
 
 ### Geometry and Motion
 
-- Use a 24 px radius for primary summary surfaces and dialogs, 20 px for standard panels, and 12 px for buttons and navigation selections.
-- Use 20 px content padding on mobile and 28 px in larger layouts. Typical spacing is 20 px between sections and 8–12 px within small groups. Preserve right-side desktop navigation and compact mobile access.
-- Standard controls are at least 44 px high. Unit choice cards are 48 px high. Read-only fields follow the [field rules](#fields-and-icons). Let long text and errors grow as needed.
-- Use 200 ms control transitions. Use a 280 ms page reveal with 5 px of vertical travel and `cubic-bezier(.2,.7,.2,1)` easing. Use a 240 ms dialog entrance with 7 px of vertical travel. Define these values as shared motion tokens.
-- Drive motion from real loading states, exact financial figures, and server-reported status. Use spinners during actual waits. Support reduced motion and provide equivalent static feedback.
+- Use 12 px corners for content and summary surfaces and dialogs, 8 px corners for controls and navigation selections, and pill-shaped status badges. Keep the standard control height and touch targets at least 44 px. Unit choice cards use a minimum height of 48 px.
+- Center the content frame with a maximum width of 1600 px. Use horizontal gutters of 16 px below 640 px, 24 px from 640 through 1535 px, and 32 px at 1536 px and above. Use 16 px vertical padding on narrow screens and 20 px on larger screens, with 16 px between stacked sections and 8–12 px within related groups.
+- Use 150 ms control feedback, 180 ms simple content fades, and a 220 ms route entrance with 8 px vertical travel. Use 150 ms menu entrances and 120 ms exits, 210 ms dialog fade and scale entrances and 180 ms exits, and 220 ms drawer entrances and 180 ms exits. Animate sidebar and tab changes over 200 ms. Centralize these timings in shared motion tokens.
+- Drive motion from real loading states, exact financial figures, and server-reported status. Honor reduced motion while preserving equivalent static feedback.
 
 ### Icons and Interaction
 
-- Show a 24 px topic icon beside the 24 px page title on every page.
-- Give metric cards icons relevant to their measures and shared motion for card entrances, genuine value or unit changes, and loading. Keep amounts exact.
-- Use indigo `primary` as the default icon color. Use semantic status colors and white on colored surfaces where required for readability. Use the supporting text token for supporting text.
+- Use consistent outline icons at an approximately 1.75 px stroke, 18 px for standard indicators, and 20 px for prominent controls. Use icons where they identify a task, control, status, or measure.
+- Use the primary color for active controls and relevant icons, the supporting text color for secondary indicators, semantic status colors for feedback, and white on solid primary surfaces where needed.
 - Give buttons, navigation items, and options brief, consistent hover and pressed feedback. Reserve the pointer cursor for interactive surfaces. Exclude inactive conditional fields from the DOM and validation. Preserve the selector's focus when a conditional field appears.
 
 ## Experience Principles
@@ -103,6 +99,7 @@ This specification is the sole design reference for the Didban Mali user interfa
 - Use the same motion language for metric card entrances and genuine value changes.
 - Derive progress from actual server events. Use measured progress, actual wait times, and accurate financial figures. Keep the final number readable.
 - During reprocessing, keep the previous valid result visible and mark it as stale. Identify interim data as provisional.
+- Match skeletons to the ready layout at the same viewport width, including table toolbars, known column headers, and action positions. Keep decorative placeholders outside the accessibility tree and announce loading through the shared status component.
 - Design for reduced motion, keyboard navigation, focus, and touch from the start. Give users a static way to understand every state.
 
 ## Shared Components
@@ -114,18 +111,18 @@ Shared components derive their appearance and behavior from the approved theme t
 | Variant     | Surface             | Use                               | UI example             |
 | ----------- | ------------------- | --------------------------------- | ---------------------- |
 | Primary     | Indigo              | Main action for a form or section | «ذخیرهٔ سند»            |
-| Secondary   | White with a border | Peer or reversible action         | «انصراف», «خروجی اکسل» |
+| Secondary   | Tinted field        | Peer or reversible action         | «انصراف», «خروجی اکسل» |
 | Soft        | Soft indigo         | Supporting action                 | «پیش‌نمایش گزارش»      |
-| Destructive | Soft red            | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
+| Destructive | Danger outline      | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
 
-- Give every button and button-styled link a visible surface across page headers, panels, notices, drawers, tables, and supporting controls. Use `primary`, `surface` with a `border`, `primary-soft`, or `danger-soft`. Keep `TruncatedText` as clickable inline text with its text styling.
+- Use solid primary buttons for main actions, tinted field surfaces for secondary actions, and a danger outline for destructive actions. Use transparent primary-text ghost controls for compact contextual actions such as close, search, and navigation, with visible hover and focus feedback. Keep `TruncatedText` as clickable inline text with its text styling.
 - Give each form or drawer one clear primary action. Put the submit or save action on a dedicated row spanning the form or drawer footer.
 - Provide targets of at least 44 × 44 px. Give icon-only buttons, including close and row menu controls, accessible names. Provide distinct hover, focus, pressed, busy, and disabled feedback.
 - Keep the button width stable during submission, show the actual state with a label such as «در حال ذخیره», and prevent duplicate submissions. On failure, keep the form open with the entered values and show the error in context.
 
 ### Field and Input (`Field` and `Input`)
 
-- Give each field a persistent label. Mark required fields as described in [Fields and Icons](#fields-and-icons).
+- Use shared borderless fields tinted with the Didban Mali semantic surface and status colors, with matching hover, focus, invalid, and disabled states. Keep an accessible focus indicator and use a visible control boundary where needed. Give each field a persistent label. Mark required fields as described in [Fields and Icons](#fields-and-icons).
 - Show a specific validation message below the affected control and associate the message with the control for assistive technology. For example, «تاریخ سررسید را وارد کنید». After an invalid submission, focus the first field with an error.
 - Follow the [amount grouping rules](#amount-grouping), show the unit explicitly, and preserve the raw value at full precision. Keep empty values distinct from zero. Use the shared Jalali date picker and preserve the correct reading direction for identifiers.
 
@@ -161,7 +158,7 @@ Use shared behavior for opening, closing, focus, and scrolling. On `Escape`, clo
 
 ### Server Action Notifications
 
-- Use one shared toast pattern for user-initiated server actions such as saving, posting, deleting, sending, exporting, and running batch actions. Keep appearance, placement, feedback states, and copy consistent. A short Persian message identifies the action and its result.
+- Use one shared toast pattern for user-initiated server actions such as saving, posting, deleting, sending, exporting, and running batch actions. Place dismissible success toasts at the upper-right of the workspace, stack up to three, and expire them after six seconds. Keep appearance, placement, feedback states, and copy consistent. A short Persian message identifies the action and its result.
 - Announce success after server confirmation. For a long-running operation, show that it has started and then show the final outcome when available. For batch actions, report successful, skipped, and failed counts as applicable.
 - Keep field and row errors visible in context alongside the toast. Show the state of automatic data reads in the affected part of the page.
 
@@ -179,7 +176,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 ### Drawers
 
 - Give every drawer a polished visual treatment and a clear, practical interaction flow. Use precise hierarchy, typography, spacing, consistent icons, subtle surfaces, and purposeful motion. Keep financial information readable and tasks fast.
-- When using a drawer, use the shared side drawer anchored to the edge of the viewport. Keep errors and required previews with the form.
+- Anchor record drawers to the inline end (left in RTL). Use full viewport width below 768 px, 640 px at tablet widths, and approximately 52% of the viewport constrained to 640–800 px on desktop. Use a fixed white header, scrollable body, and fixed action footer. Keep errors and required previews with the form.
 - Expose content directly in clearly grouped, static sections with a consistent hierarchy. Keep required information and fields visible.
 - When a task's volume or complexity exceeds a drawer's capacity, reassess the workflow and move it to an appropriate surface.
 - Apply these principles to every drawer, and implement and test each drawer.
@@ -222,6 +219,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 ### Shared Tables
 
+- Use a white 12 px-radius list surface, a lightly tinted column header, subtle horizontal row dividers, and a canvas-tinted hover and focus state. Keep the primary identifier column at the right edge in RTL and visible during horizontal scrolling. Preserve the toolbar, filters, pagination, and list position when opening and closing details.
 - Use a shared table component throughout the project, with consistent headers, filtering, sorting, pagination, selection, and row actions. Each module defines the columns and controls relevant to the table's task and data.
 - Use headings and column order appropriate to the task. Display amounts with explicit units and aligned numerals. Distinguish zero from unavailable values. Sort amounts, numbers, and dates by their underlying values.
 - Use the shared selection and batch-action controls in tables that support a common operation across multiple rows. Put actions for an individual record in its row menu.
@@ -269,7 +267,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 ### Metrics and Financial Charts
 
-- Use shared metric card and chart components and approved theme tokens across dashboards and reports.
+- Group related headline metrics in a single borderless white surface with an adaptive grid of at least 224 px per column where space permits. Stack on narrow mobile screens. Place date controls on the canvas beside the title and group material filters together. Use neighboring white chart panels on wide screens and stack them when needed. Use restrained gridlines, thin series lines, and light fills. Use shared metric card and chart components and approved theme tokens across dashboards and reports.
 - Show the metric name, value, unit, and period. Show percentage change when the comparison period is identified and comparable.
 - Use line charts for trends and bar charts for comparisons across categories. Make exact values available by mouse, touch, and keyboard.
 - Show unavailable values as gaps in time series and show actual zeros as zero. Use a dashed line and the label «پیش‌بینی» for forecast series.
@@ -340,7 +338,9 @@ Use shared RTL print layouts for Persian invoices, journals, and reports. Identi
 
 ### Navigation and Settings
 
-- Keep the active company and period visible in a fixed header. Global search returns only authorized routes and records.
+- Keep the active company and period visible in a sticky white header with a subtle lower divider. Use a single 64 px row from 768 px and a two-row 104 px header below it, with mobile navigation opening from the right. Use a white right-side sidebar beneath the header, with borderless groups, 220 px expanded width from 768 px, 236 px from 1024 px, and a 64 px compact mode with accessible names and tooltips. Highlight the current route using a rounded primary tint and medium-weight primary text. Global search returns only authorized routes and records.
+- Open global search from the header in a centered, scrollable white dialog up to 672 px wide. Group authorized results by type, show relevant company and record context, autofocus the input, support arrow keys and Enter, and restore the trigger focus on Escape.
+- Use shared RTL view tabs with a sliding primary underline and a subtle bottom divider. Switch to a shared selector when the tabs exceed their container, preserving the selected view and keyboard focus.
 - Use the gear menu as the settings entry point. It contains a header, instant search over authorized settings, category cards, results, and a footer. Use Didban Mali's `primary`, `primary-hover`, and `primary-soft` tokens and approved typography for the gear menu.
 - Place source management in the «فایل‌ها و منابع» category of this menu: data sources, import templates, and evidence retention. Keep connection management in its own section of the gear menu. Show each record's source evidence with the record itself. There is no standalone document or processing-run list. Offer company settings, members, periods, cost, and model settings through the same permission-scoped catalog. Preserve dedicated routes and authorization checks.
 - Restore columns, filters, and sort order in saved views. Restore the user's list position after returning from record details. Use shared keyboard shortcut patterns.
@@ -410,3 +410,4 @@ When running these examples, record accessibility, keyboard, touch, narrow-width
 | December 9, 2026 | Placed the primary add action in the page header and required a visible surface on every button. |
 | December 12, 2026 | Approved the accent colors, page design decisions, shared component specification, financial forms, shared tables, metrics and charts, the report builder and widget catalog, the navigation update, print and PDF, shared and specialized workflows, and the reference workflows. Static drawer sections replaced the earlier proposal for expandable sections. |
 | December 13, 2026 | Made this specification the sole design reference and retired the prototype and reference image. Moved source management into «فایل‌ها و منابع». Made the shared import drawer the fixed surface for table imports. Made the bank transaction drawer a review case within bank reconciliation. Reorganized this document by topic without changing approved rules. |
+| December 19, 2026 | Updated the visual baseline and shared admin interaction patterns using the local KhoshHesab design specification and theme tokens at the user's request. Retained Didban Mali's IRANYekanX family and financial workflow requirements. The original Didban Mali color palette remains the approved visual baseline. Runtime implementation and browser verification remain separate. |

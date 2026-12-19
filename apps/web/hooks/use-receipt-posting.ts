@@ -24,6 +24,7 @@ export function useReceiptPreparation(
   const toast = useToast();
   const [basis, setBasis] = useState(initial);
   const [confirmed, setConfirmed] = useState(false);
+  const [inTransit, setInTransit] = useState(initial?.in_transit ?? false);
   const [controlEvidence, setControlEvidence] = useState(initial?.control_evidence ?? '');
   const [costEvidence, setCostEvidence] = useState(initial?.cost_evidence ?? '');
   const [values, setValues] = useState(() => Object.fromEntries((initial?.lines ?? []).map((line) => [line.receipt_line_id, line.value_irr])));
@@ -71,6 +72,7 @@ export function useReceiptPreparation(
         return await receiptPostingApi.prepare(scope, receipt.id, {
           version: basis?.version ?? null,
           control_confirmed: true,
+          in_transit: inTransit,
           control_evidence: control,
           cost_evidence: cost,
           lines,
@@ -92,7 +94,7 @@ export function useReceiptPreparation(
     : null;
 
   return {
-    confirmed, setConfirmed, controlEvidence, setControlEvidence, costEvidence, setCostEvidence,
+    confirmed, setConfirmed, inTransit, setInTransit, controlEvidence, setControlEvidence, costEvidence, setCostEvidence,
     values, setLineValue, total, busy, fieldErrors, formError, stale, latest, useLatest, onSubmit,
   };
 }

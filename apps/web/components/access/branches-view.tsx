@@ -68,7 +68,7 @@ export function BranchesView() {
             action={addButton}
           />
         ) : (
-          <Table caption="شعبههای شرکت با کد و وضعیت">
+          <Table stickyFirstColumn caption="شعبههای شرکت با کد و وضعیت">
             <THead>
               <tr>
                 <TH>کد</TH>

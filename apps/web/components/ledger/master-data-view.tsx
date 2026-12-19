@@ -6,6 +6,7 @@ import {
 } from '@phosphor-icons/react';
 import { useState, type FormEvent } from 'react';
 
+import { CounterpartyProfileDialog } from './counterparty-profile-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -13,7 +14,7 @@ import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
-import { SelectField } from '@/components/ui/selection';
+import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
@@ -22,6 +23,7 @@ import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
+import { ItemProfileDialog } from '@/components/inventory/item-profile-dialog';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import { isApiError } from '@/lib/api/client';
@@ -49,7 +51,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
   const { access, can } = useCompany();
   const { label, plural, module } = masterDataKind[kind];
   const exchangeKind = workbookKind[kind];
-  const canImport = exchangeKind !== 'employees' && can(module, 'import');
+  const canImport = can(module, 'import') && (kind !== 'employee' || can('payroll', 'view'));
   const canExport = can(module, 'export');
   const fullScope = access?.branch_scope === 'all';
   const branched = hasBranchField(kind);
@@ -64,16 +66,21 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
     (signal) => masterApi.currencies(companyId, signal),
   );
   const [editor, setEditor] = useState<{ record?: MasterRecord } | null>(null);
+  const [profile,setProfile]=useState<MasterRecord|null>(null);
+  const [counterpartyProfile,setCounterpartyProfile]=useState<MasterRecord|null>(null);
   const [activity, setActivity] = useState<MasterRecord | null>(null);
   const names = new Map((branches.data ?? []).map((branch) => [branch.id, branch.name]));
   const branchChoices = (branches.data ?? []).filter((branch) => branch.is_active);
   const allowCreate = canCreate && (fullScope || (branched && branchChoices.length > 0));
-  const showActions = canEdit || canDelete;
+  const showActions = canEdit || canDelete || (kind==='item'&&can('inventory','view')) || kind==='counterparty';
 
   function actions(record: MasterRecord): RowAction[] {
-    if (!fullScope && !record.branch_id) return [];
+    const profileActions:RowAction[]=kind==='counterparty'?[{id:'commercial-profile',label:'مشخصات تجاری',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
+    if (!fullScope && !record.branch_id) return profileActions;
     const canChangeActivity = record.is_active ? canDelete : canEdit;
     return [
+      ...profileActions,
+      ...(kind==='item'&&can('inventory','view')?[{id:'profile',label:'مشخصات انبارداری',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)}]:[]),
       ...(canEdit ? [{
         id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
         onSelect: () => setEditor({ record }),
@@ -117,12 +124,13 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
         ) : !records.data.length ? (
           <EmptyState icon={<ListBulletsIcon size={36} weight="duotone" />} title={`فهرست ${plural} خالی است`} />
         ) : (
-          <Table caption={plural}>
+          <Table stickyFirstColumn caption={plural}>
             <THead>
               <tr>
                 <TH>کد</TH>
                 <TH>نام</TH>
                 {branched ? <TH>شعبه</TH> : null}
+                {kind==='warehouse'?<TH>انبار اصلی</TH>:null}
                 {monetary ? <TH>ارز</TH> : null}
                 {kind === 'item' ? <TH>واحد پایه</TH> : null}
                 <TH>وضعیت</TH>
@@ -135,6 +143,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
                   <TD className="min-w-32 font-medium">{record.name}</TD>
                   {branched ? <TD>{record.branch_id ? names.get(record.branch_id) ?? '—' : 'سطح شرکت'}</TD> : null}
+                  {kind==='warehouse'?<TD>{record.parent_warehouse_id?records.data?.find(row=>row.id===record.parent_warehouse_id)?.name??'—':'—'}</TD>:null}
                   {monetary ? <TD><bdi dir="ltr" className="font-mono">{record.currency_code}</bdi></TD> : null}
                   {kind === 'item' ? <TD>{record.unit}</TD> : null}
                   <TD>{record.is_active ? <Badge tone="success">فعال</Badge> : <Badge>بایگانی</Badge>}</TD>
@@ -156,6 +165,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           record={editor.record}
           current={records.data?.find((record) => record.id === editor.record?.id)}
           branches={branches.data ?? []}
+          warehouses={kind==='warehouse'?records.data??[]:[]}
           fullScope={fullScope}
           currencies={currencyChoices}
           onClose={() => setEditor(null)}
@@ -163,6 +173,8 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           onConflict={records.reload}
         />
       ) : null}
+      {profile?<ItemProfileDialog record={profile} onClose={()=>setProfile(null)}/>:null}
+      {counterpartyProfile?<CounterpartyProfileDialog record={counterpartyProfile} canEdit={!!fullScope&&canEdit} onClose={()=>setCounterpartyProfile(null)}/>:null}
       {activity ? (
         <MasterActivityDialog
           companyId={companyId}
@@ -177,13 +189,14 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
 }
 
 function MasterRecordDialog({
-  companyId, kind, record, current, branches, fullScope, currencies, onClose, onSaved, onConflict,
+  companyId, kind, record, current, branches, warehouses, fullScope, currencies, onClose, onSaved, onConflict,
 }: {
   companyId: string;
   kind: MasterKind;
   record?: MasterRecord;
   current?: MasterRecord;
   branches: Branch[];
+  warehouses: MasterRecord[];
   fullScope: boolean;
   currencies: { value: string; label: string }[];
   onClose: () => void;
@@ -191,14 +204,18 @@ function MasterRecordDialog({
   onConflict: () => void;
 }) {
   const { label } = masterDataKind[kind];
+  const {can}=useCompany();
   const toast = useToast();
   const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit('master');
   const [version, setVersion] = useState(record?.version ?? 0);
   const [code, setCode] = useState(record?.code ?? '');
   const [name, setName] = useState(record?.name ?? '');
   const [branchId, setBranchId] = useState(record?.branch_id ?? '');
+  const [parentWarehouse,setParentWarehouse]=useState(record?.parent_warehouse_id??'');
+  const warehouseRoot=warehouses.find(row=>row.id===parentWarehouse);
   const [currency, setCurrency] = useState(record?.currency_code ?? 'IRR');
   const [unit, setUnit] = useState(record?.unit ?? '');
+  const [tracksLots,setTracksLots]=useState(false);const [tracksSerials,setTracksSerials]=useState(false);
   const hasNewVersion = current && current.version > version;
   const branchOptions = [
     ...(fullScope ? [{ value: '', label: 'سطح شرکت' }] : []),
@@ -222,12 +239,13 @@ function MasterRecordDialog({
       code: code.trim(),
       name: name.trim(),
       branch_id: hasBranchField(kind) && branchId ? branchId : null,
+      ...(kind==='warehouse'?{parent_warehouse_id:parentWarehouse||null}:{}),
       currency_code: isMonetaryRegister(kind) ? currency : null,
       unit: kind === 'item' ? unit.trim() : null,
     };
     const saved = await submit(async () => {
       try {
-        return await (record ? masterApi.update(companyId, { ...record, version }, body) : masterApi.create(companyId, kind, body));
+        return await (record ? masterApi.update(companyId, { ...record, version }, body) : masterApi.create(companyId, kind, {...body,...(kind==='item'?{tracks_lots:tracksLots||tracksSerials,tracks_serials:tracksSerials}:{})}));
       } catch (error) {
         if (isApiError(error) && error.status === 409 && error.field === 'version') onConflict();
         throw error;
@@ -246,10 +264,11 @@ function MasterRecordDialog({
           value={code} error={fieldErrors.code} onChange={(event) => setCode(event.target.value)} data-initial-focus />
         <TextField id="master-name" label="نام" icon={<TextAaIcon size={16} />} required maxLength={200}
           value={name} error={fieldErrors.name} onChange={(event) => setName(event.target.value)} />
+        {kind==='warehouse'?<SelectField id="master-parent_warehouse_id" label="انبار اصلی" options={[{value:'',label:'انبار مستقل'},...warehouses.filter(row=>!row.parent_warehouse_id&&(row.is_active||row.id===parentWarehouse)&&row.id!==record?.id&&(fullScope||row.branch_id)).map(row=>({value:row.id,label:`${row.name} · ${row.code}`}))]} value={parentWarehouse} disabled={Boolean(record)} error={fieldErrors.parent_warehouse_id} onChange={(event)=>{const parent=warehouses.find(row=>row.id===event.target.value);setParentWarehouse(event.target.value);if(parent)setBranchId(parent.branch_id??'');}}/>:null}
         {hasBranchField(kind) ? (
           <SelectField id="master-branch_id" label="شعبه" icon={<BuildingsIcon size={16} />}
             required={!fullScope} placeholder={fullScope ? undefined : 'انتخاب شعبه'} options={branchOptions}
-            value={branchId} error={fieldErrors.branch_id} onChange={(event) => setBranchId(event.target.value)} />
+            value={branchId} disabled={Boolean(warehouseRoot)||Boolean(record&&kind==='warehouse'&&warehouses.some(row=>row.parent_warehouse_id===record.id))} error={fieldErrors.branch_id} onChange={(event) => setBranchId(event.target.value)} />
         ) : null}
         {isMonetaryRegister(kind) ? (
           record ? (
@@ -265,6 +284,7 @@ function MasterRecordDialog({
           <TextField id="master-unit" label="واحد پایه" icon={<RulerIcon size={16} />} required maxLength={40}
             value={unit} error={fieldErrors.unit} onChange={(event) => setUnit(event.target.value)} />
         ) : null}
+        {kind==='item'&&!record&&can('inventory','create')?<div className="space-y-2"><CheckboxField id="master-tracks_lots" checked={tracksLots||tracksSerials} disabled={tracksSerials} label="ردیابی بچ / سری ساخت" onChange={(e)=>setTracksLots(e.target.checked)}/><CheckboxField id="master-tracks_serials" checked={tracksSerials} label="ردیابی شماره سریال تکی" onChange={(e)=>setTracksSerials(e.target.checked)}/></div>:null}
         {hasNewVersion ? (
           <VersionReview onAccept={() => { setVersion(current.version); clearErrors(); }}>
             <p>

@@ -7,6 +7,7 @@ import { formatDate, toPersianDigits } from '@/lib/format';
 import { tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, withOrderListPage } from '@/lib/trade-orders';
 
+import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { PostingJournalEntries } from './posting-journal-entries';
 
 export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
@@ -62,6 +63,7 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
         </tbody>
       </Table>
       <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری فاکتور خرید" />
+      {posting.linked_cost_journals?.length ? <LinkedCostJournalReviews rows={posting.linked_cost_journals}/> : null}
     </div>
   );
 }

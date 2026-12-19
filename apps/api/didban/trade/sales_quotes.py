@@ -86,6 +86,7 @@ def _validate_references(
         field_name="customer_id",
         branch_id=value.branch_id,
     )
+    master_data.require_counterparty_role(session, access, value.customer_id, "customer")
     for index, (line, normalized) in enumerate(zip(value.lines, lines, strict=True)):
         field = f"lines.{index}"
         master_data.require_reference(
@@ -104,7 +105,7 @@ def _validate_references(
                 order_date=value.quoted_on,
                 quantity=Decimal(normalized["quantity"]),
                 unit_price_irr=Decimal(normalized["unit_price_irr"]),
-                field_name=f"{field}.price_rule_id",
+                field_name=f"{field}.price_rule_id", branch_id=value.branch_id,
             )
 
 

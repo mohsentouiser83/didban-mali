@@ -1,5 +1,6 @@
 import { apiRequest } from './client';
 import type { DisplayUnit } from './company';
+import type { WorkbookKind } from './workbooks';
 
 export type JournalKind = 'manual' | 'opening' | 'closing' | 'template' | 'reversal' | 'replacement';
 export type JournalStatus = 'draft' | 'posted';
@@ -18,6 +19,7 @@ export type JournalLineInput = {
 };
 
 export type JournalLine = JournalLineInput & {
+  position: number;
   amount_irr: string;
   account_code: string;
   account_title: string;
@@ -53,6 +55,12 @@ export type Journal = {
   settings_version: number;
   policy_version: string;
   source_id: string | null;
+  source_kind: WorkbookKind | null;
+  branch_inventory_transfer?:boolean;
+  promotional_inventory_issue?:boolean;
+  purchase_transit_arrival?:boolean;
+  linked_purchase_cost?:boolean;
+  purchase_cost_reclassification?:boolean;
   purchase_receipt: boolean;
   purchase_invoice: boolean;
   sales_dispatch: boolean;
@@ -138,10 +146,11 @@ const journals = (id: string) => `${company(id)}/journals`;
 const record = (id: string, journal: string) => `${journals(id)}/${encodeURIComponent(journal)}`;
 
 export const journalsApi = {
-  list(id: string, filters: { year?: number; status?: JournalStatus; offset: number; limit: number }, signal?: AbortSignal) {
+  list(id: string, filters: { year?: number; status?: JournalStatus; search?: string; offset: number; limit: number }, signal?: AbortSignal) {
     const query = new URLSearchParams({ offset: String(filters.offset), limit: String(filters.limit) });
     if (filters.year) query.set('fiscal_year', String(filters.year));
     if (filters.status) query.set('status', filters.status);
+    if (filters.search) query.set('search', filters.search);
     return apiRequest<Journal[]>(`${journals(id)}?${query}`, { signal });
   },
   get: (id: string, journal: string, signal?: AbortSignal) =>

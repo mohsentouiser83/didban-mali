@@ -104,6 +104,20 @@ def create(
     return action
 
 
+def list_actions(
+    session: Session, access: CompanyAccess, limit: int, offset: int,
+) -> list[InventoryValuationAction]:
+    access.require("inventory", "view")
+    query = select(InventoryValuationAction).where(
+        InventoryValuationAction.company_id == access.company_id,
+    )
+    if access.branch_scope != "all":
+        query = query.where(InventoryValuationAction.branch_id.in_(access.branch_ids))
+    return list(session.scalars(query.order_by(
+        InventoryValuationAction.created_at.desc(), InventoryValuationAction.id,
+    ).limit(limit).offset(offset)))
+
+
 def get(
     session: Session,
     access: CompanyAccess,

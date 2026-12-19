@@ -124,7 +124,7 @@ export function ChartOfAccountsView() {
           />
         ) : (
           <>
-            <Table caption="سرفصل حساب‌ها به ترتیب کد، با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
+            <Table stickyFirstColumn caption="سرفصل حساب‌ها به ترتیب کد، با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
               <THead>
                 <tr>
                   <TH>کد</TH>

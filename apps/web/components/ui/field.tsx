@@ -7,11 +7,11 @@ import { cn } from '@/lib/cn';
 // associated with it for assistive technology.
 
 export const controlClasses =
-  'block min-h-11 w-full rounded-control border border-border bg-surface px-3 text-sm text-foreground ' +
-  'transition-[border-color,box-shadow] duration-(--duration-control) ease-(--ease-reveal) ' +
-  'placeholder:text-muted hover:border-lilac focus-visible:border-primary ' +
+  'block min-h-11 w-full rounded-control border border-transparent bg-field px-3 text-sm text-foreground ' +
+  'transition-[background-color,border-color,box-shadow] duration-(--duration-control) ease-(--ease-reveal) ' +
+  'placeholder:text-muted hover:bg-field-hover focus:bg-field-focus focus-visible:border-primary ' +
   'disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted ' +
-  'aria-invalid:border-danger aria-invalid:focus-visible:outline-danger';
+  'aria-invalid:bg-danger-soft aria-invalid:border-danger aria-invalid:focus-visible:outline-danger';
 
 export function ControlLabel({
   htmlFor,
@@ -47,7 +47,7 @@ export function ControlLabel({
 export function FieldError({ id, children }: { id: string; children?: ReactNode }) {
   if (!children) return null;
   return (
-    <p id={id} className="text-xs leading-6 text-danger">
+    <p id={id} className="text-sm leading-6 text-danger">
       {children}
     </p>
   );
@@ -71,7 +71,7 @@ export function TextField({ id, label, icon, error, hint, required, ltr, classNa
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <ControlLabel htmlFor={id} icon={icon} required={required}>
         {label}
       </ControlLabel>
@@ -109,7 +109,7 @@ export function TextAreaField({ id, label, icon, error, hint, required, classNam
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <ControlLabel htmlFor={id} icon={icon} required={required}>
         {label}
       </ControlLabel>
@@ -149,7 +149,7 @@ export function FileField({ id, label, icon, error, hint, required, className, r
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <ControlLabel htmlFor={id} icon={icon} required={required}>
         {label}
       </ControlLabel>

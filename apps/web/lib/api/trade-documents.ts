@@ -1,21 +1,29 @@
 import { apiRequest } from './client';
+import type { Journal } from './journals';
 import type { OrderKind } from './trade-orders';
 
 export type TradeDocumentType = 'movement' | 'invoice';
-export type TradeDocumentStatus = 'draft' | 'posted';
+export type TradeDocumentStatus = 'draft' | 'posted' | 'withdrawn';
 
 export type TradeDocumentMatch = { document_line_id: string; quantity: string };
 
 export type TradeDocumentLineInput = {
   order_line_id: string;
   quantity: string;
+  lot_id?: string | null;
   unit_price_irr?: string | null;
+  unit_price_currency?: string | null;
   matches: TradeDocumentMatch[];
 };
 
 export type TradeDocumentInput = {
   document_date: string;
   warehouse_id: string;
+  currency_code?: string | null;
+  rate_effective_date?: string | null;
+  rate_version?: number | null;
+  rate_irr?: string | null;
+  rate_source?: string | null;
   lines: TradeDocumentLineInput[];
 };
 
@@ -26,6 +34,7 @@ export type TradeDocumentLine = Omit<TradeDocumentLineInput, 'unit_price_irr' | 
   unit: string;
   unit_price_irr: string | null;
   order_unit_price_irr: string;
+  available_match_quantity?: string | null;
   matches: (TradeDocumentMatch & { document_id: string })[];
 };
 
@@ -39,6 +48,12 @@ export type TradeDocument = {
   version: number;
   status: TradeDocumentStatus;
   created_at: string;
+  currency_code?: string | null;
+  rate_effective_date?: string | null;
+  rate_version?: number | null;
+  rate_irr?: string | null;
+  rate_source?: string | null;
+  original_currency_amount?: string | null;
   lines: TradeDocumentLine[];
 };
 
@@ -64,6 +79,7 @@ export type TradePostingJournal = {
 export type ReceiptPostingInput = {
   version: number | null;
   control_confirmed: true;
+  in_transit?: boolean;
   control_evidence: string;
   cost_evidence: string;
   lines: { receipt_line_id: string; value_irr: string }[];
@@ -71,6 +87,7 @@ export type ReceiptPostingInput = {
 
 export type ReceiptPosting = TradePostingJournal & {
   receipt_id: string;
+  in_transit: boolean;
   control_evidence: string;
   cost_evidence: string;
   total_irr: string;
@@ -80,18 +97,27 @@ export type ReceiptPosting = TradePostingJournal & {
 export type PurchaseInvoicePostingInput = {
   version: number | null;
   invoice_reference: string;
-  no_vat_confirmed: true;
+  no_vat_confirmed: boolean;
+  expected_vat_irr?: string | null;
+  recoverable_vat_confirmed?: boolean;
+  nonrecoverable_vat_confirmed?: boolean;
+  nonrecoverable_vat_line_ids?: string[];
   vat_basis: string;
   due_date: string | null;
 };
 
+export type LinkedCostJournal = {journal_id: string; branch_id: string | null; version: number; digest: string; entries: TradePostingJournal['entries']};
+
 export type PurchaseInvoicePosting = TradePostingJournal & {
+  linked_cost_journals?: LinkedCostJournal[];
   invoice_id: string;
   supplier_name: string;
   invoice_reference: string;
   vat_basis: string;
   due_date: string | null;
   payable_irr: string;
+  vat_irr?: string | null;
+  nonrecoverable_vat_irr?: string | null;
   outstanding_irr: string | null;
   lines: {
     invoice_line_id: string;
@@ -111,6 +137,7 @@ export type SaleDispatchPostingInput = {
   contract_evidence: string;
   no_vat_confirmed: true;
   vat_basis: string;
+  margin_exception_reason?:string|null;
 };
 
 export type SaleDispatchPosting = TradePostingJournal & {
@@ -120,6 +147,7 @@ export type SaleDispatchPosting = TradePostingJournal & {
   contract_evidence: string;
   vat_basis: string;
   revenue_irr: string;
+  margin_review?:{lines:{dispatch_line_id:string;rule_id:string;rule_version:number;margin_irr:string;unit_margin_floor_irr:string;below_floor:boolean}[];exception_reason:string|null}|null;
   cost_irr: string;
   unbilled_irr: string | null;
   billed_irr?: string;
@@ -142,7 +170,9 @@ export type SaleInvoicePostingInput = {
   invoice_reference: string;
   entitlement_confirmed: true;
   entitlement_evidence: string;
-  no_vat_confirmed: true;
+  no_vat_confirmed: boolean;
+  expected_vat_irr?: string | null;
+  discount?: {invoice_irr:string; lines:{invoice_line_id:string;amount_irr:string}[]; evidence:string|null}|null;
   vat_basis: string;
   due_date: string | null;
   billing_timing?: SaleInvoiceBillingTiming;
@@ -157,6 +187,8 @@ export type SaleInvoicePosting = TradePostingJournal & {
   vat_basis: string;
   due_date: string | null;
   receivable_irr: string;
+  vat_irr?: string | null;
+  discount_evidence?: string | null;
   outstanding_irr: string | null;
   billing_timing?: SaleInvoiceBillingTiming;
   delivery_obligation_evidence?: string | null;
@@ -167,6 +199,8 @@ export type SaleInvoicePosting = TradePostingJournal & {
     unit: string;
     quantity: string;
     net_irr: string;
+    line_discount_irr?: string;
+    invoice_discount_irr?: string;
     matches: { dispatch_id: string; dispatch_line_id: string; quantity: string; cleared_irr: string }[];
   }[];
 };
@@ -193,7 +227,16 @@ export const tradeDocumentsApi = {
 const documentPosting = (scope: TradePostingScope, kind: OrderKind, documentType: TradeDocumentType, id: string) =>
   `${documents({ ...scope, kind, documentType })}/${encodeURIComponent(id)}/posting`;
 
+export type TransitArrival = { journal: Journal; arrival_id: string; receipt_line_id: string; quantity: string; value_irr: string; physical_evidence: string };
+export type TransitArrivalInput = { arrival_id: string; receipt_line_id: string; document_date: string; quantity: string; evidence: string };
+
 export const receiptPostingApi = {
+  arrivals: (scope: TradePostingScope, receiptId: string, signal?: AbortSignal) =>
+    apiRequest<TransitArrival[]>(`${documentPosting(scope, 'purchase', 'movement', receiptId)}/arrivals`, { signal }),
+  prepareArrival: (scope: TradePostingScope, receiptId: string, body: TransitArrivalInput) =>
+    apiRequest<TransitArrival>(`${documentPosting(scope, 'purchase', 'movement', receiptId)}/arrivals`, { method: 'POST', body }),
+  postArrival: (scope: TradePostingScope, receiptId: string, row: TransitArrival) =>
+    apiRequest<TransitArrival>(`${documentPosting(scope, 'purchase', 'movement', receiptId)}/arrivals/${row.journal.id}/post`, { method: 'POST', body: {version: row.journal.version, digest: row.journal.digest} }),
   get: (scope: TradePostingScope, receiptId: string, signal?: AbortSignal) =>
     apiRequest<ReceiptPosting | null>(documentPosting(scope, 'purchase', 'movement', receiptId), { signal }),
   prepare: (scope: TradePostingScope, receiptId: string, body: ReceiptPostingInput) =>
@@ -202,7 +245,15 @@ export const receiptPostingApi = {
     apiRequest<ReceiptPosting>(`${documentPosting(scope, 'purchase', 'movement', receiptId)}/post`, { method: 'POST', body }),
 };
 
+export type PurchaseInvoiceMatchReview = {
+  invoice_id:string;order_id:string;match_status:'matched'|'needs_review'|'posted'|'withdrawn';
+  blocking_field:string|null;blocking_reason:string|null;
+  lines:{invoice_line_id:string;order_line_id:string;quantity:string|number;ordered_quantity:string|number;unit_price_irr:string|number|null;order_unit_price_irr:string|number;matches:{receipt_line_id:string;requested_quantity:string|number;posted_receipt_id:string|null;receipt_date:string|null;received_quantity:string|number|null;received_value_irr:string|number|null;posted_allocated_quantity:string|number|null}[]}[];
+};
+
 export const purchaseInvoicePostingApi = {
+  matchReview:(scope:TradePostingScope,invoiceId:string,signal?:AbortSignal)=>apiRequest<PurchaseInvoiceMatchReview>(`${documentPosting(scope,'purchase','invoice',invoiceId)}/match-review`,{signal}),
+  withdraw:(scope:TradePostingScope,invoiceId:string,body:{version:number;reason:string})=>apiRequest<{invoice_id:string;reason:string;withdrawn_at:string}>(`${documentPosting(scope,'purchase','invoice',invoiceId)}/withdraw`,{method:'POST',body}),
   get: (scope: TradePostingScope, invoiceId: string, signal?: AbortSignal) =>
     apiRequest<PurchaseInvoicePosting | null>(documentPosting(scope, 'purchase', 'invoice', invoiceId), { signal }),
   prepare: (scope: TradePostingScope, invoiceId: string, body: PurchaseInvoicePostingInput) =>

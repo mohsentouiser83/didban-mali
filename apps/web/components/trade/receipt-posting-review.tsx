@@ -10,6 +10,7 @@ export function ReceiptPostingReview({ posting }: { posting: ReceiptPosting }) {
   const posted = posting.status === 'posted';
   return (
     <div className="min-w-0 space-y-4">
+      {posting.in_transit ? <p className="text-sm font-medium">شناخت اولیهٔ کالای در راه · سوابق تحویل فیزیکی در پایین صفحه</p> : null}
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
         <div><dt className="text-muted">جمع بهای موقت رسید</dt><dd className="font-medium tabular-nums">{formatOrderAmount(posting.total_irr)}</dd></div>
@@ -20,7 +21,7 @@ export function ReceiptPostingReview({ posting }: { posting: ReceiptPosting }) {
           <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
         </div>
       </dl>
-      <PanelTitle>{posted ? 'لایه‌های ورودی انبار' : 'بهای اقلام رسید'}</PanelTitle>
+      <PanelTitle>{posting.in_transit ? 'بهای اقلام کالای در راه' : posted ? 'لایه‌های ورودی انبار' : 'بهای اقلام رسید'}</PanelTitle>
       <Table caption={posted ? 'مقدار و بهای لایه‌های ورودی انبار از این رسید' : 'مقدار و بهای کل اقلام رسید'}>
         <THead><tr><TH>کالا</TH><TH>مقدار رسید</TH><TH className="text-end">بهای کل ردیف</TH></tr></THead>
         <tbody>

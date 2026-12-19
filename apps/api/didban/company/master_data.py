@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import currencies
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
-from didban.persistence.inventory_ledger_models import InventoryItemProfile
-from didban.persistence.master_data_models import MasterDataRecord
+from didban.persistence.inventory_ledger_models import InventoryItemProfile, InventoryStockBalance
+from didban.persistence.master_data_models import CounterpartyCommercialProfile, MasterDataRecord
 from didban.persistence.models import Branch
 
 RecordKind = Literal[
@@ -56,6 +56,7 @@ class RecordInput:
     is_active: bool = True
     tracks_lots: bool = False
     tracks_serials: bool = False
+    parent_warehouse_id: uuid.UUID | None = None
 
 
 def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
@@ -96,6 +97,42 @@ def _required(value: str, field: str, limit: int) -> str:
     return cleaned
 
 
+def _warehouse_location_scope(
+    session: Session, access: CompanyAccess, kind: str, values: RecordInput,
+    existing: MasterDataRecord | None,
+) -> tuple[uuid.UUID | None, uuid.UUID | None]:
+    branch_id = values.branch_id
+    parent_id = values.parent_warehouse_id
+    if parent_id is not None and kind != "warehouse":
+        raise InvalidInputError(
+            "only warehouses have storage locations", field_name="parent_warehouse_id"
+        )
+    if existing is not None:
+        if parent_id is not None and parent_id != existing.parent_warehouse_id:
+            raise InvalidInputError(
+                "warehouse location parent is fixed", field_name="parent_warehouse_id"
+            )
+        parent_id = existing.parent_warehouse_id
+        if kind == "warehouse" and branch_id != existing.branch_id:
+            if parent_id is not None or _has_locations(session, existing):
+                raise InvalidInputError(
+                    "warehouse hierarchy branch is fixed", field_name="branch_id"
+                )
+    if parent_id is not None:
+        parent = _lookup_record(session, access, parent_id, "warehouse", editing=False)
+        if (
+            parent is None or parent.parent_warehouse_id is not None
+            or (not parent.is_active and (existing is None or existing.is_active))
+        ):
+            raise InvalidInputError(
+                "select an active root warehouse", field_name="parent_warehouse_id"
+            )
+        if branch_id is not None and branch_id != parent.branch_id:
+            raise InvalidInputError("use the parent warehouse branch", field_name="branch_id")
+        branch_id = parent.branch_id
+    return branch_id, parent_id
+
+
 def _record_data(
     session: Session,
     access: CompanyAccess,
@@ -104,7 +141,7 @@ def _record_data(
     *,
     existing: MasterDataRecord | None = None,
 ) -> dict[str, str | uuid.UUID | None]:
-    branch_id = values.branch_id
+    branch_id, parent_id = _warehouse_location_scope(session, access, kind, values, existing)
     if branch_id is not None:
         if kind not in _BRANCHED:
             raise InvalidInputError("this record cannot specify a branch", field_name="branch_id")
@@ -138,6 +175,7 @@ def _record_data(
         "code": _required(values.code, "code", 40),
         "name": _required(values.name, "name", 200),
         "branch_id": branch_id,
+        "parent_warehouse_id": parent_id,
         "currency_code": currency,
         "unit": unit,
     }
@@ -325,7 +363,7 @@ def update_record(
     try:
         with session.begin_nested():
             for field, value in data.items():
-                if field != "currency_code":
+                if field not in ("currency_code", "parent_warehouse_id"):
                     setattr(record, field, value)
             _touch_record(record, access)
             session.flush()
@@ -335,6 +373,18 @@ def update_record(
         raise
     _audit_record(session, access, record, "updated")
     return record
+
+
+def _has_locations(
+    session: Session, warehouse: MasterDataRecord, *, active_only: bool = False
+) -> bool:
+    query = select(MasterDataRecord.id).where(
+        MasterDataRecord.company_id == warehouse.company_id,
+        MasterDataRecord.parent_warehouse_id == warehouse.id,
+    )
+    if active_only:
+        query = query.where(MasterDataRecord.is_active.is_(True))
+    return session.scalar(query.limit(1)) is not None
 
 
 def set_record_activity(
@@ -358,8 +408,83 @@ def set_record_activity(
         return record
     if is_active and record.branch_id is not None:
         _require_branch(session, access, record.branch_id, lock=True)
+    if kind == "warehouse":
+        if is_active and record.parent_warehouse_id is not None:
+            parent = _lookup_record(
+                session, access, record.parent_warehouse_id, kind, editing=False
+            )
+            if parent is None or not parent.is_active:
+                raise ConflictError(
+                    "activate the parent warehouse first", field_name="is_active"
+                )
+        if not is_active:
+            if _has_locations(session, record, active_only=True):
+                raise ConflictError(
+                    "archive active storage locations first", field_name="is_active"
+                )
+            if record.parent_warehouse_id is not None and session.scalar(
+                select(InventoryStockBalance.id).where(
+                    InventoryStockBalance.company_id == access.company_id,
+                    InventoryStockBalance.warehouse_id == record.id,
+                    or_(InventoryStockBalance.quantity != 0, InventoryStockBalance.value_irr != 0),
+                ).limit(1)
+            ) is not None:
+                raise ConflictError(
+                    "storage location still holds inventory", field_name="is_active"
+                )
     record.is_active = is_active
     _touch_record(record, access)
     session.flush()
     _audit_record(session, access, record, "reactivated" if is_active else "archived")
     return record
+
+
+CounterpartyRole = Literal["customer", "supplier", "both"]
+
+
+def current_commercial_profile(
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID,
+) -> CounterpartyCommercialProfile | None:
+    require_reference(session, access, record_id=counterparty_id, kind="counterparty",
+                      field_name="counterparty_id", allow_inactive=True)
+    return session.scalar(select(CounterpartyCommercialProfile).where(
+        CounterpartyCommercialProfile.company_id == access.company_id,
+        CounterpartyCommercialProfile.counterparty_id == counterparty_id,
+    ).order_by(CounterpartyCommercialProfile.version.desc()).limit(1))
+
+
+def set_commercial_profile(
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID, *,
+    version: int, role: CounterpartyRole, details: dict[str, object],
+) -> CounterpartyCommercialProfile:
+    access.require("counterparties", "edit")
+    record = _lookup_record(session, access, counterparty_id, "counterparty", editing=True)
+    if record is None:
+        raise NotFoundError("counterparty not found")
+    _require_write_scope(access, record.branch_id)
+    prior = current_commercial_profile(session, access, counterparty_id)
+    previous_group = prior.details.get("credit_group", "") if prior else ""
+    if details.get("credit_group", "") != previous_group:
+        access.require("sales", "approve")
+    if version != (prior.version if prior else 0):
+        raise ConflictError("counterparty profile changed", field_name="version")
+    if prior and prior.role == role and prior.details == details:
+        return prior
+    profile = CounterpartyCommercialProfile(
+        company_id=access.company_id, counterparty_id=counterparty_id,
+        version=version + 1, role=role, details=details, created_by=access.actor.user_id,
+    )
+    session.add(profile)
+    record_audit(session, access, event="counterparty.commercial_profile_saved",
+                 detail={"counterparty_id": str(counterparty_id), "version": profile.version})
+    session.flush()
+    return profile
+
+
+def require_counterparty_role(
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID, role: CounterpartyRole,
+) -> None:
+    profile = current_commercial_profile(session, access, counterparty_id)
+    if profile is not None and profile.role not in (role, "both"):
+        raise InvalidInputError("counterparty role does not allow this order",
+                                field_name="counterparty_id")
