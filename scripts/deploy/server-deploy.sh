@@ -39,6 +39,15 @@ services:
     image: didban-day0-api:$sha
   web:
     image: didban-day0-web:$sha
+    networks:
+      default:
+      public_ingress:
+        aliases:
+          - didban-day0-web
+networks:
+  public_ingress:
+    name: didban-day0-ingress
+    external: true
 IMAGES
 
 gzip -dc | docker load
@@ -51,6 +60,7 @@ compose() {
     -f "$directory/docker-compose.yml" -f "$directory/images.yml" "$@"
 }
 
+docker network inspect didban-day0-ingress >/dev/null 2>&1 || docker network create didban-day0-ingress
 compose "$release" config --quiet
 if [[ -L "$base/current" ]]; then
   previous=$(readlink -f "$base/current")
