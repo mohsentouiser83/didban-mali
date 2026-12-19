@@ -17,6 +17,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -25,7 +26,7 @@ import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { accessApi } from '@/lib/api/access';
 import { masterApi } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
-import { settlementsApi, type Direction, type Settlement, type SettlementInstrumentKind } from '@/lib/api/settlements';
+import { settlementsApi, type Direction, type Settlement, type SettlementInstrumentKind, type SettlementDraft } from '@/lib/api/settlements';
 import { stageTwoApi } from '@/lib/api/stage-two';
 import type { Journal } from '@/lib/api/journals';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -53,7 +54,10 @@ export function SettlementWorkspace({ direction, initialCheckId, initialSettleme
       <ButtonLink href={tradeOrderPath(id, direction === 'receipt' ? 'sale' : 'purchase')}>سفارش‌ها</ButtonLink>
       {can('settlements', 'create') ? <Button onClick={() => {setCheckContext(undefined);setCreating(true);}}>ثبت دریافت یا پرداخت</Button> : null}
     </>} />
-    <Panel>
+    <Panel className="grid gap-3">
+      {can('settlements', 'import') && <div className="flex flex-wrap gap-2">
+        <WorkbookImportButton kind="settlement-drafts" title="ورود پیش‌نویس دریافت و پرداخت" label="ورود پیش‌نویس از اکسل" onConfirmed={list.reload} />
+      </div>}
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} /> : list.data?.length ?
         <Table stickyFirstColumn caption={title}><THead><tr><TH>طرف حساب</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>روش</TH><TH>وضعیت</TH><TH>سند</TH></tr></THead><tbody>{list.data.map((item) => <TR key={item.id}>
           <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.counterparty_name}</Button></TD><TD>{formatDate(item.settlement_date)}</TD>
@@ -71,7 +75,7 @@ export function SettlementWorkspace({ direction, initialCheckId, initialSettleme
   </>;
 }
 
-function CreateSettlement({ direction, initialCheck, onClose, onCreated }: { direction: Direction; initialCheck?: TreasuryCheck; onClose: () => void; onCreated: (item: Settlement) => void }) {
+export function CreateSettlement({ direction, initialCheck, onClose, onCreated, submitDraft }: { direction: Direction; initialCheck?: TreasuryCheck; onClose: () => void; onCreated?: (item: Settlement) => void; submitDraft?: (body: SettlementDraft) => Promise<void> }) {
   const { company: { company_id: id }, can, access } = useCompany();
   const [date, setDate] = useState(() => {const today=journalDateInput();return initialCheck && initialCheck.instrument_date > (journalDateToIso(today)??'') ? journalDateInput(initialCheck.instrument_date) : today;});
   const [party, setParty] = useState(initialCheck?.counterparty_id ?? '');
@@ -108,11 +112,15 @@ function CreateSettlement({ direction, initialCheck, onClose, onCreated }: { dir
     const originalAmount=currency?parseOrderDecimal(original):null;
     if(currency&&(!rate||!originalAmount||originalAmount==='0'))return reject({original_amount:'مبلغ ارز و نسخه نرخ را مشخص کنید.'});
     const body = { settlement_date: iso, branch_id: branch || null, counterparty_id: party, ...(orderId?(direction==='receipt'?{sales_order_id:orderId}:{purchase_order_id:orderId}):{}), instrument_kind: kind, instrument_id: instrument, amount_irr: amount, reference: reference.trim(), ...(currency&&rate?{currency_code:currency,original_amount:originalAmount,settlement_rate_effective_date:rate.effective_date,settlement_rate_version:rate.version,settlement_rate_irr:rate.rate_irr,settlement_rate_source:rate.source}:{}) };
+    if (submitDraft) {
+      await submit(() => submitDraft(body));
+      return;
+    }
     const item = await submit(() => settlementsApi.create(id, direction, body, requestKey(body)));
-    if (item) onCreated(item);
+    if (item) onCreated?.(item);
   }
 
-  return <Dialog open title="ثبت اولیه دریافت یا پرداخت" placement="end" onClose={() => { if (!busy) onClose(); }}
+  return <Dialog open title={submitDraft ? "پاسخ به سؤال دستیار" : "ثبت اولیه دریافت یا پرداخت"} placement={submitDraft ? "center" : "end"} onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} busyLabel="در حال ثبت" onClick={() => void save()}>ثبت اولیه</Button>}>
     <div className="flex flex-col gap-4">
       <TextField id="settlement-create-settlement_date" label="تاریخ (شمسی)" required value={date} onChange={(e) => {setDate(e.target.value);setRate(null);}} error={fieldErrors.settlement_date} />

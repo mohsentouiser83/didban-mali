@@ -161,6 +161,7 @@ class Batch(_Input):
     channel: str | None
     status: Literal["review", "waiting", "completed"]
     path: str
+    continuation_path: str
     items: list[Item]
     question: Question | None = None
 
@@ -237,6 +238,7 @@ def _view(
         if state.question
         else "review",
         path=f"{base}/batches/{event.request_id}",
+        continuation_path=f"/companies/{access.company_id}?assistant_thread={event.thread_id}",
         items=state.items,
         question=state.question,
     )

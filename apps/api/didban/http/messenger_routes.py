@@ -50,6 +50,12 @@ class ChannelAnswer(Answer):
     chat_id: PrivateChat
 
 
+@router.get("/pairings")
+def pairings(company_id: uuid.UUID, actor: CurrentActor) -> list[messengers.Pairing]:
+    with company_scope(actor, company_id) as (session, access):
+        return messengers.list_pairings(session, access)
+
+
 @router.post("/{channel}/pairings", status_code=201)
 def challenge(
     company_id: uuid.UUID,
@@ -207,6 +213,7 @@ def submit_text(
             body.request_key,
             service.text_intent(body.text),
             channel=channel,
+            message=body.text,
         )
 
 

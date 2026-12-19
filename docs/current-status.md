@@ -10,7 +10,7 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 | --- | --- |
 | Product scope | Approved. The first release covers the full commercial accounting scope, including AI-assisted analysis, custom reports and dashboards, the assistant, and messaging bots. See [Product and Scope](product.md#first-release-commitment). |
 | Active company profiles | Commercial and manufacturing under D09. Commercial remains the first release. D06 and D07 approve the [manufacturing scope](product.md#manufacturing-profile) and [financial rules and acceptance](financial-rules.md#manufacturing-financial-rules). Other profiles are deferred. The approved [services definition](product.md#services-profile) is retained. |
-| Financial rules | D03 and D04 define the approved commercial workflows. D10 requires verification against the [Iranian accounting and statutory basis](financial-rules.md#iranian-accounting-and-statutory-basis). D19 sets the invoice warehouse rule. D20 adds foreign-currency accounting and revaluation. Rule-level mapping and verification are pending. |
+| Financial rules | D03 and D04 define the approved commercial workflows. D10 requires verification against the [Iranian accounting and statutory basis](financial-rules.md#iranian-accounting-and-statutory-basis). D19 sets the invoice warehouse rule. D20 adds foreign-currency accounting and revaluation. On December 19, 2026, the owner confirmed formal accountant approval covering Stages 1 through 3 and the D10 requirements. See [accounting review confirmation](#accounting-review-confirmation--december-19-2026). |
 | Payroll, member permissions, and file exchange | D11 approves employment contracts, monthly insurance and payroll tax lists, individual module and action permissions, both Excel import paths for every main module, and Excel and PDF export from every data table. Track implementation and verification from the day-zero baseline. See [Permissions and spreadsheet exchange](product.md#permissions-and-spreadsheet-exchange). |
 | AI-assisted financial management and liquidity | D12 approves distinct [commercial and manufacturing analytical objectives](product.md#ai-assisted-financial-management). D13 approves the [daily liquidity view, 30-day forecast, scenario comparisons, and configurable operating cash floor](product.md#liquidity-management). |
 | Operational controls and release verification | D14 approves the [finance work queue, data readiness, and period-close package](product.md#finance-work-queue-data-readiness-and-close-package) and the [acceptance and traceability matrix](backlog.md#acceptance-and-traceability-matrix). Track verification evidence from the day-zero baseline. |
@@ -20,7 +20,7 @@ The user approved this planning baseline on December 12, 2026. The commercial re
 | Installation administrator and company membership | D23 keeps company creation separate from membership. An installation administrator manages access for every active company but needs an explicit membership and role for financial data. See [Approved decisions](financial-rules.md#approved-decisions). |
 | Architecture | Approved. The plan uses a modular application, PostgreSQL, and a separate background worker. See [Architecture and Development Guide](architecture.md#approved-architecture-for-the-commercial-release). |
 | Acceptance execution plan | D17 sets the regulatory verification process, the Telegram, Bale, and Moadian acceptance path, and manufacturing delivery after the complete commercial release. Regulatory review, authorized provider access and verification, and manufacturing acceptance remain execution work. See [Execution decisions for acceptance](backlog.md#execution-decisions-for-acceptance). |
-| Implementation and verification | Tracked from day zero. The Stage 1 "Application and environments" and "Companies and financial access" packages are in progress. See [Stage 1 progress](#stage-1-progress). Stage 2 is closed as an internal development milestone by owner approval on December 19, 2026, following implementation and recorded verification through schema 0141. Independent D10 review documentation is tracked for commercial release acceptance. See [Stage 2 closure](#stage-2-closure--december-19-2026). Stage 3 bank reconciliation is in progress. See [Stage 3 progress](#stage-3-progress). |
+| Implementation and verification | Tracked from day zero. Stage 1 has a [technical acceptance and handoff](#december-19-2026-stage-1-technical-acceptance-and-handoff). Stage 2 is closed as an internal development milestone by owner approval on December 19, 2026, following implementation and recorded verification through schema 0141. See [Stage 2 closure](#stage-2-closure--december-19-2026). On December 19, 2026, the owner confirmed Stage 3 is complete as an internal development milestone and Stage 4 is in development. See [Stage 3 closure](#stage-3-closure--december-19-2026) and [Stage 4 progress](#stage-4-progress). Accountant approval for Stages 1 through 3 is confirmed by the owner. Archiving the review evidence and full commercial release acceptance remain tracked separately. |
 | Release acceptance | Pending. Acceptance requires a complete commercial accounting period from opening balances through closing, with the approved workflows and controls demonstrated end to end. |
 
 ## Stage 1 progress
@@ -375,6 +375,8 @@ Browser verification covers the recorded desktop/mobile workflows and focus case
 
 December 14, 2026. Stage 3 work proceeds in parallel with Stage 2, without frontend changes, so that each backend capability is ready for testing as its dependencies are completed. It does not close Stage 2 or accept any Stage 3 package.
 
+The following package records describe their original implementation checkpoints. See the [December 19 closure](#stage-3-closure--december-19-2026) for the current milestone status.
+
 ### Bank reconciliation
 
 The backend for recording bank statement lines and reconciling them to the general ledger is implemented and exercised through the API. It is the first part of the [Reconciliation and cash management](backlog.md#stage-3-complete-financial-operations) package. Formal acceptance remains open as described below.
@@ -475,6 +477,30 @@ The focused D20, migration and architecture tests passed. A full-suite run passe
 - Preserve foreign-currency balances and settlement capacity in both original currency and IRR.
 - Map each rule to Iranian Accounting Standard 16 and record the D10 verification evidence.
 - No browser verification. No frontend has been built for this package.
+
+### Stage 3 closure — December 19, 2026
+
+**Internal milestone status: complete.** The owner confirmed completion of Stage 3 on December 19, 2026. The current implementation includes treasury and payment channels, checks and commitments, foreign-currency revaluation, reconciliation and liquidity, personnel and payroll, fixed assets, purchase budgets and period adjustments, tax controls, fiscal closing and carryforward, and versioned close packages. Application routes and backend services are present for these workflows.
+
+This status records the owner's development milestone decision. The earlier package records retain their original verification evidence. The consolidated representative-period reconciliation, D10 statutory format and accounting review, authorized external service verification, and outstanding browser acceptance cases remain part of the commercial release gate.
+
+#### Cross-stage workbook entry points — December 19, 2026
+
+The seven previously unexposed workbook targets now use the shared authorized import drawer in the relevant Stage 1 through Stage 3 screens. These are opening checks, rial and foreign-currency opening invoices, settlement drafts, replenishment policies, employment agreements, and payroll attendance. All 24 backend workbook target kinds are represented by the frontend contract.
+
+Verification on schema 0141 used the isolated `didban-phase1-4-audit` PostgreSQL project and separate private storage for a synthetic browser company. The opening-subledger and workbook-import regression suites passed **29 tests**. TypeScript, targeted ESLint, and diff checks passed. In the built-in Codex Browser, all seven standard files were reviewed and confirmed. The check register showed an outstanding check for 2,500 IRR, open receivables showed 9,500 IRR and 800 IRR (2 USD), and the 120 IRR settlement remained unposted. The replenishment policy yielded a 3.75-unit suggestion. The employee record showed the new agreement and 420 regular and 15 overtime minutes on each of two dates, including a reviewed external-workbook mapping using the available deterministic fallback. The viewer could not access import actions or confidential payroll. The check, both open-item views, both settlement views, payroll, and replenishment screens were exercised at 390 and 1180 px widths with no page overflow. The import drawers focused the file field and restored focus on Escape. Reduced-motion emulation, live providers, and qualified statutory review remain outstanding acceptance evidence.
+
+#### Accounting review confirmation — December 19, 2026
+
+**Accountant review status: approved, confirmed by the owner.** The owner stated that formal approval from their accountant has been obtained and explicitly confirmed that its scope covers all of Stages 1 through 3 and the applicable D10 requirements. This supersedes the pending accountant-review status in the earlier Stage 1, Stage 2 and Stage 3 historical checkpoints.
+
+The confirmation is recorded from the project conversation on December 19, 2026. The underlying signed review, reviewer identity, effective-period details and attachments have not been supplied to the project record. Archive them with the commercial release evidence when available. Integrated representative-period reconciliation, authorized provider verification and the other Stage 5 acceptance criteria remain applicable.
+
+## Stage 4 progress
+
+**Internal milestone status: in development.** The owner confirmed this status on December 19, 2026. Standard reports and report studio, dashboards, assistant and intake services, finance review, work queue, automation, and delivery and messenger integrations are under development against the [Stage 4 work packages](backlog.md#stage-4-reports-ai-automation-and-delivery). Integrated workflow and release verification remain open.
+
+The December 19 cross-stage audit passed 45 targeted backend tests against an isolated PostgreSQL Compose project, covering architecture and migrations, standard reports, report studio, Stage 4 workflows, approval routing and pairing, daily liquidity, and close packages. TypeScript, ESLint, and Ruff also passed on the inspected working tree. This run establishes targeted technical evidence. Live browser workflows and authorized external providers were not exercised in this audit.
 
 ## Release gate
 

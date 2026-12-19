@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { BankIcon } from '@phosphor-icons/react';
+import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -40,6 +41,7 @@ export function BankLineReview({ record, accountName, onClose, onUpdated }: {
           ['ماندهٔ تطبیق', formatOrderAmount(record.remaining_irr)], ['شناسه بانکی', record.external_id], ['شرح', record.description]].map(([label, value]) =>
           <div key={label} className="min-w-0"><dt className="text-muted">{label}</dt><dd className="mt-1 break-words font-medium">{value}</dd></div>)}
       </dl>
+      {open && <div className="flex flex-wrap gap-2"><FinanceWorkAction source={{kind:'bank_difference',source_id:record.id,as_of:record.value_date}} label="پیگیری مغایرت"/></div>}
       {record.explanation && <section><h3 className="font-medium">توضیح ثبت‌شده</h3><p className="mt-2 text-sm">{record.explanation}</p></section>}
       {record.matches.length > 0 && <section className="flex flex-col gap-2">
         <h3 className="font-medium">تطبیق‌های ثبت‌شده</h3>

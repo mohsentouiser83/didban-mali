@@ -4,7 +4,7 @@ import { masterDataKind, type MasterKind } from './api/master-data';
 // authorized route; entries appear only when the caller holds the permission
 // the server enforces for that route. Categories follow AGENTS.md.
 
-export type SettingsCategoryId = 'accounting' | 'files_sources' | 'automation_ai' | 'company_users';
+export type SettingsCategoryId = 'accounting' | 'files_sources' | 'automation_ai' | 'company_users' | 'connections';
 
 export type SettingsEntry = {
   id: string;
@@ -21,9 +21,20 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
   { id: 'files_sources', label: 'فایلها و منابع' },
   { id: 'automation_ai', label: 'خودکارسازی و هوش مصنوعی' },
   { id: 'company_users', label: 'شرکت و کاربران' },
+  { id: 'connections', label: 'اتصالات' },
 ];
 
 export const settingsEntries: SettingsEntry[] = [
+  {
+    id: 'finance-automation', category: 'automation_ai', label: 'خودکارسازی مالی',
+    description: 'برنامه‌های تکرارشونده، ارجاع کار، یادآوری و تاریخچهٔ اجرا', keywords: ['اتوماسیون', 'قاعده', 'یادآوری', 'تأیید', 'زمان‌بندی'],
+    permission: ['reports', 'view'], path: 'settings/finance-automation',
+  },
+  {
+    id: 'messenger-connections', category: 'connections', label: 'اتصالات پیام‌رسان',
+    description: 'اتصال شخصی تلگرام و بله به شرکت', keywords: ['پیام‌رسان', 'تلگرام', 'بله', 'ربات', 'کد اتصال'],
+    permission: ['reports', 'view'], path: 'settings/connections',
+  },
   ...(Object.keys(masterDataKind) as MasterKind[]).map((kind): SettingsEntry => ({
     id: kind,
     category: 'accounting',

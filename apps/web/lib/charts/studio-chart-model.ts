@@ -1,0 +1,110 @@
+import type { EChartsOption, SeriesOption } from 'echarts';
+
+import type { StudioChartPoint, StudioDataset, StudioWidget } from '@/lib/api/report-studio';
+import { formatDate, toPersianDigits } from '@/lib/format';
+import { formatJournalAmount, unitLabel } from '@/lib/journal-format';
+import { provinceLabel } from '@/lib/report-widget-catalog';
+
+export type ChartTheme = { primary: string; analytical: string; lilac: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string; reducedMotion: boolean };
+export type ChartDatum = { name?: string; value: number | string | null | (number | string | null)[]; pointIndex?: number; itemStyle?: { color?: string }; group?: string; pivot?: string };
+export type ChartModel = { option?: EChartsOption; limitation?: string };
+export type ChartContext = {
+  dataset: StudioDataset; widget: StudioWidget; theme: ChartTheme;
+  values: (point: StudioChartPoint, measure?: number) => number | null;
+  pointName: (point: StudioChartPoint) => string;
+  unit: string;
+  format: (value: number | string) => string;
+  measures: string[];
+};
+
+export function chartContext(dataset: StudioDataset, widget: StudioWidget, theme: ChartTheme): ChartContext {
+  const unit = dataset.basis.display_unit;
+  return {
+    dataset, widget, theme,
+    values: (point, measure = 0) => {
+      const key = dataset.measures[measure]?.key;
+      const raw = key ? point.values_irr[key] : null;
+      if (raw == null) return null;
+      const numeric = Number(raw) / (unit === 'IRT' ? 10 : 1);
+      return Number.isFinite(numeric) ? numeric : null;
+    },
+    pointName: (point) => {
+      const label = widget.group_by === 'document_date' && point.document_date ? formatDate(point.document_date) : point.label;
+      const series = widget.pivot_by === 'document_date' && point.document_date ? formatDate(point.document_date) : point.series;
+      return series ? `${label} · ${series}` : label;
+    },
+    unit: unitLabel[unit],
+    format: (value) => new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2, notation: 'compact' }).format(Number(value)),
+    measures: dataset.measures.map((measure) => measure.label),
+  };
+}
+
+export function chartBase(ctx: ChartContext): EChartsOption {
+  const { theme, dataset, unit } = ctx;
+  return {
+    color: [theme.primary, theme.analytical, theme.lilac, theme.warning, theme.danger, theme.success],
+    textStyle: { fontFamily: theme.font, color: theme.foreground, fontSize: 12 },
+    animation: !theme.reducedMotion,
+    animationDuration: 220,
+    animationDurationUpdate: 180,
+    aria: { enabled: true, label: { description: `${dataset.title}، ${unit}، ${toPersianDigits(String(dataset.points.length))} ردیف داده` }, decal: { show: true } },
+    tooltip: { trigger: 'item', renderMode: 'richText', confine: true, backgroundColor: theme.surface, borderColor: theme.border, textStyle: { color: theme.foreground, fontFamily: theme.font },
+      formatter: (raw) => {
+        const params = Array.isArray(raw) ? raw : [raw];
+        return params.map((item) => {
+          const detail = item.data as ChartDatum | undefined;
+          const point = detail?.pointIndex === undefined ? undefined : dataset.points[detail.pointIndex];
+          if (!point) return `${item.name || item.seriesName || ''} ${Array.isArray(item.value) ? item.value.map((value) => typeof value === 'number' ? ctx.format(value) : value ?? '—').join(' · ') : typeof item.value === 'number' ? ctx.format(item.value) : item.value ?? ''}`;
+          return [ctx.pointName(point), ...dataset.measures.map(({ key, label }) => `${label}: ${point.values_irr[key] == null ? 'ناموجود' : `${formatJournalAmount(point.values_irr[key]!, dataset.basis.display_unit)} ${unit}`}`)].join('\n');
+        }).join('\n');
+      } },
+    grid: { left: 12, right: 12, top: 44, bottom: 30, containLabel: true },
+    legend: { type: 'scroll', top: 4, textStyle: { color: theme.muted }, pageTextStyle: { color: theme.muted } },
+  };
+}
+
+export function categoryAxis(ctx: ChartContext, labels: string[]) {
+  return { type: 'category' as const, data: labels, axisTick: { show: false }, axisLine: { lineStyle: { color: ctx.theme.border } }, axisLabel: { color: ctx.theme.muted, width: 90, overflow: 'truncate' as const, hideOverlap: true } };
+}
+export function valueAxis(ctx: ChartContext, name?: string) {
+  return { type: 'value' as const, name, nameTextStyle: { color: ctx.theme.muted }, axisLabel: { color: ctx.theme.muted, formatter: ctx.format }, splitLine: { lineStyle: { color: ctx.theme.border } } };
+}
+export function cartesian(ctx: ChartContext, labels: string[], series: SeriesOption[], horizontal = false): EChartsOption {
+  const category = categoryAxis(ctx, labels);
+  return { grid: { left: 12, right: 12, top: 44, bottom: 24, containLabel: true }, xAxis: horizontal ? valueAxis(ctx, ctx.unit) : category, yAxis: horizontal ? { ...category, inverse: true } : valueAxis(ctx, ctx.unit), series };
+}
+
+export function rowData(ctx: ChartContext, measure = 0): ChartDatum[] {
+  return ctx.dataset.points.map((point, index) => ({ name: ctx.pointName(point), value: ctx.values(point, measure), pointIndex: index }));
+}
+
+export function dateSeries(ctx: ChartContext) {
+  // Chronological axes use server dates. Missing dates have no position, and missing values retain a gap.
+  const rows = ctx.dataset.points.flatMap((point, index) => point.document_date ? [{ point, index, date: point.document_date }] : []);
+  const dates = [...new Set(rows.map(({ date }) => date))].sort();
+  const dimension = (point: StudioChartPoint) => ctx.widget.group_by === 'document_date' ? point.series : ctx.widget.pivot_by === 'document_date' ? point.label : null;
+  const groups = [...new Set(rows.map(({ point }) => dimension(point)))];
+  const duplicate = rows.length !== new Set(rows.map(({ point, date }) => JSON.stringify([dimension(point), date]))).size;
+  if (duplicate) {
+    const ordered = [...rows].sort((a, b) => a.date.localeCompare(b.date));
+    return { labels: ordered.map(({ date }) => formatDate(date)), groups: [{ name: null, indices: ordered.map(({ index }) => index) }], duplicate };
+  }
+  const indexed = new Map(rows.map(({ point, index, date }) => [JSON.stringify([dimension(point), date]), index]));
+  return { labels: dates.map(formatDate), groups: groups.map((name) => ({ name, indices: dates.map((date) => indexed.get(JSON.stringify([name, date])) ?? null) })), duplicate };
+}
+
+export function groupSeries(ctx: ChartContext) {
+  const points = ctx.dataset.points;
+  if (!ctx.widget.pivot_by) return { labels: points.map(ctx.pointName), groups: [{ name: null, indices: points.map((_, index) => index) }] };
+  const labels = [...new Set(points.map((point) => point.label))];
+  const groups = [...new Set(points.map((point) => point.series))];
+  const indexed = new Map(points.map((point, index) => [JSON.stringify([point.label, point.series]), index]));
+  const display = (label: string) => ctx.widget.group_by === 'document_date' ? formatDate(label) : label;
+  return { labels: labels.map(display), groups: groups.map((name) => ({ name: name && ctx.widget.pivot_by === 'document_date' ? formatDate(name) : name, indices: labels.map((label) => indexed.get(JSON.stringify([label, name])) ?? null) })) };
+}
+
+export function indexedData(ctx: ChartContext, indices: (number | null)[], measure: number): ChartDatum[] {
+  return indices.map((index) => index == null ? { value: null } : { value: ctx.values(ctx.dataset.points[index], measure), name: ctx.pointName(ctx.dataset.points[index]), pointIndex: index });
+}
+
+export function regionName(point: StudioChartPoint) { return point.geographic_region ? provinceLabel(point.geographic_region) : 'نامشخص'; }

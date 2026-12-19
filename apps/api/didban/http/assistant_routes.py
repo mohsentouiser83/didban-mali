@@ -42,6 +42,12 @@ class Answer(BaseModel):
     answer: dict[str, Any]
 
 
+@router.get("/threads")
+def list_threads(company_id: uuid.UUID, actor: CurrentActor) -> list[uuid.UUID]:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return service.threads(session, access)
+
+
 @router.post("/threads", status_code=201)
 def start(company_id: uuid.UUID, actor: CurrentActor) -> dict[str, uuid.UUID]:
     with company_scope(actor, company_id) as (session, access):
@@ -136,6 +142,7 @@ def submit_text(
             thread_id,
             body.request_key,
             service.text_intent(body.text),
+            message=body.text,
         )
 
 

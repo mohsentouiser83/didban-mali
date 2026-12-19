@@ -98,6 +98,7 @@ class VoiceNote:
     reason: str | None
     linked_request_id: uuid.UUID | None
     path: str
+    continuation_path: str
     policy_version: str = POLICY
 
 
@@ -153,6 +154,7 @@ def _view(event: AssistantRequestEvent) -> VoiceNote:
         reason=state.reason,
         linked_request_id=state.linked_request_id,
         path=f"{base}/voice/{event.request_id}",
+        continuation_path=f"/companies/{event.company_id}?assistant_thread={event.thread_id}",
     )
 
 
@@ -355,6 +357,7 @@ def respond(
             intent,
             channel=channel,
             reserved_request_id=state.linked_request_id,
+            message=state.reviewed_transcript,
         )
         if linked.id != state.linked_request_id:
             raise ConflictError("the linked voice request key is already in use")

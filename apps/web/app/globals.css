@@ -1,7 +1,8 @@
 @import 'tailwindcss';
 
 /* Approved design tokens (design.md, Visual Foundation). Consumed through Tailwind only. */
-@theme {
+/* The chart renderer reads the same tokens at runtime, including colors without a Tailwind utility. */
+@theme static {
   --font-sans: var(--font-iranyekanx), system-ui, sans-serif;
   --font-mono: var(--font-iranyekanx), ui-monospace, monospace;
 

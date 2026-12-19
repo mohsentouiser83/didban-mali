@@ -198,6 +198,12 @@ def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_re
                 "columns": ["change_irr"], "group_by": "branch_id",
                 "branch_regions": {branch: "configured-province"},
             },
+            {
+                "title": "Dated range", "chart": "range-band", "section": 0,
+                "columns": ["change_irr", "closing_irr"],
+                "formula": {"left": "change_irr", "right": "change_irr",
+                            "operation": "add", "output": "closing_irr"},
+            },
         ],
     }
     report = _created(manager.post(
@@ -216,6 +222,10 @@ def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_re
     assert geo["status"] == "ready" and "configured_branch_regions" in geo["limitations"]
     assert geo["points"][0]["geographic_region"] == "configured-province"
     assert geo["points"][0]["values_irr"]["change_irr"] == "1000"
+    range_band = _ok(manager.get(f"{saved}/widgets/2/dataset"))
+    assert range_band["status"] == "ready"
+    assert range_band["points"][0]["document_date"] == commitment["document_date"]
+    assert range_band["points"][0]["values_irr"] == {"change_irr": "1000", "closing_irr": "2000"}
     pdf = manager.get(f"{saved}/export", params={"format": "pdf"})
     assert pdf.status_code == 200, pdf.text
     (tmp_path / "commitment-timeline.pdf").write_bytes(pdf.content)
@@ -249,6 +259,18 @@ def test_widget_datasets_keep_zero_missing_values_and_check_chart_sources(books)
                 "section": 0,
                 "columns": ["change_irr"],
             },
+            {
+                "title": "Range without dates",
+                "chart": "range-band",
+                "section": 0,
+                "columns": ["opening_irr", "change_irr"],
+            },
+            {
+                "title": "Range without second measure",
+                "chart": "range-band",
+                "section": 0,
+                "columns": ["change_irr"],
+            },
         ],
     }
     preview = _ok(manager.post(f"{base}/preview/widgets/0/dataset", json=definition))
@@ -268,6 +290,12 @@ def test_widget_datasets_keep_zero_missing_values_and_check_chart_sources(books)
             )
         )["limitations"]
     )
+    range_without_dates = _ok(manager.post(f"{base}/preview/widgets/3/dataset", json=definition))
+    assert range_without_dates["status"] == "incompatible"
+    assert "date_values_unavailable" in range_without_dates["limitations"]
+    missing_range_measure = _ok(manager.post(f"{base}/preview/widgets/4/dataset", json=definition))
+    assert missing_range_measure["status"] == "incompatible"
+    assert "additional_measures_required" in missing_range_measure["limitations"]
     created = _created(
         manager.post(base, json={"request_key": "chart-data", "definition": definition})
     )

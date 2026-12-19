@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { ButtonHTMLAttributes, ComponentProps, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ComponentProps, ReactNode, Ref } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -26,6 +26,7 @@ export function buttonClasses(variant: ButtonVariant = 'primary', className?: st
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   variant?: ButtonVariant;
   busy?: boolean;
   busyLabel?: string;

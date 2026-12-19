@@ -90,6 +90,7 @@ class PermissionOut(BaseModel):
 
 class AccessOut(BaseModel):
     company_id: uuid.UUID
+    membership_id: uuid.UUID | None
     role: Role | None
     branch_scope: str
     branch_ids: list[uuid.UUID]
@@ -317,6 +318,7 @@ def my_access(company_id: uuid.UUID, actor: CurrentActor) -> AccessOut:
     with company_scope(actor, company_id) as (_session, access):
         return AccessOut(
             company_id=access.company_id,
+            membership_id=access.membership_id,
             role=access.role,
             branch_scope=access.branch_scope,
             branch_ids=sorted(access.branch_ids),

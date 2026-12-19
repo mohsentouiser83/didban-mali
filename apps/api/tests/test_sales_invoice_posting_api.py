@@ -552,6 +552,8 @@ def test_assistant_invoice_clarification_and_exact_posting_use_the_trade_workflo
         )
     done = pending
     assert done["status"] == "completed"
+    assert done["message"] == prompt["text"]
+    assert _ok(manager.get(thread_path))[0]["message"] == prompt["text"]
     result = done["result"]
     assert _ok(manager.get(result["path"]))["status"] == "draft"
     assert _ok(manager.post(f"{thread_path}/text", json=prompt)) == done

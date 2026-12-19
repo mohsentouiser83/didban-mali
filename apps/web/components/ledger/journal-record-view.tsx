@@ -4,6 +4,8 @@ import { NotebookIcon } from '@phosphor-icons/react';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
+import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
+import { AutomationAction } from '@/components/finance-work/automation-form';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
@@ -42,7 +44,7 @@ function tradeJournalTitle(journal: Journal) {
   return journal.purchase_receipt ? 'رسید خرید' : null;
 }
 
-export function JournalRecordView({ journalId, mode = 'read' }: { journalId: string; mode?: 'read' | 'edit' | 'correct' }) {
+export function JournalRecordView({ journalId, mode = 'read', initialVersion }: { journalId: string; mode?: 'read' | 'edit' | 'correct'; initialVersion?: number }) {
   const { company, can, access } = useCompany();
   const companyId = company.company_id;
   const resource = useResource(`journal:${companyId}:${journalId}`, (signal) => journalsApi.get(companyId, journalId, signal));
@@ -59,16 +61,16 @@ export function JournalRecordView({ journalId, mode = 'read' }: { journalId: str
   if (mode === 'correct' && journal.status === 'posted' && !tradeDocument && can('journals', 'create') && !journal.reversal_id) {
     return <JournalEditorView journal={journal} correction />;
   }
-  return <JournalDetail current={journal} resource={resource} closeEvidence={closeEvidence} />;
+  return <JournalDetail current={journal} resource={resource} closeEvidence={closeEvidence} initialVersion={initialVersion} />;
 }
 
-function JournalDetail({ current, resource, closeEvidence }: { current: Journal; resource: Resource<Journal>; closeEvidence: Resource<CloseEvidence> }) {
+function JournalDetail({ current, resource, closeEvidence, initialVersion }: { current: Journal; resource: Resource<Journal>; closeEvidence: Resource<CloseEvidence>; initialVersion?: number }) {
   const { company, can } = useCompany();
   const router = useRouter();
   const companyId = company.company_id;
   const companyPath = `/companies/${companyId}`;
   const path = `${companyPath}/journals`;
-  const [selectedVersion, setVersion] = useState<number>();
+  const [selectedVersion, setVersion] = useState<number | undefined>(initialVersion);
   const [approval, setApproval] = useState<Journal>();
   const [stale, setStale] = useState(false);
   const templateRequest = useRef<string>(null);
@@ -145,6 +147,8 @@ function JournalDetail({ current, resource, closeEvidence }: { current: Journal;
             </Button>
           ) : null}
           {closeEvidence.data && <ButtonLink href={`${companyPath}/settings/periods/${current.fiscal_year}`}>پایان دوره</ButtonLink>}
+          {!version && current.status === 'draft' && current.kind !== 'template' && <FinanceWorkAction source={{ kind: 'journal_draft', source_id: current.id }}/>}
+          {!version && <AutomationAction context={{ kind: 'journal', journal: current }}/>}
           {canPost ? <Button onClick={() => setApproval(current)}>بازبینی و ثبت قطعی</Button> : null}
         </>} />
       <FormMessage>{templateSubmit.formError}</FormMessage>

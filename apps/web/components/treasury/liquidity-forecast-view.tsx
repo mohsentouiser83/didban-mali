@@ -1,7 +1,8 @@
 'use client';
 import { ChartLineIcon } from '@phosphor-icons/react';
 import { useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
@@ -21,7 +22,8 @@ import { CashSummary, Coverage, liquidityLabel, liquidityModules, money } from '
 
 export function LiquidityForecastView(){
   const {company:{company_id:id},can}=useCompany();
-  const [date,setDate]=useState(journalDateInput);
+  const params=useSearchParams();
+  const [date,setDate]=useState(()=>journalDateInput(params.get('as_of')??undefined));
   const router=useRouter();
   const saveKey=useRef<{date:string;key:string}|null>(null);
   const {busy: saving,formError: saveError,submit: saveSubmit,clearErrors: clearSaveError}=useFormSubmit('forecast-save');
@@ -43,7 +45,10 @@ export function LiquidityForecastView(){
     <Panel className="flex flex-wrap items-end justify-between gap-3"><TextField id="forecast-date" label="تاریخ مبنا (شمسی)" ltr value={date} error={!iso?'تاریخ معتبر وارد کنید.':undefined} onChange={event=>{setDate(event.target.value);setComparison(null);clearSaveError();}}/>{forecast.data&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</div>}<FormMessage>{saveError}</FormMessage></Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>
-      <ProjectionPanel title="پیش‌بینی مبنا" projection={forecast.data.baseline} onDay={setSelected} onUnknown={setUnknown}/>
+      <ProjectionPanel title="پیش‌بینی مبنا" projection={forecast.data.baseline} onDay={setSelected} onUnknown={setUnknown} action={<div className="flex flex-wrap gap-2">
+        {forecast.data.baseline.first_floor_shortfall && <FinanceWorkAction key={`floor:${forecast.data.as_of}`} source={{kind:'cash_floor',as_of:forecast.data.as_of}} label="پیگیری کسری حداقل نقدینگی"/>}
+        {forecast.data.baseline.first_negative_cash && <FinanceWorkAction key={`cash:${forecast.data.as_of}`} source={{kind:'negative_cash',as_of:forecast.data.as_of}} label="پیگیری کمبود وجه نقد"/>}
+      </div>}/>
       {result?.scenarios.map(scenario=><ProjectionPanel key={scenario.name} title={scenario.name} projection={scenario.projection} onDay={setSelected} onUnknown={setUnknown} action={<Button variant="secondary" onClick={()=>setComparison(null)}>حذف مقایسه</Button>}/>)}
     </>}
     {selected&&<Dialog open title={`جزئیات جریان نقدی ${formatDate(selected.day)}`} size="lg" onClose={()=>setSelected(null)}><DriverTable rows={selected.drivers}/></Dialog>}

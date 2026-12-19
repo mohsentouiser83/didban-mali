@@ -64,6 +64,18 @@
             "title": "Is Installation Admin",
             "type": "boolean"
           },
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membership Id"
+          },
           "permissions": {
             "items": {
               "$ref": "#/components/schemas/PermissionOut"
@@ -91,6 +103,7 @@
         },
         "required": [
           "company_id",
+          "membership_id",
           "role",
           "branch_scope",
           "branch_ids",
@@ -3106,6 +3119,10 @@
             ],
             "title": "Channel"
           },
+          "continuation_path": {
+            "title": "Continuation Path",
+            "type": "string"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -3163,6 +3180,7 @@
           "channel",
           "status",
           "path",
+          "continuation_path",
           "items"
         ],
         "title": "Batch",
@@ -10417,6 +10435,7 @@
             "enum": [
               "line",
               "stacked-area",
+              "range-band",
               "grouped-bar",
               "combo",
               "column",
@@ -10690,6 +10709,42 @@
           "period"
         ],
         "title": "Definition",
+        "type": "object"
+      },
+      "DeliveryEvent": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "reason",
+          "created_at"
+        ],
+        "title": "DeliveryEvent",
         "type": "object"
       },
       "DepreciationOut": {
@@ -19207,6 +19262,57 @@
         "title": "PackageSummaryOut",
         "type": "object"
       },
+      "Pairing": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "expires_at",
+          "confirmed_at",
+          "revoked_at"
+        ],
+        "title": "Pairing",
+        "type": "object"
+      },
       "PaymentEvidence": {
         "properties": {
           "currency_code": {
@@ -23095,6 +23201,55 @@
         "title": "ReceiptValueRequest",
         "type": "object"
       },
+      "Recipient": {
+        "properties": {
+          "channels": {
+            "items": {
+              "enum": [
+                "email",
+                "telegram",
+                "bale"
+              ],
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "display_name",
+          "role",
+          "email",
+          "channels"
+        ],
+        "title": "Recipient",
+        "type": "object"
+      },
       "Reconciliation": {
         "properties": {
           "branch_id": {
@@ -24349,10 +24504,35 @@
             ],
             "title": "Channel"
           },
+          "context": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
           },
           "operation": {
             "title": "Operation",
@@ -26069,6 +26249,95 @@
           "scope_evidence"
         ],
         "title": "RuleRequest",
+        "type": "object"
+      },
+      "RuleSummary": {
+        "properties": {
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "case_assignment": "#/components/schemas/Assign",
+                "case_reminder": "#/components/schemas/Reminder",
+                "collection_reminder": "#/components/schemas/InvoiceReminder",
+                "journal_approval_routing": "#/components/schemas/RouteApproval",
+                "journal_draft": "#/components/schemas/DraftTemplate",
+                "payment_reminder": "#/components/schemas/InvoiceReminder",
+                "report_delivery": "#/components/schemas/SendReport"
+              },
+              "propertyName": "action"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftTemplate"
+              },
+              {
+                "$ref": "#/components/schemas/Reminder"
+              },
+              {
+                "$ref": "#/components/schemas/InvoiceReminder"
+              },
+              {
+                "$ref": "#/components/schemas/Assign"
+              },
+              {
+                "$ref": "#/components/schemas/SendReport"
+              },
+              {
+                "$ref": "#/components/schemas/RouteApproval"
+              }
+            ],
+            "title": "Action"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "first_run_at": {
+            "format": "date-time",
+            "title": "First Run At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interval_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Days"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Run"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "enabled",
+          "first_run_at",
+          "interval_days",
+          "action",
+          "last_run"
+        ],
+        "title": "RuleSummary",
         "type": "object"
       },
       "Run": {
@@ -32651,6 +32920,10 @@
             "title": "Audio Sha256",
             "type": "string"
           },
+          "continuation_path": {
+            "title": "Continuation Path",
+            "type": "string"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -32773,7 +33046,8 @@
           "model_version",
           "reason",
           "linked_request_id",
-          "path"
+          "path",
+          "continuation_path"
         ],
         "title": "VoiceNote",
         "type": "object"
@@ -32824,6 +33098,7 @@
             "enum": [
               "line",
               "stacked-area",
+              "range-band",
               "grouped-bar",
               "combo",
               "column",
@@ -33777,6 +34052,19 @@
             "minLength": 1,
             "title": "Request Key",
             "type": "string"
+          },
+          "reviewed_source_version": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed Source Version"
           },
           "source": {
             "$ref": "#/components/schemas/Source"
@@ -35214,10 +35502,26 @@
             "title": "Channel",
             "type": "string"
           },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "provider_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Reason"
           },
           "provider_version": {
             "title": "Provider Version",
@@ -35228,6 +35532,17 @@
             "title": "Recipient Membership Id",
             "type": "string"
           },
+          "recipient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Name"
+          },
           "report_id": {
             "format": "uuid",
             "title": "Report Id",
@@ -35237,9 +35552,25 @@
             "title": "Report Version",
             "type": "integer"
           },
+          "retry_pending": {
+            "title": "Retry Pending",
+            "type": "boolean"
+          },
           "revoked": {
             "title": "Revoked",
             "type": "boolean"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
           },
           "scheduled_for": {
             "format": "date-time",
@@ -35260,7 +35591,12 @@
           "scheduled_for",
           "status",
           "provider_version",
-          "revoked"
+          "revoked",
+          "recipient_name",
+          "provider_reason",
+          "created_at",
+          "revoked_at",
+          "retry_pending"
         ],
         "title": "Delivery",
         "type": "object"
@@ -36656,6 +36992,17 @@
             "title": "Financial Basis",
             "type": "string"
           },
+          "fiscal_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Year"
+          },
           "source": {
             "$ref": "#/components/schemas/Source"
           },
@@ -37128,6 +37475,52 @@
       }
     },
     "/api/companies/{company_id}/assistant/threads": {
+      "get": {
+        "operationId": "list_threads_api_companies__company_id__assistant_threads_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "title": "Response List Threads Api Companies  Company Id  Assistant Threads Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Threads",
+        "tags": [
+          "assistant"
+        ]
+      },
       "post": {
         "operationId": "start_api_companies__company_id__assistant_threads_post",
         "parameters": [
@@ -42432,6 +42825,74 @@
       }
     },
     "/api/companies/{company_id}/finance-automation": {
+      "get": {
+        "operationId": "list_rules_api_companies__company_id__finance_automation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RuleSummary"
+                  },
+                  "title": "Response List Rules Api Companies  Company Id  Finance Automation Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rules",
+        "tags": [
+          "finance automation"
+        ]
+      },
       "post": {
         "operationId": "create_api_companies__company_id__finance_automation_post",
         "parameters": [
@@ -42693,6 +43154,64 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mine",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "in_progress",
+                    "resolved"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cash_floor",
+                    "negative_cash",
+                    "inventory_difference",
+                    "bank_difference",
+                    "journal_draft",
+                    "close_blocker",
+                    "collection_due",
+                    "collection_followup",
+                    "payment_due"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
           }
         ],
         "responses": {
@@ -42778,7 +43297,111 @@
         ]
       }
     },
+    "/api/companies/{company_id}/finance-work/preview": {
+      "post": {
+        "operationId": "preview_api_companies__company_id__finance_work_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Source"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/didban__reporting__work_queue__Evidence"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview",
+        "tags": [
+          "finance work queue"
+        ]
+      }
+    },
     "/api/companies/{company_id}/finance-work/{case_id}": {
+      "get": {
+        "operationId": "detail_api_companies__company_id__finance_work__case_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detail",
+        "tags": [
+          "finance work queue"
+        ]
+      },
       "put": {
         "operationId": "update_api_companies__company_id__finance_work__case_id__put",
         "parameters": [
@@ -53136,6 +53759,53 @@
         ]
       }
     },
+    "/api/companies/{company_id}/messengers/pairings": {
+      "get": {
+        "operationId": "pairings_api_companies__company_id__messengers_pairings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Pairing"
+                  },
+                  "title": "Response Pairings Api Companies  Company Id  Messengers Pairings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pairings",
+        "tags": [
+          "messengers"
+        ]
+      }
+    },
     "/api/companies/{company_id}/messengers/pairings/{pairing_id}": {
       "delete": {
         "operationId": "revoke_api_companies__company_id__messengers_pairings__pairing_id__delete",
@@ -59788,6 +60458,94 @@
       }
     },
     "/api/companies/{company_id}/report-deliveries": {
+      "get": {
+        "operationId": "list_deliveries_api_companies__company_id__report_deliveries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Report Version",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/didban__reporting__delivery__Delivery"
+                  },
+                  "title": "Response List Deliveries Api Companies  Company Id  Report Deliveries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Deliveries",
+        "tags": [
+          "report deliveries"
+        ]
+      },
       "post": {
         "operationId": "schedule_api_companies__company_id__report_deliveries_post",
         "parameters": [
@@ -59835,6 +60593,140 @@
           }
         },
         "summary": "Schedule",
+        "tags": [
+          "report deliveries"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/report-deliveries/recipients": {
+      "get": {
+        "operationId": "list_recipients_api_companies__company_id__report_deliveries_recipients_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Report Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Recipient"
+                  },
+                  "title": "Response List Recipients Api Companies  Company Id  Report Deliveries Recipients Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Recipients",
+        "tags": [
+          "report deliveries"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/report-deliveries/schedules": {
+      "get": {
+        "operationId": "list_schedules_api_companies__company_id__report_deliveries_schedules_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "report_version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Report Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Rule"
+                  },
+                  "title": "Response List Schedules Api Companies  Company Id  Report Deliveries Schedules Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Schedules",
         "tags": [
           "report deliveries"
         ]
@@ -59888,6 +60780,63 @@
           }
         },
         "summary": "Get",
+        "tags": [
+          "report deliveries"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/report-deliveries/{delivery_id}/events": {
+      "get": {
+        "operationId": "list_events_api_companies__company_id__report_deliveries__delivery_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "delivery_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Delivery Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeliveryEvent"
+                  },
+                  "title": "Response List Events Api Companies  Company Id  Report Deliveries  Delivery Id  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Events",
         "tags": [
           "report deliveries"
         ]

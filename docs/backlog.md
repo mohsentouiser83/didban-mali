@@ -62,7 +62,7 @@ Define the shared transaction model for orders, receipts and issues, invoices, a
 
 **Internal checkpoint:** Purchase and sale examples with partial fulfillment, late freight, accrual timing, and returns reconcile across inventory, invoices, settlement obligations, and the general ledger. Complete the D03 purchase acceptance case and the D04 sales and inventory cases on representative commercial data.
 
-The owner accepted and closed the internal Stage 2 development milestone on December 19, 2026 (schema 0141). Recorded execution and verification are in [Stage 2 progress](current-status.md#stage-2-progress) and [Stage 2 closure](current-status.md#stage-2-closure--december-19-2026). The independent D10 review document and its representative-period evidence remain tracked for commercial release acceptance.
+The owner accepted and closed the internal Stage 2 development milestone on December 19, 2026 (schema 0141). Recorded execution and verification are in [Stage 2 progress](current-status.md#stage-2-progress) and [Stage 2 closure](current-status.md#stage-2-closure--december-19-2026). The owner also confirmed formal accountant approval covering Stages 1 through 3 and D10. See [accounting review confirmation](current-status.md#accounting-review-confirmation--december-19-2026). Archive the underlying review evidence for commercial release acceptance.
 
 ## Stage 3. Complete financial operations
 
@@ -80,7 +80,11 @@ The owner accepted and closed the internal Stage 2 development milestone on Dece
 | Closing and opening the next period | Posting, inventory, treasury, payroll, assets, budgets and tax | Reconcile each subsidiary balance, including interim stock and revenue amounts, to the general ledger. Track owners of open differences. Verify closing, opening carryforward, authorized reopen, and preservation of historical report versions and approvals. |
 | Period-close package | Closing, financial statements, report permissions, and source evidence | Produce a versioned package for management and audit. Include statements, open and resolved discrepancies, important adjustments, approvals, and source evidence. Reopen the same package and verify that later adjustments or reopening preserve it and its approvals. |
 
+The owner confirmed Stage 3 complete as an internal development milestone on December 19, 2026, including formal accountant approval under D10. See [Stage 3 closure](current-status.md#stage-3-closure--december-19-2026) and [accounting review confirmation](current-status.md#accounting-review-confirmation--december-19-2026). The review attachments, representative-period reconciliation and authorized provider verification remain tracked for commercial release acceptance.
+
 ## Stage 4. Reports, AI, automation, and delivery
+
+Stage 4 is in development, as confirmed by the owner on December 19, 2026. See [Stage 4 progress](current-status.md#stage-4-progress).
 
 Design report sources and permissions with the owning modules from Stage 1. Complete integrated reporting and AI verification once each source can provide traceable, deterministic facts.
 

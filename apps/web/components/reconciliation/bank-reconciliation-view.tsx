@@ -40,6 +40,9 @@ export function BankReconciliationView() {
   const [status, setStatus] = useState('');
   const [creating, setCreating] = useState(false);
   const [selected, setSelected] = useState<BankLine | null>(null);
+  const [initialLine, setInitialLine] = useState(params.get('line'));
+  const line = useResource(initialLine ? `bank-line:${id}:${initialLine}` : null, signal => reconciliationApi.get(id, initialLine!, signal));
+  const active = selected ?? line.data;
   const accounts = useResource(can('bank_accounts', 'view') ? `bank-accounts:${id}` : null,
     (signal) => masterApi.list(id, 'bank_account', signal));
   const query = new URLSearchParams();
@@ -84,7 +87,8 @@ export function BankReconciliationView() {
     </Panel>
     {creating && <BankLineCreateDialog accounts={eligible} initialAccount={account} onClose={() => setCreating(false)}
       onSaved={() => { setCreating(false); records.reload(); }} />}
-    {selected && <BankLineReview key={selected.id} record={selected} accountName={name(selected.bank_account_id)}
-      onClose={() => setSelected(null)} onUpdated={(row) => { setSelected(row); records.reload(); }} />}
+    {initialLine && !active && (line.loading ? <Panel><SkeletonRows rows={2}/></Panel> : line.error ? <ErrorState message={errorMessage(line.error)} action={<Button onClick={() => setInitialLine(null)}>بستن</Button>}/> : null)}
+    {active && <BankLineReview key={active.id} record={active} accountName={name(active.bank_account_id)}
+      onClose={() => { setSelected(null); setInitialLine(null); }} onUpdated={(row) => { setSelected(row); records.reload(); }} />}
   </>;
 }

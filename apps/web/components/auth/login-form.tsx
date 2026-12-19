@@ -9,7 +9,7 @@ import { FormMessage, TextField } from '@/components/ui/field';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { accessApi } from '@/lib/api/access';
 
-export function LoginForm() {
+export function LoginForm({ next }: { next?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [passphrase, setPassphrase] = useState('');
@@ -23,7 +23,7 @@ export function LoginForm() {
     if (Object.keys(errors).length) return reject(errors);
     const user = await submit(() => accessApi.login({ email: email.trim(), passphrase }));
     if (!user) return;
-    router.replace('/');
+    router.replace(next ?? '/');
     router.refresh();
   }
 

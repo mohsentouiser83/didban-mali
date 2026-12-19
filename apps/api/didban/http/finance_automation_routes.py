@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
@@ -20,6 +21,17 @@ router = APIRouter(
 class Cancel(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=1)
+
+
+@router.get("")
+def list_rules(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[automation.RuleSummary]:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return automation.list_rules(session, access, offset=offset, limit=limit)
 
 
 @router.post("", status_code=201)

@@ -15,9 +15,9 @@ from didban.ledger.ledger_reports import Basis
 from didban.ledger.statement_rows import ReportRow
 from didban.reporting import standard, studio
 
-_TIME = frozenset({"line", "stacked-area", "calendar", "bump", "small-multiples"})
+_TIME = frozenset({"line", "stacked-area", "range-band", "calendar", "bump", "small-multiples"})
 _PAIR = frozenset({"matrix", "sankey", "sunburst", "funnel", "bump"})
-_AXES = {"scatter": 2, "bubble": 3, "dumbbell": 2, "combo": 2, "bullet": 2}
+_AXES = {"scatter": 2, "bubble": 3, "dumbbell": 2, "combo": 2, "bullet": 2, "range-band": 2}
 
 
 @dataclass(frozen=True)

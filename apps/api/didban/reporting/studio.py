@@ -29,6 +29,7 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Chart = Literal[
     "line",
     "stacked-area",
+    "range-band",
     "grouped-bar",
     "combo",
     "column",

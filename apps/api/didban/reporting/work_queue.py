@@ -17,6 +17,7 @@ from didban.errors import ConflictError, InvalidInputError, NotFoundError, Permi
 from didban.ledger import fiscal_close_cases, journals
 from didban.ledger.journal_inputs import digest
 from didban.persistence.finance_work_models import FinanceWorkCase, FinanceWorkEvent
+from didban.persistence.fiscal_close_models import FiscalCloseCase
 from didban.persistence.models import Membership
 from didban.reconciliation import inventory
 from didban.reconciliation import service as bank
@@ -54,6 +55,7 @@ class Evidence(BaseModel):
     branch_scope: list[uuid.UUID] | None
     confidential_scope: bool
     source_path: str
+    fiscal_year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -230,6 +232,7 @@ def _evidence(session: Session, access: CompanyAccess, source: Source) -> Eviden
     history = fiscal_close_cases.history(session, access, source.source_id)
     if not history or history[0].status != "open":
         raise ConflictError("the close blocker must be open")
+    close_case = session.get(FiscalCloseCase, (access.company_id, source.source_id))
     return Evidence(
         source=source,
         expected_irr=None,
@@ -238,6 +241,7 @@ def _evidence(session: Session, access: CompanyAccess, source: Source) -> Eviden
         branch_scope=None,
         confidential_scope=True,
         source_path=f"{prefix}/periods/close-cases/{source.source_id}/history",
+        fiscal_year=close_case.fiscal_year if close_case else None,
     )
 
 
@@ -338,6 +342,8 @@ def list_cases(
     limit: int,
     offset: int,
     pending_for_member: bool = False,
+    status: Status | None = None,
+    kind: Kind | None = None,
 ) -> list[Case]:
     access.require("reports", "view")
     if pending_for_member and access.membership_id is None:
@@ -358,6 +364,10 @@ def list_cases(
         except (NotFoundError, PermissionDeniedError):
             continue
         event = _events(session, row)[0]
+        if status is not None and event.status != status:
+            continue
+        if kind is not None and evidence.source.kind != kind:
+            continue
         if pending_for_member and (
             event.owner_membership_id != access.membership_id or event.status == "resolved"
         ):
@@ -374,6 +384,11 @@ def _lock(session: Session, key: str) -> None:
     )
 
 
+def preview(session: Session, access: CompanyAccess, source: Source) -> Evidence:
+    access.require("reports", "create")
+    return _evidence(session, access, source)
+
+
 def create(
     session: Session,
     access: CompanyAccess,
@@ -383,10 +398,14 @@ def create(
     owner_membership_id: uuid.UUID,
     due_on: date,
     note: str,
+    reviewed_source_version: str | None = None,
 ) -> Case:
     access.require("reports", "create")
     _lock(session, f"finance-work:{access.company_id}:{access.actor.user_id}:{request_key}")
-    token = digest((source.model_dump(mode="json"), owner_membership_id, due_on, note))
+    values = (source.model_dump(mode="json"), owner_membership_id, due_on, note)
+    token = digest(
+        (*values, reviewed_source_version) if reviewed_source_version is not None else values
+    )
     prior = session.scalar(
         select(FinanceWorkCase).where(
             FinanceWorkCase.company_id == access.company_id,
@@ -400,6 +419,10 @@ def create(
         row, evidence = _find(session, access, prior.id)
         return Case(row.id, evidence, _event(_events(session, row)[0], evidence))
     evidence = _evidence(session, access, source)
+    if reviewed_source_version is not None and evidence.source_version != reviewed_source_version:
+        raise ConflictError(
+            "review the current work evidence", field_name="reviewed_source_version"
+        )
     _owner(session, access, owner_membership_id, evidence)
     row = FinanceWorkCase(
         company_id=access.company_id,

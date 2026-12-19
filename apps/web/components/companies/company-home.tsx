@@ -3,6 +3,8 @@
 import { CaretLeftIcon, HouseIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 
+import { DefaultDashboard } from '@/components/reports/default-dashboard';
+import { ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SkeletonRows } from '@/components/ui/states';
@@ -13,11 +15,12 @@ import { settingsEntries, settingsHref } from '@/lib/settings-catalog';
 // Company home: the caller's own access and the setup areas they may open.
 export function CompanyHome() {
   const { company, access, can } = useCompany();
-  const entries = settingsEntries.filter((entry) => can(entry.permission[0], entry.permission[1]));
+  const entries = settingsEntries.filter((entry) => entry.category !== 'connections' && can(entry.permission[0], entry.permission[1]));
 
   return (
     <>
-      <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name} />
+      <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name} actions={can('reports', 'view') ? <ButtonLink href={`/companies/${company.company_id}/finance-work?mine=true`}>صف کارهای مالی</ButtonLink> : undefined} />
+      <DefaultDashboard />
       <Panel aria-labelledby="my-access-title">
         <PanelTitle id="my-access-title">دسترسی من در این شرکت</PanelTitle>
         {access ? (

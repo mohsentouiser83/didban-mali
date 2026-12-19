@@ -40,6 +40,30 @@ class Challenge:
     expires_at: datetime
 
 
+@dataclass(frozen=True)
+class Pairing:
+    id: uuid.UUID
+    channel: str
+    expires_at: datetime
+    confirmed_at: datetime | None
+    revoked_at: datetime | None
+
+
+def list_pairings(session: Session, access: CompanyAccess) -> list[Pairing]:
+    if access.membership_id is None:
+        raise PermissionDeniedError("messenger pairing requires company membership")
+    rows = session.scalars(
+        select(MessengerPairing).where(
+            MessengerPairing.company_id == access.company_id,
+            MessengerPairing.user_id == access.actor.user_id,
+        ).order_by(MessengerPairing.expires_at.desc())
+    )
+    return [
+        Pairing(row.id, row.channel, row.expires_at, row.confirmed_at, row.revoked_at)
+        for row in rows
+    ]
+
+
 def _lock(session: Session, company_id: uuid.UUID, channel: Channel) -> None:
     key = f"messenger:{company_id}:{channel}"
     session.execute(

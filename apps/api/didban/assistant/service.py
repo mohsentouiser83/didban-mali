@@ -45,10 +45,15 @@ _SETTLEMENT_COMMAND = re.compile(
     r"(?:(?:ایجاد|ساخت) )?(?P<draft>پیش نویس )?(?P<kind>دریافت|پرداخت)"
     r"(?P<verb> (?:را |رو )?(?:بساز|ایجاد کن|آماده کن))?"
 )
-_PENDING_QUESTIONS = frozenset({
-    "کارهای منتظر من", "چه کارهایی منتظر من است", "چه کارهایی منتظر اقدام من است",
-    "کارهای در انتظار اقدام من", "کارهای در انتظار تأیید من",
-})
+_PENDING_QUESTIONS = frozenset(
+    {
+        "کارهای منتظر من",
+        "چه کارهایی منتظر من است",
+        "چه کارهایی منتظر اقدام من است",
+        "کارهای در انتظار اقدام من",
+        "کارهای در انتظار تأیید من",
+    }
+)
 
 
 class _Input(BaseModel):
@@ -149,6 +154,23 @@ class Request:
     question: str | None
     result: Result | None
     channel: str | None = None
+    context: dict[str, str] | None = None
+    message: str | None = None
+
+
+def threads(session: Session, access: CompanyAccess) -> list[uuid.UUID]:
+    if access.membership_id is None:
+        return []
+    return list(
+        session.scalars(
+            select(AssistantThread.id)
+            .where(
+                AssistantThread.company_id == access.company_id,
+                AssistantThread.owner_id == access.actor.user_id,
+            )
+            .order_by(AssistantThread.created_at.desc(), AssistantThread.id)
+        )
+    )
 
 
 def require_thread(
@@ -230,8 +252,14 @@ def missing_field(intent: Intent) -> str | None:
     )
 
 
+def _event_intent(event: AssistantRequestEvent) -> Intent:
+    return _INTENT.validate_python(
+        {key: value for key, value in event.intent.items() if key != "_message"}
+    )
+
+
 def _view(event: AssistantRequestEvent) -> Request:
-    intent = _INTENT.validate_python(event.intent)
+    intent = _event_intent(event)
     field = missing_field(intent)
     return Request(
         event.request_id,
@@ -249,16 +277,31 @@ def _view(event: AssistantRequestEvent) -> Request:
         if event.result
         else None,
         event.channel,
+        {
+            key: str(value)
+            for key in ("kind", "direction", "topic", "order_id", "warehouse_id")
+            if (value := getattr(intent, key, None)) is not None
+        },
+        event.intent.get("_message"),
     )
 
 
 def _authorize_result(
-    session: Session, access: CompanyAccess, event: AssistantRequestEvent, intent: Intent,
+    session: Session,
+    access: CompanyAccess,
+    event: AssistantRequestEvent,
+    intent: Intent,
 ) -> None:
+    if isinstance(intent, Invoice) and intent.order_id:
+        orders.get_order(session, access, kind=intent.kind, order_id=intent.order_id)
     if isinstance(intent, Invoice) and event.result and intent.order_id:
         documents.get_document(
-            session, access, kind=intent.kind, order_id=intent.order_id,
-            document_type="invoice", document_id=uuid.UUID(event.result["record_id"]),
+            session,
+            access,
+            kind=intent.kind,
+            order_id=intent.order_id,
+            document_type="invoice",
+            document_id=uuid.UUID(event.result["record_id"]),
         )
     if isinstance(intent, Workbook) and intent.source_id:
         workbooks.get(session, access, intent.kind, intent.source_id)
@@ -273,7 +316,7 @@ def history(session: Session, access: CompanyAccess, thread_id: uuid.UUID) -> li
     for item in sorted(items, key=lambda value: value.created_at):
         if item.intent["operation"] in SPECIAL_OPERATIONS:
             continue
-        intent = _INTENT.validate_python(item.intent)
+        intent = _event_intent(item)
         try:
             _authorize(access, intent, execute=False)
             _authorize_result(session, access, item, intent)
@@ -321,11 +364,16 @@ def _execute(
     if isinstance(intent, SettlementDraft) and intent.settlement is not None:
         detail = intent.settlement.values(intent.direction)
         record = settlements.create(
-            session, access, request_key=f"assistant:{request_id}", values=detail,
+            session,
+            access,
+            request_key=f"assistant:{request_id}",
+            values=detail,
         )
         return Result(
             f"{base}/settlements/{intent.direction}/{record.id}",
-            record.id, record.version, "پیش‌نویس دریافت یا پرداخت",
+            record.id,
+            record.version,
+            "پیش‌نویس دریافت یا پرداخت",
         )
     raise InvalidInputError("required clarification has not been resolved")
 
@@ -387,7 +435,10 @@ def _advance(
     version: int,
     intent: Intent,
     channel: Channel,
+    message: str | None = None,
 ) -> Request:
+    if isinstance(intent, Invoice) and intent.order_id:
+        orders.get_order(session, access, kind=intent.kind, order_id=intent.order_id)
     result = (
         None if missing_field(intent) else _execute(session, access, intent, request_id, thread_id)
     )
@@ -406,7 +457,7 @@ def _advance(
         thread_id=thread_id,
         request_id=request_id,
         version=version,
-        intent=intent.model_dump(mode="json"),
+        intent={**intent.model_dump(mode="json"), **({"_message": message} if message else {})},
         result=stored,
         channel=channel,
         status="waiting" if result is None else "completed",
@@ -424,6 +475,7 @@ def submit(
     *,
     channel: Channel = "application",
     reserved_request_id: uuid.UUID | None = None,
+    message: str | None = None,
 ) -> Request:
     lock_thread(session, access, thread_id)
     _authorize(access, intent, execute=True)
@@ -441,7 +493,7 @@ def submit(
         event = latest_events(session, access, thread_id, existing.id)[0]
         if event.intent["operation"] in SPECIAL_OPERATIONS:
             raise ConflictError("assistant request key is already in use", field_name="request_key")
-        _authorize_result(session, access, event, _INTENT.validate_python(event.intent))
+        _authorize_result(session, access, event, _event_intent(event))
         return _view(event)
     if any(item.status == "waiting" for item in latest_events(session, access, thread_id)):
         raise ConflictError("answer the current essential clarification first")
@@ -456,7 +508,7 @@ def submit(
         )
     )
     session.flush()
-    return _advance(session, access, thread_id, request_id, 1, intent, channel)
+    return _advance(session, access, thread_id, request_id, 1, intent, channel, message)
 
 
 def clarify(
@@ -474,7 +526,7 @@ def clarify(
     if not events or events[0].intent["operation"] in SPECIAL_OPERATIONS:
         raise NotFoundError("assistant request not found")
     event = events[0]
-    intent = _INTENT.validate_python(event.intent)
+    intent = _event_intent(event)
     _authorize(access, intent, execute=True)
     if event.version != version or event.status != "waiting":
         raise ConflictError("review the current clarification", field_name="version")
@@ -482,10 +534,19 @@ def clarify(
     if field is None or set(answer) != {field} or answer[field] is None:
         raise InvalidInputError("answer the requested field", field_name=field)
     try:
-        changed = _INTENT.validate_python({**event.intent, **answer})
+        changed = _INTENT.validate_python({**intent.model_dump(mode="json"), **answer})
     except ValidationError as exc:
         raise InvalidInputError("invalid clarification value", field_name=field) from exc
-    return _advance(session, access, thread_id, request_id, version + 1, changed, channel)
+    return _advance(
+        session,
+        access,
+        thread_id,
+        request_id,
+        version + 1,
+        changed,
+        channel,
+        event.intent.get("_message"),
+    )
 
 
 def post_invoice(
@@ -505,7 +566,7 @@ def post_invoice(
     event = next((item for item in events if item.request_id == request_id), None)
     if event is None or event.result is None or event.intent["operation"] in SPECIAL_OPERATIONS:
         raise NotFoundError("assistant invoice draft not found")
-    intent = _INTENT.validate_python(event.intent)
+    intent = _event_intent(event)
     if not isinstance(intent, Invoice) or not intent.order_id:
         raise InvalidInputError("request does not identify an invoice draft")
     posted = post_invoice_draft(
@@ -578,7 +639,9 @@ def analysis(
     events = latest_events(session, access, thread_id, request_id)
     if not events or events[0].intent["operation"] != "explain_finances":
         raise NotFoundError("assistant financial analysis not found")
-    request = FinancialAnalysis.model_validate(events[0].intent)
+    request = _event_intent(events[0])
+    if not isinstance(request, FinancialAnalysis):
+        raise NotFoundError("assistant financial analysis not found")
     explanations.authorize(access, request.topic)
     if events[0].status != "completed" or request.as_of is None:
         raise ConflictError("answer the current essential clarification first")

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, authorize_user
@@ -39,6 +39,28 @@ class Delivery:
     status: str
     provider_version: int
     revoked: bool
+    recipient_name: str | None
+    provider_reason: str | None
+    created_at: datetime
+    revoked_at: datetime | None
+    retry_pending: bool
+
+
+@dataclass(frozen=True)
+class DeliveryEvent:
+    version: int
+    status: str
+    reason: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class Recipient:
+    membership_id: uuid.UUID
+    display_name: str
+    role: str
+    email: str | None
+    channels: list[Channel]
 
 
 def _provider(
@@ -53,8 +75,26 @@ def _provider(
     return request, event
 
 
+def _pending_job(session: Session, row: ReportDelivery) -> bool:
+    return session.scalar(
+        select(OutboxMessage.id)
+        .where(
+            OutboxMessage.company_id == row.company_id,
+            OutboxMessage.topic == TOPIC,
+            OutboxMessage.payload["id"].astext == str(row.id),
+            OutboxMessage.status.in_(("pending", "processing")),
+        ).limit(1)
+    ) is not None
+
+
 def _view(session: Session, row: ReportDelivery) -> Delivery:
     _, event = _provider(session, row)
+    member = session.get(Membership, row.recipient_membership_id)
+    user = (
+        session.get(User, member.user_id)
+        if member and member.company_id == row.company_id
+        else None
+    )
     return Delivery(
         row.id,
         row.report_id,
@@ -65,6 +105,12 @@ def _view(session: Session, row: ReportDelivery) -> Delivery:
         event.state,
         event.version,
         row.revoked_at is not None,
+        user.display_name if user else None,
+        event.reason,
+        row.created_at,
+        row.revoked_at,
+        row.revoked_at is None and event.state in {"retryable", "renewal_required"}
+        and _pending_job(session, row),
     )
 
 
@@ -92,6 +138,67 @@ def _recipient(
     return user, saved
 
 
+def recipients(
+    session: Session, access: CompanyAccess, report_id: uuid.UUID, version: int,
+) -> list[Recipient]:
+    """Only members who can currently read this exact capture are selectable."""
+    studio.read(session, access, report_id, version=version, export=True)
+    members = session.scalars(
+        select(Membership)
+        .join(User, User.id == Membership.user_id)
+        .where(Membership.company_id == access.company_id, Membership.is_active, User.is_active)
+        .order_by(User.display_name, Membership.id)
+    ).all()
+    result = []
+    for member in members:
+        try:
+            user, _ = _recipient(session, access, member.id, report_id, version)
+        except AccessError:
+            continue
+        channels: list[Channel] = ["email"]
+        for channel in ("telegram", "bale"):
+            try:
+                messengers.chat_for(session, access.company_id, user.id, channel)
+            except NotFoundError:
+                continue
+            channels.append(cast(Channel, channel))
+        email = (user.email
+                 if access.can("members", "view") or user.id == access.actor.user_id else None)
+        result.append(Recipient(member.id, user.display_name, member.role, email, channels))
+    return result
+
+
+def history(
+    session: Session, access: CompanyAccess, report_id: uuid.UUID, version: int,
+    *, offset: int = 0, limit: int = 50,
+) -> list[Delivery]:
+    studio.read(session, access, report_id, version=version, export=True)
+    rows = session.scalars(
+        select(ReportDelivery)
+        .where(
+            ReportDelivery.company_id == access.company_id,
+            ReportDelivery.requested_by == access.actor.user_id,
+            ReportDelivery.report_id == report_id,
+            ReportDelivery.report_version == version,
+        )
+        .order_by(ReportDelivery.created_at.desc(), ReportDelivery.id)
+        .offset(offset).limit(limit)
+    )
+    return [_view(session, row) for row in rows]
+
+
+def reviewed_capture(
+    session: Session, access: CompanyAccess, report_id: uuid.UUID, version: int,
+    approved_digest: str, recipient_id: uuid.UUID,
+) -> studio.Saved:
+    access.require("reports", "export")
+    _recipient(session, access, recipient_id, report_id, version)
+    report = studio.read(session, access, report_id, version=version, export=True)
+    if report.digest != approved_digest:
+        raise ConflictError("review the exact report being delivered", field_name="digest")
+    return report
+
+
 def schedule(
     session: Session,
     access: CompanyAccess,
@@ -104,11 +211,9 @@ def schedule(
     request_key: str,
     scheduled_for: datetime | None,
 ) -> Delivery:
-    access.require("reports", "export")
-    _recipient(session, access, recipient_id, report_id, report_version)
-    report = studio.read(session, access, report_id, version=report_version, export=True)
-    if report.digest != approved_digest:
-        raise ConflictError("review the exact report being delivered", field_name="digest")
+    report = reviewed_capture(
+        session, access, report_id, report_version, approved_digest, recipient_id
+    )
     key = f"report-delivery:{access.company_id}:{access.actor.user_id}:{request_key}"
     session.execute(
         select(text("pg_advisory_xact_lock(hashtextextended(:key, 0))")).params(key=key)
@@ -192,6 +297,21 @@ def get(
     return _view(session, row)
 
 
+def events(session: Session, access: CompanyAccess, delivery_id: uuid.UUID) -> list[DeliveryEvent]:
+    get(session, access, delivery_id)
+    row = session.get(ReportDelivery, (access.company_id, delivery_id))
+    if row is None:
+        raise NotFoundError("report delivery not found")
+    records = session.scalars(
+        select(ProviderRequestEvent).where(
+            ProviderRequestEvent.company_id == access.company_id,
+            ProviderRequestEvent.request_id == row.provider_request_id,
+        ).order_by(ProviderRequestEvent.version.desc())
+    )
+    return [DeliveryEvent(event.version, event.state, event.reason, event.created_at)
+            for event in records]
+
+
 def retry(
     session: Session, access: CompanyAccess, delivery_id: uuid.UUID, version: int
 ) -> Delivery:
@@ -210,26 +330,24 @@ def retry(
         }
     ):
         raise ConflictError("review the current delivery state", field_name="version")
-    pending = session.scalar(
-        select(OutboxMessage.id)
-        .where(
-            OutboxMessage.company_id == access.company_id,
-            OutboxMessage.topic == TOPIC,
-            OutboxMessage.payload["id"].astext == str(delivery_id),
-            OutboxMessage.status.in_(("pending", "processing")),
-        )
-        .limit(1)
-    )
-    if pending is not None:
+    if saved.retry_pending:
         return saved
+    # An unconfigured connector may complete a check without changing the provider version.
+    # Under the delivery row lock, a later check can get a new durable job identity.
+    prefix = f"{delivery_id}:{version}"
+    attempts = session.scalar(select(func.count()).select_from(OutboxMessage).where(
+        OutboxMessage.company_id == access.company_id,
+        OutboxMessage.topic == TOPIC,
+        (OutboxMessage.request_key == prefix) | OutboxMessage.request_key.startswith(prefix + ":"),
+    )) or 0
     enqueue(
         session,
         company_id=access.company_id,
         topic=TOPIC,
-        request_key=f"{delivery_id}:{version}",
+        request_key=f"{prefix}:{attempts + 1}",
         payload={"id": str(delivery_id)},
     )
-    return saved
+    return _view(session, row)
 
 
 def _message(session: Session, access: CompanyAccess, row: ReportDelivery) -> bytes:
@@ -243,8 +361,7 @@ def _message(session: Session, access: CompanyAccess, row: ReportDelivery) -> by
         else messengers.chat_for(session, row.company_id, user.id, row.channel)
     )
     origin = get_settings().web_origin.rstrip("/")
-    base = f"/api/companies/{row.company_id}/report-studio/{row.report_id}"
-    path = f"{base}/versions/{row.report_version}"
+    path = f"/report-links/{row.company_id}/{row.report_id}/versions/{row.report_version}"
     return json.dumps(
         {"recipient": recipient, "title": report.definition.title, "link": origin + path},
         ensure_ascii=False,

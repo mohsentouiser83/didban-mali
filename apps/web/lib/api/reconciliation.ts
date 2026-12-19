@@ -41,6 +41,7 @@ const root = (id: string) => `/api/companies/${encodeURIComponent(id)}/reconcili
 const line = (id: string, record: string) => `${root(id)}/${encodeURIComponent(record)}`;
 
 export const reconciliationApi = {
+  get: (id: string, record: string, signal?: AbortSignal) => apiRequest<BankLine>(line(id, record), { signal }),
   list: (id: string, query: URLSearchParams, signal?: AbortSignal) =>
     apiRequest<BankLine[]>(`${root(id)}?${query}`, { signal }),
   create: (id: string, body: BankLineInput, key: string) =>

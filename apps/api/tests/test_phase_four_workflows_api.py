@@ -28,6 +28,11 @@ def test_private_bot_requires_pairing_and_cannot_bypass_an_essential_question(bo
     chat = {"chat_id": "123", "chat_type": "private"}
     headers = {"X-Didban-Messenger-Key": key}
     challenge = _created(manager.post(f"{bot}/pairings"))
+    pairings_path = f"{books.base}/messengers/pairings"
+    [pending_pairing] = _ok(manager.get(pairings_path))
+    assert pending_pairing["id"] == challenge["id"]
+    assert pending_pairing["confirmed_at"] is None and "token" not in pending_pairing
+    assert _ok(books.owner.get(pairings_path)) == []
     assert (
         manager.post(f"{bot}/gateway/pair", json={**chat, "token": challenge["token"]}).status_code
         == 403
@@ -39,6 +44,8 @@ def test_private_bot_requires_pairing_and_cannot_bypass_an_essential_question(bo
             json={**chat, "token": challenge["token"]},
         )
     )
+    [active_pairing] = _ok(manager.get(pairings_path))
+    assert active_pairing["confirmed_at"] is not None and "chat_id" not in active_pairing
     thread = _created(manager.post(f"{bot}/gateway/threads", headers=headers, json=chat))["id"]
     path = f"{bot}/gateway/threads/{thread}/requests"
     data = {
@@ -64,6 +71,9 @@ def test_private_bot_requires_pairing_and_cannot_bypass_an_essential_question(bo
     )
     web = f"{books.base}/assistant/threads/{thread}"
     assert _ok(manager.get(web))[0]["id"] == waiting["id"]
+    assert waiting["context"] == {"kind": "profit-and-loss"}
+    assert _ok(manager.get(f"{books.base}/assistant/threads")) == [thread]
+    assert _ok(books.owner.get(f"{books.base}/assistant/threads")) == []
     completed = _ok(
         manager.post(
             f"{web}/requests/{waiting['id']}/answer",
@@ -78,6 +88,7 @@ def test_private_bot_requires_pairing_and_cannot_bypass_an_essential_question(bo
     assert _ok(manager.post(path, headers=headers, json={**chat, **data})) == completed
     assert books.owner.get(web).status_code == 404
     assert manager.delete(f"{books.base}/messengers/pairings/{paired['id']}").status_code == 204
+    assert _ok(manager.get(pairings_path))[0]["revoked_at"] is not None
     assert manager.post(f"{bot}/gateway/threads", headers=headers, json=chat).status_code == 404
 
 
@@ -86,6 +97,14 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     draft = _created(manager.post(f"{books.base}/journals", json=books.draft("pending", "500")))
     work = f"{books.base}/finance-work"
     assignment = {"owner_membership_id": books.manager_membership, "due_on": "2026-12-20"}
+    work_source = {"kind": "journal_draft", "source_id": draft["id"]}
+    preview = _ok(manager.post(f"{work}/preview", json=work_source))
+    assert preview["expected_irr"] == "500"
+    assert preview["source_version"] == draft["digest"]
+    assert manager.post(work, json={
+        **assignment, "request_key": "stale-evidence", "note": "Review",
+        "source": work_source, "reviewed_source_version": "0" * 64,
+    }).status_code == 409
     case = _created(
         manager.post(
             work,
@@ -93,10 +112,15 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
                 **assignment,
                 "request_key": "review-draft",
                 "note": "Review the bank entry",
-                "source": {"kind": "journal_draft", "source_id": draft["id"]},
+                "source": work_source,
+                "reviewed_source_version": preview["source_version"],
             },
         )
     )
+    assert _ok(manager.get(f"{work}/{case['id']}")) == case
+    assert _ok(manager.get(f"{work}?mine=true&status=open&kind=journal_draft")) == [case]
+    assert _ok(manager.get(f"{work}?status=resolved")) == []
+    assert _ok(manager.get(f"{books.base}/access"))["membership_id"] == books.manager_membership
     pending = _ok(manager.get(f"{books.base}/assistant/pending-work"))
     assert [item["id"] for item in pending] == [case["id"]]
     assert pending[0]["amount_irr"] == "500"
@@ -136,10 +160,52 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     assert run_once(100) >= 1
     run = _ok(manager.get(f"{automation}/{rule['id']}/history"))[0]
     assert run["outcome"] == "draft_created"
+    [listed] = _ok(manager.get(automation))
+    assert listed["id"] == rule["id"] and listed["last_run"] == run
+    assert _ok(books.owner.get(automation)) == []
+    assert books.owner.get(f"{automation}/{rule['id']}").status_code == 404
     assert _ok(manager.get(f"{books.base}/journals/{run['record_id']}"))["status"] == "draft"
     assert not _ok(manager.post(f"{automation}/{rule['id']}/cancel", json={"version": 1}))[
         "enabled"
     ]
+
+
+def test_case_automation_rechecks_impact_and_records_one_assignment(books):  # noqa: F811
+    manager = books.manager
+    draft = _created(manager.post(f"{books.base}/journals", json=books.draft("assign", "500")))
+    work = f"{books.base}/finance-work"
+    case = _created(manager.post(work, json={
+        "request_key": "assign-case", "owner_membership_id": books.manager_membership,
+        "due_on": "2026-12-20", "note": "Review",
+        "source": {"kind": "journal_draft", "source_id": draft["id"]},
+    }))
+    automation = f"{books.base}/finance-automation"
+    now = datetime.now(UTC).isoformat()
+    rules = {}
+    for amount in ("600", "500"):
+        rules[amount] = _created(manager.post(automation, json={
+            "request_key": f"assign-{amount}", "first_run_at": now,
+            "action": {
+                "action": "case_assignment", "case_id": case["id"],
+                "owner_membership_id": books.manager_membership, "minimum_impact_irr": amount,
+            },
+        }))
+    reminder = _created(manager.post(automation, json={
+        "request_key": "reminder", "first_run_at": now,
+        "action": {"action": "case_reminder", "case_id": case["id"]},
+    }))
+    run_once(100)
+    run_once(100)
+    for amount, expected in (("600", "impact_condition_unmet"), ("500", "case_assigned")):
+        [run] = _ok(manager.get(f"{automation}/{rules[amount]['id']}/history"))
+        assert run["outcome"] == expected
+    [run] = _ok(manager.get(f"{automation}/{reminder['id']}/history"))
+    assert run["outcome"] == "case_reminder_due"
+    saved = _ok(manager.get(f"{work}/{case['id']}"))
+    assert saved["current"]["version"] == 2
+    assert saved["current"]["status"] == "in_progress"
+    assert saved["evidence"] == case["evidence"]
+    assert _ok(manager.get(f"{books.base}/journals/{draft['id']}"))["status"] == "draft"
 
 
 def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F811
@@ -166,7 +232,14 @@ def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F
         "channel": "email",
         "request_key": "one",
     }
+    filters = {"report_id": report["id"], "report_version": report["version"]}
+    [recipient] = _ok(manager.get(f"{path}/recipients", params=filters))
+    assert recipient["membership_id"] == books.manager_membership
+    assert recipient["channels"] == ["email"]
+    assert books.owner.get(f"{path}/recipients", params=filters).status_code in {403, 404}
     queued = _created(manager.post(path, json=data))
+    assert _ok(manager.get(path, params=filters)) == [queued]
+    assert books.owner.get(path, params=filters).status_code in {403, 404}
     assert _created(manager.post(path, json=data)) == queued
 
     class Recorder:
@@ -184,6 +257,11 @@ def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F
         assert status["status"] == "accepted"
         assert len(recorder.messages) == 1
         assert recorder.messages[0][1]["link"].endswith(f"/{report['id']}/versions/1")
+        assert "/report-links/" in recorder.messages[0][1]["link"]
+        assert _ok(manager.get(path, params=filters))[0]["status"] == "accepted"
+        events = _ok(manager.get(f"{path}/{queued['id']}/events"))
+        assert [event["status"] for event in events] == ["accepted", "in_flight", "queued"]
+        assert books.owner.get(f"{path}/{queued['id']}/events").status_code in {403, 404}
         later = _created(
             manager.post(
                 path,
@@ -196,6 +274,62 @@ def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F
         )
         assert _ok(manager.post(f"{path}/{later['id']}/revoke"))["revoked"] is True
         assert run_once(100) == 0
+    assert len(recorder.messages) == 1
+    automation = f"{books.base}/finance-automation"
+    recurring = _created(manager.post(automation, json={
+        "request_key": "recurring-report",
+        "first_run_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+        "interval_days": 7, "action": {
+            "action": "report_delivery", "report_id": report["id"], "version": report["version"],
+            "digest": report["digest"], "recipient_membership_id": books.manager_membership,
+            "channel": "email",
+        },
+    }))
+    assert _ok(manager.get(f"{path}/schedules", params=filters)) == [recurring]
+    assert _ok(manager.get(f"{automation}/{recurring['id']}/history")) == []
+    stopped = _ok(manager.post(f"{automation}/{recurring['id']}/cancel", json={"version": 1}))
+    assert not stopped["enabled"]
+    assert _ok(manager.get(f"{path}/schedules", params=filters)) == [stopped]
+
+def test_delivery_retry_can_renew_after_unconfigured_checks(books):  # noqa: F811
+    manager = books.manager
+    report = _created(manager.post(f"{books.base}/report-studio", json={
+        "request_key": "retry-report", "definition": {
+            "title": "Retry report", "source": "profit-and-loss", "period": {"fiscal_year": 1405},
+        },
+    }))
+    path = f"{books.base}/report-deliveries"
+    data = {
+        "report_id": report["id"], "report_version": report["version"], "digest": report["digest"],
+        "recipient_membership_id": books.manager_membership, "channel": "email",
+    }
+
+    class Recorder:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, context, payload):
+            self.messages.append((context, loads(payload)))
+            return ProviderResult("accepted", reference="synthetic-delivery")
+
+    recorder = Recorder()
+    retryable = _created(manager.post(path, json={**data, "request_key": "retry-check"}))
+    with patch.object(delivery, "provider_for", return_value=None):
+        assert run_once(100) >= 1
+        current = _ok(manager.get(f"{path}/{retryable['id']}"))
+        assert current["status"] == "renewal_required" and not current["retry_pending"]
+        retry_path = f"{path}/{retryable['id']}/retry"
+        review = {"version": current["provider_version"]}
+        waiting = _ok(manager.post(retry_path, json=review))
+        assert waiting["retry_pending"]
+        assert _ok(manager.post(retry_path, json=review)) == waiting
+        assert run_once(100) >= 1
+        assert not _ok(manager.get(f"{path}/{retryable['id']}"))["retry_pending"]
+    assert _ok(manager.post(retry_path, json=review))["retry_pending"]
+    with patch.object(delivery, "provider_for", return_value=recorder):
+        assert run_once(100) >= 1
+    assert _ok(manager.get(f"{path}/{retryable['id']}"))["status"] == "accepted"
+    assert manager.post(retry_path, json=review).status_code == 409
     assert len(recorder.messages) == 1
 
 
@@ -335,6 +469,8 @@ def test_voice_is_private_and_requires_review_before_forwarding_an_intent(
     created = _created(manager.post(path, headers=upload_headers, content=audio))
     assert created["status"] == "queued"
     assert created["source_channel"] == "telegram"
+    company_id = books.base.rsplit("/", 1)[-1]
+    assert created["continuation_path"] == f"/companies/{company_id}?assistant_thread={thread}"
     assert _created(manager.post(path, headers=upload_headers, content=audio)) == created
     web = created["path"]
     assert books.owner.get(f"{web}/source").status_code == 404

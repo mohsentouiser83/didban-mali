@@ -4,6 +4,7 @@ import { ChartBarIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
+import { StandardReportPanel } from '@/components/reports/standard-report-panel';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
@@ -23,6 +24,7 @@ import {
   type LedgerDimensionRow, type LedgerTrialRow,
 } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
+import { standardReportsApi } from '@/lib/api/standard-reports';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, journalDateInput, journalDateToIso, kindLabel, unitLabel } from '@/lib/journal-format';
 
@@ -39,7 +41,9 @@ export function LedgerReportsView() {
   const { period, data: periods, select } = useCompanyPeriod();
   const id = company.company_id;
   const [basis, setBasis] = useState<LedgerBasis>();
-  const [view, setView] = useState<View>('trial-balance');
+  const [view, setView] = useState('trial-balance');
+  const isLedgerView = Object.hasOwn(reportLabels, view);
+  const catalog = useResource(`standard-report-catalog:${id}`, (signal) => standardReportsApi.catalog(id, signal));
   const [account, setAccount] = useState<Account>();
   const [branch, setBranch] = useState('');
   const [dimension, setDimension] = useState<LedgerDimension>('branch');
@@ -78,7 +82,7 @@ export function LedgerReportsView() {
     data?.coverage_reasons.includes('missing_period') ? 'بخشی از بازه، دورهٔ مالی تعریف‌شده ندارد.' : null,
   ].filter(Boolean);
 
-  function selectView(next: View) {
+  function selectView(next: string) {
     setView(next);
     setAccount(undefined);
     setPage(0);
@@ -87,16 +91,19 @@ export function LedgerReportsView() {
   return (
     <>
       <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"
-        actions={can('reports', 'export') && data?.rows.length && exportFilters ? (
-          <>
+        actions={<>
+          <ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ساز</ButtonLink>
+          {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
             <ButtonLink href={`/api/companies/${id}/exports/${view}?${exportFilters}`} download prefetch={false}>خروجی اکسل</ButtonLink>
             <ButtonLink href={`/api/companies/${id}/exports/${view}?${exportFilters}&format=pdf`} download prefetch={false}>خروجی PDF</ButtonLink>
-          </>
-        ) : null} />
+          </> : null}
+        </>} />
       <Panel className="flex flex-col gap-4" aria-label="تنظیمات گزارش">
         <SelectField id="report-view" label="گزارش" value={view}
-          options={Object.entries(reportLabels).map(([value, label]) => ({ value, label }))}
-          onChange={(event) => selectView(event.target.value as View)} />
+          options={Object.entries({ ...reportLabels, ...catalog.data }).map(([value, label]) => ({ value, label }))}
+          onChange={(event) => selectView(event.target.value)} />
+        {catalog.loading ? <p role="status" className="text-xs text-muted">در حال دریافت فهرست گزارش‌ها</p> : null}
+        {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
         {view === 'dimension-balances' ? <SelectField id="report-dimension" label="بُعد تحلیلی" value={dimension}
           options={Object.entries(dimensionLabels).map(([value, label]) => ({ value, label }))}
           onChange={(event) => setDimension(event.target.value as LedgerDimension)} /> : null}
@@ -137,7 +144,8 @@ export function LedgerReportsView() {
             setPage(0);
           }} />
       </Panel>
-      <Panel className="flex flex-col gap-3" aria-label={reportLabels[view]} aria-busy={active.loading}>
+      {!isLedgerView ? <StandardReportPanel kind={view} query={requestKey} /> : (
+      <Panel className="flex flex-col gap-3" aria-label={reportLabels[view as View]} aria-busy={active.loading}>
         {account && view === 'journal-ledger' ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium">{account.label}</h2>
@@ -172,6 +180,7 @@ export function LedgerReportsView() {
           </nav>
         ) : null}
       </Panel>
+      )}
     </>
   );
 }

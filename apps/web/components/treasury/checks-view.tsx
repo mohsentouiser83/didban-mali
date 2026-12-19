@@ -11,6 +11,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { creditInstrumentsApi, type CheckStatus } from '@/lib/api/credit-instruments';
@@ -50,6 +51,12 @@ export function ChecksView() {
       <ButtonLink href={base}>خزانه‌داری</ButtonLink>{can('treasury','create') && <Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating(true)}>ثبت چک</Button>}
     </>} />
     <Panel className="grid gap-4">
+      {can('treasury', 'import') && <div className="flex flex-wrap gap-2">
+        <WorkbookImportButton kind="opening-checks" title="ورود چک‌های افتتاحیه" label="ورود چک‌های افتتاحیه از اکسل"
+          onConfirmed={result.reload} renderResult={(item) => item.effects.map((effect) => (
+            <ButtonLink key={effect.id} href={`${base}/checks/${effect.id}`}>مشاهدهٔ چک</ButtonLink>
+          ))} />
+      </div>}
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id="check-direction" label="نوع" value={direction} options={[{value:'',label:'همه'},{value:'receipt',label:'دریافتی'},{value:'payment',label:'پرداختی'}]} onChange={(event)=>{setDirection(event.target.value);setPage(0);}}/>
         <TextField id="check-from" label="سررسید از (شمسی)" ltr value={from} onChange={(event)=>{setFrom(event.target.value);setPage(0);}} error={from&&!start?'تاریخ معتبر وارد کنید.':undefined}/>

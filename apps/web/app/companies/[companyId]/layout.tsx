@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
+import { AssistantChat } from '@/components/assistant/assistant-chat';
 import { Badge } from '@/components/ui/badge';
 import { AppHeader } from '@/components/workspace/app-header';
 import { CompanyAccessProvider } from '@/components/workspace/company-access-provider';
@@ -52,6 +53,7 @@ export default async function CompanyLayout({
           <WorkspaceNavigation />
           <main className="flex min-w-0 animate-page-reveal flex-col gap-4 py-4 sm:py-5">{children}</main>
         </div>
+        <AssistantChat key={state.me.user.user_id} />
       </CompanyPeriodProvider>
     </CompanyAccessProvider>
   );

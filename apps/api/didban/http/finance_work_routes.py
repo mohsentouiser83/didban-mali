@@ -27,6 +27,7 @@ class Assignment(BaseModel):
 class Create(Assignment):
     request_key: studio.Name
     source: work_queue.Source
+    reviewed_source_version: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 class Update(Assignment):
@@ -41,9 +42,36 @@ def list_cases(
     actor: CurrentActor,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    mine: bool = False,
+    status: work_queue.Status | None = None,
+    kind: work_queue.Kind | None = None,
 ) -> list[work_queue.Case]:
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
-        return work_queue.list_cases(session, access, limit=limit, offset=offset)
+        return work_queue.list_cases(
+            session,
+            access,
+            limit=limit,
+            offset=offset,
+            pending_for_member=mine,
+            status=status,
+            kind=kind,
+        )
+
+
+@router.post("/preview")
+def preview(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    body: work_queue.Source,
+) -> work_queue.Evidence:
+    with company_scope(actor, company_id) as (session, access):
+        return work_queue.preview(session, access, body)
+
+
+@router.get("/{case_id}")
+def detail(company_id: uuid.UUID, actor: CurrentActor, case_id: uuid.UUID) -> work_queue.Case:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return work_queue.detail(session, access, case_id)
 
 
 @router.post("", status_code=201)
@@ -57,6 +85,7 @@ def create(company_id: uuid.UUID, actor: CurrentActor, body: Create) -> work_que
             owner_membership_id=body.owner_membership_id,
             due_on=body.due_on,
             note=body.note,
+            reviewed_source_version=body.reviewed_source_version,
         )
 
 

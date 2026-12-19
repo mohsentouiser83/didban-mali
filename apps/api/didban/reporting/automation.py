@@ -122,6 +122,21 @@ class Run:
     record_id: uuid.UUID | None
 
 
+@dataclass(frozen=True)
+class RuleSummary(Rule):
+    last_run: Run | None
+
+
+def _run(row: FinanceAutomationRun) -> Run:
+    return Run(
+        row.due_at,
+        row.rule_version,
+        row.status,
+        row.result["outcome"],
+        uuid.UUID(record_id) if (record_id := row.result.get("record_id")) else None,
+    )
+
+
 def _rule(row: FinanceAutomationRule) -> Rule:
     return Rule(
         row.id,
@@ -153,12 +168,14 @@ def _access_source(session: Session, access: CompanyAccess, action: Action) -> N
         access.require("journals", "create")
         journals.journal_detail(session, access, action.source_journal_id)
     elif isinstance(action, SendReport):
-        access.require("reports", "export")
-        captured = studio.read(
-            session, access, action.report_id, version=action.version, export=True
+        delivery.reviewed_capture(
+            session,
+            access,
+            action.report_id,
+            action.version,
+            action.digest,
+            action.recipient_membership_id,
         )
-        if captured.digest != action.digest:
-            raise ConflictError("review the exact report being scheduled", field_name="digest")
     elif isinstance(action, RouteApproval):
         journals.journal_detail(session, access, action.journal_id)
     elif isinstance(action, InvoiceReminder):
@@ -231,8 +248,81 @@ def _own(
 def get(session: Session, access: CompanyAccess, rule_id: uuid.UUID) -> Rule:
     access.require("reports", "view")
     rule = _rule(_own(session, access, rule_id))
-    _access_source(session, access, rule.action)
+    if isinstance(rule.action, SendReport):
+        studio.read(
+            session, access, rule.action.report_id, version=rule.action.version, export=True
+        )
+    else:
+        _access_source(session, access, rule.action)
     return rule
+
+
+def list_rules(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    offset: int,
+    limit: int,
+) -> list[RuleSummary]:
+    access.require("reports", "view")
+    rows = session.scalars(
+        select(FinanceAutomationRule)
+        .where(
+            FinanceAutomationRule.company_id == access.company_id,
+            FinanceAutomationRule.owner_id == access.actor.user_id,
+        )
+        .order_by(FinanceAutomationRule.first_run_at.desc(), FinanceAutomationRule.id)
+    )
+    visible = []
+    for row in rows:
+        try:
+            rule = get(session, access, row.id)
+        except AccessError:
+            continue
+        last = session.scalar(
+            select(FinanceAutomationRun)
+            .where(
+                FinanceAutomationRun.company_id == access.company_id,
+                FinanceAutomationRun.rule_id == rule.id,
+            )
+            .order_by(FinanceAutomationRun.due_at.desc())
+            .limit(1)
+        )
+        visible.append(
+            RuleSummary(
+                rule.id,
+                rule.version,
+                rule.enabled,
+                rule.first_run_at,
+                rule.interval_days,
+                rule.action,
+                _run(last) if last else None,
+            )
+        )
+        if len(visible) >= offset + limit:
+            break
+    return visible[offset:]
+
+
+def report_schedules(
+    session: Session,
+    access: CompanyAccess,
+    report_id: uuid.UUID,
+    version: int,
+) -> list[Rule]:
+    studio.read(session, access, report_id, version=version, export=True)
+    rows = session.scalars(
+        select(FinanceAutomationRule)
+        .where(
+            FinanceAutomationRule.company_id == access.company_id,
+            FinanceAutomationRule.owner_id == access.actor.user_id,
+            FinanceAutomationRule.definition["action"].astext == "report_delivery",
+            FinanceAutomationRule.definition["report_id"].astext == str(report_id),
+            FinanceAutomationRule.definition["version"].astext == str(version),
+        )
+        .order_by(FinanceAutomationRule.first_run_at.desc(), FinanceAutomationRule.id)
+    )
+    return [_rule(row) for row in rows]
 
 
 def cancel(session: Session, access: CompanyAccess, rule_id: uuid.UUID, version: int) -> Rule:
@@ -255,16 +345,7 @@ def history(session: Session, access: CompanyAccess, rule_id: uuid.UUID) -> list
         )
         .order_by(FinanceAutomationRun.due_at.desc())
     )
-    return [
-        Run(
-            row.due_at,
-            row.rule_version,
-            row.status,
-            row.result["outcome"],
-            uuid.UUID(record_id) if (record_id := row.result.get("record_id")) else None,
-        )
-        for row in records
-    ]
+    return [_run(row) for row in records]
 
 
 def _reviewed_draft(

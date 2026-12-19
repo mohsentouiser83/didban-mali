@@ -25,6 +25,7 @@ export type Permission = { module: string; action: string };
 
 export type CompanyAccess = {
   company_id: string;
+  membership_id: string | null;
   role: Role | null;
   branch_scope: BranchScope;
   branch_ids: string[];
