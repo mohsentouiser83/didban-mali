@@ -127,7 +127,10 @@ def test_count_reconciles_cash_book_and_requires_the_exact_adjustment(books: Boo
         f"{_base(books)}/activity/cash_box",
         params={"start_date": _DOCUMENT_DATE, "end_date": _DOCUMENT_DATE},
     ))
-    assert next(row for row in listed if row["instrument_id"] == books.cash_box_id) == activity
+    listed_activity = next(row for row in listed if row["instrument_id"] == books.cash_box_id)
+    assert listed_activity["basis"].pop("calculated_at")
+    assert activity["basis"].pop("calculated_at")
+    assert listed_activity == activity
 
 
 def test_petty_cash_funding_expense_and_return_preserve_custodian_capacity(books: Books) -> None:
