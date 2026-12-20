@@ -12,7 +12,6 @@ import { Popover } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
 import type { Company, User } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
-import { findSettingsEntry, settingsHref } from '@/lib/settings-catalog';
 
 import { SignOutButton } from './sign-out-button';
 
@@ -40,7 +39,7 @@ export function AccountMenu({ user, company }: { user: User; company?: Company }
       <p dir="ltr" className="break-all text-start text-xs text-muted">{user.email}</p>
       {company && <div className="mt-3"><Badge tone="primary" icon={<BuildingsIcon size={13} aria-hidden />}><span className="max-w-48 truncate">{company.name}</span></Badge></div>}
       {(company || user.is_installation_admin) && <nav aria-label="حساب کاربری" className="mt-3 grid gap-1 border-t border-border pt-2">
-        {company && <ButtonLink href={settingsHref(company.company_id, findSettingsEntry('my-access'))} variant="ghost" onClick={close}
+        {company && <ButtonLink href={`/companies/${company.company_id}/settings/my-access`} variant="ghost" onClick={close}
           className="justify-start px-2 text-foreground" icon={<UserCircleIcon size={18} aria-hidden />}>دسترسی من</ButtonLink>}
         {user.is_installation_admin && <ButtonLink href="/settings/users" variant="ghost" onClick={close}
           className="justify-start px-2 text-foreground" icon={<UsersIcon size={18} aria-hidden />}>مدیریت نصب</ButtonLink>}

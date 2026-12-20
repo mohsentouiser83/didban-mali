@@ -264,9 +264,13 @@ def policies(
     warehouse_id: uuid.UUID | None,
     limit: int,
     offset: int,
+    item_id: uuid.UUID | None = None,
 ) -> tuple[InventoryReplenishmentPolicy, ...]:
     access.require("inventory", "view")
-    return tuple(session.scalars(_policy_scope(access, warehouse_id).limit(limit).offset(offset)))
+    query = _policy_scope(access, warehouse_id)
+    if item_id is not None:
+        query = query.where(InventoryReplenishmentPolicy.item_id == item_id)
+    return tuple(session.scalars(query.limit(limit).offset(offset)))
 
 
 def _planning_row(

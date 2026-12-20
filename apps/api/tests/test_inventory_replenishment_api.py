@@ -130,6 +130,8 @@ def test_replenishment_policies_are_versioned_and_branch_scoped(
             **_policy(shared, item), "branch_id": branch,
         }))
     assert len(_ok(manager.get(f"{root}/policies"))) == 4
+    assert len(_ok(manager.get(f"{root}/policies", params={"item_id": item}))) == 4
+    assert _ok(manager.get(f"{root}/policies", params={"item_id": str(uuid4())})) == []
 
     viewer = _north_member(admin, books, "replenishment-viewer", "viewer")
     company = UUID(books.company)

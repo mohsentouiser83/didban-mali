@@ -1,6 +1,6 @@
-import { InventoryRecordsView } from "@/components/inventory/inventory-records-view";
-import { RequirePermission } from "@/components/workspace/require-permission";
+import { redirect } from 'next/navigation';
 
-export default function Page() {
-  return <RequirePermission module="inventory" action="view"><InventoryRecordsView view="costs" /></RequirePermission>;
+export default async function Page({params}: {params: Promise<{companyId:string}>}) {
+  const {companyId}=await params;
+  redirect(`/companies/${companyId}/inventory/adjustments?type=purchase_cost`);
 }

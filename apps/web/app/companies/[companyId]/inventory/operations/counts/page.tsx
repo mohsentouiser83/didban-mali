@@ -2,5 +2,5 @@ import { InventoryRecordsView } from "@/components/inventory/inventory-records-v
 import { RequirePermission } from "@/components/workspace/require-permission";
 
 export default function Page() {
-  return <RequirePermission module="inventory" action="view"><InventoryRecordsView view="counts" /></RequirePermission>;
+  return <RequirePermission module="inventory" action="view"><InventoryRecordsView /></RequirePermission>;
 }

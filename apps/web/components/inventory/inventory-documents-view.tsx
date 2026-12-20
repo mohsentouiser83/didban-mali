@@ -36,18 +36,17 @@ export function InventoryDocumentsView({direction}: {direction: InventoryDirecti
   const closeWorkflow = () => {setWorkflow(false); records.reload();};
   const loading = records.loading || items.loading || warehouses.loading;
   const error = records.error || items.error || warehouses.error;
-  const empty = loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={() => {records.reload();items.reload();warehouses.reload();}}>تلاش مجدد</Button>}/> : <EmptyState title="سندی برای نمایش وجود ندارد."/>;
+  const empty = loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={() => {records.reload();items.reload();warehouses.reload();}}>تلاش مجدد</Button>}/> : <EmptyState title={type ? "سندی مطابق فیلتر یافت نشد." : "سندی برای نمایش وجود ندارد."}/>;
 
   return <>
     <PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone"/>} title={title}
       actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
     <Panel className="space-y-4">
-      <div className="max-w-sm">
-        <SelectField id="inventory-document-type-filter" label="نوع سند" value={type}
-          options={[{value:'',label:'همه انواع'}, ...options]}
-          onChange={event => {setType(event.target.value); setPage(0);}}/>
-      </div>
-      <Table stickyFirstColumn caption={`ردیف‌های قطعی ${title}`} emptyContent={empty}>
+      <Table stickyFirstColumn caption={`ردیف‌های قطعی ${title}`} emptyContent={empty} serverFilters={{ 0: {
+        value: options.find(option => option.value === type)?.label ?? '',
+        options: options.map(option => option.label),
+        onChange: label => { setType(options.find(option => option.label === label)?.value ?? ''); setPage(0); },
+      } }}>
         <THead><tr><TH>نوع سند</TH><TH>تاریخ</TH><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مرجع سند</TH><TH>عملیات</TH></tr></THead>
         <tbody>{!loading && !error && records.data?.slice(0,25).map(row => <TR key={row.id}>
           <TD><Badge tone="primary">{row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}</Badge></TD>

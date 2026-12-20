@@ -3,12 +3,11 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { DialogPresence, Dialog } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
-import { Panel, PanelTitle } from '@/components/ui/panel';
+import { PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
-import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
@@ -17,35 +16,14 @@ import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { accessApi } from '@/lib/api/access';
 import { chartApi } from '@/lib/api/chart';
 import { masterApi } from '@/lib/api/master-data';
-import { errorMessage } from '@/lib/api/messages';
 import { inventoryOperationsApi, type LinkedPurchaseCost } from '@/lib/api/inventory-operations';
 import { tradeDocumentsApi } from '@/lib/api/trade-documents';
 import { tradeOrdersApi } from '@/lib/api/trade-orders';
 import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
-import { InventoryPagination } from './inventory-pagination';
 
-export function LinkedPurchaseCostPanel() {
-  const {company:{company_id:id},can}=useCompany();
-  const [page,setPage]=useState(0),[adding,setAdding]=useState<"increase"|"decrease"|null>(null),[selected,setSelected]=useState<LinkedPurchaseCost[]|null>(null);
-  const visible=can('journals','view')&&can('purchasing','view');
-  const records=useResource(visible?`linked-costs:${id}:${page}`:null,signal=>inventoryOperationsApi.linkedCosts(id,page*25,signal));
-  const groups=new Map<string,LinkedPurchaseCost[]>();
-  for(const row of records.data??[])groups.set(row.plan_digest,[...(groups.get(row.plan_digest)??[]),row]);
-  const rows=Array.from(groups.values());
-  function update(group:LinkedPurchaseCost[]){setAdding(null);setSelected(group);records.reload();}
-  if(!visible)return null;
-  return <Panel className="space-y-3">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>اصلاح بهای خرید بین شعب</PanelTitle>{can('inventory','create')&&can('purchasing','create')&&can('journals','create')?<div className="flex flex-wrap gap-2"><Button onClick={()=>setAdding("increase")}>افزایش بهای بین شعب</Button><Button onClick={()=>setAdding("decrease")}>کاهش بهای بین شعب</Button></div>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="اصلاحات بهای خرید با اسناد مرتبط" emptyContent={<EmptyState title="اصلاحی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{rows.length ? rows.slice(0,25).map(group=><TR key={group[0].plan_digest}><TD>{group[0].reference}</TD><TD>{formatDate(group[0].document_date)}</TD><TD>{formatOrderAmount(group[0].amount_irr)}</TD><TD>{group.every(row=>row.journal.status==='posted')?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(group)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
-    <InventoryPagination page={page} count={rows.length} onPage={setPage}/>
-    <DialogPresence>{adding?<LinkedCostEditor direction={adding} onClose={()=>setAdding(null)} onSaved={update}/>:null}</DialogPresence>
-    <DialogPresence>{selected?<LinkedCostReview key={selected[0].plan_digest} rows={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
-  </Panel>;
-}
-
-function LinkedCostEditor({direction,onClose,onSaved}:{direction:"increase"|"decrease";onClose:()=>void;onSaved:(rows:LinkedPurchaseCost[])=>void}) {
+export function LinkedCostEditor({direction,onClose,onSaved}:{direction:"increase"|"decrease";onClose:()=>void;onSaved:(rows:LinkedPurchaseCost[])=>void}) {
   const {company:{company_id:id}}=useCompany();
   const [order,setOrder]=useState(''),[line,setLine]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[account,setAccount]=useState(''),[reference,setReference]=useState(''),[party,setParty]=useState('');
   const [returnedFreight,setReturnedFreight]=useState(false),[expense,setExpense]=useState(''),[claim,setClaim]=useState(''),[claimAccount,setClaimAccount]=useState(''),[claimParty,setClaimParty]=useState(''),[evidence,setEvidence]=useState('');
@@ -88,7 +66,7 @@ function LinkedCostEditor({direction,onClose,onSaved}:{direction:"increase"|"dec
   </div></Dialog>;
 }
 
-function LinkedCostReview({rows,onClose,onUpdated}:{rows:LinkedPurchaseCost[];onClose:()=>void;onUpdated:(rows:LinkedPurchaseCost[])=>void}) {
+export function LinkedCostReview({rows,onClose,onUpdated}:{rows:LinkedPurchaseCost[];onClose:()=>void;onUpdated:(rows:LinkedPurchaseCost[])=>void}) {
   const {company:{company_id:id},can}=useCompany();
   const branches=useResource(`linked-cost-branches:${id}`,signal=>accessApi.listBranches(id,{signal}));
   const {busy,formError,submit}=useFormSubmit('linked-cost-post');

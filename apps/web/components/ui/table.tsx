@@ -3,6 +3,8 @@
 import { ArrowsDownUpIcon } from '@phosphor-icons/react/dist/csr/ArrowsDownUp';
 import { ArrowDownIcon } from '@phosphor-icons/react/dist/csr/ArrowDown';
 import { ArrowUpIcon } from '@phosphor-icons/react/dist/csr/ArrowUp';
+import { CaretDoubleDownIcon } from '@phosphor-icons/react/dist/csr/CaretDoubleDown';
+import { CaretDoubleUpIcon } from '@phosphor-icons/react/dist/csr/CaretDoubleUp';
 import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
 import { CaretRightIcon } from '@phosphor-icons/react/dist/csr/CaretRight';
 import { BookmarkSimpleIcon } from '@phosphor-icons/react/dist/csr/BookmarkSimple';
@@ -27,16 +29,17 @@ import { Popover } from './popover';
 import { SearchInput, TextField } from './field';
 import { CheckboxField, SelectField } from './selection';
 import { TableExchangeSlot, TableToolButton, TableToolGroup, useTableExchangeScope } from './table-tools';
-import { columnType, compareTableValues, elements, matchesColumn, normalizeTableText, tableText, type ColumnFilter, type ColumnType, numericTableValue } from './table-data';
+import { columnType, compareTableValues, elements, matchesColumn, normalizeTableText, tableText, type ColumnFilter, type ColumnType, type TableTreeNode, numericTableValue } from './table-data';
 
 type ServerFilter = { value: string; options: string[]; onChange: (value: string) => void } | { condition: ColumnFilter; onConditionChange: (filter: ColumnFilter) => void; validate?: (filter: ColumnFilter) => string | undefined; exact?: boolean; maximumOnly?: boolean };
 type ServerSearch = { value: string; onChange: (value: string) => void };
 type View = { hidden: number[]; pinned: number[]; order: number[]; widths: Record<number, number>; sort: { index: number; direction: 1 | -1 } | null };
 const initialView: View = { hidden: [], pinned: [], order: [], widths: {}, sort: null };
 
-export function Table({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent }: {
-  caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode;
+export function Table({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false }: {
+  caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean;
 }) {
+  const exchangeScope = useTableExchangeScope();
   const sections = elements(children);
   const head = sections.find(section => section.type === THead || section.type === 'thead');
   const headerRows = elements(head?.props.children);
@@ -48,16 +51,17 @@ export function Table({ caption, children, className, stickyFirstColumn = false,
     return (row.type === TR || row.type === 'tr') && cells.length === headers.length && cells.every(cell => (cell.type === TD || cell.type === 'td') && !cell.props.colSpan && !cell.props.rowSpan);
   });
   if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-x-auto rounded-panel border border-border bg-surface', className)}>
-    {actions && <div className="border-b border-border p-3"><TableToolGroup>{actions}</TableToolGroup></div>}
+    {(actions || exchangeScope) && <div className={cn("border-b border-border p-3", !actions && "not-has-[button,a]:hidden")}><TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup></div>}
     <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-canvas [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
-  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} />;
+  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} />;
 }
 
-function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent }: {
-  caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode;
+function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree }: {
+  caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree: boolean;
 }) {
+  const [openNodes, setOpenNodes] = useState<Set<string>>(() => new Set());
   const [view, setView] = useState<View>(initialView);
   const pageSizeId = useId();
   const [page, setPage] = useState(0);
@@ -144,14 +148,48 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
     return (!query || columns.some(column => column.canFilter && normalizeTableText(values(cells, column.index)).includes(query))) &&
       Object.entries(filters).every(([index, filter]) => !columns[Number(index)] || matchesColumn(values(cells, Number(index)), filter, columns[Number(index)].type));
   });
-  if (view.sort && columns[view.sort.index]) {
+  const sortRows = (items: typeof data) => {
+    if (!view.sort || !columns[view.sort.index]) return items;
     const { index, direction } = view.sort;
-    filtered.sort((a, b) => direction * compareTableValues(values(a.cells, index), values(b.cells, index), columns[index].type));
+    return [...items].sort((a, b) => direction * compareTableValues(values(a.cells, index), values(b.cells, index), columns[index].type));
+  };
+  const treeChildren = new Map<string | null, typeof data>();
+  const treeNodes = new Map((tree ? data : []).flatMap(item => item.row.props.treeNode ? [[item.row.props.treeNode.id, item.row.props.treeNode] as const] : []));
+  const treeMatches = new Set((tree ? filtered : []).flatMap(item => item.row.props.treeNode ? [item.row.props.treeNode.id] : []));
+  const filteringTree = tree && Boolean(search || Object.keys(filters).length || Object.values(serverFilters ?? {}).some(control => 'condition' in control ? control.condition.query || control.condition.choices?.length || control.condition.through : control.value));
+  if (tree) {
+    for (const item of data) {
+      const node = item.row.props.treeNode;
+      if (!node) continue;
+      const parent = node.parentId && treeNodes.has(node.parentId) ? node.parentId : null;
+      const siblings = treeChildren.get(parent) ?? [];
+      siblings.push(item);
+      treeChildren.set(parent, siblings);
+      if (filteringTree && treeMatches.has(node.id)) {
+        let ancestor = node.parentId;
+        while (ancestor && treeNodes.has(ancestor)) {
+          treeMatches.add(ancestor);
+          ancestor = treeNodes.get(ancestor)!.parentId;
+        }
+      }
+    }
   }
-  const paginated = searchScope === 'all' && rows.length > 25;
+  const branchIds = [...treeChildren.keys()].filter((id): id is string => id !== null);
+  type TreeRow = (typeof data)[number] & { depth?: number; collapsed?: boolean; branch?: boolean; open?: boolean };
+  function branchRows(parent: string | null, depth = 0, collapsed = false): TreeRow[] {
+    return sortRows(treeChildren.get(parent) ?? []).flatMap(item => {
+      const node = item.row.props.treeNode!;
+      if (filteringTree && !treeMatches.has(node.id)) return [];
+      const branch = (treeChildren.get(node.id) ?? []).some(child => !filteringTree || treeMatches.has(child.row.props.treeNode!.id));
+      const open = filteringTree || openNodes.has(node.id);
+      return [{ ...item, depth, collapsed, branch, open }, ...branchRows(node.id, depth + 1, collapsed || !open)];
+    });
+  }
+  const paginated = !tree && searchScope === 'all' && rows.length > 25;
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
-  const displayedRows = paginated ? filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize) : filtered;
+  const sorted = sortRows(filtered);
+  const displayedRows: TreeRow[] = tree ? branchRows(null) : paginated ? sorted.slice(currentPage * pageSize, (currentPage + 1) * pageSize) : sorted;
   useEffect(() => {
     const container = root.current;
     if (!container) return;
@@ -192,6 +230,10 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} className="border border-border bg-surface" /></div>
       <TableToolGroup>
         <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />
+        {tree && <>
+          <TableToolButton label="باز کردن همه" icon={<CaretDoubleDownIcon size={18}/>} disabled={filteringTree || !branchIds.length} onClick={() => setOpenNodes(new Set(branchIds))} />
+          <TableToolButton label="بستن همه" icon={<CaretDoubleUpIcon size={18}/>} disabled={filteringTree || !branchIds.length} onClick={() => setOpenNodes(new Set())} />
+        </>}
         {actions}<TableExchangeSlot/>
         <TableToolButton label={expanded ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} aria-pressed={expanded} icon={expanded ? <CornersInIcon size={18}/> : <CornersOutIcon size={18}/>} onClick={() => setExpanded(!expanded)} />
         <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />
@@ -228,9 +270,25 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
             }}/>}
           </TH>;
         })}</tr>)}
-        {cloneElement(body, {}, displayedRows.map(({ row, cells }) => cloneElement(row, {}, order.map(index => {
+        {cloneElement(body, {}, displayedRows.map(({ row, cells, depth, collapsed, branch, open }) => cloneElement(row, tree ? {
+          className: cn(row.props.className, 'data-[collapsed=true]:hidden data-[collapsed=true]:opacity-0 motion-safe:transition-[opacity,display] motion-safe:transition-discrete motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal) motion-safe:starting:opacity-0'),
+          'data-collapsed': collapsed || undefined,
+          'aria-hidden': collapsed || undefined,
+          inert: collapsed || undefined,
+        } : {}, order.map(index => {
           const offset = pinOffset(index);
-          return cloneElement(cells[index], { key: index, className: cn(cells[index].props.className, offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover:bg-canvas'), ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}) } as typeof cells[number]['props']);
+          const node = row.props.treeNode;
+          const children = tree && index === 0 && node ? (
+            <div className="flex items-center gap-1" style={{ paddingInlineStart: (depth ?? 0) * 20 }}>
+              {branch ? <Button variant="ghost" className="shrink-0 px-0" aria-label={`${open ? 'بستن' : 'باز کردن'} ${node.label}`} aria-expanded={open} disabled={filteringTree} onClick={() => setOpenNodes(previous => {
+                const next = new Set(previous);
+                if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
+                return next;
+              })} icon={<CaretLeftIcon size={16} aria-hidden className={cn('transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
+              {cells[index].props.children}
+            </div>
+          ) : cells[index].props.children;
+          return cloneElement(cells[index], { key: index, className: cn(cells[index].props.className, offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover:bg-canvas'), ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}) } as typeof cells[number]['props'], children);
         }))))}
       </table>
     </div>
@@ -283,5 +341,5 @@ function ColumnFilterDialog({ anchor, column, value, options, singleOption, vali
 
 export function THead({ children }: { children: ReactNode }) { return <thead className="sticky top-0 z-[3] bg-canvas text-xs text-muted">{children}</thead>; }
 export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { type?: ColumnType }) { return <th data-column-type={type} scope="col" className={cn('whitespace-nowrap border-b border-border px-3 py-2.5 text-start font-medium', className)} {...props} />; }
-export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) { return <tr className={cn('group hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', className)} {...props} />; }
+export function TR({ className, treeNode, ...props }: HTMLAttributes<HTMLTableRowElement> & { treeNode?: TableTreeNode }) { return <tr data-tree-node={treeNode?.id} className={cn('group hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', className)} {...props} />; }
 export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string }) { return <td data-table-value={value} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />; }

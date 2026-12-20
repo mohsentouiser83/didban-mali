@@ -224,11 +224,12 @@ def stock_watch(
     expiry_days: Annotated[int, Query(ge=0)],
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
+    alert: reports.StockWatchAlert | None = None,
 ) -> list[StockWatchOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = reports.stock_watch(
             session, access, filters=filters, as_of=as_of, idle_days=idle_days,
-            expiry_days=expiry_days, limit=limit, offset=offset,
+            expiry_days=expiry_days, limit=limit, offset=offset, alert=alert,
         )
         return [StockWatchOut.model_validate(row) for row in rows]
 

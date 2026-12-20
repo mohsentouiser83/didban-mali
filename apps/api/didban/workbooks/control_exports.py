@@ -136,6 +136,7 @@ def stock_watch(
     as_of: date,
     idle_days: int,
     expiry_days: int,
+    alert: inventory.StockWatchAlert | None = None,
 ) -> ExportTable:
     access.require("reports", "export")
     rows = inventory.stock_watch(
@@ -145,6 +146,7 @@ def stock_watch(
         as_of=as_of,
         idle_days=idle_days,
         expiry_days=expiry_days,
+        alert=alert,
         limit=None,
         offset=0,
     )
@@ -187,6 +189,7 @@ def stock_watch(
             ("تا تاریخ میلادی", as_of),
             ("بازهٔ رکود به روز", idle_days),
             ("بازهٔ انقضا به روز", expiry_days),
+            ("فیلتر وضعیت", {"idle": "راکد", **expiry}.get(alert, "همه")),
         ),
     )
 

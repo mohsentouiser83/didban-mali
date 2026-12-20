@@ -20,7 +20,7 @@ export const issueTypes = {
   location_dispatch: 'خروج از محل انبار',
   consignment_return: 'برگشت کالای امانی',
   promotion: 'خروج تبلیغاتی',
-  stocktake_shortage: 'کسری انبارگردانی',
+  stocktake_shortage: 'کسری و ضایعات انبارگردانی',
   branch_loss: 'کسری در مسیر انتقال',
   quarantine: 'انتقال به قرنطینه',
   other: 'سایر حواله‌ها',

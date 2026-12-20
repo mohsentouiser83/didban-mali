@@ -412,7 +412,7 @@ def _north_member(admin: TestClient, books: TradeDrafts, name: str, role: str) -
     return _login(f"{name}@example.com")
 
 
-def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_branch_scope(
+def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_branch_scope(  # noqa: PLR0915
     sales_books: TradeDrafts,
     admin: TestClient,
     tmp_path: Path,
@@ -504,6 +504,13 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
     assert _ok(viewer.get(f"{inventory}/balances", params={"branch_id": south})) == []
     assert _ok(viewer.get(f"{inventory}/cardex", params={"branch_id": south})) == []
     assert {row["branch_id"] for row in _ok(viewer.get(f"{inventory}/cardex"))} == {books.north}
+    for direction in ("in", "out"):
+        params = {"direction": direction}
+        documents = _ok(viewer.get(f"{inventory}/stock-documents", params=params))
+        assert documents and {row["branch_id"] for row in documents} == {books.north}
+        assert _ok(viewer.get(
+            f"{inventory}/stock-documents", params={**params, "branch_id": south},
+        )) == []
     reconcile = f"{books.base}/reconciliation/inventory-ledger"
     params = {"through_date": _COUNT_DATE}
     north = _ok(viewer.get(reconcile, params=params))
@@ -622,6 +629,13 @@ def test_inventory_export_includes_all_filtered_pages_and_requires_export_author
         workbook.close()
     assert [row[0] for row in watch_rows] == [page[0]["item_id"] for page in watch_pages]
     assert [row[5] for row in watch_rows] == ["1.5", "1.5"]
+    filtered = manager.get(watch_export, params={**watch_params, "alert": "expired"})
+    assert filtered.status_code == 200
+    workbook = load_workbook(BytesIO(filtered.content), read_only=True)
+    try:
+        assert list(workbook.worksheets[0].values)[1:] == []
+    finally:
+        workbook.close()
     assert viewer.get(watch_export, params=watch_params).status_code == 403
     pdf = manager.get(watch_export, params={**watch_params, "format": "pdf"})
     assert pdf.status_code == 200, pdf.text[:150]

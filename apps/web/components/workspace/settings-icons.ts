@@ -14,7 +14,6 @@ import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
 import { RobotIcon } from '@phosphor-icons/react/dist/csr/Robot';
 import { StorefrontIcon } from '@phosphor-icons/react/dist/csr/Storefront';
 import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
-import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
@@ -38,7 +37,6 @@ export const settingsCategoryIcons = {
 
 // Use the same entry icon in the category overview and gear search results.
 export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> = {
-  'my-access': UserCircleIcon,
   'model-usage': RobotIcon,
   'finance-automation': LightningIcon,
   'messenger-connections': PlugsConnectedIcon,

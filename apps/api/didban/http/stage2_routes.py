@@ -609,10 +609,11 @@ def save_replenishment_policy(
 def list_replenishment_policies(
     company_id: uuid.UUID, actor: CurrentActor, warehouse_id: uuid.UUID | None = None,
     limit: PlanningLimit = 100, offset: PlanningOffset = 0,
+    item_id: uuid.UUID | None = None,
 ) -> list[ReplenishmentPolicyOut]:
     with company_scope(actor, company_id) as (session, access):
         policies = replenishment_service.policies(
-            session, access, warehouse_id=warehouse_id, limit=limit, offset=offset,
+            session, access, warehouse_id=warehouse_id, limit=limit, offset=offset, item_id=item_id,
         )
         return [ReplenishmentPolicyOut.model_validate(policy) for policy in policies]
 

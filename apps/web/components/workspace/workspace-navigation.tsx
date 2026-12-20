@@ -40,7 +40,8 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
       section('journals', 'فهرست اسناد'), section('journals/adjustments', 'تعدیلات دوره'),
     ] },
-    { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, direct: true, sections: [
+    { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, sections: [
+      section('purchases', 'فهرست خرید'),
       section('purchases/open-items', 'بدهی‌های باز', view('settlements')),
       section('purchases/settlements', 'پرداخت‌ها', view('settlements')),
     ] },
@@ -54,12 +55,8 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('inventory', 'موجودی انبار'),
       section('inventory/receipts', 'رسید انبار'),
       section('inventory/issues', 'حواله انبار'),
-      section('inventory/cardex', 'کاردکس کالا'),
-      section('inventory/planning', 'پیشنهاد تأمین'),
-      section('inventory/watch', 'پایش موجودی'),
       section('inventory/operations/counts', 'انبارگردانی'),
-      section('inventory/operations/valuation', 'کاهش ارزش و برگشت'),
-      section('inventory/operations/costs', 'هزینه‌های خرید و حمل'),
+      section('inventory/adjustments', 'تعدیلات انبار'),
     ] },
     { ...section('treasury', 'خزانه‌داری', view('treasury')), icon: WalletIcon, sections: [
       section('treasury', 'انتقال وجوه'), section('treasury/liquidity', 'نقدینگی', view('reports')),

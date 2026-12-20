@@ -237,6 +237,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 ### Column Filters
 
+- Open lists with all authorized records by default. Apply row-attribute filters exclusively through the column headers, including document type and status. Keep required workflow inputs and report calculation scope controls available. Approved December 20, 2026.
 - Give each data column an independent filter in its header. Keep filtering, searching within a column, and clearing a filter at the column level. Reserve filter controls for data columns and omit them from actions, selection, and display row numbers.
 - Place the shared filter control next to the column name. Give it an accessible name, a visible active state, and a local clear action. Apply multiple active column filters using AND. When Escape closes the filter, return focus to the column header button.
 - Choose the filter control and operators according to the column's data type.

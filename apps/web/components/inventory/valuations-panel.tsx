@@ -3,42 +3,24 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { DialogPresence, Dialog } from '@/components/ui/dialog';
+import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
-import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
-import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { inventoryReviewApi, type Valuation, type ValuationInput } from '@/lib/api/inventory-review';
-import { masterApi, type MasterRecord } from '@/lib/api/master-data';
+import type { MasterRecord } from '@/lib/api/master-data';
 import type { Journal } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
-import { InventoryPagination } from './inventory-pagination';
 
 const labels={write_down:'کاهش ارزش',reversal:'برگشت کاهش ارزش'};
-export function ValuationsPanel(){
-  const {company:{company_id:id},can}=useCompany();
-  const [page,setPage]=useState(0);
-  const [adding,setAdding]=useState<ValuationInput["action_kind"]|null>(null);
-  const [selected,setSelected]=useState<Valuation|null>(null);
-  const records=useResource(`valuations:${id}:${page}`,(signal)=>inventoryReviewApi.valuations(id,page*25,signal));
-  const items=useResource(can('items','view')?`valuation-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
-  const warehouses=useResource(can('warehouses','view')?`valuation-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
-  return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>کاهش ارزش موجودی</PanelTitle>{can('inventory','create')&&can('items','view')?<div className="flex flex-wrap gap-2">{Object.entries(labels).map(([kind,label])=><Button key={kind} onClick={()=>setAdding(kind as ValuationInput["action_kind"])}>ثبت {label}</Button>)}</div>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق کاهش ارزش" emptyContent={<EmptyState title="تعدیل ارزشی ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>نوع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.id}><TD>{items.data?.find((item)=>item.id===row.item_id)?.name??row.item_id}</TD><TD>{labels[row.action_kind]}</TD><TD>{formatDate(row.as_of)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{row.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
-    <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
-    <DialogPresence>{adding?<ValuationEditor kind={adding} items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(null)} onSaved={(row)=>{setAdding(null);setSelected(row);records.reload();}}/>:null}</DialogPresence>
-    <DialogPresence>{selected?<ValuationReview key={selected.id} record={selected} onClose={()=>setSelected(null)} onUpdated={()=>{records.reload();}}/>:null}</DialogPresence>
-  </Panel>;
-}
-function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:ValuationInput["action_kind"];items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Valuation)=>void}){
+export function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:ValuationInput["action_kind"];items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Valuation)=>void}){
   const {company:{company_id:id},access}=useCompany();
   const [item,setItem]=useState(''),[warehouse,setWarehouse]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[nrv,setNrv]=useState(''),[evidence,setEvidence]=useState('');
   const {busy,fieldErrors,formError,submit,reject}=useFormSubmit('valuation');
@@ -58,7 +40,7 @@ function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:Valuation
     <TextField id="valuation-evidence" label="مستند ارزش بازیافتنی" required value={evidence} onChange={(e)=>setEvidence(e.target.value)} error={fieldErrors.evidence}/><FormMessage>{formError}</FormMessage>
   </div></Dialog>;
 }
-function ValuationReview({record,onClose,onUpdated}:{record:Valuation;onClose:()=>void;onUpdated:()=>void}){
+export function ValuationReview({record,onClose,onUpdated}:{record:Valuation;onClose:()=>void;onUpdated:()=>void}){
   const {company:{company_id:id},can}=useCompany();
   const [draft,setDraft]=useState<Journal|null>(null);
   const saved=useResource(record.journal_id?`valuation-review:${id}:${record.id}`:null,(signal)=>inventoryReviewApi.valuation(id,record.id,signal));

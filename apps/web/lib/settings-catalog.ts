@@ -36,11 +36,6 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
 
 export const settingsEntries: SettingsEntry[] = [
   {
-    id: 'my-access', category: 'company_users', label: 'دسترسی من',
-    description: 'نقش و دامنهٔ شعبه', keywords: ['حساب کاربری', 'نقش', 'دسترسی من'],
-    path: 'settings/my-access',
-  },
-  {
     id: 'model-usage', category: 'automation_ai', label: 'سهمیهٔ هوش مصنوعی',
     description: 'مصرف و سهمیهٔ روزانه', keywords: ['هوش مصنوعی', 'مدل', 'مصرف', 'سهمیه'],
     permission: ['company_settings', 'view'], path: 'settings/model-usage', allBranches: true, installationAdmin: true,

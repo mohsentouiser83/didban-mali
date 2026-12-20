@@ -30,8 +30,6 @@ import { balanceLabels, detailLabels, levelLabels, templateLabel } from '@/lib/c
 import { cn } from '@/lib/cn';
 import { formatDateTime, toPersianDigits } from '@/lib/format';
 
-const indent: Record<ChartAccount['level'], string> = { group: 'ps-0', general: 'ps-5', subsidiary: 'ps-10' };
-
 function detailText(detail: DetailPosition | null): string {
   if (!detail) return '—';
   return `${detailLabels[detail.type]} (${detail.required ? 'الزامی' : 'اختیاری'})`;
@@ -118,7 +116,7 @@ export function ChartOfAccountsView() {
           <SkeletonRows rows={6} />
         ) : (
           <>
-            <Table emptyContent={<EmptyState
+            <Table key={companyId} emptyContent={<EmptyState
             icon={<TreeStructureIcon size={40} weight="duotone" />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
@@ -128,7 +126,7 @@ export function ChartOfAccountsView() {
                 </Button>
               ) : null
             }
-          />} stickyFirstColumn searchScope="all" caption="سرفصل حساب‌ها به ترتیب کد، با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
+          />} tree stickyFirstColumn searchScope="all" caption="درخت سرفصل حساب‌ها با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
               <THead>
                 <tr>
                   <TH>کد</TH>
@@ -145,13 +143,13 @@ export function ChartOfAccountsView() {
                 {(accounts.data ?? []).map((account) => {
                   const subsidiary = account.level === 'subsidiary';
                   return (
-                    <TR key={account.id}>
+                    <TR key={account.id} treeNode={{ id: account.id, parentId: account.parent_id, label: `${account.title}، ${account.code}` }}>
                       <TD>
                         <span dir="ltr" className="whitespace-nowrap font-mono tabular-nums">
                           {account.code}
                         </span>
                       </TD>
-                      <TD className={cn(indent[account.level], 'whitespace-nowrap', subsidiary ? null : 'font-medium')}>
+                      <TD className={cn('whitespace-nowrap', subsidiary ? null : 'font-medium')}>
                         {account.title}
                       </TD>
                       <TD className="whitespace-nowrap text-muted">{levelLabels[account.level]}</TD>

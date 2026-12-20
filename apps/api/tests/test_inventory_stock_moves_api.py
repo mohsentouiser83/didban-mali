@@ -539,6 +539,16 @@ def test_cross_branch_transfer_posts_two_journals_at_exact_carrying_cost(  # noq
         manager.get(root, params={"transfer_id": body["transfer_id"], "posted_only": True})
     )
     assert {row["stage"] for row in stages} == {"dispatch", "receipt"}
+    documents = f"{books.base}/inventory/stock-documents"
+    for direction, kind, expected_warehouse in (
+        ("in", "branch_receipt", destination), ("out", "branch_dispatch", books.warehouse),
+    ):
+        [entry] = _ok(
+            manager.get(documents, params={"direction": direction, "document_type": kind})
+        )
+        assert entry["source_document_id"] == body["transfer_id"]
+        assert entry["warehouse_id"] == expected_warehouse
+        assert Decimal(entry["value_irr"]) == 300
     assert _ok(manager.get(root, params={"transfer_id": str(uuid4()), "posted_only": True})) == []
     balances = _ok(manager.get(f"{books.base}/inventory/balances"))
     available = {
@@ -710,6 +720,9 @@ def test_promotional_issue_is_approved_fifo_expense(books: TradeDrafts) -> None:
     assert Decimal(prepared["value_irr"]) == 180
     assert journal["status"] == "draft"
     assert _ok(manager.post(root, json=request))["journal"]["id"] == journal["id"]
+    documents = f"{books.base}/inventory/stock-documents"
+    query = {"direction": "out", "document_type": "promotion"}
+    assert _ok(manager.get(documents, params=query)) == []
     assert (
         manager.post(
             f"{books.base}/journals/{journal['id']}/post", json=_approval(journal)
@@ -719,6 +732,9 @@ def test_promotional_issue_is_approved_fifo_expense(books: TradeDrafts) -> None:
     posted = _ok(manager.post(f"{root}/{journal['id']}/post", json=_approval(journal)))
     assert posted["journal"]["status"] == "posted"
     assert _ok(manager.post(f"{root}/{journal['id']}/post", json=_approval(journal))) == posted
+    [entry] = _ok(manager.get(documents, params=query))
+    assert entry["source_document_id"] == request["issue_id"]
+    assert Decimal(entry["value_irr"]) == 180
     assert any(row["journal"]["id"] == journal["id"] for row in _ok(manager.get(root)))
     assert manager.post(root, json=request).status_code == 409
 
@@ -828,6 +844,13 @@ def test_storage_locations_keep_independent_fifo_and_parent_totals(
     assert (
         Decimal(move(location["id"], other["id"], "1", "2026-12-15")["inbound"]["value_irr"]) == 100
     )
+    for direction, kind in (("in", "location_receipt"), ("out", "location_dispatch")):
+        entries = _ok(manager.get(f"{root}/stock-documents", params={
+            "direction": direction, "document_type": kind,
+        }))
+        assert len(entries) == 2
+        assert all(row["document_type"] == kind for row in entries)
+        assert [Decimal(row["quantity"]) for row in entries] == [1, 2]
     documents, order_line, _ = dispatch_api._sale_order(books, "location-sale", "0.5")
     sale = _ok(manager.get(documents.removesuffix("/documents/movement")))
     reservation = _created(

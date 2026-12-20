@@ -5,19 +5,25 @@ import { createPortal } from 'react-dom';
 import { Button } from './button';
 import { cn } from '@/lib/cn';
 
-const ToolbarContext = createContext<{ target: HTMLDivElement | null; register: (id: string, target: HTMLDivElement | null) => void; localFiltered: boolean; setLocalFiltered: (filtered: boolean) => void } | null>(null);
+const ToolbarContext = createContext<{ target: HTMLDivElement | null; fallbackTarget: HTMLDivElement | null; registerFallback: (id: string, target: HTMLDivElement | null) => void; register: (id: string, target: HTMLDivElement | null) => void; localFiltered: boolean; setLocalFiltered: (filtered: boolean) => void } | null>(null);
 
 // A scope contains a single list and its exchange actions. Keep the actions
 // available during loading and empty states, then attach them to its toolbar.
 export function TableToolbarScope({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [localFiltered, setLocalFiltered] = useState(false);
+  const [fallbackTarget, setFallbackTarget] = useState<HTMLDivElement | null>(null);
+  const fallbacks = useRef(new Map<string, HTMLDivElement>());
+  const registerFallback = useCallback((id: string, element: HTMLDivElement | null) => {
+    if (element) fallbacks.current.set(id, element); else fallbacks.current.delete(id);
+    setFallbackTarget(fallbacks.current.values().next().value ?? null);
+  }, []);
   const slots = useRef(new Map<string, HTMLDivElement>());
   const register = useCallback((id: string, element: HTMLDivElement | null) => {
     if (element) slots.current.set(id, element); else slots.current.delete(id);
     setTarget(slots.current.values().next().value ?? null);
   }, []);
-  return <ToolbarContext.Provider value={{ target, register, localFiltered, setLocalFiltered }}>{children}</ToolbarContext.Provider>;
+  return <ToolbarContext.Provider value={{ target, fallbackTarget, registerFallback, register, localFiltered, setLocalFiltered }}>{children}</ToolbarContext.Provider>;
 }
 
 export function useTableExchangeScope() {
@@ -26,7 +32,13 @@ export function useTableExchangeScope() {
 
 export function TableExchange({ children }: { children: ReactNode }) {
   const scope = useContext(ToolbarContext);
-  const fallback = useRef<HTMLDivElement>(null);
+  const fallback = useRef<HTMLDivElement | null>(null);
+  const id = useId();
+  const registerFallback = scope?.registerFallback;
+  const attachFallback = useCallback((element: HTMLDivElement | null) => {
+    fallback.current = element;
+    registerFallback?.(id, element);
+  }, [id, registerFallback]);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const attach = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
@@ -36,11 +48,11 @@ export function TableExchange({ children }: { children: ReactNode }) {
   }, []);
   useLayoutEffect(() => {
     if (!host) return;
-    const destination = scope?.target ?? fallback.current;
+    const destination = scope?.target ?? scope?.fallbackTarget ?? fallback.current;
     destination?.appendChild(host);
     return () => host.remove();
-  }, [host, scope?.target]);
-  return <div ref={fallback} className={cn('inline-flex items-center gap-1 rounded-control border border-border bg-surface not-has-[button,a]:hidden', scope?.target && 'hidden')}>
+  }, [host, scope?.target, scope?.fallbackTarget]);
+  return <div ref={attachFallback} className={cn('inline-flex w-fit max-w-full self-start flex-wrap items-center rounded-control border border-border bg-surface not-has-[button,a]:hidden', scope?.target && 'hidden')}>
     <div ref={attach} className="contents"/>
     {host ? createPortal(children, host) : children}
   </div>;

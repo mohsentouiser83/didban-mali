@@ -4,7 +4,7 @@ import { ViewTabs } from '@/components/ui/choice-field';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useToast } from '@/components/ui/toast';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
@@ -14,7 +14,8 @@ import { InventoryLotsPanel } from './inventory-lots-panel';
 import { RowActions } from '@/components/ui/row-actions';
 import { StockMovementDialog, movementLabels, type Action } from './stock-movement-dialog';
 import { ReplenishmentTransferPanel } from './replenishment-transfer-panel';
-import { ReplenishmentPolicyPanel } from './replenishment-policy-panel';
+import { ItemProfileDialog } from './item-profile-dialog';
+import type { MasterRecord } from '@/lib/api/master-data';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -30,21 +31,33 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
-import { DialogPresence } from '@/components/ui/dialog';
+import { Dialog, DialogPresence } from '@/components/ui/dialog';
 
 const stateLabels = { available: 'در انبار', in_transit: 'در راه', quarantined: 'قرنطینه' };
 const limit = 50;
+const watchAlertLabels = { idle: 'راکد بیش از ۹۰ روز', expired: 'منقضی', expiring: 'نزدیک انقضا', unknown: 'انقضای نامشخص' } as const;
 type View = 'balances' | 'warehouse-totals' | 'cardex' | 'planning' | 'watch';
 
 export function InventoryView({initialView}: {initialView?: View}) {
   const { company: { company_id: id }, can } = useCompany();
   const [movement,setMovement]=useState<{row:StockBalance;action:Action}|null>(null);
   const urlParams = useSearchParams();
+  const router = useRouter();
+  const [watchAlert,setWatchAlert]=useState('');
+  const [profile,setProfile]=useState<MasterRecord|null>(null);
+  const [lotItem,setLotItem]=useState<string|null>(null);
   const requested = urlParams.get('view');
-  const [view, setView] = useState<View>(initialView ?? (requested === 'cardex' || requested === 'planning' || requested === 'watch' ? requested : 'balances'));
+  const [view, setView] = useState<View>(initialView ?? (requested === 'cardex' || requested === 'planning' || requested === 'watch' || requested === 'warehouse-totals' ? requested : 'balances'));
   const [item, setItem] = useState(urlParams.get('item_id') ?? '');
   const [warehouse, setWarehouse] = useState(urlParams.get('warehouse_id') ?? '');
   const [page, setPage] = useState(0);
+  function changeView(next:View, selectedItem=item, selectedWarehouse=warehouse){
+    const query=new URLSearchParams({view:next});
+    if(selectedItem)query.set('item_id',selectedItem);
+    if(selectedWarehouse)query.set('warehouse_id',selectedWarehouse);
+    setView(next);setItem(selectedItem);setWarehouse(selectedWarehouse);setPage(0);
+    router.replace(`/companies/${id}/inventory?${query}`,{scroll:false});
+  }
   const request = useTradeDraftRequestKey();
   const toast = useToast();
   const {busy,formError,submit} = useFormSubmit('replenishment');
@@ -74,6 +87,7 @@ export function InventoryView({initialView}: {initialView?: View}) {
   watchQuery.set('as_of', today);
   watchQuery.set('idle_days', '90');
   watchQuery.set('expiry_days', '30');
+  if(watchAlert)watchQuery.set('alert',watchAlert);
   const watch = useResource(view === 'watch' ? `inventory-watch:${id}:${watchQuery}` : null, (signal) => stageTwoApi.watch(id, watchQuery, signal));
   const exportQuery = view === 'watch' ? new URLSearchParams(watchQuery) : new URLSearchParams(filter);
   exportQuery.delete('limit');
@@ -100,26 +114,33 @@ export function InventoryView({initialView}: {initialView?: View}) {
   const emptyContent = active.loading ? <SkeletonRows /> : active.error ? <ErrorState message={errorMessage(active.error)} action={<Button onClick={active.reload}>تلاش مجدد</Button>} /> : <EmptyState icon={<ArchiveBoxIcon size={40} weight="duotone" />} title="داده‌ای برای نمایش وجود ندارد" />;
 
   return <>
-    <PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone" />} title={view==='cardex'?'کاردکس کالا':view==='planning'?'پیشنهاد تأمین':view==='watch'?'پایش موجودی':'موجودی انبار'} />
-    <TableToolbarScope><Panel className="flex flex-col gap-4"><TableExchange>{can('inventory', 'import') ?
+    <PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone" />} title="موجودی انبار" />
+    <ViewTabs label="بخش موجودی انبار" value={balanceView?'balances':view} options={[{value:'balances',label:'مانده موجودی'},{value:'cardex',label:'کاردکس کالا'},{value:'watch',label:'پایش موجودی'},{value:'planning',label:'پیشنهاد تأمین'}]} onChange={value=>changeView(value)}/>
+    <TableToolbarScope><Panel className="flex flex-col gap-4"><TableExchange>{balanceView&&can('inventory', 'import') ?
       <WorkbookImportButton kind="opening-inventory" title="ورود موجودی افتتاحیه" onConfirmed={balances.reload}
         renderResult={(value) => value.effects.map((effect) => <ButtonLink key={effect.id} href={`/companies/${id}/journals/${effect.id}`}>مشاهدهٔ پیش‌نویس</ButtonLink>)} /> : null}</TableExchange>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {balanceView && <ViewTabs className="sm:col-span-full" label="نمای موجودی" value={view} options={[{value:'balances',label:'موجودی به تفکیک محل'},{value:'warehouse-totals',label:'جمع موجودی انبار اصلی'}]} onChange={value=>{setView(value);setPage(0);setWarehouse('');}}/>}
-
-
-      </div>
+      {view==='planning'&&can('inventory','import')&&<TableExchange><WorkbookImportButton kind="replenishment-policies" title="ورود سیاست‌های تأمین" label="ورود سیاست‌های تأمین از اکسل" onConfirmed={planning.reload}/></TableExchange>}
+      {balanceView && <ViewTabs label="نمای موجودی" value={view} options={[{value:'balances',label:'موجودی به تفکیک محل'},{value:'warehouse-totals',label:'جمع موجودی انبار اصلی'}]} onChange={value=>changeView(value,item,'')}/>}
       {exportKind && can('reports','export') && !active.loading && !active.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/inventory/${exportKind}`} query={exportQuery}/></TableExchange>}
-      {balanceView ? <Table stickyFirstColumn serverFilters={{ 0: itemFilter, 1: warehouseFilter }} caption={view==='warehouse-totals'?'جمع موجودی انبار اصلی و محل‌ها':'ماندهٔ موجودی به تفکیک محل'} emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>وضعیت</TH><TH>مالکیت</TH><TH>موجودی</TH><TH>رزرو</TH><TH>قابل فروش</TH><TH>ارزش</TH>{view==='balances'?<TH>عملیات</TH>:null}</tr></THead><tbody>{(!active.loading && !active.error ? balances.data : undefined)?.slice(0, limit).map((row, i) => <TR key={`${row.item_id}:${row.warehouse_id}:${row.lot_id}:${i}`}><TD>{name(row.item_id)}</TD><TD>{store(row.warehouse_id)}</TD><TD>{stateLabels[row.stock_state]}</TD><TD>{row.ownership === 'owned' ? 'ملکی' : 'امانی'}</TD><TD>{qty(row.quantity)}</TD><TD>{qty(row.reserved_quantity)}</TD><TD>{qty(row.sellable_quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>{view==='balances'?<TD>{row.ownership==='owned'&&Number(row.quantity)>0&&((row.stock_state==='in_transit'&&can('inventory','create'))||(row.stock_state==='quarantined'&&can('inventory','edit'))||(row.stock_state==='available'&&(can('inventory','create')||can('inventory','edit'))))?<RowActions label={`عملیات ${name(row.item_id)}`} actions={(row.stock_state==='in_transit'?(['receive'] as Action[]):row.stock_state==='quarantined'?(['release'] as Action[]):(['transfer','quarantine'] as Action[])).filter(action=>can('inventory',action==='transfer'||action==='receive'?'create':'edit')).map(action=>({id:action,label:movementLabels[action],onSelect:()=>setMovement({row,action})}))}/>:'—'}</TD>:null}</TR>)}</tbody></Table> :
+      {balanceView ? <Table stickyFirstColumn serverFilters={{ 0: itemFilter, 1: warehouseFilter }} caption={view==='warehouse-totals'?'جمع موجودی انبار اصلی و محل‌ها':'ماندهٔ موجودی به تفکیک محل'} emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>وضعیت</TH><TH>مالکیت</TH><TH>موجودی</TH><TH>رزرو</TH><TH>قابل فروش</TH><TH>ارزش</TH>{view==='balances'?<TH>عملیات</TH>:null}</tr></THead><tbody>{(!active.loading && !active.error ? balances.data : undefined)?.slice(0, limit).map((row, i) => <TR key={`${row.item_id}:${row.warehouse_id}:${row.lot_id}:${i}`}><TD>{name(row.item_id)}</TD><TD>{store(row.warehouse_id)}</TD><TD>{stateLabels[row.stock_state]}</TD><TD>{row.ownership === 'owned' ? 'ملکی' : 'امانی'}</TD><TD>{qty(row.quantity)}</TD><TD>{qty(row.reserved_quantity)}</TD><TD>{qty(row.sellable_quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>{view==='balances'?<TD><RowActions label={`عملیات ${name(row.item_id)}`} actions={[
+          {id:'cardex',label:'کاردکس کالا',onSelect:()=>changeView('cardex',row.item_id,row.warehouse_id)},
+          {id:'lots',label:'سری و بچ کالا',onSelect:()=>setLotItem(row.item_id)},
+          ...(items.data?.some(item=>item.id===row.item_id)?[{id:'profile',label:'مشخصات و سیاست تأمین',onSelect:()=>setProfile(items.data!.find(item=>item.id===row.item_id)!)}]:[]),
+          ...(row.ownership==='owned'&&Number(row.quantity)>0?(row.stock_state==='in_transit'?(['receive'] as Action[]):row.stock_state==='quarantined'?(['release'] as Action[]):(['transfer','quarantine'] as Action[])).filter(action=>can('inventory',action==='transfer'||action==='receive'?'create':'edit')).map(action=>({id:action,label:movementLabels[action],onSelect:()=>setMovement({row,action})})):[]),
+        ]}/></TD>:null}</TR>)}</tbody></Table> :
         view === 'cardex' ? <Table stickyFirstColumn serverFilters={{ 0: itemFilter, 2: warehouseFilter }} caption="کاردکس کالا" emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>تاریخ</TH><TH>انبار</TH><TH>جهت</TH><TH>مقدار</TH><TH>ارزش</TH><TH>مانده مقدار</TH><TH>مانده ارزش</TH><TH>سند</TH></tr></THead><tbody>{(!active.loading && !active.error ? cardex.data : undefined)?.map((row) => <TR key={row.entry_id}><TD>{name(row.item_id)}</TD><TD>{formatDate(row.document_date)}</TD><TD>{store(row.warehouse_id)}</TD><TD>{row.direction === 'adjustment' ? 'تعدیل ارزش' : row.direction === 'in' ? 'ورود' : row.direction === 'out' ? 'خروج' : row.direction}</TD><TD>{qty(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD>{qty(row.quantity_balance)}</TD><TD>{formatOrderAmount(row.value_balance_irr)}</TD><TD>{row.journal_id ? <ButtonLink href={`/companies/${id}/journals/${row.journal_id}`}>سند</ButtonLink> : '—'}</TD></TR>)}</tbody></Table> :
         view === 'planning' ? <Table stickyFirstColumn serverFilters={{ 1: warehouseFilter }} caption="پیشنهاد تأمین" emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>موجودی</TH><TH>قابل فروش</TH><TH>در راه</TH><TH>خرید برنامه‌ریزی‌شده</TH><TH>مقدار پیشنهادی</TH><TH>پس از دریافت در راه</TH><TH>تاریخ دریافت</TH><TH>عملیات</TH></tr></THead><tbody>{(!active.loading && !active.error ? planning.data : undefined)?.rows.slice(0,limit).map((row) => <TR key={row.policy.id}><TD>{name(row.policy.item_id)}</TD><TD>{store(row.policy.warehouse_id)}</TD><TD>{qty(row.on_hand_quantity)}</TD><TD>{qty(row.sellable_quantity)}</TD><TD>{qty(row.in_transit_quantity)}</TD><TD>{qty(row.scheduled_purchase_quantity)}</TD><TD>{row.proposed_quantity === null ? 'نامشخص' : qty(row.proposed_quantity)}</TD><TD>{row.proposed_quantity_after_transfers===null?'نامشخص':qty(row.proposed_quantity_after_transfers)}</TD><TD>{formatDate(row.planned_receipt_date)}</TD><TD>{can('purchasing','create') && row.proposed_quantity !== null && Number(row.proposed_quantity)>0 ? <Button variant="secondary" disabled={busy} onClick={async()=>{const body={policy_id:row.policy.id,order_date:today,basis:'current_stock' as const,review_digest:row.review_digest};const created=await submit(()=>replenishmentApi.submit(id,body,request(body)));if(created)toast.success('درخواست خرید ثبت شد.');}}>ثبت درخواست خرید</Button> : '—'}{can('purchasing','create')&&row.proposed_quantity_after_transfers!==null&&Number(row.proposed_quantity_after_transfers)>0&&row.proposed_quantity_after_transfers!==row.proposed_quantity?<Button variant="secondary" disabled={busy} onClick={async()=>{const body={policy_id:row.policy.id,order_date:today,basis:'after_transfers' as const,review_digest:row.review_digest};const created=await submit(()=>replenishmentApi.submit(id,body,request(body)));if(created)toast.success('درخواست مشروط ثبت شد.');}}>درخواست پس از دریافت در راه</Button>:null}</TD></TR>)}</tbody></Table> :
-        <Table stickyFirstColumn serverFilters={{ 0: itemFilter, 1: warehouseFilter }} caption="پایش موجودی" emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>انقضا</TH><TH>آخرین فروش</TH><TH>راکد بیش از ۹۰ روز</TH></tr></THead><tbody>{(!active.loading && !active.error ? watch.data : undefined)?.slice(0,limit).map((row,i) => <TR key={`${row.item_id}:${row.lot_id}:${i}`}><TD>{name(row.item_id)}</TD><TD>{store(row.warehouse_id)}</TD><TD>{qty(row.quantity)}</TD><TD>{row.expires_on ? formatDate(row.expires_on) : 'نامشخص'}</TD><TD>{row.last_sale_on ? formatDate(row.last_sale_on) : '—'}</TD><TD>{row.idle ? 'بله' : 'خیر'}</TD></TR>)}</tbody></Table>}
+        <Table stickyFirstColumn serverFilters={{ 0: itemFilter, 1: warehouseFilter, 5: {
+          value: Object.entries(watchAlertLabels).find(([key]) => key === watchAlert)?.[1] ?? '',
+          options: Object.values(watchAlertLabels),
+          onChange: label => { setWatchAlert(Object.entries(watchAlertLabels).find(([, value]) => value === label)?.[0] ?? ''); setPage(0); },
+        } }} caption="پایش موجودی" emptyContent={emptyContent}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>انقضا</TH><TH>آخرین فروش</TH><TH>وضعیت پایش</TH></tr></THead><tbody>{(!active.loading && !active.error ? watch.data : undefined)?.slice(0,limit).map((row,i) => <TR key={`${row.item_id}:${row.lot_id}:${i}`}><TD>{name(row.item_id)}</TD><TD>{store(row.warehouse_id)}</TD><TD>{qty(row.quantity)}</TD><TD>{row.expires_on ? formatDate(row.expires_on) : 'نامشخص'}</TD><TD>{row.last_sale_on ? formatDate(row.last_sale_on) : '—'}</TD><TD>{[row.idle ? watchAlertLabels.idle : '', watchAlertLabels[row.expiry_status as keyof typeof watchAlertLabels]].filter(Boolean).join('، ') || 'عادی'}</TD></TR>)}</tbody></Table>}
       <FormMessage>{formError}</FormMessage>
       {view !== 'cardex' && (page > 0 || count > limit) ? <nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={() => setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={count <= limit} onClick={() => setPage(page+1)}>بعدی</Button></nav> : null}
     </Panel></TableToolbarScope>
-    {view==='balances'&&item?<InventoryLotsPanel key={item} item={item}/>:null}
+    <Dialog open={!!lotItem} title={lotItem?`سری و بچ · ${name(lotItem)}`:'سری و بچ'} placement="end" onClose={()=>setLotItem(null)}>{lotItem?<InventoryLotsPanel key={lotItem} item={lotItem}/>:null}</Dialog>
     <DialogPresence>{movement?<StockMovementDialog row={movement.row} action={movement.action} warehouses={warehouses.data??[]} itemName={name(movement.row.item_id)} onClose={()=>setMovement(null)} onSaved={()=>{setMovement(null);balances.reload();}}/>:null}</DialogPresence>
     {view==='planning'?<ReplenishmentTransferPanel items={items.data??[]} warehouses={warehouses.data??[]} date={today} onChanged={planning.reload}/>:null}
-    {view === 'planning' ? <ReplenishmentPolicyPanel items={items.data ?? []} warehouses={warehouses.data ?? []} onChanged={planning.reload}/> : null}
+    {profile?<ItemProfileDialog record={profile} onClose={()=>{setProfile(null);planning.reload();}}/>:null}
   </>;
 }

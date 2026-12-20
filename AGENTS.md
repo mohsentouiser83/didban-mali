@@ -38,6 +38,7 @@ Use the [project documentation index](README.md#project-documentation). The five
 
 ## Frontend engineering
 
+- Show authorized list data by default. Use table-header column filters for list filtering throughout the project, without separate dropdowns or prerequisite selections for row attributes. Approved December 20, 2026. Preserve required form inputs and report calculation scope controls.
 - Add no frontend tests. Verify frontend changes with the existing checks and the built-in Codex Browser.
 - Before UI design or layout work, apply the [project UI/UX skill](.agents/skills/ui-ux-design/SKILL.md). [Design](design.md) defines the visual theme and shared component interaction patterns.
 - Style the UI with Tailwind CSS and the existing design tokens. Use handwritten CSS only for a requirement that Tailwind and the shared primitives cannot meet. Keep any exception as small as possible and document why it is necessary. Reuse or extend the shared primitives in `apps/web/components/ui` for controls, overlays, tables, charts, and feedback. Keep native controls and overlay infrastructure inside those primitives.

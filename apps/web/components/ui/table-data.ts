@@ -1,6 +1,8 @@
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 
-export type TableElement = ReactElement<{ children?: ReactNode; className?: string; colSpan?: number; rowSpan?: number; value?: string; type?: string }>;
+export type TableTreeNode = { id: string; parentId: string | null; label: string };
+
+export type TableElement = ReactElement<{ children?: ReactNode; className?: string; colSpan?: number; rowSpan?: number; value?: string; type?: string; treeNode?: TableTreeNode; 'data-collapsed'?: boolean; 'aria-hidden'?: boolean; inert?: boolean }>;
 
 export function elements(children: ReactNode): TableElement[] {
   return Children.toArray(children).flatMap(child => isValidElement(child) ? [child as TableElement] : []);

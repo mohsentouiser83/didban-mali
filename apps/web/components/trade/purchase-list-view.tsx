@@ -10,7 +10,6 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
@@ -52,38 +51,32 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
     <PageHeader icon={<Icon size={24} weight="duotone" />} title="خرید" actions={can('purchasing', 'create') ?
       <ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سفارش خرید جدید</ButtonLink> : null} />
     <TableToolbarScope><Panel aria-label="فهرست خرید" className="flex min-w-0 flex-col gap-4" aria-busy={resource.loading}>
-      <div className="w-full sm:max-w-xs">
-        <SelectField id="purchase-status" label="وضعیت" value={status} placeholder="همه وضعیت‌ها"
-          options={statuses.map(([value, label]) => ({ value, label }))} onChange={event => changeStatus(event.target.value)} />
-      </div>
       <TableExchange>{can('purchasing', 'import') ? <WorkbookImportButton kind="purchase-orders" onConfirmed={refresh}
         renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ سفارش</ButtonLink>)} /> : null}</TableExchange>
       <TableExchange>{can('reports', 'export') ? <TableDownloadLinks path={`/api/companies/${id}/exports/trade/purchase/orders`} label="همه سفارش‌ها" /> : null}</TableExchange>
-      {resource.loading && !resource.data ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={
-        <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>} /> :
-        <Table stickyFirstColumn caption="فهرست خرید" serverFilters={{ 1: {
-          value: status ? purchaseStatuses[status] : '', options: statuses.map(([, label]) => label),
-          onChange: label => changeStatus(statuses.find(([, value]) => value === label)?.[0] ?? ''),
-        } }} emptyContent={<EmptyState icon={<Icon size={40} weight="duotone" />} title={status ? 'خریدی با این وضعیت وجود ندارد' : 'هنوز خریدی ثبت نشده است'} />}>
-          <THead><tr><TH>تأمین‌کننده / کالا</TH><TH>وضعیت</TH><TH>تاریخ</TH><TH className="text-end">مقدار درخواست</TH><TH className="text-end">جمع سفارش</TH></tr></THead>
-          <tbody>{rows.map(row => {
-            const name = row.counterparty_name ?? items.data?.find(item => item.id === row.item_id)?.name ?? row.item_id ?? '—';
-            const warehouse = warehouses.data?.find(entry => entry.id === row.warehouse_id)?.name ?? row.warehouse_id;
-            return <TR key={row.id}>
-              <TD value={name}>
-                {row.order_id ? <Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
-                  href={purchaseListPath(`${path}/${row.order_id}`, page, status)}>{name}</Link> :
-                  <Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>{name}</Button>}
-                {warehouse && <div className="text-xs text-muted">{warehouse}</div>}
-                {row.order_id && row.requisition_id && <div><Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>درخواست اولیه</Button></div>}
-              </TD>
-              <TD><Badge tone={statusTones[row.status]}>{purchaseStatuses[row.status]}</Badge></TD>
-              <TD className="whitespace-nowrap">{formatDate(row.order_date)}</TD>
-              <TD className="text-end whitespace-nowrap">{row.quantity === null ? '—' : formatOrderQuantity(row.quantity)}</TD>
-              <TD className="text-end whitespace-nowrap">{row.subtotal_irr === null ? '—' : formatOrderAmount(row.subtotal_irr)}</TD>
-            </TR>;
-          })}</tbody>
-        </Table>}
+      <Table stickyFirstColumn caption="فهرست خرید" serverFilters={{ 1: {
+        value: status ? purchaseStatuses[status] : '', options: statuses.map(([, label]) => label),
+        onChange: label => changeStatus(statuses.find(([, value]) => value === label)?.[0] ?? ''),
+      } }} emptyContent={resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>} /> : <EmptyState icon={<Icon size={40} weight="duotone" />} title={status ? 'خریدی با این وضعیت وجود ندارد' : 'هنوز خریدی ثبت نشده است'} />}>
+        <THead><tr><TH>تأمین‌کننده / کالا</TH><TH>وضعیت</TH><TH>تاریخ</TH><TH className="text-end">مقدار درخواست</TH><TH className="text-end">جمع سفارش</TH></tr></THead>
+        <tbody>{!resource.error && rows.map(row => {
+          const name = row.counterparty_name ?? items.data?.find(item => item.id === row.item_id)?.name ?? row.item_id ?? '—';
+          const warehouse = warehouses.data?.find(entry => entry.id === row.warehouse_id)?.name ?? row.warehouse_id;
+          return <TR key={row.id}>
+            <TD value={name}>
+              {row.order_id ? <Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
+                href={purchaseListPath(`${path}/${row.order_id}`, page, status)}>{name}</Link> :
+                <Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>{name}</Button>}
+              {warehouse && <div className="text-xs text-muted">{warehouse}</div>}
+              {row.order_id && row.requisition_id && <div><Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>درخواست اولیه</Button></div>}
+            </TD>
+            <TD><Badge tone={statusTones[row.status]}>{purchaseStatuses[row.status]}</Badge></TD>
+            <TD className="whitespace-nowrap">{formatDate(row.order_date)}</TD>
+            <TD className="text-end whitespace-nowrap">{row.quantity === null ? '—' : formatOrderQuantity(row.quantity)}</TD>
+            <TD className="text-end whitespace-nowrap">{row.subtotal_irr === null ? '—' : formatOrderAmount(row.subtotal_irr)}</TD>
+          </TR>;
+        })}</tbody>
+      </Table>
       {!resource.error && (page > 0 || hasNext) && <nav aria-label="صفحه‌های خرید" className="flex items-center justify-between gap-2">
         <Button variant="secondary" disabled={!page || resource.loading} onClick={() => router.push(purchaseListPath(path, page - 1, status))}>قبلی</Button>
         <span className="text-sm text-muted">صفحهٔ {toPersianDigits(String(page + 1))}</span>

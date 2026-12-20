@@ -8,7 +8,7 @@ const root = (id: string) => `/api/companies/${id}/stage2/replenishment`;
 const requests = (id: string) => `${root(id)}/requests`;
 export const replenishmentApi = {
   transfers: (id:string,item:string,date:string,signal?:AbortSignal) => apiRequest<TransferSuggestion[]>(`${root(id)}/transfer-preview?${new URLSearchParams({...(item?{item_id:item}:{}),order_date:date})}`,{signal}),
-  policies: (id: string, signal?: AbortSignal) => apiRequest<Policy[]>(`${root(id)}/policies?limit=200`, { signal }),
+  policies: (id: string, signal?: AbortSignal,itemId?:string,offset=0) => apiRequest<Policy[]>(`${root(id)}/policies?${new URLSearchParams({limit:'200',offset:String(offset),...(itemId?{item_id:itemId}:{})})}`, { signal }),
   save: (id: string, body: Omit<Policy,'id'|'version'> & { version: number | null }) => apiRequest<Policy>(`${root(id)}/policies`, { method: 'PUT', body }),
   get: (id: string, record: string, signal?: AbortSignal) => apiRequest<Requisition>(`${requests(id)}/${record}`, { signal }),
   list: (id: string, offset: number, signal?: AbortSignal) => apiRequest<Requisition[]>(`${requests(id)}?limit=26&offset=${offset}`, { signal }),

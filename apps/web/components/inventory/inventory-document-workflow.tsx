@@ -24,8 +24,8 @@ const movementActions: Partial<Record<InventoryDocumentType, Action>> = {
 export function InventoryDocumentWorkflow({type,onChanged}: {type: InventoryDocumentType; onChanged: () => void}) {
   const {company: {company_id:id}, can} = useCompany();
   const base = `/companies/${id}`;
-  if (type === 'branch_dispatch' || type === 'branch_receipt' || type === 'branch_loss') return <BranchTransfersPanel/>;
-  if (type === 'consignment_receipt' || type === 'consignment_return') return <ConsignmentsPanel/>;
+  if (type === 'branch_dispatch' || type === 'branch_receipt' || type === 'branch_loss') return <BranchTransfersPanel intendedStage={type === 'branch_dispatch' ? 'dispatch' : type === 'branch_receipt' ? 'receipt' : 'loss'}/>;
+  if (type === 'consignment_receipt' || type === 'consignment_return') return <ConsignmentsPanel intendedDirection={type === 'consignment_receipt' ? 'in' : 'out'}/>;
   if (type === 'promotion') return <PromotionalIssuesPanel/>;
   const action = movementActions[type];
   if (action) return <MovementPicker action={action} type={type} onChanged={onChanged}/>;
@@ -56,6 +56,6 @@ function MovementPicker({action,type,onChanged}: {action: Action; type: Inventor
     {items.loading||warehouses.loading?<SkeletonRows/>:<SelectField id="stock-document-item" label="کالا" value={item} placeholder="انتخاب کالا" options={(items.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))} onChange={event=>{setItem(event.target.value);setPosition('');}}/>}
     {item && <SelectField id="stock-document-position" label="موجودی انبار" value={position} placeholder={rows.loading?'در حال دریافت':'انتخاب موجودی'} disabled={rows.loading} options={positions.map(row=>({value:key(row),label:`${warehouseLabel(warehouse,row.warehouse_id)} · ${formatOrderQuantity(row.quantity)}${row.lot_id ? ` · ${row.lot_id.slice(0,8)}` : ''}`}))} onChange={event=>setPosition(event.target.value)}/>}
     <Button disabled={!position||rows.loading} onClick={()=>setSelected(positions.find(row=>key(row)===position)??null)}>ادامه ثبت</Button>
-    {selected&&<StockMovementDialog row={selected} action={action} warehouses={warehouse} itemName={items.data?.find(row=>row.id===item)?.name??item} locationOnly={type==='location_dispatch'} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);setPosition('');rows.reload();onChanged();}}/>}
+    {selected&&<StockMovementDialog row={selected} action={action} warehouses={warehouse} itemName={items.data?.find(row=>row.id===item)?.name??item} locationOnly={action==='transfer'||action==='receive' ? type==='location_dispatch'||type==='location_receipt' : undefined} onClose={()=>setSelected(null)} onSaved={()=>{setSelected(null);setPosition('');rows.reload();onChanged();}}/>}
   </div>;
 }

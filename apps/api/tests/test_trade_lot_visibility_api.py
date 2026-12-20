@@ -80,7 +80,9 @@ def _transfer_preview(books: TradeDrafts, item: str, lot: str) -> None:
             },
         )
     )
-    assert _ok(manager.get(f"{root}/transfer-preview", params={"order_date": "2026-12-23"})) == [candidate]
+    assert _ok(
+        manager.get(f"{root}/transfer-preview", params={"order_date": "2026-12-23"})
+    ) == [candidate]
     assert candidate["source_warehouse_id"] == books.warehouse
     assert candidate["destination_warehouse_id"] == books.annex
     assert candidate["lot_id"] == lot
@@ -191,4 +193,11 @@ def test_lot_expiry_and_quantity_follow_real_purchase_and_sales_documents(
     )
     assert later["expiry_status"] == "expired"
     assert later["idle"]
+    path = f"{inventory}/stock-watch"
+    for alert in ("expired", "idle"):
+        params = {**filters, "as_of": "2026-12-28", "alert": alert, "limit": 1}
+        assert _ok(manager.get(path, params=params)) == [later]
+    assert _ok(manager.get(path, params={
+        **filters, "as_of": "2026-12-28", "alert": "expiring",
+    })) == []
     _transfer_preview(books, item["id"], lot["id"])

@@ -17,6 +17,7 @@ from didban.http.reconciliation_routes import ISODate as StatementDate
 from didban.http.security import CurrentActor
 from didban.http.treasury_routes import ISODate
 from didban.http.workbook_export_routes import DOWNLOAD_RESPONSES, ExportFormat, company_file
+from didban.inventory.reports import StockWatchAlert
 from didban.reconciliation import service as reconciliation
 from didban.settlement import service as settlements
 from didban.treasury import checks
@@ -57,11 +58,13 @@ def stock_watch(
     as_of: date,
     idle_days: Annotated[int, Query(ge=1)],
     expiry_days: Annotated[int, Query(ge=0)],
+    alert: StockWatchAlert | None = None,
     file_format: ExportFormat = "xlsx",
 ) -> Response:
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         table = control_exports.stock_watch(
-            session, access, filters, as_of=as_of, idle_days=idle_days, expiry_days=expiry_days
+            session, access, filters, as_of=as_of, idle_days=idle_days,
+            expiry_days=expiry_days, alert=alert
         )
         return company_file(
             session, company_id, "stock-watch", "پایش گردش و انقضای موجودی", table, file_format

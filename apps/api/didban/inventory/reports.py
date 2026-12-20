@@ -114,6 +114,9 @@ class StockWatchRow:
     idle: bool
 
 
+StockWatchAlert = Literal["idle", "expired", "expiring", "unknown"]
+
+
 def stock_watch(
     session: Session,
     access: CompanyAccess,
@@ -124,6 +127,7 @@ def stock_watch(
     expiry_days: int,
     limit: int | None,
     offset: int,
+    alert: StockWatchAlert | None = None,
 ) -> tuple[StockWatchRow, ...]:
     """Evaluate historical physical balances and stock activity from posted movements."""
     access.require("inventory", "view")
@@ -165,17 +169,19 @@ def stock_watch(
         .subquery()
     )
     stock = rows.c
+    expiry_status = case(
+        (lot.expires_on < as_of, "expired"),
+        (lot.expires_on <= expiry_end, "expiring"),
+        (lot.expires_on.is_not(None), "dated"),
+        else_="unknown",
+    )
+    idle = func.greatest(stock.last_inbound_on, stock.last_sale_on) < start
     query = (
         select(
             rows,
             lot.expires_on,
-            case(
-                (lot.expires_on < as_of, "expired"),
-                (lot.expires_on <= expiry_end, "expiring"),
-                (lot.expires_on.is_not(None), "dated"),
-                else_="unknown",
-            ).label("expiry_status"),
-            (func.greatest(stock.last_inbound_on, stock.last_sale_on) < start).label("idle"),
+            expiry_status.label("expiry_status"),
+            idle.label("idle"),
         )
         .outerjoin(
             lot,
@@ -192,6 +198,8 @@ def stock_watch(
         .limit(limit)
         .offset(offset)
     )
+    if alert is not None:
+        query = query.where(idle if alert == "idle" else expiry_status == alert)
     return tuple(StockWatchRow(**row) for row in session.execute(query).mappings())
 
 
@@ -443,6 +451,11 @@ def stock_documents(
             dispatch.company_id == move.company_id,
             dispatch.source_document_id == move.source_document_id,
             dispatch.item_id == move.item_id,
+            dispatch.lot_id.is_not_distinct_from(move.lot_id),
+            case(
+                (move.direction == "out", dispatch.id == move.id),
+                else_=arrival.warehouse_id == move.warehouse_id,
+            ),
             dispatch.source_kind == "inventory_transfer",
             dispatch.direction == "out",
             func.coalesce(source.parent_warehouse_id, source.id)
