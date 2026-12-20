@@ -95,11 +95,18 @@ if [[ -L "$base/current" ]]; then
     -f "$previous/docker-compose.yml" -f "$previous/images.yml" down --volumes
 fi
 
-compose "$release" up -d --no-build --wait --wait-timeout 180
-curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 3 \
+compose "$release" up -d --no-build --wait --wait-timeout 180 db
+compose "$release" run --rm --no-deps -T migrate
+compose "$release" up -d --no-build --no-deps api worker web
+curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 \
   http://127.0.0.1:18000/api/health/ready >/dev/null
-curl --fail --silent --show-error --retry 20 --retry-connrefused --retry-delay 3 \
+curl --fail --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 \
   http://127.0.0.1:13000/ >/dev/null
+worker=$(compose "$release" ps -q worker)
+if [[ -z "$worker" || $(docker inspect --format '{{.State.Running}} {{.RestartCount}}' "$worker") != 'true 0' ]]; then
+  echo 'The Didban worker failed to start cleanly.' >&2
+  exit 1
+fi
 ln -sfn "$release" "$base/current"
 printf '%s\n' "$sha" > "$base/deployed-sha"
 echo "Deployed $sha to $project."
