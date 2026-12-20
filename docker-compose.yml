@@ -12,6 +12,7 @@ x-app-env: &app-env
   DIDBAN_ENVIRONMENT: ${DIDBAN_ENVIRONMENT:-development}
   DIDBAN_PRODUCTION: ${DIDBAN_PRODUCTION:-false}
   DIDBAN_WEB_ORIGIN: ${DIDBAN_WEB_ORIGIN:?set DIDBAN_WEB_ORIGIN}
+  DIDBAN_ALLOW_ALL_ORIGINS: ${DIDBAN_ALLOW_ALL_ORIGINS:-false}
   DIDBAN_DATABASE_URL: postgresql+psycopg://didban_app:${DIDBAN_APP_DB_PASSWORD:?set DIDBAN_APP_DB_PASSWORD}@db:5432/didban
   DIDBAN_PRIVATE_STORAGE_DIR: /data/private
   DIDBAN_AI_DAILY_INFERENCE_ATTEMPT_LIMIT: ${DIDBAN_AI_DAILY_INFERENCE_ATTEMPT_LIMIT:-}
@@ -99,6 +100,7 @@ services:
     image: didban-mali-web:local
     environment:
       DIDBAN_API_URL: http://api:8000
+      DIDBAN_ENVIRONMENT: ${DIDBAN_ENVIRONMENT:-development}
     ports:
       - "127.0.0.1:${DIDBAN_WEB_PORT:-3000}:3000"
     depends_on:

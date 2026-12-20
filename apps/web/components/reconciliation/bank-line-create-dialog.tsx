@@ -50,7 +50,7 @@ export function BankLineCreateDialog({ accounts, initialAccount, onClose, onSave
     <div className="grid gap-4">
       <SelectField id="bank-create-bank_account_id" label="حساب بانکی" required value={account} placeholder="انتخاب حساب"
         options={accounts.map((row) => ({ value: row.id, label: row.name }))} onChange={(event) => setAccount(event.target.value)} error={fieldErrors.bank_account_id} />
-      <TextField id="bank-create-value_date" label="تاریخ گردش (شمسی)" required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.value_date} />
+      <TextField id="bank-create-value_date" label="تاریخ گردش (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.value_date} />
       <SelectField id="bank-create-direction" label="نوع گردش" value={direction} options={[{ value: 'deposit', label: 'واریز' }, { value: 'withdrawal', label: 'برداشت' }]} onChange={(event) => setDirection(event.target.value)} />
       <AmountField id="bank-create-amount_irr" label="مبلغ (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr} />
       <TextField id="bank-create-external_id" label="شناسه تراکنش" required ltr maxLength={200} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.external_id} />

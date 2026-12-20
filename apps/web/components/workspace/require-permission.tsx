@@ -1,6 +1,6 @@
 'use client';
 
-import { LockKeyIcon } from '@phosphor-icons/react';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';

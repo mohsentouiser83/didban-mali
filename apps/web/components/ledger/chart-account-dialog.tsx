@@ -1,6 +1,9 @@
 'use client';
 
-import { HashIcon, ListBulletsIcon, TextAaIcon, TreeStructureIcon } from '@phosphor-icons/react';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
+import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

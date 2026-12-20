@@ -1,4 +1,5 @@
-import { ChartBarIcon, PlusIcon } from '@phosphor-icons/react';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -123,8 +124,8 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
             options={[{ value: '', label: 'بازهٔ دلخواه' }, ...(periods?.periods ?? []).map(({ fiscal_year }) => ({ value: String(fiscal_year), label: toPersianDigits(String(fiscal_year)) }))]}
             onChange={(event) => setPeriod(event.target.value)} />
           {customRange ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <TextField id="studio-from" label="از تاریخ (شمسی)" ltr required value={from} error={form.fieldErrors.from} onChange={(event) => setFrom(event.target.value)} placeholder="۱۴۰۵/۰۱/۰۱" />
-            <TextField id="studio-to" label="تا تاریخ (شمسی)" ltr required value={to} error={form.fieldErrors.to} onChange={(event) => setTo(event.target.value)} placeholder="۱۴۰۵/۱۲/۲۹" />
+            <TextField id="studio-from" label="از تاریخ (شمسی)" calendar ltr required value={from} error={form.fieldErrors.from} onChange={(event) => setFrom(event.target.value)} placeholder="۱۴۰۵/۰۱/۰۱" />
+            <TextField id="studio-to" label="تا تاریخ (شمسی)" calendar ltr required value={to} error={form.fieldErrors.to} onChange={(event) => setTo(event.target.value)} placeholder="۱۴۰۵/۱۲/۲۹" />
           </div> : null}
           {branches.length ? <SelectField id="studio-branch" label="شعبه" value={definition.period.branch_id ?? ''} options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...branches]} onChange={(event) => setBranch(event.target.value)} /> : null}
           <SelectField id="studio-visibility" label="دسترسی" value={definition.visibility} options={[{ value: 'personal', label: 'شخصی' }, { value: 'shared', label: 'مشترک' }]}

@@ -1,4 +1,4 @@
-import { ChartBarIcon } from '@phosphor-icons/react';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { useCallback, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -64,7 +64,7 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
   const limitations = dataset.limitations.filter((code) => limitationLabels[code]);
   return <div className="space-y-3">
     {limitations.map((code) => <FormMessage key={code} tone="warning">{limitationLabels[code]}</FormMessage>)}
-    {dataset.status === 'empty' || dataset.status === 'incompatible' ? <EmptyState icon={<ChartBarIcon size={34} />} title={dataset.status === 'empty' ? 'دادهٔ قابل نمایش وجود ندارد' : 'تنظیمات نمودار با منبع سازگار نیست'} /> : widget.chart === 'metric' ? (
+    {dataset.status === 'empty' || dataset.status === 'incompatible' ? <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title={dataset.status === 'empty' ? 'دادهٔ قابل نمایش وجود ندارد' : 'تنظیمات نمودار با منبع سازگار نیست'} /> : widget.chart === 'metric' ? (
       <div className="grid gap-2 sm:grid-cols-2">{dataset.points.map((point, pointIndex) => <div key={pointIndex} className="min-w-0 rounded-panel bg-canvas p-3">
         <p className="wrap-anywhere text-sm text-muted">{dimensionLabel(point.label, widget.group_by)}</p>
         {dataset.measures.map(({ key, label }) => <div key={key} className="mt-1"><p className="text-xs text-muted">{label}</p><p className="text-2xl font-semibold tabular-nums wrap-anywhere">{point.values_irr[key] == null ? 'ناموجود' : formatJournalAmount(point.values_irr[key]!, dataset.basis.display_unit)} <span className="text-xs font-normal">{unitLabel[dataset.basis.display_unit]}</span></p></div>)}

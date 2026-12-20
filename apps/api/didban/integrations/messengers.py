@@ -75,9 +75,21 @@ def _digest(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
 
-def challenge(session: Session, access: CompanyAccess, channel: Channel) -> Challenge:
+def available_channels(access: CompanyAccess) -> list[Channel]:
     if access.membership_id is None:
         raise PermissionDeniedError("messenger pairing requires company membership")
+    settings = get_settings()
+    return [
+        channel for channel, secret in (
+            ("telegram", settings.telegram_gateway_key),
+            ("bale", settings.bale_gateway_key),
+        ) if secret and len(secret.get_secret_value()) >= _MIN_GATEWAY_KEY
+    ]
+
+
+def challenge(session: Session, access: CompanyAccess, channel: Channel) -> Challenge:
+    if channel not in available_channels(access):
+        raise PermissionDeniedError("messenger gateway is unavailable")
     _lock(session, access.company_id, channel)
     now = datetime.now(UTC)
     for row in session.scalars(

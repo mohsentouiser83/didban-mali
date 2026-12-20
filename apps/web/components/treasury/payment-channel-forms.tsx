@@ -119,7 +119,7 @@ export function ChannelOperationDialog({channel,kind,receipts,onClose,onCreated}
   }
   return <Dialog open size="lg" placement="end" title={treasuryDocumentLabels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
     <div className="grid gap-4">
-      <TextField id="channel-operation-document_date" label="تاریخ عملیات (شمسی)" ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.document_date}/>
+      <TextField id="channel-operation-document_date" label="تاریخ عملیات (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.document_date}/>
       {!shortage&&<SelectField id="channel-operation-instrument_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} onChange={event=>setBank(event.target.value)} error={fieldErrors.instrument_id}/>}
       {!payout&&<SelectField id="channel-operation-counter_account_id" label="حساب تعدیل" required placeholder="انتخاب حساب معین" value={account} options={accounts.map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={event=>setAccount(event.target.value)} error={fieldErrors.counter_account_id}/>}
       <AmountField id="channel-operation-amount_irr" label={payout?'واریز خالص (ریال)':'مبلغ اختلاف (ریال)'} required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>

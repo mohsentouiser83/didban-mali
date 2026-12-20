@@ -1,17 +1,23 @@
 'use client';
 
-import { ArchiveIcon, CheckCircleIcon, LockSimpleIcon, PencilSimpleIcon, PlusIcon, TreeStructureIcon } from '@phosphor-icons/react';
+import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
 import { useState } from 'react';
 
 import { ChartAccountDialog } from '@/components/ledger/chart-account-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
@@ -99,20 +105,21 @@ export function ChartOfAccountsView() {
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن حساب</Button>
         ) : null}
       />
-      <Panel aria-label="سرفصل حساب‌ها" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="سرفصل حساب‌ها" className="flex flex-col gap-4">
         {canImport || canExport ? (
-          <div className="flex flex-wrap gap-2">
+          <TableExchange>
             {canImport ? <WorkbookImportButton kind="chart" onConfirmed={reloadAccounts} /> : null}
             {canExport ? <WorkbookExportLink companyId={companyId} kind="chart" /> : null}
-          </div>
+          </TableExchange>
         ) : null}
         {failed && (origin.data === undefined || (hasChart && accounts.data === undefined)) ? (
           <ErrorState message={errorMessage(failed)} />
         ) : origin.data === undefined || (hasChart && accounts.data === undefined) ? (
           <SkeletonRows rows={6} />
-        ) : !chart ? (
-          <EmptyState
-            icon={<TreeStructureIcon size={36} weight="duotone" />}
+        ) : (
+          <>
+            <Table emptyContent={<EmptyState
+            icon={<TreeStructureIcon size={40} weight="duotone" />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
               canApplyTemplate ? (
@@ -121,10 +128,7 @@ export function ChartOfAccountsView() {
                 </Button>
               ) : null
             }
-          />
-        ) : (
-          <>
-            <Table stickyFirstColumn caption="سرفصل حساب‌ها به ترتیب کد، با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
+          />} stickyFirstColumn searchScope="all" caption="سرفصل حساب‌ها به ترتیب کد، با سطح، ماهیت، تفصیلی‌ها و وضعیت هر حساب">
               <THead>
                 <tr>
                   <TH>کد</TH>
@@ -174,13 +178,13 @@ export function ChartOfAccountsView() {
                 })}
               </tbody>
             </Table>
-            <p className="text-xs leading-6 text-muted">
+            {chart && <p className="text-xs leading-6 text-muted">
               {templateLabel(chart.template_code)}، نسخهٔ {toPersianDigits(String(chart.template_version))}،{' '}
               {formatDateTime(chart.created_at)}
-            </p>
+            </p>}
           </>
         )}
-      </Panel>
+      </Panel></TableToolbarScope>
       <ConfirmDialog
         open={confirming}
         onCancel={() => {
@@ -195,17 +199,17 @@ export function ChartOfAccountsView() {
         error={createError}
         description="الگوی بازرگانی ۱۳۳ حساب و حساب‌های پیش‌فرض عملیات را ایجاد می‌کند."
       />
-      {editor ? (
+      <DialogPresence>{editor ? (
         <ChartAccountDialog companyId={companyId} accounts={accounts.data ?? []} account={editor.account}
           current={accounts.data?.find((account) => account.id === editor.account?.id)}
           onClose={() => setEditor(null)} onConflict={reloadAccounts}
           onSaved={() => { setEditor(null); reloadAccounts(); }} />
-      ) : null}
-      {activity ? (
+      ) : null}</DialogPresence>
+      <DialogPresence>{activity ? (
         <AccountActivityDialog companyId={companyId} account={activity}
           onClose={() => setActivity(null)}
           onSaved={() => { setActivity(null); reloadAccounts(); }} />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

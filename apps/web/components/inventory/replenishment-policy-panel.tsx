@@ -1,7 +1,8 @@
 'use client';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -20,18 +21,18 @@ export function ReplenishmentPolicyPanel({ items, warehouses, onChanged }: { ite
   const { company: { company_id:id }, can } = useCompany();
   const result = useResource(`policies:${id}`, (signal) => replenishmentApi.policies(id,signal));
   const [editing,setEditing] = useState<Policy | 'new' | null>(null);
-  return <Panel className="flex flex-col gap-3" aria-label="سیاست‌های تأمین">
+  return <TableToolbarScope><Panel className="flex flex-col gap-3" aria-label="سیاست‌های تأمین">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <PanelTitle>سیاست‌های تأمین</PanelTitle>
       <div className="flex flex-wrap gap-2">
-        {can('inventory', 'import') && <WorkbookImportButton kind="replenishment-policies" title="ورود سیاست‌های تأمین" label="ورود سیاست‌های تأمین از اکسل" onConfirmed={() => { result.reload(); onChanged(); }} />}
+        <TableExchange>{can('inventory', 'import') && <WorkbookImportButton kind="replenishment-policies" title="ورود سیاست‌های تأمین" label="ورود سیاست‌های تأمین از اکسل" onConfirmed={() => { result.reload(); onChanged(); }} />}</TableExchange>
         {can('inventory','edit') && <Button variant="secondary" onClick={()=>setEditing('new')}>سیاست جدید</Button>}
       </div>
     </div>
     {result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : result.data?.length ?
-      <Table stickyFirstColumn caption="حداقل و حداکثر موجودی"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>حداقل</TH><TH>حداکثر</TH><TH>زمان تأمین (روز)</TH><TH>وضعیت</TH>{can('inventory','edit') ? <TH>عملیات</TH>:null}</tr></THead><tbody>{result.data.map((policy)=><TR key={policy.id}><TD>{items.find((x)=>x.id===policy.item_id)?.name ?? policy.item_id}</TD><TD>{warehouses.find((x)=>x.id===policy.warehouse_id)?.name ?? policy.warehouse_id}</TD><TD>{formatOrderQuantity(policy.minimum_quantity)}</TD><TD>{formatOrderQuantity(policy.maximum_quantity)}</TD><TD>{policy.lead_time_days}</TD><TD>{policy.enabled?'فعال':'غیرفعال'}</TD>{can('inventory','edit')?<TD><Button variant="ghost" onClick={()=>setEditing(policy)}>ویرایش</Button></TD>:null}</TR>)}</tbody></Table> : <p className="text-sm text-muted">سیاست تأمینی تعریف نشده است.</p>}
-    {editing ? <PolicyEditor policy={editing === 'new' ? null : editing} items={items} warehouses={warehouses} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);result.reload();onChanged();}} /> : null}
-  </Panel>;
+      <Table stickyFirstColumn searchScope="all" caption="حداقل و حداکثر موجودی"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>حداقل</TH><TH>حداکثر</TH><TH>زمان تأمین (روز)</TH><TH>وضعیت</TH>{can('inventory','edit') ? <TH>عملیات</TH>:null}</tr></THead><tbody>{result.data.map((policy)=><TR key={policy.id}><TD>{items.find((x)=>x.id===policy.item_id)?.name ?? policy.item_id}</TD><TD>{warehouses.find((x)=>x.id===policy.warehouse_id)?.name ?? policy.warehouse_id}</TD><TD>{formatOrderQuantity(policy.minimum_quantity)}</TD><TD>{formatOrderQuantity(policy.maximum_quantity)}</TD><TD>{policy.lead_time_days}</TD><TD>{policy.enabled?'فعال':'غیرفعال'}</TD>{can('inventory','edit')?<TD><Button variant="ghost" onClick={()=>setEditing(policy)}>ویرایش</Button></TD>:null}</TR>)}</tbody></Table> : <p className="text-sm text-muted">سیاست تأمینی تعریف نشده است.</p>}
+    <DialogPresence>{editing ? <PolicyEditor policy={editing === 'new' ? null : editing} items={items} warehouses={warehouses} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);result.reload();onChanged();}} /> : null}</DialogPresence>
+  </Panel></TableToolbarScope>;
 }
 
 function PolicyEditor({policy,items,warehouses,onClose,onSaved}:{policy:Policy|null;items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:()=>void}) {

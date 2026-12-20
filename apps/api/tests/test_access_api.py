@@ -118,6 +118,27 @@ def test_cross_site_writes_are_rejected(admin: TestClient) -> None:
     assert evil.status_code == 403
 
 
+def test_development_can_allow_all_origins(admin: TestClient, monkeypatch) -> None:
+    from didban.http.app import create_app
+    from didban.settings import get_settings
+
+    monkeypatch.setenv("DIDBAN_ALLOW_ALL_ORIGINS", "true")
+    get_settings.cache_clear()
+    try:
+        client = TestClient(create_app())
+        origin = "http://localhost:3001"
+        response = client.post(
+            "/api/auth/login",
+            json={"email": "admin@example.com", "passphrase": PASSPHRASE},
+            headers={"Origin": origin},
+        )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+        assert response.headers["access-control-allow-credentials"] == "true"
+    finally:
+        get_settings.cache_clear()
+
+
 def test_member_cannot_reach_other_company(admin: TestClient) -> None:
     _user(admin, "owner")
     alpha = _company(admin, "Alpha")
@@ -194,3 +215,30 @@ def test_lockout_and_logout(admin: TestClient) -> None:
     assert admin_session.status_code == 200
     assert admin.post("/api/auth/logout").status_code == 204
     assert admin.get("/api/auth/me").status_code == 401
+
+
+def test_production_company_creation_is_commercial_only(admin: TestClient, monkeypatch) -> None:
+    from didban.settings import get_settings
+
+    existing = admin.post(
+        "/api/companies", json={"name": "Existing factory", "profile": "manufacturing"}
+    )
+    assert existing.status_code == 201
+    monkeypatch.setenv("DIDBAN_ENVIRONMENT", "production")
+    monkeypatch.setenv("DIDBAN_PRODUCTION", "true")
+    monkeypatch.setenv("DIDBAN_WEB_ORIGIN", "https://didban.example")
+    get_settings.cache_clear()
+    try:
+        response = admin.post(
+            "/api/companies", json={"name": "Factory", "profile": "manufacturing"}
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["field"] == "profile"
+        response = admin.post(
+            "/api/companies", json={"name": "Trade", "profile": "commercial"}
+        )
+        assert response.status_code == 201
+        companies = admin.get("/api/companies").json()
+        assert existing.json()["company_id"] in {company["company_id"] for company in companies}
+    finally:
+        get_settings.cache_clear()

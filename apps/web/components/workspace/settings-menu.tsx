@@ -1,13 +1,17 @@
 'use client';
 
-import { CaretLeftIcon, GearSixIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
+import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { controlClasses } from '@/components/ui/field';
-import { Dialog } from '@/components/ui/dialog';
-import { settingsCategories, settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
+import { SearchInput } from '@/components/ui/field';
+import { Popover } from '@/components/ui/popover';
+import { cn } from '@/lib/cn';
+import { activeSettingsCategory, settingsCategoryHref, settingsHref, visibleSettingsCategories } from '@/lib/settings-catalog';
+import { settingsCategoryIcons, settingsEntryIcons } from './settings-icons';
 
 import { useCompany } from './company-access-provider';
 
@@ -15,101 +19,91 @@ function normalize(value: string): string {
   return value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').trim().toLowerCase();
 }
 
-// Gear menu: instant search over authorized settings, grouped by category.
 export function SettingsMenu() {
   const { company, can, loading, access } = useCompany();
-  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
-
-  const authorized = useMemo(
-    () => settingsEntries.filter((entry) => settingsEntryAllowed(entry,can,access?.branch_scope)),
-    [can, access?.branch_scope],
-  );
+  const searchRef = useRef<HTMLInputElement>(null);
+  const categories = visibleSettingsCategories(can, access);
+  const activeCategory = activeSettingsCategory(company.company_id, pathname, categories);
   const term = normalize(query);
-  const matches = term
-    ? authorized.filter((entry) =>
-        [entry.label, entry.description, ...entry.keywords].some((text) => normalize(text).includes(term)),
-      )
-    : authorized;
+  const matches = term ? categories.flatMap(category => category.entries
+    .filter(entry => [entry.label, entry.description, ...entry.keywords, category.label].some(text => normalize(text).includes(term)))
+    .map(entry => ({ ...entry, categoryLabel: category.label }))) : [];
 
   function close() {
-    setOpen(false);
+    setAnchor(null);
     setQuery('');
   }
 
   return (
     <>
       <Button
-        variant="secondary"
+        variant="ghost"
         aria-label="تنظیمات"
         aria-haspopup="dialog"
-        disabled={loading && authorized.length === 0}
-        onClick={() => setOpen(true)}
+        aria-expanded={!!anchor}
+        disabled={loading && categories.length === 0}
+        onClick={(event) => anchor ? close() : setAnchor(event.currentTarget)}
         icon={<GearSixIcon size={20} aria-hidden />}
-        className="px-0"
-      >
-        <span className="sr-only">تنظیمات</span>
-      </Button>
-      <Dialog
-        open={open}
-        onClose={close}
-        size="lg"
-        title="تنظیمات"
-        description={company.name}
-        icon={<GearSixIcon size={22} weight="duotone" />}
-      >
-        <div className="flex flex-col gap-5">
-          <div className="relative">
-            <label htmlFor="settings-search" className="sr-only">
-              جستوجو در تنظیمات
-            </label>
-            <MagnifyingGlassIcon aria-hidden size={18} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input
-              id="settings-search"
-              type="search"
-              data-initial-focus
-              placeholder="جستوجو در تنظیمات"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className={`${controlClasses} ps-10`}
-            />
-          </div>
-          {matches.length === 0 ? (
-            <p role="status" className="py-6 text-center text-sm text-muted">
-              {authorized.length === 0 ? 'برای این شرکت تنظیمات مجازی ندارید.' : 'تنظیمی با این عبارت پیدا نشد.'}
-            </p>
-          ) : (
-            settingsCategories.map((category) => {
-              const entries = matches.filter((entry) => entry.category === category.id);
-              if (entries.length === 0) return null;
-              return (
-                <section key={category.id} aria-labelledby={`settings-cat-${category.id}`}>
-                  <h3 id={`settings-cat-${category.id}`} className="mb-2 text-sm font-medium">
-                    {category.label}
-                  </h3>
-                  <ul className="grid gap-2 md:grid-cols-2">
-                    {entries.map((entry) => (
-                      <li key={entry.id}>
-                        <Link
-                          href={settingsHref(company.company_id, entry)}
-                          onClick={close}
-                          className="flex min-h-16 items-center justify-between gap-3 rounded-control border border-border px-4 py-3 transition-colors duration-(--duration-control) hover:border-lilac hover:bg-lilac-soft"
-                        >
-                          <span className="min-w-0">
-                            <span className="block font-medium">{entry.label}</span>
-                            <span className="block text-xs text-muted">{entry.description}</span>
-                          </span>
-                          <CaretLeftIcon aria-hidden size={16} className="shrink-0 text-muted" />
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })
-          )}
+        className="rounded-full px-0 text-muted hover:text-foreground"
+      />
+      {anchor && <Popover anchor={anchor} title="تنظیمات" description="مدیریت تنظیمات شرکت" onClose={close} width={520}
+        className="rounded-2xl shadow-2xl" bodyClassName="py-0"
+        icon={<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-surface"><GearSixIcon size={16} aria-hidden /></span>}
+        footer={<span className="block truncate px-1 text-xs text-muted">{company.name}</span>}>
+        <div className="border-b border-border py-2.5">
+          <label htmlFor="settings-search" className="mb-1.5 block text-xs font-medium">جست‌وجوی تنظیمات</label>
+          <SearchInput ref={searchRef} id="settings-search" label="جست‌وجوی تنظیمات" placeholder="جست‌وجو در تنظیمات" value={query}
+            onChange={(event) => setQuery(event.target.value)} />
         </div>
-      </Dialog>
+        {categories.length === 0 ? (
+          <p role="status" className="py-6 text-center text-sm text-muted">برای این شرکت تنظیمات مجازی ندارید.</p>
+        ) : !term ? (
+          <nav aria-label="دسته‌های تنظیمات" className="grid max-h-[360px] grid-cols-1 gap-2 overflow-y-auto overscroll-contain py-2.5 sm:grid-cols-2">
+            {categories.map(category => {
+              const Icon = settingsCategoryIcons[category.id];
+              const active = activeCategory?.id === category.id;
+              return <Link key={category.id} href={settingsCategoryHref(company.company_id, category.id)} onClick={close}
+                aria-current={active ? 'page' : undefined}
+                className={cn('group/card flex min-h-[72px] min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-start transition-[background-color,border-color,transform] hover:-translate-y-0.5 motion-reduce:transform-none motion-reduce:transition-none', active ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-foreground hover:bg-canvas')}>
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary transition-colors group-hover/card:bg-primary group-hover/card:text-surface', active && 'bg-primary text-surface')}><Icon size={18} aria-hidden /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center justify-between gap-1 text-xs font-medium"><span>{category.label}</span><CaretLeftIcon size={13} aria-hidden className="shrink-0 text-muted" /></span>
+                  <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">{category.entries.slice(0, 3).map(entry => entry.label).join('، ')}</span>
+                </span>
+              </Link>;
+            })}
+          </nav>
+        ) : matches.length === 0 ? (
+          <div className="py-6 text-center text-sm text-muted" role="status">
+            <p>تنظیمی با این عبارت پیدا نشد.</p>
+            <Button variant="ghost" onClick={() => { setQuery(''); searchRef.current?.focus(); }}>پاک کردن جست‌وجو</Button>
+          </div>
+        ) : (
+          <ul className="grid max-h-[360px] gap-1.5 overflow-y-auto overscroll-contain py-2.5">
+            {matches.map(entry => {
+              const Icon = settingsEntryIcons[entry.id] ?? settingsCategoryIcons[entry.category];
+              const href = settingsHref(company.company_id, entry);
+              return <li key={entry.id}>
+                <Link href={href} onClick={close} aria-current={pathname === href ? 'page' : undefined}
+                  className="group flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-start transition-colors hover:border-accent hover:bg-canvas">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary"><Icon size={16} aria-hidden /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
+                      {entry.label}
+                      {term && <span className="rounded-md bg-primary-soft px-1.5 py-0.5 text-[10px] text-primary">{entry.categoryLabel}</span>}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-muted">{entry.description}</span>
+                  </span>
+                  <CaretLeftIcon size={14} aria-hidden className="shrink-0 text-muted group-hover:text-primary" />
+                </Link>
+              </li>;
+            })}
+          </ul>
+        )}
+      </Popover>}
     </>
   );
 }

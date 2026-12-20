@@ -1,15 +1,15 @@
 import { apiRequest } from './client';
 
 export const masterDataKind = {
-  counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties' },
-  item: { label: 'کالا', plural: 'کالاها', module: 'items' },
-  warehouse: { label: 'انبار', plural: 'انبارها', module: 'warehouses' },
-  bank_account: { label: 'حساب بانکی', plural: 'حساب‌های بانکی', module: 'bank_accounts' },
-  cash_box: { label: 'صندوق', plural: 'صندوق‌ها', module: 'cashboxes' },
-  employee: { label: 'کارمند', plural: 'کارمندان', module: 'payroll' },
-  project: { label: 'پروژه', plural: 'پروژه‌ها', module: 'dimensions' },
-  cost_center: { label: 'مرکز هزینه', plural: 'مراکز هزینه', module: 'dimensions' },
-  sales_channel: { label: 'کانال فروش', plural: 'کانال‌های فروش', module: 'dimensions' },
+  counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties', description: 'تعریف مشتریان و تأمین‌کنندگان و مشخصات تجاری آن‌ها' },
+  item: { label: 'کالا', plural: 'کالاها', module: 'items', description: 'تعریف کالا، واحد اندازه‌گیری و مشخصات انبارداری' },
+  warehouse: { label: 'انبار', plural: 'انبارها', module: 'warehouses', description: 'تعریف انبارهای اصلی و فرعی و شعبهٔ هر انبار' },
+  bank_account: { label: 'حساب بانکی', plural: 'حساب‌های بانکی', module: 'bank_accounts', description: 'تعریف حساب‌های بانکی، ارز و شعبهٔ مرتبط' },
+  cash_box: { label: 'صندوق', plural: 'صندوق‌ها', module: 'cashboxes', description: 'تعریف صندوق‌های نقدی، ارز و شعبهٔ مرتبط' },
+  employee: { label: 'کارمند', plural: 'کارمندان', module: 'payroll', description: 'تعریف کارکنان شرکت' },
+  project: { label: 'پروژه', plural: 'پروژه‌ها', module: 'dimensions', description: 'تعریف پروژه‌ها برای تفکیک درآمد و هزینه' },
+  cost_center: { label: 'مرکز هزینه', plural: 'مراکز هزینه', module: 'dimensions', description: 'تعریف مراکز هزینه برای تفکیک و تحلیل هزینه‌ها' },
+  sales_channel: { label: 'کانال فروش', plural: 'کانال‌های فروش', module: 'dimensions', description: 'تعریف کانال‌ها برای تفکیک و تحلیل فروش' },
 } as const;
 
 export type MasterKind = keyof typeof masterDataKind;

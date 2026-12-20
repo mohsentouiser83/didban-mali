@@ -1,12 +1,13 @@
 'use client';
 
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
@@ -27,7 +28,7 @@ export function DefaultDashboard() {
   if (!permitted) return null;
   if (catalog.loading) return <Panel><SkeletonRows rows={2} label="در حال دریافت داشبورد پیش‌فرض" /></Panel>;
   if (catalog.error) return <Panel><ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /></Panel>;
-  if (!active) return null;
+  if (!active) return <Panel><EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داشبورد پیش‌فرضی تعیین نشده است" action={<ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ها و داشبوردها</ButtonLink>} /></Panel>;
   return <div className="space-y-3" aria-label="داشبورد پیش‌فرض نقش">
     <Panel className="flex flex-wrap items-end justify-between gap-3">
       {defaults.length > 1 ? <SelectField id="home-dashboard" label="داشبورد پیش‌فرض" value={active.id} options={defaults.map((item) => ({ value: item.id, label: item.title }))} onChange={(event) => setSelected(event.target.value)} /> : <p className="text-sm font-medium">داشبورد پیش‌فرض نقش</p>}

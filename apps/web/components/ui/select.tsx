@@ -1,0 +1,183 @@
+'use client';
+
+import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+
+import { cn } from '@/lib/cn';
+
+import { controlClasses, SearchInput } from './field';
+
+export type SelectOption = { value: string; label: string };
+export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size' | 'children'> & {
+  options: SelectOption[];
+  placeholder?: string;
+  label: string;
+  compact?: boolean;
+  triggerIcon?: ReactNode;
+};
+
+function normalize(text: string) {
+  return text.toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))).trim();
+}
+
+// The native select retains form submission, required validation and change-event
+// semantics. Its visible trigger and top-layer options use the Didban theme.
+export function Select({ id, label, options, placeholder, className, compact = false, triggerIcon, value, defaultValue, disabled, required, name, form, onChange, onBlur, 'aria-invalid': invalid, 'aria-describedby': describedBy, ...props }: SelectProps) {
+  const generatedId = useId();
+  const controlId = id ?? generatedId;
+  const listId = `${controlId}-options`;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const native = useRef<HTMLSelectElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [uncontrolled, setUncontrolled] = useState(String(defaultValue ?? (placeholder !== undefined ? '' : options[0]?.value ?? '')));
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const [missing, setMissing] = useState(false);
+  const selected = String(value ?? uncontrolled);
+  const emptyOption = options.find(option => option.value === '');
+  const prompt = placeholder ?? emptyOption?.label ?? 'انتخاب کنید';
+  const choices = !required && placeholder !== undefined && !emptyOption
+    ? [{ value: '', label: placeholder }, ...options]
+    : options.filter(option => !required || option.value !== '');
+  const current = choices.find(option => option.value === selected);
+  const showMissing = missing && (!current || current.value === '');
+  const searchable = choices.length > 8;
+  const filtered = choices.filter(option => normalize(option.label).includes(normalize(query)));
+  const index = Math.min(active, Math.max(0, filtered.length - 1));
+  const activeId = filtered.length ? `${listId}-${index}` : undefined;
+
+  const place = useCallback(() => {
+    const anchor = trigger.current?.getBoundingClientRect();
+    const element = popup.current;
+    if (!anchor || !element) return;
+    if (anchor.bottom < 0 || anchor.top > window.innerHeight) {
+      if (element.matches(':popover-open')) element.hidePopover();
+      return;
+    }
+    const edge = 8;
+    const gap = 4;
+    const below = window.innerHeight - anchor.bottom - edge - gap;
+    const above = anchor.top - edge - gap;
+    const upward = below < 240 && above > below;
+    const width = Math.min(Math.max(anchor.width, compact ? 0 : 200), window.innerWidth - edge * 2);
+    const left = getComputedStyle(trigger.current!).direction === 'rtl' ? anchor.right - width : anchor.left;
+    Object.assign(element.style, {
+      width: `${width}px`, right: 'auto', left: `${Math.min(Math.max(edge, left), window.innerWidth - width - edge)}px`,
+      top: upward ? 'auto' : `${anchor.bottom + gap}px`,
+      bottom: upward ? `${window.innerHeight - anchor.top + gap}px` : 'auto',
+      maxHeight: `${Math.min(360, Math.max(0, upward ? above : below))}px`,
+    });
+  }, [compact]);
+
+  useEffect(() => {
+    if (!open) return;
+    const reposition = () => place();
+    window.addEventListener('resize', reposition);
+    window.addEventListener('scroll', reposition, true);
+    return () => {
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', reposition, true);
+    };
+  }, [open, place]);
+
+  function close(restoreFocus = false) {
+    if (popup.current?.matches(':popover-open')) popup.current.hidePopover();
+    setOpen(false);
+    if (restoreFocus) trigger.current?.focus();
+  }
+
+  function show() {
+    if (disabled || !popup.current) return;
+    setQuery('');
+    setActive(Math.max(0, choices.findIndex(option => option.value === selected)));
+    place();
+    popup.current.showPopover();
+    setOpen(true);
+    requestAnimationFrame(() => {
+      if (searchable) search.current?.focus();
+      popup.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function choose(option: SelectOption) {
+    const element = native.current;
+    if (element && option.value !== selected) {
+      element.value = option.value;
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    close(true);
+  }
+
+  function move(next: number) {
+    const target = Math.max(0, Math.min(next, filtered.length - 1));
+    setActive(target);
+    document.getElementById(`${listId}-${target}`)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+    } else if (event.key === 'Tab' && open) {
+      close(true);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) show();
+      else move(index + (event.key === 'ArrowDown' ? 1 : -1));
+    } else if (open && (event.key === 'Home' || event.key === 'End') && event.target !== search.current) {
+      event.preventDefault();
+      move(event.key === 'Home' ? 0 : filtered.length - 1);
+    } else if (open && (event.key === 'Enter' || (event.key === ' ' && event.target !== search.current))) {
+      event.preventDefault();
+      if (filtered[index]) choose(filtered[index]);
+    }
+  }
+
+  return (
+    <div className="relative min-w-0" onBlur={event => {
+      if (!event.currentTarget.contains(event.relatedTarget)) close();
+    }}>
+      <button ref={trigger} id={controlId} type="button" role="combobox" aria-label={label}
+        aria-expanded={open} aria-controls={listId} aria-activedescendant={open && !searchable ? activeId : undefined}
+        aria-required={required || undefined} aria-invalid={invalid || showMissing || undefined} aria-describedby={[describedBy, showMissing && !invalid ? `${controlId}-required` : undefined].filter(Boolean).join(' ') || undefined} disabled={disabled}
+        className={cn(controlClasses, 'flex cursor-pointer items-center justify-between gap-2 text-start', compact && 'text-xs', open && 'border-primary bg-field-focus', className)}
+        onClick={() => open ? close(true) : show()} onKeyDown={handleKey}
+        data-initial-focus={('data-initial-focus' in props) ? true : undefined}>
+        {triggerIcon && <span aria-hidden className="shrink-0 text-muted">{triggerIcon}</span>}
+        <span className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? prompt}</span>
+        <CaretDownIcon aria-hidden size={16} className={cn('shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+      </button>
+      <select ref={native} tabIndex={-1} aria-hidden="true" className="sr-only pointer-events-none" name={name} form={form}
+        value={current ? selected : ''} disabled={disabled} required={required} onChange={event => { setUncontrolled(event.target.value); setMissing(false); onChange?.(event); }} onBlur={onBlur}
+        onInvalid={event => {
+          event.preventDefault();
+          setMissing(true);
+          if (!event.currentTarget.form || event.currentTarget.form.querySelector(':invalid') === event.currentTarget) trigger.current?.focus();
+        }}>
+        {!choices.some(option => option.value === '') ? <option value="" disabled>{prompt}</option> : null}
+        {choices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+      <div ref={popup} popover="auto" onToggle={event => {
+        if (event.newState === 'closed') setOpen(false);
+      }} className="fixed m-0 overflow-hidden rounded-control border border-border bg-surface p-1 text-foreground shadow-overlay open:flex open:flex-col"
+        onKeyDown={handleKey}>
+        {open && searchable ? <div className="shrink-0 p-1"><SearchInput ref={search} label="جست‌وجوی گزینه‌ها" value={query} onChange={event => { setQuery(event.target.value); setActive(0); }}
+          role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeId} placeholder="جست‌وجو" /></div> : null}
+        <div id={listId} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain">
+          {open && filtered.map((option, position) => <div key={option.value} id={`${listId}-${position}`} role="option" aria-selected={option.value === selected}
+            onPointerMove={() => setActive(position)} onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}
+            className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-control py-2 leading-6', compact ? 'px-2 text-xs' : 'px-3 text-sm', position === index && 'bg-field-hover', option.value === selected && 'bg-primary-soft font-medium text-primary')}>
+            <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
+            {option.value === selected ? <CheckIcon size={16} weight="bold" aria-hidden className="shrink-0" /> : null}
+          </div>)}
+          {open && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
+        </div>
+      </div>
+      {showMissing && !invalid ? <p id={`${controlId}-required`} role="alert" className="mt-1 text-sm text-danger">یک گزینه انتخاب کنید.</p> : null}
+    </div>
+  );
+}

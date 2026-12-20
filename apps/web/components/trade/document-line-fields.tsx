@@ -1,6 +1,11 @@
 'use client';
 
-import { HashIcon, LinkSimpleIcon, PackageIcon, PlusIcon, TagIcon, TrashIcon } from '@phosphor-icons/react';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
+import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 
 import { useResource } from '@/hooks/use-resource';
 import { useCompany } from '@/components/workspace/company-access-provider';

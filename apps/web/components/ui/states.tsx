@@ -1,4 +1,5 @@
-import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/ssr/ListBullets';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
 import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -18,21 +19,21 @@ export function SkeletonRows({ rows = 4, label = 'در حال بارگذاری' 
 }
 
 export function EmptyState({
-  icon,
+  icon = <ListBulletsIcon size={40} weight="duotone" />,
   title,
   description,
   action,
   className,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   title: string;
   description?: string;
   action?: ReactNode;
   className?: string;
 }) {
   return (
-    <div className={cn('flex flex-col items-center gap-3 px-4 py-10 text-center', className)}>
-      <span aria-hidden className="text-primary">
+    <div className={cn('flex min-w-0 flex-col items-center gap-3 px-4 py-10 text-center', className)}>
+      <span aria-hidden className="text-primary [&_svg]:size-10">
         {icon}
       </span>
       <h3 className="text-xl font-semibold">{title}</h3>

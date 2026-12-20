@@ -1,4 +1,5 @@
-import { CalendarBlankIcon, PaperPlaneTiltIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -20,8 +21,7 @@ export function DeliveryState({ delivery }: { delivery: Delivery }) {
 }
 
 export function DeliveryHistory({ rows, onAction, onCreate, onDetail }: { rows: Delivery[]; onDetail: (item: Delivery) => void; onAction: (item: Delivery, action: 'retry' | 'revoke') => void; onCreate: () => void }) {
-  if (!rows.length) return <EmptyState icon={<PaperPlaneTiltIcon size={40} weight="duotone" />} title="درخواستی برای این نسخه ثبت نشده است" action={<Button onClick={onCreate}>ارسال گزارش</Button>} />;
-  return <Table stickyFirstColumn caption="تاریخچهٔ تحویل این نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>زمان برنامه‌ریزی‌شده</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>
+  return <Table emptyContent={<EmptyState icon={<PaperPlaneTiltIcon size={40} weight="duotone" />} title="درخواستی برای این نسخه ثبت نشده است" action={<Button onClick={onCreate}>ارسال گزارش</Button>} />} stickyFirstColumn caption="تاریخچهٔ تحویل این نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>زمان برنامه‌ریزی‌شده</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>
     {rows.map((row) => <TR key={row.id}><TD className="min-w-32">{row.recipient_name ?? 'گیرندهٔ خارج از دسترس'}</TD><TD>{channelLabels[row.channel]}</TD><TD className="whitespace-nowrap"><time dateTime={row.scheduled_for}>{formatDateTime(row.scheduled_for)}</time></TD><TD><DeliveryState delivery={row} /></TD><TD><div className="flex flex-wrap gap-2 min-w-32">
       {canRetryDelivery(row) ? <Button variant="secondary" onClick={() => onAction(row, 'retry')}>تلاش مجدد</Button> : null}
       {canRevokeDelivery(row) ? <Button variant="destructive" onClick={() => onAction(row, 'revoke')}>لغو ارسال</Button> : null}
@@ -33,8 +33,7 @@ export function DeliveryHistory({ rows, onAction, onCreate, onDetail }: { rows: 
 export function DeliverySchedules({ rows, recipients, canCancel, onCreate, onCancel, onHistory }: {
   rows: DeliverySchedule[]; recipients: DeliveryRecipient[]; canCancel: boolean; onCreate: () => void; onCancel: (item: DeliverySchedule) => void; onHistory: (item: DeliverySchedule) => void;
 }) {
-  if (!rows.length) return <EmptyState icon={<CalendarBlankIcon size={40} weight="duotone" />} title="برنامهٔ تکرارشونده‌ای ثبت نشده است" action={<Button onClick={onCreate}>زمان‌بندی گزارش</Button>} />;
-  return <Table stickyFirstColumn caption="برنامه‌های تکرارشوندهٔ همین نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>شروع</TH><TH>تکرار</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>
+  return <Table emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} weight="duotone" />} title="برنامهٔ تکرارشونده‌ای ثبت نشده است" action={<Button onClick={onCreate}>زمان‌بندی گزارش</Button>} />} stickyFirstColumn caption="برنامه‌های تکرارشوندهٔ همین نسخه"><THead><tr><TH>گیرنده</TH><TH>کانال</TH><TH>شروع</TH><TH>تکرار</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>
     {rows.map((row) => { const recipient = recipients.find((item) => item.membership_id === row.action.recipient_membership_id); return <TR key={row.id}>
       <TD className="min-w-32">{recipient ? recipientLabel(recipient) : 'گیرندهٔ خارج از دسترس'}</TD><TD>{channelLabels[row.action.channel]}</TD><TD className="whitespace-nowrap">{formatDateTime(row.first_run_at)}</TD><TD className="whitespace-nowrap">{row.interval_days ? `هر ${toPersianDigits(String(row.interval_days))} روز` : 'یک بار'}</TD><TD><Badge tone={row.enabled ? 'success' : 'neutral'}>{row.enabled ? 'فعال' : 'متوقف‌شده'}</Badge></TD><TD><div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => onHistory(row)}>تاریخچهٔ اجرا</Button>{row.enabled && canCancel ? <Button variant="destructive" onClick={() => onCancel(row)}>توقف برنامه</Button> : null}</div></TD>
     </TR>; })}
@@ -66,8 +65,8 @@ export function ScheduleHistoryDialog({ companyId, item, onClose }: { companyId:
   const selected = useResource(deliveryId ? `delivery-run:${companyId}:${deliveryId}` : null, (signal) => reportDeliveryApi.get(companyId, deliveryId!, signal));
   return <Dialog open title="تاریخچهٔ اجرای برنامه" size="lg" onClose={onClose}>
     <div className="space-y-3"><div className="flex items-center justify-between gap-2"><Badge>نسخهٔ {toPersianDigits(String(item.action.version))}</Badge><Button variant="secondary" onClick={history.reload}>به‌روزرسانی</Button></div>
-      {history.loading ? <SkeletonRows /> : history.error ? <ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>} /> : !history.data?.length ? <EmptyState icon={<CalendarBlankIcon size={34} />} title="برنامه هنوز اجرا نشده است" /> : <Table stickyFirstColumn caption="اجراهای زمان‌بندی‌شده"><THead><tr><TH>زمان اجرا</TH><TH>نتیجه</TH><TH>تحویل</TH></tr></THead><tbody>
-        {history.data.map((run) => <TR key={`${run.version}:${run.due_at}`}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.outcome === 'delivery_queued' ? 'درخواست ثبت شد' : run.status === 'blocked' ? 'اجرا مسدود شد' : 'اجرا ثبت شد'}</Badge></TD><TD>{run.record_id ? <Button variant="secondary" onClick={() => setDeliveryId(run.record_id!)}>مشاهدهٔ تحویل</Button> : '—'}</TD></TR>)}
+      {history.loading ? <SkeletonRows /> : history.error ? <ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="اجراهای زمان‌بندی‌شده" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} weight="duotone" />} title="برنامه هنوز اجرا نشده است" />}><THead><tr><TH>زمان اجرا</TH><TH>نتیجه</TH><TH>تحویل</TH></tr></THead><tbody>
+        {history.data?.length ? history.data.map((run) => <TR key={`${run.version}:${run.due_at}`}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.outcome === 'delivery_queued' ? 'درخواست ثبت شد' : run.status === 'blocked' ? 'اجرا مسدود شد' : 'اجرا ثبت شد'}</Badge></TD><TD>{run.record_id ? <Button variant="secondary" onClick={() => setDeliveryId(run.record_id!)}>مشاهدهٔ تحویل</Button> : '—'}</TD></TR>) : null}
       </tbody></Table>}
       {deliveryId ? <div className="rounded-panel bg-canvas p-3 space-y-2"><div className="flex justify-between gap-2"><h3 className="font-medium">وضعیت درخواست تحویل</h3><Button variant="ghost" onClick={() => setDeliveryId(undefined)}>بستن</Button></div>{selected.loading ? <SkeletonRows rows={2} /> : selected.error ? <ErrorState message={errorMessage(selected.error)} /> : selected.data ? <><p className="text-sm">{selected.data.recipient_name ?? 'گیرندهٔ ثبت‌شده'} · {channelLabels[selected.data.channel]}</p><DeliveryState delivery={selected.data} /></> : null}</div> : null}
     </div>

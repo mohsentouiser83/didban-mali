@@ -1,10 +1,11 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import type { Company, CompanyAccess } from '@/lib/api/types';
+import { rememberCompany } from '@/lib/last-company';
 
 // The caller's current access in the active company. The UI uses it only to
 // choose what to show; the server rechecks every request.
@@ -30,6 +31,11 @@ export function CompanyAccessProvider({
   userId: string;
   children: ReactNode;
 }) {
+  // The enclosing server layout has already checked current company access.
+  useEffect(() => {
+    rememberCompany(userId, company.company_id);
+  }, [userId, company.company_id]);
+
   const resource = useResource(`access:${company.company_id}`, (signal) =>
     accessApi.myAccess(company.company_id, { signal }),
   );
@@ -52,4 +58,8 @@ export function useCompany() {
   const value = useContext(CompanyContext);
   if (!value) throw new Error('useCompany must be used inside CompanyAccessProvider');
   return value;
+}
+
+export function useOptionalCompany() {
+  return useContext(CompanyContext);
 }

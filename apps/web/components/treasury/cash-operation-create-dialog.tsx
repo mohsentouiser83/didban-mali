@@ -80,7 +80,7 @@ export function CashOperationCreateDialog({ kind, onClose, onCreated }: {
   return <Dialog open placement="end" title={`ثبت ${operationLabels[kind]}`} onClose={() => { if (!busy) onClose(); }}
     footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
     <div className="grid gap-4">
-      <TextField id="cash-op-document_date" label="تاریخ (شمسی)" ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
+      <TextField id="cash-op-document_date" label="تاریخ (شمسی)" calendar ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       {can('branches','view') && <SelectField id="cash-op-branch_id" label="شعبه" required={branchRequired} value={branch}
         options={[{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'سطح شرکت' }, ...(branches.data ?? []).filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))]}
         onChange={(event) => { setBranch(event.target.value); setScope(''); setInstrument(''); }} error={fieldErrors.branch_id} />}

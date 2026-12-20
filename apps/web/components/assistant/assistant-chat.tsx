@@ -1,11 +1,15 @@
 'use client';
 
-import { ChatCircleDotsIcon, PaperPlaneTiltIcon, XIcon, MicrophoneIcon, PaperclipIcon } from '@phosphor-icons/react';
+import { ChatCircleDotsIcon } from '@phosphor-icons/react/dist/csr/ChatCircleDots';
+import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
+import { XIcon } from '@phosphor-icons/react/dist/csr/X';
+import { MicrophoneIcon } from '@phosphor-icons/react/dist/csr/Microphone';
+import { PaperclipIcon } from '@phosphor-icons/react/dist/csr/Paperclip';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { TextAreaField, FileField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { SkeletonRows, ErrorState } from '@/components/ui/states';
@@ -208,11 +212,11 @@ export function AssistantChat() {
         </div>
       </form>
     </section>}
-    {sourceReview && <InvoiceSourceReview sourceId={sourceReview} onClose={() => setSourceReview(null)} onUpdated={refresh} />}
-    {question && <AssistantAnswer key={`${question.id}:${question.version}`} request={question} onClose={() => setQuestion(null)} onAnswer={answer} />}
-    {batchQuestion && <AssistantAnswer key={`${batchQuestion.request.id}:${batchQuestion.request.version}`} request={batchQuestion.request} onClose={() => setBatchQuestion(null)} onAnswer={answerBatch} />}
-    {currentVoice && <VoiceReview key={`${currentVoice.id}:${currentVoice.version}`} note={currentVoice} onClose={() => setVoiceReview(null)} onDone={() => { setVoiceReview(null); refresh(); }} />}
-    {attachment && <AssistantAttachment kind={attachment} onClose={() => setAttachment(null)} ensureThread={ensureThread} onDone={() => { setAttachment(null); refresh(); }} />}
+    <DialogPresence>{sourceReview && <InvoiceSourceReview sourceId={sourceReview} onClose={() => setSourceReview(null)} onUpdated={refresh} />}</DialogPresence>
+    <DialogPresence>{question && <AssistantAnswer key={`${question.id}:${question.version}`} request={question} onClose={() => setQuestion(null)} onAnswer={answer} />}</DialogPresence>
+    <DialogPresence>{batchQuestion && <AssistantAnswer key={`${batchQuestion.request.id}:${batchQuestion.request.version}`} request={batchQuestion.request} onClose={() => setBatchQuestion(null)} onAnswer={answerBatch} />}</DialogPresence>
+    <DialogPresence>{currentVoice && <VoiceReview key={`${currentVoice.id}:${currentVoice.version}`} note={currentVoice} onClose={() => setVoiceReview(null)} onDone={() => { setVoiceReview(null); refresh(); }} />}</DialogPresence>
+    <DialogPresence>{attachment && <AssistantAttachment kind={attachment} onClose={() => setAttachment(null)} ensureThread={ensureThread} onDone={() => { setAttachment(null); refresh(); }} />}</DialogPresence>
   </>;
 }
 

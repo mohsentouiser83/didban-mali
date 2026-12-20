@@ -51,6 +51,7 @@ from didban.persistence.models import (
     PermissionOverride,
     User,
 )
+from didban.settings import get_settings
 
 SESSION_IDLE_TIMEOUT: Final = timedelta(hours=8)
 SESSION_ABSOLUTE_LIFETIME: Final = timedelta(days=7)
@@ -458,7 +459,7 @@ def create_company(session: Session, actor: Actor, *, name: str, profile: str) -
     organization_id = session.scalar(select(Organization.id))
     if organization_id is None:
         raise ConflictError("installation is not initialized")
-    if profile not in PROFILES:
+    if profile not in PROFILES or (get_settings().production and profile != "commercial"):
         raise InvalidInputError("unsupported company profile", field_name="profile")
     company = Company(
         id=uuid.uuid4(),

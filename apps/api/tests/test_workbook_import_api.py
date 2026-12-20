@@ -1102,7 +1102,7 @@ def test_worker_uses_model_headers_and_preserves_review_on_budget_exhaustion(
     assert fallback["mapping_source"] == "header_match"
     assert fallback["mapping_warning"] == "ai_unavailable"
     assert len(calls) == 1
-    assert manager.get(f"{base}/assistant/model-usage").json()["reserved_attempts"] == 1
+    assert _login("admin").get(f"{base}/assistant/model-usage").json()["reserved_attempts"] == 1
     get_settings.cache_clear()
 
 

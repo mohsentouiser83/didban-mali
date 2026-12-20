@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ChartLineUpIcon } from '@phosphor-icons/react';
+import { ChartLineUpIcon } from '@phosphor-icons/react/dist/csr/ChartLineUp';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -62,10 +62,10 @@ export function FinancialReviewView() {
   const initialBranch=params.get('branch_id')??undefined;
   const showDate=!['margin','margin-variance','profitability','replenishment','discount'].includes(view);
   return <>
-    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title="تحلیل مالی" actions={<><ButtonLink href={`/companies/${id}/reports`}>گزارش‌ها</ButtonLink><ButtonLink href={`/companies/${id}/finance-work`}>صف کارهای مالی</ButtonLink></>}/>
+    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title="تحلیل مالی" actions={<><ButtonLink href={`/companies/${id}/finance-work`}>صف کارهای مالی</ButtonLink></>}/>
     <Panel><form className="flex flex-wrap gap-3 items-end" onSubmit={event=>{event.preventDefault();const iso=journalDateToIso(date);if(!iso||iso>actualToday){setError('تاریخ مبنا باید معتبر و حداکثر امروز باشد.');return;}setError('');navigate(view,iso);}}>
       <SelectField id="financial-review-view" label="نوع تحلیل" value={view} options={options} onChange={event=>{setError('');navigate(event.target.value as View,asOf);}}/>
-      {showDate&&<><TextField id="financial-review-date" label="تاریخ مبنا (شمسی)" ltr required value={date} onChange={event=>setDateInput({asOf,value:event.target.value})} error={error}/><Button type="submit">اعمال تاریخ</Button></>}
+      {showDate&&<><TextField id="financial-review-date" label="تاریخ مبنا (شمسی)" calendar ltr required value={date} onChange={event=>setDateInput({asOf,value:event.target.value})} error={error}/><Button type="submit">اعمال تاریخ</Button></>}
     </form></Panel>
     {(view==='daily'||view==='weekly'||view==='monthly')&&<FinancialOverview cadence={view} asOf={asOf}/>}
     {view==='readiness'&&<ReadinessOnly asOf={asOf}/>}

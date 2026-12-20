@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { workbooksApi } from '@/lib/api/workbooks';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -64,10 +65,10 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               دریافت فایل منبع
             </ButtonLink> : null}
           </Panel>
-          <Panel aria-labelledby="order-record-lines" className="flex min-w-0 flex-col gap-4">
+          <TableToolbarScope><Panel aria-labelledby="order-record-lines" className="flex min-w-0 flex-col gap-4">
             <PanelTitle id="order-record-lines">اقلام سفارش</PanelTitle>
-            {can('reports', 'export') ? <div className="flex flex-wrap gap-2"><TableDownloadLinks
-              path={`/api/companies/${id}/exports/trade/${kind}/orders/${orderId}/lines`} /></div> : null}
+            {can('reports', 'export') ? <TableExchange><TableDownloadLinks
+              path={`/api/companies/${id}/exports/trade/${kind}/orders/${orderId}/lines`} /></TableExchange> : null}
             <Table stickyFirstColumn caption={`مقدار و مبلغ اقلام سفارش ${config.title}`}>
               <THead><tr><TH>کالا</TH><TH>مقدار سفارش</TH><TH className="text-end">قیمت واحد</TH><TH className="text-end">مبلغ ردیف</TH></tr></THead>
               <tbody>
@@ -82,7 +83,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               </tbody>
             </Table>
             <p className="self-end text-sm font-medium tabular-nums">جمع سفارش <bdi>{formatOrderAmount(order.subtotal_irr)}</bdi></p>
-          </Panel>
+          </Panel></TableToolbarScope>
           <OrderApprovalPanel order={order} onApproved={resource.reload} />
           {kind === 'purchase' ? <PurchaseShipmentsPanel orderId={orderId}/> : null}
           {kind === 'sale' && can('inventory','view') ? <OrderReservationsPanel order={order}/> : null}

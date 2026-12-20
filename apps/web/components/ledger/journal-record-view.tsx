@@ -1,13 +1,13 @@
 'use client';
 
-import { NotebookIcon } from '@phosphor-icons/react';
+import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
 
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { AutomationAction } from '@/components/finance-work/automation-form';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -217,7 +217,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
         </>
       ) : null}
       {closeEvidence.data && !version && <Panel className="grid gap-3"><PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle><p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p><CloseChecksTable checks={closeEvidence.data.controls}/></Panel>}
-      {approval ? (
+      <DialogPresence>{approval ? (
         <ConfirmDialog open
           title="تأیید نسخه و ثبت قطعی"
           description={<>
@@ -237,7 +237,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
           onCancel={closeApproval}
           onConfirm={() => void post()}
           error={submit.formError} />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

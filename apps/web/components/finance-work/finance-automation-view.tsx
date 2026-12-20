@@ -1,11 +1,12 @@
 'use client';
 
-import { GearSixIcon, PlusIcon } from '@phosphor-icons/react';
+import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -62,13 +63,12 @@ export function FinanceAutomationView() {
     <Panel className="space-y-4">
       <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>برنامه‌های خودکار من</PanelTitle><Button variant="secondary" busy={list.loading} onClick={list.reload}>به‌روزرسانی</Button></div>
       {list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> :
-        !list.data?.length ? <EmptyState icon={<GearSixIcon size={36} weight="duotone"/>} title="برنامهٔ خودکاری ثبت نشده است" action={can('reports','create') ? <Button onClick={() => setCreating(true)}>ساخت برنامه</Button> : undefined}/> :
-        <Table stickyFirstColumn caption="برنامه‌های خودکار مالی"><THead><tr><TH>اقدام</TH><TH>نخستین اجرا</TH><TH>فاصلهٔ اجرا</TH><TH>وضعیت برنامه</TH><TH>آخرین نتیجه</TH></tr></THead><tbody>{list.data.map(row => <TR key={row.id}><TD className="min-w-40"><ButtonLink variant="ghost" className="justify-start px-0 text-start" aria-label={`جزئیات اجرا ${automationLabels[row.action.action]}`} href={`${path}?rule=${row.id}`}>{automationLabels[row.action.action]}</ButtonLink></TD><TD className="whitespace-nowrap">{formatDateTime(row.first_run_at)}</TD><TD>{recurrence(row)}</TD><TD><Badge tone={!row.enabled ? 'warning' : !row.interval_days && row.last_run ? (row.last_run.status === 'succeeded' ? 'success' : 'warning') : 'neutral'}>{!row.enabled ? 'لغوشده' : !row.interval_days && row.last_run ? 'اجرا پایان یافته' : 'فعال'}</Badge></TD><TD>{row.last_run ? <><Badge tone={row.last_run.status === 'succeeded' ? 'success' : 'warning'}>{outcomeLabels[row.last_run.outcome] ?? 'نتیجهٔ ثبت‌شده'}</Badge><p className="text-xs text-muted">{formatDateTime(row.last_run.due_at)}</p></> : 'هنوز اجرا نشده'}</TD></TR>)}</tbody></Table>}
+        <Table stickyFirstColumn caption="برنامه‌های خودکار مالی" emptyContent={<EmptyState icon={<GearSixIcon size={40} weight="duotone"/>} title="برنامهٔ خودکاری ثبت نشده است" action={can('reports','create') ? <Button onClick={() => setCreating(true)}>ساخت برنامه</Button> : undefined}/>}><THead><tr><TH>اقدام</TH><TH>نخستین اجرا</TH><TH>فاصلهٔ اجرا</TH><TH>وضعیت برنامه</TH><TH>آخرین نتیجه</TH></tr></THead><tbody>{list.data?.length ? list.data.map(row => <TR key={row.id}><TD className="min-w-40"><ButtonLink variant="ghost" className="justify-start px-0 text-start" aria-label={`جزئیات اجرا ${automationLabels[row.action.action]}`} href={`${path}?rule=${row.id}`}>{automationLabels[row.action.action]}</ButtonLink></TD><TD className="whitespace-nowrap">{formatDateTime(row.first_run_at)}</TD><TD>{recurrence(row)}</TD><TD><Badge tone={!row.enabled ? 'warning' : !row.interval_days && row.last_run ? (row.last_run.status === 'succeeded' ? 'success' : 'warning') : 'neutral'}>{!row.enabled ? 'لغوشده' : !row.interval_days && row.last_run ? 'اجرا پایان یافته' : 'فعال'}</Badge></TD><TD>{row.last_run ? <><Badge tone={row.last_run.status === 'succeeded' ? 'success' : 'warning'}>{outcomeLabels[row.last_run.outcome] ?? 'نتیجهٔ ثبت‌شده'}</Badge><p className="text-xs text-muted">{formatDateTime(row.last_run.due_at)}</p></> : 'هنوز اجرا نشده'}</TD></TR>) : null}</tbody></Table>}
       {(page > 0 || (list.data?.length ?? 0) >= 50) && <div className="flex gap-2 items-center"><Button variant="secondary" disabled={!page} onClick={() => setPage(page - 1)}>قبلی</Button><span className="text-sm text-muted">صفحهٔ {(page + 1).toLocaleString('fa-IR')}</span><Button variant="secondary" disabled={(list.data?.length ?? 0) < 50} onClick={() => setPage(page + 1)}>بعدی</Button></div>}
     </Panel>
-    {creating && <AutomationForm onClose={() => setCreating(false)} onSaved={(row) => { setCreating(false); list.reload(); router.push(`${path}?rule=${row.id}`); }}/>}
-    {ruleId && (detail.data ? <RuleDetail key={detail.data.id} rule={detail.data} onClose={() => router.replace(path)} onUpdated={(row) => { detail.setData(row); list.reload(); }}/> :
-      <Dialog open title="جزئیات خودکارسازی" placement="end" onClose={() => router.replace(path)}>{detail.loading ? <SkeletonRows/> : <ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>}/>}</Dialog>)}
+    <DialogPresence>{creating && <AutomationForm onClose={() => setCreating(false)} onSaved={(row) => { setCreating(false); list.reload(); router.push(`${path}?rule=${row.id}`); }}/>}</DialogPresence>
+    <DialogPresence>{ruleId && (detail.data ? <RuleDetail key={detail.data.id} rule={detail.data} onClose={() => router.replace(path)} onUpdated={(row) => { detail.setData(row); list.reload(); }}/> :
+      <Dialog open title="جزئیات خودکارسازی" placement="end" onClose={() => router.replace(path)}>{detail.loading ? <SkeletonRows/> : <ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>}/>}</Dialog>)}</DialogPresence>
   </>;
 }
 
@@ -99,8 +99,8 @@ function RuleDetail({ rule, onClose, onUpdated }: { rule: AutomationRule; onClos
         {rule.enabled && !completed && can('reports','edit') && <Button variant="destructive" onClick={() => setCancel(true)}>لغو اجراهای آینده</Button>}</div>
       <div className="flex justify-between gap-2 items-center"><PanelTitle>تاریخچهٔ اجرا</PanelTitle><Button variant="secondary" busy={history.loading} onClick={history.reload}>به‌روزرسانی</Button></div>
       {history.loading ? <SkeletonRows rows={2}/> : history.error ? <ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>}/> :
-        history.data?.length ? <Table caption="اجراهای ثبت‌شده"><THead><tr><TH>موعد</TH><TH>وضعیت</TH><TH>نتیجه</TH><TH>رکورد</TH></tr></THead><tbody>{history.data.map(run => <TR key={`${run.due_at}:${run.version}`}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.status === 'succeeded' ? 'انجام‌شده' : 'متوقف‌شده'}</Badge></TD><TD>{outcomeLabels[run.outcome] ?? 'نتیجهٔ ثبت‌شده'}<p className="text-xs text-muted">نسخهٔ {run.version.toLocaleString('fa-IR')}</p></TD><TD>{outcomeHref(id, rule, run) ? <ButtonLink href={outcomeHref(id, rule, run)!}>مشاهده</ButtonLink> : '—'}</TD></TR>)}</tbody></Table> : <EmptyState icon={<GearSixIcon size={28}/>} title="اجرایی ثبت نشده است"/>}
-      {cancel && <ConfirmDialog open title="لغو برنامهٔ خودکار" description="اجراهای آیندهٔ این برنامه متوقف می‌شوند." confirmLabel="لغو برنامه" destructive busy={form.busy} error={form.formError ?? form.fieldErrors.version} onCancel={() => { if (!form.busy) setCancel(false); }} onConfirm={() => void stop()}/>}
+        <Table caption="اجراهای ثبت‌شده" emptyContent={<EmptyState icon={<GearSixIcon size={40} weight="duotone"/>} title="اجرایی ثبت نشده است"/>}><THead><tr><TH>موعد</TH><TH>وضعیت</TH><TH>نتیجه</TH><TH>رکورد</TH></tr></THead><tbody>{history.data?.length ? history.data.map(run => <TR key={`${run.due_at}:${run.version}`}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.status === 'succeeded' ? 'انجام‌شده' : 'متوقف‌شده'}</Badge></TD><TD>{outcomeLabels[run.outcome] ?? 'نتیجهٔ ثبت‌شده'}<p className="text-xs text-muted">نسخهٔ {run.version.toLocaleString('fa-IR')}</p></TD><TD>{outcomeHref(id, rule, run) ? <ButtonLink href={outcomeHref(id, rule, run)!}>مشاهده</ButtonLink> : '—'}</TD></TR>) : null}</tbody></Table>}
+      <DialogPresence>{cancel && <ConfirmDialog open title="لغو برنامهٔ خودکار" description="اجراهای آیندهٔ این برنامه متوقف می‌شوند." confirmLabel="لغو برنامه" destructive busy={form.busy} error={form.formError ?? form.fieldErrors.version} onCancel={() => { if (!form.busy) setCancel(false); }} onConfirm={() => void stop()}/>}</DialogPresence>
     </div>
   </Dialog>;
 }

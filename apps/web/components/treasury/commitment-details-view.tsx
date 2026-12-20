@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BankIcon } from '@phosphor-icons/react';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -20,6 +20,7 @@ import { commitmentLabels } from './commitment-create-dialog';
 import { CreditEventPanel } from './credit-event-panel';
 import { CreditEventDialog } from './credit-event-dialog';
 import { useCreditReferences } from './credit-controls';
+import { DialogPresence } from '@/components/ui/dialog';
 
 const columns: [keyof InstallmentAmounts,string][]=[['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']];
 export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
@@ -50,7 +51,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
         </tbody></Table>
       </Panel>}
       <CreditEventPanel scope={row.id}/>
-      {event&&<CreditEventDialog kind={event.kind} scope={row.id} branch={row.branch_id} amount={row.amount_irr} installment={event.installment} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}
+      <DialogPresence>{event&&<CreditEventDialog kind={event.kind} scope={row.id} branch={row.branch_id} amount={row.amount_irr} installment={event.installment} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}</DialogPresence>
     </>}
   </>;
 }

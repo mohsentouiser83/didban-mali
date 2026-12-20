@@ -1,6 +1,6 @@
 'use client';
 
-import { SignOutIcon } from '@phosphor-icons/react';
+import { SignOutIcon } from '@phosphor-icons/react/dist/csr/SignOut';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
@@ -25,8 +25,8 @@ export function SignOutButton() {
     }
   }
   return (
-    <Button variant="secondary" onClick={signOut} busy={busy} busyLabel="در حال خروج" icon={<SignOutIcon size={18} aria-hidden />}>
-      <span className="max-md:sr-only">خروج</span>
+    <Button variant="secondary" className="w-full justify-start" onClick={signOut} busy={busy} busyLabel="در حال خروج" icon={<SignOutIcon size={18} aria-hidden />}>
+      خروج
     </Button>
   );
 }

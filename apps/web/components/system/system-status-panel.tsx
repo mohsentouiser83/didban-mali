@@ -1,4 +1,6 @@
-import { DatabaseIcon, PlugsIcon, WarningCircleIcon } from '@phosphor-icons/react/dist/ssr';
+import { DatabaseIcon } from '@phosphor-icons/react/dist/ssr/Database';
+import { PlugsIcon } from '@phosphor-icons/react/dist/ssr/Plugs';
+import { WarningCircleIcon } from '@phosphor-icons/react/dist/ssr/WarningCircle';
 
 import { Badge } from '@/components/ui/badge';
 import { Panel, PanelTitle } from '@/components/ui/panel';

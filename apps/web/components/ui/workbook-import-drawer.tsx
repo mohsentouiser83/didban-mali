@@ -1,8 +1,12 @@
 'use client';
 
-import {
-  ColumnsIcon, FileArrowDownIcon, FileArrowUpIcon, FileXlsIcon, ListNumbersIcon, TableIcon,
-} from '@phosphor-icons/react';
+import { TableExchange, TableToolbarScope } from './table-tools';
+import { ColumnsIcon } from '@phosphor-icons/react/dist/csr/Columns';
+import { FileArrowDownIcon } from '@phosphor-icons/react/dist/csr/FileArrowDown';
+import { FileArrowUpIcon } from '@phosphor-icons/react/dist/csr/FileArrowUp';
+import { FileXlsIcon } from '@phosphor-icons/react/dist/csr/FileXls';
+import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
+import { TableIcon } from '@phosphor-icons/react/dist/csr/Table';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -143,12 +147,12 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
             ) : item.status === 'failed' ? (
               <FormMessage>{item.error === 'access_revoked' ? 'مجوز ورود اطلاعات لغو شده است.' : 'آماده‌سازی فایل انجام نشد.'}</FormMessage>
             ) : (
-              <>
-                {canExportPreview ? <div className="flex flex-wrap gap-2">
+              <TableToolbarScope>
+                {canExportPreview ? <TableExchange>
                   <TableDownloadLinks path={workbooksApi.preview(companyId, kind, item.id)} query={new URLSearchParams({ version: String(item.version) })} />
-                </div> : null}
+                </TableExchange> : null}
                 <WorkbookPreview item={item} onEditMapping={mode === 'external' ? () => setShowMapping(true) : undefined} />
-              </>
+              </TableToolbarScope>
             )}
           </>
         )}
@@ -228,7 +232,7 @@ function WorkbookPreview({ item, onEditMapping }: { item: WorkbookImport; onEdit
         </Badge>
         {onEditMapping ? <Button variant="secondary" onClick={onEditMapping}>اصلاح تطبیق ستون‌ها</Button> : null}
       </div>
-      <Table stickyFirstColumn caption="پیش‌نمایش ردیف‌های فایل اکسل">
+      <Table stickyFirstColumn searchScope="all" caption="پیش‌نمایش ردیف‌های فایل اکسل">
         <THead><tr><TH>ردیف</TH><TH>وضعیت</TH>{fields.map((field) => <TH key={field.key}>{field.label}</TH>)}</tr></THead>
         <tbody>
           {item.rows.map((row) => (

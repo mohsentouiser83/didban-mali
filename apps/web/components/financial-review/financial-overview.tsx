@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { ClipboardTextIcon } from '@phosphor-icons/react';
+import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Panel, PanelTitle } from '@/components/ui/panel';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -43,10 +43,9 @@ export function ReadinessPanel({ readiness }: { readiness: DecisionReadiness }) 
       {readiness.coverage_limits.length || readiness.findings.some(row=>row.impact!=='verified_cash_basis') ? 'نیازمند بررسی' : 'پوشش موجود'}</Badge></div>
     <p className="text-sm text-muted">تاریخ مبنا {formatDate(readiness.as_of)} · وجه قابل استفاده {amount(readiness.usable_cash_irr)}</p>
     <ReviewLimits limits={readiness.coverage_limits}/>
-    {readiness.findings.length ? <Table stickyFirstColumn caption="وضعیت شواهد تصمیم"><THead><tr><TH>منبع و وضعیت</TH><TH>آخرین تأیید</TH><TH>مبلغ مرتبط</TH><TH>اثر بر نتیجه</TH><TH>بررسی</TH></tr></THead>
-      <tbody>{readiness.findings.map((row,index)=><TR key={`${row.source_id}:${index}`}><TD className="min-w-36"><p>{findingName(row)??reviewLabel(row.kind)}</p>{row.kind==='open_invoice'&&<p className="text-xs text-muted">صورتحساب باز</p>}{!findingName(row)&&row.source_id&&<p className="text-xs text-muted break-all"><bdi>{row.source_id}</bdi></p>}<Badge tone={row.impact==='verified_cash_basis'?'success':'warning'}>{reviewLabel(row.status)}</Badge></TD>
-        <TD>{row.verified_through?formatDate(row.verified_through):'نامشخص'}</TD><TD>{amount(row.relevant_amount_irr)}</TD><TD className="min-w-32">{reviewLabel(row.impact)}</TD><TD><EvidenceLink companyId={company.company_id} path={row.source_path} sourceId={row.kind==='open_invoice'?row.source_id:undefined} label="بررسی منبع"/></TD></TR>)}</tbody></Table>:
-      <EmptyState icon={<ClipboardTextIcon size={28}/>} title="ردیف شواهد جداگانه‌ای در دسترس نیست"/>}
+    {<Table stickyFirstColumn caption="وضعیت شواهد تصمیم" emptyContent={<EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title="ردیف شواهد جداگانه‌ای در دسترس نیست"/>}><THead><tr><TH>منبع و وضعیت</TH><TH>آخرین تأیید</TH><TH>مبلغ مرتبط</TH><TH>اثر بر نتیجه</TH><TH>بررسی</TH></tr></THead>
+      <tbody>{readiness.findings.length ? readiness.findings.map((row,index)=><TR key={`${row.source_id}:${index}`}><TD className="min-w-36"><p>{findingName(row)??reviewLabel(row.kind)}</p>{row.kind==='open_invoice'&&<p className="text-xs text-muted">صورتحساب باز</p>}{!findingName(row)&&row.source_id&&<p className="text-xs text-muted break-all"><bdi>{row.source_id}</bdi></p>}<Badge tone={row.impact==='verified_cash_basis'?'success':'warning'}>{reviewLabel(row.status)}</Badge></TD>
+        <TD>{row.verified_through?formatDate(row.verified_through):'نامشخص'}</TD><TD>{amount(row.relevant_amount_irr)}</TD><TD className="min-w-32">{reviewLabel(row.impact)}</TD><TD><EvidenceLink companyId={company.company_id} path={row.source_path} sourceId={row.kind==='open_invoice'?row.source_id:undefined} label="بررسی منبع"/></TD></TR>) : null}</tbody></Table>}
   </Panel>;
 }
 
@@ -86,7 +85,7 @@ function ReviewContent({ result }: { result: FinancialReview }) {
       <div className="grid gap-3 sm:grid-cols-3">{[['کسری حداقل عملیاتی',projection.first_floor_shortfall],['کسری وجه نقد',projection.first_negative_cash],['کمترین مانده',projection.lowest_balance]].map(([label,value])=>{const entry=value as typeof projection.lowest_balance;return <div key={String(label)} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{String(label)}</p><p className="text-lg font-medium">{entry?amount(entry.amount_irr):projection.closing_irr===null?'نامشخص':'—'}</p>{entry&&<p className="text-xs text-muted">{formatDate(entry.day)}</p>}</div>})}</div>
       <ReviewLimits limits={[...projection.coverage_limits,...result.unavailable_sources]}/>
       <div className="flex flex-wrap gap-2">{projection.first_floor_shortfall&&<FinanceWorkAction source={{kind:'cash_floor',as_of:cash.as_of}} label="پیگیری کسری حداقل"/>}{projection.first_negative_cash&&<FinanceWorkAction source={{kind:'negative_cash',as_of:cash.as_of}} label="پیگیری کسری وجه نقد"/>}<Button variant="secondary" onClick={()=>setDetail(true)}>روند روزانه</Button></div>
-      {detail&&<Dialog open title="جزئیات پیش‌بینی نقدینگی" size="lg" onClose={()=>setDetail(false)}><FinancialCashChart forecast={cash}/></Dialog>}
+      <DialogPresence>{detail&&<Dialog open title="جزئیات پیش‌بینی نقدینگی" size="lg" onClose={()=>setDetail(false)}><FinancialCashChart forecast={cash}/></Dialog>}</DialogPresence>
       {projection.unknown_drivers.length>0&&<Table caption="جریان‌های دارای دادهٔ ناقص"><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>مبلغ</TH><TH>محدودیت</TH></tr></THead><tbody>{projection.unknown_drivers.map((row,i)=><TR key={i}><TD>{row.reference}</TD><TD>{reviewLabel(row.kind)}</TD><TD>{amount(row.amount_irr)}</TD><TD>{row.missing?reviewLabel(row.missing):'—'}</TD></TR>)}</tbody></Table>}
     </Panel>
     <ReadinessPanel readiness={result.readiness}/>
@@ -99,7 +98,7 @@ function ReviewContent({ result }: { result: FinancialReview }) {
     {result.income&&<Panel className="space-y-3"><PanelTitle>صورت سود و زیان دوره</PanelTitle><p className="text-xs text-muted">{formatDate(result.income.basis.start_date)} تا {formatDate(result.income.basis.end_date)}</p>{result.income.coverage.map(row=><p key={row.code} className="text-sm text-warning">{row.description}</p>)}<ReportTable report={result.income} journalPath={can('journals','view')?`/companies/${id}/journals`:undefined}/></Panel>}
     {result.monthly_controls&&<Panel className="space-y-3"><PanelTitle>کنترل‌های پایان ماه</PanelTitle>
       {result.monthly_controls.purchase_budget&&<div className="space-y-2"><h3 className="text-sm font-medium">بودجهٔ خرید · سال {result.monthly_controls.purchase_budget.fiscal_year.toLocaleString('fa-IR')}</h3><div className="grid sm:grid-cols-4 gap-3">{[['مصوب',result.monthly_controls.purchase_budget.approved_limit_irr],['مصرف',result.monthly_controls.purchase_budget.actual_irr],['تعهد',result.monthly_controls.purchase_budget.committed_irr],['قابل استفاده',result.monthly_controls.purchase_budget.available_irr]].map(([label,value])=><div className="rounded-control bg-canvas p-3" key={label}><p className="text-xs text-muted">{label}</p><p>{amount(value)}</p></div>)}</div><EvidenceLink companyId={id} path={result.monthly_controls.purchase_budget.source_path}/></div>}
-      {result.monthly_controls.open_close_blockers===null?<p className="text-warning text-sm">پرونده‌های کنترل پایان دوره در دامنهٔ مجاز در دسترس نیستند.</p>:result.monthly_controls.open_close_blockers.length===0?<p className="text-sm text-muted">مانع بازی در کنترل پایان دوره ثبت نشده است.</p>:<Table caption="موانع باز بستن دوره"><THead><tr><TH>شرح</TH><TH>نسخه</TH><TH>پیگیری</TH></tr></THead><tbody>{result.monthly_controls.open_close_blockers.map(row=><TR key={row.id}><TD>{row.description}</TD><TD>{row.version.toLocaleString('fa-IR')}</TD><TD><div className="flex flex-wrap gap-2">{fiscalYear&&<ButtonLink href={`/companies/${id}/settings/periods/${fiscalYear}`}>پایان دوره</ButtonLink>}<FinanceWorkAction source={{kind:'close_blocker',source_id:row.id}}/></div></TD></TR>)}</tbody></Table>}
+      {result.monthly_controls.open_close_blockers===null?<p className="text-warning text-sm">پرونده‌های کنترل پایان دوره در دامنهٔ مجاز در دسترس نیستند.</p>:<Table caption="موانع باز بستن دوره" emptyContent={<EmptyState title="مانع بازی در کنترل پایان دوره ثبت نشده است." />}><THead><tr><TH>شرح</TH><TH>نسخه</TH><TH>پیگیری</TH></tr></THead><tbody>{!(result.monthly_controls.open_close_blockers.length===0) ? result.monthly_controls.open_close_blockers.map(row=><TR key={row.id}><TD>{row.description}</TD><TD>{row.version.toLocaleString('fa-IR')}</TD><TD><div className="flex flex-wrap gap-2">{fiscalYear&&<ButtonLink href={`/companies/${id}/settings/periods/${fiscalYear}`}>پایان دوره</ButtonLink>}<FinanceWorkAction source={{kind:'close_blocker',source_id:row.id}}/></div></TD></TR>) : null}</tbody></Table>}
     </Panel>}
   </>;
 }

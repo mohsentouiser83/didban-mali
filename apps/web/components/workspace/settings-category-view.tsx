@@ -1,0 +1,46 @@
+'use client';
+
+import { ArrowUpLeftIcon } from '@phosphor-icons/react/dist/csr/ArrowUpLeft';
+import Link from 'next/link';
+
+import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel } from '@/components/ui/panel';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { errorMessage } from '@/lib/api/messages';
+import { settingsHref, visibleSettingsCategories, type SettingsCategoryId } from '@/lib/settings-catalog';
+
+import { useCompany } from './company-access-provider';
+import { settingsCategoryIcons, settingsEntryIcons } from './settings-icons';
+
+export function SettingsCategoryView({ category }: { category: { id: SettingsCategoryId; label: string } }) {
+  const { company, can, access, error, loading, reload } = useCompany();
+  const authorized = visibleSettingsCategories(can, access).find(item => item.id === category.id);
+  const Icon = settingsCategoryIcons[category.id];
+
+  return <>
+    <PageHeader title={category.label} icon={<Icon size={24} weight="duotone" />} />
+    {!access && loading ? <Panel><SkeletonRows rows={5} /></Panel> : !access ? (
+      <Panel><ErrorState message={errorMessage(error)} action={<Button variant="secondary" onClick={reload}>تلاش دوباره</Button>} /></Panel>
+    ) : !authorized ? (
+      <Panel><EmptyState title="دسترسی ندارید" description="برای این دسته تنظیمات مجازی ندارید." /></Panel>
+    ) : (
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,230px),1fr))] gap-3">
+        {authorized.entries.map(entry => {
+          const EntryIcon = settingsEntryIcons[entry.id] ?? Icon;
+          return <Link key={entry.id} href={settingsHref(company.company_id, entry)}
+          className="group flex min-h-36 flex-col gap-3 rounded-panel border border-border bg-surface p-4 text-start transition-[background-color,border-color,transform,box-shadow] hover:-translate-y-0.5 hover:border-accent hover:shadow-overlay motion-reduce:transform-none motion-reduce:transition-none">
+          <span className="flex items-center justify-between gap-2">
+            <span className="grid size-11 shrink-0 place-items-center rounded-control bg-primary text-surface"><EntryIcon size={22} aria-hidden /></span>
+            <span className="grid size-8 place-items-center rounded-full bg-primary-soft text-primary transition-colors group-hover:bg-primary group-hover:text-surface"><ArrowUpLeftIcon size={16} aria-hidden /></span>
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">{entry.label}</span>
+            <span className="mt-1 block text-xs leading-relaxed text-muted">{entry.description}</span>
+          </span>
+        </Link>;
+        })}
+      </div>
+    )}
+  </>;
+}

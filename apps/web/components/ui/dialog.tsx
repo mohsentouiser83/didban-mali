@@ -1,7 +1,7 @@
 'use client';
 
-import { XIcon } from '@phosphor-icons/react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { XIcon } from '@phosphor-icons/react/dist/csr/X';
+import { createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
@@ -12,17 +12,43 @@ import { Button } from './button';
 // Mark the control that should receive initial focus with `data-initial-focus`
 // (React's autoFocus runs before showModal and would lose the opener).
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])';
-export function Dialog({
-  open,
-  onClose,
-  title,
-  description,
-  icon,
-  children,
-  footer,
-  size = 'md',
-  placement = 'center',
-}: {
+
+function isBackdropEvent(event: MouseEvent<HTMLDialogElement>) {
+  if (event.target !== event.currentTarget) return false;
+  const { top, right, bottom, left } = event.currentTarget.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+
+const noop = () => {};
+const DialogPresenceContext = createContext({ exiting: false, onExited: noop });
+
+// Keep a conditionally rendered dialog (including its form and record props)
+// mounted through its exit. A parent route unmount still removes it immediately.
+export function DialogPresence({ children }: { children: ReactNode }) {
+  const parent = useContext(DialogPresenceContext);
+  const child = isValidElement(children) ? children : null;
+  const [retained, setRetained] = useState(child);
+  if (child && child !== retained) setRetained(child);
+
+  const exiting = !child && retained !== null;
+  const onExited = useCallback(() => setRetained(null), []);
+  const context = useMemo(() => ({
+    exiting: parent.exiting || exiting,
+    onExited: exiting ? onExited : parent.onExited,
+  }), [parent, exiting, onExited]);
+
+  // A wrapper that stops rendering a Dialog internally may have no animation
+  // to report. Release its retained props even in that case.
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = window.setTimeout(onExited, 1000);
+    return () => window.clearTimeout(timer);
+  }, [exiting, onExited]);
+
+  return <DialogPresenceContext.Provider value={context}>{child ?? retained}</DialogPresenceContext.Provider>;
+}
+
+type DialogProps = {
   open: boolean;
   onClose: () => void;
   title: string;
@@ -32,17 +58,35 @@ export function Dialog({
   footer?: ReactNode;
   size?: 'md' | 'lg';
   placement?: 'center' | 'end' | 'start';
-}) {
+};
+
+export function Dialog({ open, ...props }: DialogProps) {
+  return <DialogPresence>{open && <DialogPanel {...props} />}</DialogPresence>;
+}
+
+function DialogPanel({
+  onClose,
+  title,
+  description,
+  icon,
+  children,
+  footer,
+  size = 'md',
+  placement = 'center',
+}: Omit<DialogProps, 'open'>) {
   const isDrawer = placement !== 'center';
+  const presence = useContext(DialogPresenceContext);
+  const visible = !presence.exiting;
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const pressedBackdrop = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) {
+    if (visible && !dialog.open) {
       returnFocus.current = document.activeElement as HTMLElement | null;
       dialog.showModal();
       const body = dialog.querySelector<HTMLElement>('[data-dialog-body]');
@@ -51,15 +95,28 @@ export function Dialog({
         body?.querySelector<HTMLElement>(FOCUSABLE) ??
         dialog.querySelector<HTMLElement>(FOCUSABLE);
       target?.focus();
-    } else if (!open && dialog.open) {
-      dialog.close();
+    } else if (!visible && dialog.open) {
+      let cancelled = false;
+      const finish = () => {
+        if (cancelled) return;
+        dialog.close();
+        presence.onExited();
+      };
+      const animations = dialog.getAnimations();
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !animations.length) {
+        finish();
+      } else {
+        void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
+      }
+      return () => { cancelled = true; };
     }
-  }, [open]);
+  }, [visible, presence]);
 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const handleClose = () => {
+      if (dialog.open) return;
       const target = returnFocus.current;
       returnFocus.current = null;
       if (target && document.contains(target)) target.focus();
@@ -84,23 +141,38 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
+      onPointerDown={(event) => {
+        pressedBackdrop.current = visible && event.button === 0 && isBackdropEvent(event);
+      }}
+      onPointerCancel={() => { pressedBackdrop.current = false; }}
+      onClick={(event) => {
+        // Native dialog backdrop clicks target the dialog itself. Require the
+        // gesture to start outside too, so dragging from a field cannot dismiss it.
+        const dismiss = visible && pressedBackdrop.current && isBackdropEvent(event);
+        pressedBackdrop.current = false;
+        if (dismiss) {
+          event.stopPropagation();
+          onClose();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (visible) onClose();
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
         // Handle Escape here so only this (topmost) dialog closes, once.
         event.preventDefault();
         event.stopPropagation();
-        onClose();
+        if (visible) onClose();
       }}
       className={cn(
         'overflow-hidden border border-border bg-surface p-0 text-foreground shadow-overlay',
         'backdrop:bg-foreground/30',
-        placement === 'center' && 'open:animate-dialog-reveal',
-        placement === 'end' && 'open:animate-drawer-end',
-        placement === 'start' && 'open:animate-drawer-start',
+        !visible && 'open:backdrop:animate-backdrop-close',
+        placement === 'center' && (visible ? 'open:animate-dialog-reveal' : 'open:animate-dialog-close'),
+        placement === 'end' && (visible ? 'open:animate-drawer-end' : 'open:animate-drawer-end-close'),
+        placement === 'start' && (visible ? 'open:animate-drawer-start' : 'open:animate-drawer-start-close'),
         isDrawer
           ? 'my-0 h-dvh max-h-dvh w-full max-w-none'
           : 'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] rounded-summary',
@@ -109,37 +181,35 @@ export function Dialog({
         placement === 'center' && (size === 'md' ? 'max-w-lg' : 'max-w-2xl'),
       )}
     >
-      {open ? (
-        <div className={cn(
-          'flex flex-col',
-          isDrawer ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
-        )}>
-          <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
-            <div className="min-w-0">
-              <h2 id={titleId} className="flex items-center gap-2 text-xl font-semibold leading-snug">
-                {icon ? (
-                  <span aria-hidden className="text-primary">
-                    {icon}
-                  </span>
-                ) : null}
-                {title}
-              </h2>
-              {description ? (
-                <div id={descriptionId} className="mt-1 text-sm text-muted">
-                  {description}
-                </div>
+      <div inert={!visible} className={cn(
+        'flex flex-col',
+        isDrawer ? 'h-full' : 'max-h-[calc(100dvh-2rem)]',
+      )}>
+        <header className="flex items-start justify-between gap-3 border-b border-border px-4 py-4 md:px-5">
+          <div className="min-w-0">
+            <h2 id={titleId} className="flex items-center gap-2 text-xl font-semibold leading-snug">
+              {icon ? (
+                <span aria-hidden className="text-primary">
+                  {icon}
+                </span>
               ) : null}
-            </div>
-            <Button variant="ghost" aria-label="بستن" onClick={onClose} className="px-0" icon={<XIcon size={18} aria-hidden />}>
-              <span className="sr-only">بستن</span>
-            </Button>
-          </header>
-          <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
-            {children}
+              {title}
+            </h2>
+            {description ? (
+              <div id={descriptionId} className="mt-1 text-sm text-muted">
+                {description}
+              </div>
+            ) : null}
           </div>
-          {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-4 md:px-5">{footer}</footer> : null}
+          <Button variant="ghost" aria-label="بستن" onClick={onClose} className="px-0" icon={<XIcon size={18} aria-hidden />}>
+            <span className="sr-only">بستن</span>
+          </Button>
+        </header>
+        <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-5">
+          {children}
         </div>
-      ) : null}
+        {footer ? <footer className="flex flex-wrap justify-end gap-2 border-t border-border px-4 py-4 md:px-5">{footer}</footer> : null}
+      </div>
     </dialog>
   );
 }

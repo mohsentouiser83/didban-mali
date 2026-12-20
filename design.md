@@ -12,7 +12,7 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 ### Art Direction
 
-- The December 19, 2026 visual baseline draws on the local KhoshHesab admin interface specification (`KhoshHesab/design.md`) and its shared interaction patterns. Apply its calm, compact workspace structure throughout Didban Mali using the original approved Didban Mali indigo palette.
+- The December 19, 2026 visual baseline draws on the local KhoshHesab admin interface specification (`KhoshHesab/design.md`) and its shared interaction patterns. Apply its calm, compact workspace structure throughout Didban Mali using the Modern Navy palette approved on December 20, 2026.
 - Create hierarchy through typography, spacing, indentation, and quiet surface changes. Place page headings directly on the canvas. Use borderless white sections, tinted controls, and fine separators only where they communicate structure. Reserve shadows for floating menus, dialogs, drawers, and toasts.
 - Keep routine accounting screens dense and readable, with clear actions, restrained charts, and concise Persian labels. Group related information using spacing and softly tinted surfaces. Use shared primitives for both ready and loading states.
 - Apply the visual baseline to Didban Mali's own financial workflows, navigation, permissions, and evidence requirements throughout this specification.
@@ -23,24 +23,24 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 | Role                     | Value     |
 | ------------------------ | --------- |
-| Canvas                   | `#F6F7FC` |
+| Canvas                   | `#F5F7FA` |
 | Primary surface          | `#FFFFFF` |
-| Primary text             | `#20243F` |
-| Supporting text          | `#68718A` |
-| Border                   | `#E9ECF5` |
-| Brand and primary action | `#5556DE` |
-| Primary action hover     | `#4345BF` |
-| Soft brand surface       | `#EEEDFF` |
-| Analytical teal          | `#368C98` |
-| Soft teal surface        | `#EDF6F7` |
-| Muted lilac              | `#C9BCE8` |
-| Soft muted lilac surface | `#F5F1FB` |
+| Primary text             | `#172B45` |
+| Supporting text          | `#526478` |
+| Border                   | `#DFE5ED` |
+| Brand and primary action | `#234E80` |
+| Primary action hover     | `#193B63` |
+| Soft brand surface       | `#E6EDF5` |
+| Analytical teal          | `#287985` |
+| Soft teal surface        | `#EAF4F5` |
+| Muted steel blue         | `#6B8EB4` |
+| Soft steel blue surface  | `#EEF3F8` |
 | Success                  | `#237B64` |
 | Warning                  | `#93631B` |
 | Error                    | `#B34B59` |
 
-- Use the approved indigo theme. The earlier jade option was exploratory and is not approved. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Define these values as semantic tokens and consume them through Tailwind.
-- Use indigo for primary actions and selections, teal for selected analytical series such as the cash chart, and muted lilac for soft summary surfaces and subtle borders. On lilac surfaces, use the primary text token or indigo. Keep success, warning, and error colors consistent. Use the 70/20/10 ratio as a guide to relative emphasis among the brand colors.
+- Use the approved Modern Navy theme with white navigation and content surfaces, neutral gray canvas, and deep navy text. Keep primary surfaces light and matte, borders subtle, and shadows reserved for distinguishing layers and actions. Define these values as semantic tokens and consume them through Tailwind.
+- Use navy for primary actions and selections, teal for selected analytical series such as the cash chart, and muted steel blue for secondary chart series and subtle interaction surfaces. Use primary text or navy on softly tinted surfaces. Keep success, warning, and error colors consistent. Use the 70/20/10 ratio as a guide to relative emphasis among the brand colors.
 
 ### Typography
 
@@ -61,7 +61,7 @@ This specification is the sole design reference for the Didban Mali user interfa
 
 ### Geometry and Motion
 
-- Use 12 px corners for content and summary surfaces and dialogs, 8 px corners for controls and navigation selections, and pill-shaped status badges. Keep the standard control height and touch targets at least 44 px. Unit choice cards use a minimum height of 48 px.
+- Use 8 px corners for content and summary surfaces, dialogs, controls, and navigation selections, and pill-shaped status badges. Keep the standard control height and touch targets at least 44 px. Unit choice cards use a minimum height of 48 px.
 - Center the content frame with a maximum width of 1600 px. Use horizontal gutters of 16 px below 640 px, 24 px from 640 through 1535 px, and 32 px at 1536 px and above. Use 16 px vertical padding on narrow screens and 20 px on larger screens, with 16 px between stacked sections and 8–12 px within related groups.
 - Use 150 ms control feedback, 180 ms simple content fades, and a 220 ms route entrance with 8 px vertical travel. Use 150 ms menu entrances and 120 ms exits, 210 ms dialog fade and scale entrances and 180 ms exits, and 220 ms drawer entrances and 180 ms exits. Animate sidebar and tab changes over 200 ms. Centralize these timings in shared motion tokens.
 - Drive motion from real loading states, exact financial figures, and server-reported status. Honor reduced motion while preserving equivalent static feedback.
@@ -110,9 +110,9 @@ Shared components derive their appearance and behavior from the approved theme t
 
 | Variant     | Surface             | Use                               | UI example             |
 | ----------- | ------------------- | --------------------------------- | ---------------------- |
-| Primary     | Indigo              | Main action for a form or section | «ذخیرهٔ سند»            |
+| Primary     | Navy                | Main action for a form or section | «ذخیرهٔ سند»            |
 | Secondary   | Tinted field        | Peer or reversible action         | «انصراف», «خروجی اکسل» |
-| Soft        | Soft indigo         | Supporting action                 | «پیش‌نمایش گزارش»      |
+| Soft        | Soft navy           | Supporting action                 | «پیش‌نمایش گزارش»      |
 | Destructive | Danger outline      | Deletion or sensitive reversal    | «حذف پیش‌نویس»         |
 
 - Use solid primary buttons for main actions, tinted field surfaces for secondary actions, and a danger outline for destructive actions. Use transparent primary-text ghost controls for compact contextual actions such as close, search, and navigation, with visible hover and focus feedback. Keep `TruncatedText` as clickable inline text with its text styling.
@@ -254,7 +254,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 
 - Put a row's actions in one horizontal ellipsis menu in the actions column, including when a single action is available. Show the trigger only on rows with an available action.
 - Give the shared button a 44 px touch target and an accessible name. Anchor the menu to the button in RTL and reposition it at viewport edges. Use concise Persian labels and right-aligned icons. Keep the trigger and menu independent of data column widths and composition.
-- Use the approved white surface, `border`, panel radius, `shadow-overlay`, and IRANYekanX text. Use indigo icons on `primary-soft` and the semantic danger token for destructive actions. Follow shared motion and reduced-motion preferences.
+- Use the approved white surface, `border`, panel radius, `shadow-overlay`, and IRANYekanX text. Use navy icons on `primary-soft` and the semantic danger token for destructive actions. Follow shared motion and reduced-motion preferences.
 - Open the menu by click, touch, or keyboard. Arrow keys move between items. Escape closes the menu and returns focus. Apply permissions, disabled states, destructive confirmation, and the chosen action surface within the row action workflow.
 
 ### Excel Imports and Data Synchronization
@@ -411,3 +411,4 @@ When running these examples, record accessibility, keyboard, touch, narrow-width
 | December 12, 2026 | Approved the accent colors, page design decisions, shared component specification, financial forms, shared tables, metrics and charts, the report builder and widget catalog, the navigation update, print and PDF, shared and specialized workflows, and the reference workflows. Static drawer sections replaced the earlier proposal for expandable sections. |
 | December 13, 2026 | Made this specification the sole design reference and retired the prototype and reference image. Moved source management into «فایل‌ها و منابع». Made the shared import drawer the fixed surface for table imports. Made the bank transaction drawer a review case within bank reconciliation. Reorganized this document by topic without changing approved rules. |
 | December 19, 2026 | Updated the visual baseline and shared admin interaction patterns using the local KhoshHesab design specification and theme tokens at the user's request. Retained Didban Mali's IRANYekanX family and financial workflow requirements. The original Didban Mali color palette remains the approved visual baseline. Runtime implementation and browser verification remain separate. |
+| December 20, 2026 | Approved the Modern Navy theme, with navy primary actions and headings, white surfaces, neutral gray canvas, restrained blue and teal chart accents, and 8 px corners throughout. |

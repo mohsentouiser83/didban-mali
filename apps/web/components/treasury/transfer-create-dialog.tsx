@@ -78,7 +78,7 @@ export function TransferCreateDialog({ original, onClose, onCreated }: {
   return <Dialog open title={original ? 'ثبت انتقال جایگزین' : 'ثبت انتقال وجه'} placement="end" onClose={() => { if (!busy) onClose(); }}
     footer={<><Button variant="secondary" disabled={busy} onClick={onClose}>انصراف</Button><Button busy={busy} disabled={loading || Boolean(loadError)} busyLabel="در حال ثبت" onClick={save}>ثبت اولیه</Button></>}>
     <div className="grid gap-4">
-      <TextField id="transfer-create-transfer_date" label="تاریخ انتقال (شمسی)" required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
+      <TextField id="transfer-create-transfer_date" label="تاریخ انتقال (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.transfer_date} />
       {can('branches', 'view') && <SelectField id="transfer-create-branch_id" label="شعبه" value={branch} disabled={Boolean(original)}
         options={branchOptions} onChange={(event) => { setBranch(event.target.value); setSourceId(''); setDestinationId(''); }} error={fieldErrors.branch_id} />}
       <SelectField id="transfer-create-source_id" label="مبدأ وجه" required placeholder="انتخاب بانک یا صندوق" value={sourceId}

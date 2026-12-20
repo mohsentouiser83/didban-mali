@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
@@ -35,10 +35,10 @@ export function BranchTransfersPanel(){
   const related=useResource(selected?.stage==='dispatch'?`branch-transfer-stages:${id}:${selected.transfer_id}`:null,(signal)=>inventoryOperationsApi.branchTransferStages(id,selected!.transfer_id,signal));
   const update=(record:BranchTransferStage)=>{setAdding(false);setSelected(record);records.reload();related.reload();};
   return <Panel className="space-y-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>انتقال موجودی بین شعب</PanelTitle>{can('inventory','create')&&can('journals','create')&&can('warehouses','view')&&can('items','view')&&can('chart_of_accounts','view')?<Button onClick={()=>setAdding(true)}>ثبت ارسال</Button>:null}</div>
-    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی انتقال بین شعب لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:records.data?.length?<Table caption="سوابق ارسال و دریافت بین شعب"><THead><tr><TH>مرجع</TH><TH>مرحله</TH><TH>مبدأ</TH><TH>مقصد</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{stageLabel[row.stage]}</TD><TD>{warehouseLabel(warehouses.data??[],row.source_warehouse_id)}</TD><TD>{warehouseLabel(warehouses.data??[],row.destination_warehouse_id)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">انتقالی ثبت نشده است.</p>}
+    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی انتقال بین شعب لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق ارسال و دریافت بین شعب" emptyContent={<EmptyState title="انتقالی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>مرحله</TH><TH>مبدأ</TH><TH>مقصد</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{stageLabel[row.stage]}</TD><TD>{warehouseLabel(warehouses.data??[],row.source_warehouse_id)}</TD><TD>{warehouseLabel(warehouses.data??[],row.destination_warehouse_id)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
-    {adding?<DispatchEditor warehouses={warehouses.data??[]} items={items.data??[]} onClose={()=>setAdding(false)} onSaved={update}/>:null}
-    {selected?<StageReview key={selected.journal.id} record={selected} related={related.data??[]} relatedLoading={related.loading} relatedError={related.error} onClose={()=>setSelected(null)} onUpdated={update}/>:null}
+    <DialogPresence>{adding?<DispatchEditor warehouses={warehouses.data??[]} items={items.data??[]} onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
+    <DialogPresence>{selected?<StageReview key={selected.journal.id} record={selected} related={related.data??[]} relatedLoading={related.loading} relatedError={related.error} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
   </Panel>;
 }
 function DispatchEditor({warehouses,items,onClose,onSaved}:{warehouses:MasterRecord[];items:MasterRecord[];onClose:()=>void;onSaved:(record:BranchTransferStage)=>void}){
@@ -64,7 +64,7 @@ function DispatchEditor({warehouses,items,onClose,onSaved}:{warehouses:MasterRec
     <SelectField id="branch-dispatch-item_id" label="کالا" required placeholder="انتخاب" value={item} options={items.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>{setItem(e.target.value);setLot('');}} error={fieldErrors.item_id}/>
     {lots.data?.length?<SelectField id="branch-dispatch-lot_id" label="سری / بچ" value={lot} options={[{value:'',label:'بدون سری'},...lots.data.map((row)=>({value:row.id,label:row.lot_code}))]} onChange={(e)=>setLot(e.target.value)} error={fieldErrors.lot_id}/>:null}
     <TextField id="branch-dispatch-quantity" label="مقدار ارسال" required ltr value={quantity} onChange={(e)=>setQuantity(e.target.value)} error={fieldErrors.quantity}/>
-    <TextField id="branch-dispatch-document_date" label="تاریخ ارسال (شمسی)" required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
+    <TextField id="branch-dispatch-document_date" label="تاریخ ارسال (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
     <TextField id="branch-dispatch-reference" label="مرجع ارسال" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/>
     <SelectField id="branch-dispatch-clearing_account_id" label="حساب واسط اختصاصی انتقال داخلی" required placeholder="انتخاب" value={account} options={(accounts.data??[]).filter((row)=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&row.code.startsWith('1')&&!row.detail1?.required&&!row.detail2?.required&&!roles.data?.some((role)=>role.account_id===row.id)).map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={(e)=>setAccount(e.target.value)} error={fieldErrors.clearing_account_id}/>
     <FormMessage>{formError}</FormMessage>
@@ -91,7 +91,7 @@ function StageReview({record,related,relatedLoading,relatedError,onUpdated,onClo
     {record.stage==='dispatch'&&relatedError?<ErrorState message={errorMessage(relatedError)}/>:null}
     {record.stage==='dispatch'&&!relatedLoading&&!relatedError&&record.journal.status==='posted'&&balance>0n&&can('inventory','create')&&can('journals','create')?<>
       <p>مانده در مسیر {formatOrderQuantity(remaining)}</p>
-      <TextField id="branch-receipt-document_date" label="تاریخ دریافت یا کسری (شمسی)" required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
+      <TextField id="branch-receipt-document_date" label="تاریخ دریافت یا کسری (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
       {!completed.some((row)=>row.stage==='receipt')?<><TextField id="branch-receipt-quantity" label="مقدار واقعی دریافت" required ltr value={quantity} onChange={(e)=>setQuantity(e.target.value)} error={fieldErrors.quantity}/><Button busy={busy} onClick={()=>void receive()}>آماده‌سازی سند دریافت</Button></>:null}
       {can('chart_of_accounts','view')?<section className="space-y-3 rounded-control border border-border p-3"><h3 className="font-medium">کسری تأییدشدهٔ باقیمانده در مسیر</h3>
         <SelectField id="branch-receipt-expense_account_id" label="حساب هزینه کسری" required placeholder="انتخاب" value={expense} options={(accounts.data??[]).filter((row)=>row.is_active&&row.level==='subsidiary'&&/^[78]/.test(row.code)&&['debit','either'].includes(row.normal_balance??'')&&!row.detail1?.required&&!row.detail2?.required).map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={(e)=>setExpense(e.target.value)} error={fieldErrors.expense_account_id}/>

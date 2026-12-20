@@ -1,4 +1,5 @@
-import { ArrowsOutLineHorizontalIcon, DotsSixVerticalIcon } from '@phosphor-icons/react';
+import { ArrowsOutLineHorizontalIcon } from '@phosphor-icons/react/dist/csr/ArrowsOutLineHorizontal';
+import { DotsSixVerticalIcon } from '@phosphor-icons/react/dist/csr/DotsSixVertical';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';

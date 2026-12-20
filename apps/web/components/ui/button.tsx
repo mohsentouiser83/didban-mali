@@ -7,6 +7,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'destructive' | '
 
 // design.md: shared button variants, a 44 px target, and distinct
 // hover, focus, pressed, busy, and disabled feedback.
+// Render labels directly so hidden labels do not create an extra flex item and gap.
 const base =
   'inline-flex min-h-11 min-w-11 select-none items-center justify-center gap-2 rounded-control px-4 text-sm font-medium ' +
   'transition-[background-color,border-color,color,transform] duration-(--duration-control) ease-(--ease-reveal) ' +
@@ -16,7 +17,7 @@ const base =
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-primary text-surface hover:bg-primary-hover',
   secondary: 'bg-field text-foreground hover:bg-field-hover active:bg-field-focus',
-  soft: 'bg-primary-soft text-primary hover:bg-lilac-soft',
+  soft: 'bg-primary-soft text-primary hover:bg-accent-soft',
   destructive: 'border border-danger text-danger hover:bg-danger-soft',
   ghost: 'bg-transparent text-primary hover:bg-primary-soft',
 };
@@ -53,7 +54,7 @@ export function Button({
       {...props}
     >
       {busy ? <Spinner /> : icon}
-      <span>{busy && busyLabel ? busyLabel : children}</span>
+      {busy && busyLabel ? busyLabel : children}
     </button>
   );
 }
@@ -64,7 +65,7 @@ export function ButtonLink({ variant = 'secondary', icon, className, children, .
   return (
     <Link className={buttonClasses(variant, className)} {...props}>
       {icon}
-      <span>{children}</span>
+      {children}
     </Link>
   );
 }

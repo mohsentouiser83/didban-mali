@@ -1,4 +1,4 @@
-import { FileSearchIcon } from '@phosphor-icons/react/dist/ssr';
+import { FileSearchIcon } from '@phosphor-icons/react/dist/ssr/FileMagnifyingGlass';
 
 import { ButtonLink } from '@/components/ui/button';
 import { Panel } from '@/components/ui/panel';

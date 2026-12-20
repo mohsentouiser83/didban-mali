@@ -1,17 +1,22 @@
 'use client';
 
-import { GitBranchIcon, HashIcon, PencilSimpleIcon, PlusIcon, TextAaIcon } from '@phosphor-icons/react';
+import { GitBranchIcon } from '@phosphor-icons/react/dist/csr/GitBranch';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { Switch } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -45,9 +50,9 @@ export function BranchesView() {
         description="شعبههای شرکت برای دامنهٔ دسترسی اعضا و گزارشها"
         actions={addButton}
       />
-      <Panel aria-label="شعبههای شرکت" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="شعبههای شرکت" className="flex flex-col gap-4">
         {can('branches', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="branches" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="branches" /></TableExchange>
         ) : null}
         {branches.data === undefined && branches.loading ? (
           <SkeletonRows rows={3} />
@@ -60,15 +65,12 @@ export function BranchesView() {
               </Button>
             }
           />
-        ) : branches.data.length === 0 ? (
-          <EmptyState
+        ) : <Table stickyFirstColumn searchScope="all" caption="شعبههای شرکت با کد و وضعیت" emptyContent={<EmptyState
             icon={<GitBranchIcon size={40} weight="duotone" />}
             title="هنوز شعبهای تعریف نشده است"
             description="اگر شرکت فقط یک محل فعالیت دارد، به شعبه نیازی نیست و همهٔ اعضا دامنهٔ «همهٔ شعبهها» دارند."
             action={addButton}
-          />
-        ) : (
-          <Table stickyFirstColumn caption="شعبههای شرکت با کد و وضعیت">
+          />}>
             <THead>
               <tr>
                 <TH>کد</TH>
@@ -82,7 +84,7 @@ export function BranchesView() {
               </tr>
             </THead>
             <tbody>
-              {branches.data.map((branch) => (
+              {!(branches.data.length === 0) ? branches.data.map((branch) => (
                 <TR key={branch.id}>
                   <TD>
                     <span dir="ltr" className="font-mono">
@@ -103,11 +105,10 @@ export function BranchesView() {
                     </TD>
                   ) : null}
                 </TR>
-              ))}
+              )) : null}
             </tbody>
-          </Table>
-        )}
-      </Panel>
+          </Table>}
+      </Panel></TableToolbarScope>
       {canCreate ? (
         <CreateBranchDialog
           open={creating}
@@ -115,7 +116,7 @@ export function BranchesView() {
           onCreated={(branch) => branches.setData([...(branches.data ?? []), branch])}
         />
       ) : null}
-      {editing ? (
+      <DialogPresence>{editing ? (
         <EditBranchDialog
           key={`${editing.id}:${editing.version}`}
           branch={editing}
@@ -129,7 +130,7 @@ export function BranchesView() {
             branches.reload();
           }}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

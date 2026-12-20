@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { JournalPostingReview } from './journal-posting-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -29,9 +29,9 @@ export function SettlementAdjustmentsPanel({invoiceId,partyId,kind,onPosted}:{in
   const records=useResource(`invoice-adjustments:${id}:${invoiceId}`,(signal)=>adjustmentApi.list(id,invoiceId,signal));
   const [adding,setAdding]=useState(false),[selected,setSelected]=useState<Adjustment|null>(null);
   return <Panel className="space-y-3" aria-label="تعدیلات تسویه"><div className="flex justify-between gap-2"><PanelTitle>تعدیلات تسویه</PanelTitle>{can('settlements','create')?<Button variant="secondary" onClick={()=>setAdding(true)}>ثبت تعدیل</Button>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:records.data?.length?<Table caption="تعدیلات فاکتور"><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data.map((record)=><TR key={record.id}><TD>{record.reference}</TD><TD>{labels[record.direction]}</TD><TD>{formatOrderAmount(record.amount_irr)}</TD><TD>{record.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(record)}>بازبینی</Button></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">تعدیلی ثبت نشده است.</p>}
-    {adding?<AdjustmentEditor invoiceId={invoiceId} partyId={partyId} kind={kind} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);records.reload();}}/>:null}
-    {selected?<AdjustmentReview key={selected.id} record={selected} kind={kind} onClose={()=>setSelected(null)} onUpdated={(posted)=>{records.reload();if(posted)onPosted();}}/>:null}
+    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="تعدیلات فاکتور" emptyContent={<EmptyState title="تعدیلی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.map((record)=><TR key={record.id}><TD>{record.reference}</TD><TD>{labels[record.direction]}</TD><TD>{formatOrderAmount(record.amount_irr)}</TD><TD>{record.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(record)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
+    <DialogPresence>{adding?<AdjustmentEditor invoiceId={invoiceId} partyId={partyId} kind={kind} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);records.reload();}}/>:null}</DialogPresence>
+    <DialogPresence>{selected?<AdjustmentReview key={selected.id} record={selected} kind={kind} onClose={()=>setSelected(null)} onUpdated={(posted)=>{records.reload();if(posted)onPosted();}}/>:null}</DialogPresence>
   </Panel>;
 }
 function AdjustmentEditor({invoiceId,partyId,kind,onClose,onSaved}:{invoiceId:string;partyId:string;kind:OrderKind;onClose:()=>void;onSaved:(row:Adjustment)=>void}){
@@ -58,7 +58,7 @@ function AdjustmentReview({record,kind,onClose,onUpdated}:{record:Adjustment;kin
   return <Dialog open placement="end" title={record.reference} onClose={()=>{if(!busy)onClose();}}><div className="space-y-3"><p>{labels[record.direction]} · {formatOrderAmount(record.amount_irr)}</p>
     {previous.loading?<SkeletonRows/>:previous.error?<FormMessage>{errorMessage(previous.error)}</FormMessage>:null}
     {journal?.status!=='posted'&&record.status!=='posted'&&can('settlements','create')?<>
-      <TextField id="adjustment-review-document_date" label="تاریخ (شمسی)" required ltr value={date} onChange={(e)=>{setDate(e.target.value);setDirty(true);}} error={fieldErrors.document_date}/>
+      <TextField id="adjustment-review-document_date" label="تاریخ (شمسی)" calendar required ltr value={date} onChange={(e)=>{setDate(e.target.value);setDirty(true);}} error={fieldErrors.document_date}/>
       {credit?<SelectField id="adjustment-review-source_return_id" label="برگشت منبع اعتبار" required value={source} placeholder="انتخاب" options={(returns.data??[]).filter((row)=>row.status==='posted').map((row)=>({value:row.id,label:row.reference}))} onChange={(e)=>{setSource(e.target.value);setDirty(true);}} error={fieldErrors.source_return_id}/>:null}
       {record.direction==='offset'?<SelectField id="adjustment-review-target_invoice_id" label="فاکتور مقصد" required value={target} placeholder="انتخاب" options={(targets.data??[]).filter((row)=>row.invoice_id!==record.source_invoice_id).map((row)=>({value:row.invoice_id,label:`${row.invoice_reference} · ${formatOrderAmount(row.open_irr)}`}))} onChange={(e)=>{setTarget(e.target.value);setDirty(true);}} error={fieldErrors.target_invoice_id}/>:null}
       {record.direction==='refund'?<><SelectField id="adjustment-review-instrument_kind" label="نوع حساب" value={instrumentKind} options={[{value:'cash_box',label:'صندوق'},{value:'bank_account',label:'بانک'}]} onChange={(e)=>{setInstrumentKind(e.target.value as 'cash_box'|'bank_account');setInstrument('');setDirty(true);}}/><SelectField id="adjustment-review-instrument_id" label="حساب تسویه" required value={instrument} placeholder="انتخاب" options={(instruments.data??[]).filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>{setInstrument(e.target.value);setDirty(true);}} error={fieldErrors.instrument_id}/></>:null}

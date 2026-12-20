@@ -1,5 +1,5 @@
 'use client';
-import { WalletIcon } from '@phosphor-icons/react';
+import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';

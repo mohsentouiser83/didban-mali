@@ -1,6 +1,10 @@
 'use client';
 
-import { ArchiveBoxIcon, BuildingsIcon, CalendarBlankIcon, PlusIcon, ReceiptIcon } from '@phosphor-icons/react';
+import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 
 import { Button, ButtonLink } from '@/components/ui/button';
 import { FormMessage, TextField } from '@/components/ui/field';
@@ -68,7 +72,7 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
   return (
     <form noValidate onSubmit={(event) => editor.onSubmit(event, references)} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
       <Panel aria-label="مشخصات سند" className="grid gap-4 sm:grid-cols-2">
-        <TextField id="trade-document-document_date" label="تاریخ سند (شمسی)" icon={<CalendarBlankIcon size={16} />} required ltr
+        <TextField id="trade-document-document_date" label="تاریخ سند (شمسی)" calendar icon={<CalendarBlankIcon size={16} />} required ltr
           value={editor.date} disabled={editor.busy} error={editor.fieldErrors.document_date}
           onChange={(event) => editor.setDate(event.target.value)} />
         <SelectField id="trade-document-warehouse_id" label="انبار" icon={<BuildingsIcon size={16} />} required

@@ -34,7 +34,7 @@ export function TransitPanel({ transfers }: { transfers: TreasuryTransfer[] }) {
           <p className="text-2xl font-semibold tabular-nums text-primary">{formatOrderAmount(report.data.total_irr)}</p>}
       </div>
       <div className="grid w-full gap-3 sm:flex sm:w-auto sm:justify-end">
-        <TextField id="transit-date" label="تا تاریخ (شمسی)" ltr value={date} onChange={(event) => setDate(event.target.value)}
+        <TextField id="transit-date" label="تا تاریخ (شمسی)" calendar ltr value={date} onChange={(event) => setDate(event.target.value)}
           error={!iso ? 'تاریخ معتبر وارد کنید.' : undefined} />
         {branches.data?.length ? <SelectField id="transit-branch" label="شعبه" value={branch}
           options={[{ value: '', label: 'تمام شعب مجاز' }, ...branches.data.map((row) => ({ value: row.id, label: row.name }))]}

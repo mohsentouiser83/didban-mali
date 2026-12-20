@@ -13,5 +13,12 @@
     "typecheck": "pnpm --dir apps/web typecheck",
     "lint": "pnpm --dir apps/web lint",
     "test": "PYTHONPATH=apps/api .venv/bin/python -m pytest apps/api/tests -q"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "22.24.0",
+      "onFail": "download"
+    }
   }
 }

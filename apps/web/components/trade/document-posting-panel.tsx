@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
@@ -124,7 +124,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
           </div>
         </>
       ) : <p className="text-sm text-muted">پیش‌نویس سند حسابداری هنوز آماده نشده است.</p>}
-      {review && canPost ? (
+      <DialogPresence>{review && canPost ? (
         <ConfirmDialog open title={`تأیید نسخه و ثبت قطعی ${label}`}
           description={<>
             {reviewText}
@@ -137,7 +137,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
           footer={<Button variant="secondary" data-initial-focus onClick={closeReview}>بستن</Button>}>
           {reviewText}
         </Dialog>
-      ) : null}
+      ) : null}</DialogPresence>
     </Panel>
   );
 }

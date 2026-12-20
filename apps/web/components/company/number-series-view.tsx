@@ -1,20 +1,25 @@
 'use client';
 
-import { CheckIcon, HashIcon, ListNumbersIcon, LockSimpleIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
+import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { CompactSelect } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { isApiError } from '@/lib/api/client';
@@ -35,20 +40,13 @@ export function NumberSeriesView() {
   const companyId = company.company_id;
   const settings = useResource(`company-settings:${companyId}`, (signal) => companyApi.settings(companyId, { signal }));
   const currentYear = settings.data?.current_fiscal_year.name ?? null;
-  const [year, setYear] = useState<number | null>(null);
+  const { year } = useCompanyPeriod();
   const shownYear = year ?? currentYear;
   const series = useResource(shownYear ? `number-series:${companyId}:${shownYear}` : null, (signal) =>
     companyApi.numberSeries(companyId, shownYear, { signal }),
   );
   const [editing, setEditing] = useState<NumberSeries | null>(null);
   const canEdit = can('company_settings', 'edit');
-
-  const yearOptions = currentYear
-    ? [currentYear, currentYear + 1].map((value) => ({
-        value: String(value),
-        label: `سال مالی ${toPersianDigits(String(value))}${value === currentYear ? ' (جاری)' : ''}`,
-      }))
-    : [];
 
   const failed = settings.error ?? series.error;
   const loading = series.data === undefined && (settings.loading || series.loading || !shownYear);
@@ -59,23 +57,12 @@ export function NumberSeriesView() {
         icon={<ListNumbersIcon size={24} weight="duotone" />}
         title="شمارهگذاری اسناد"
         description="پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی"
-        actions={
-          yearOptions.length ? (
-            <CompactSelect
-              id="series-year"
-              label="سال مالی"
-              value={String(shownYear)}
-              onChange={(event) => setYear(Number(event.target.value))}
-              options={yearOptions}
-            />
-          ) : null
-        }
       />
-      <Panel aria-label="سریهای شمارهٔ اسناد" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="سریهای شمارهٔ اسناد" className="flex flex-col gap-4">
         {shownYear && can('company_settings', 'export') ? (
-          <div className="flex flex-wrap gap-2">
+          <TableExchange>
             <WorkbookExportLink companyId={companyId} kind="number-series" filters={{ fiscal_year: shownYear }} />
-          </div>
+          </TableExchange>
         ) : null}
         {series.data === undefined && !loading && failed ? (
           <ErrorState
@@ -90,7 +77,7 @@ export function NumberSeriesView() {
           <SkeletonRows rows={2} />
         ) : (
           <>
-            <Table stickyFirstColumn caption="سریهای شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
+            <Table stickyFirstColumn searchScope="all" caption="سریهای شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
               <THead>
                 <tr>
                   <TH>نوع سند</TH>
@@ -140,8 +127,8 @@ export function NumberSeriesView() {
             </p>
           </>
         )}
-      </Panel>
-      {editing ? (
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editing ? (
         <EditSeriesDialog
           key={`${editing.document_type}:${editing.fiscal_year}:${editing.version}`}
           series={editing}
@@ -155,7 +142,7 @@ export function NumberSeriesView() {
             series.reload();
           }}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

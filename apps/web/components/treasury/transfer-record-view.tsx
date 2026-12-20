@@ -1,6 +1,6 @@
 'use client';
 
-import { WalletIcon } from '@phosphor-icons/react';
+import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { TransferCreateDialog } from './transfer-create-dialog';
 import { TransferReversalPanel } from './transfer-reversal-panel';
 import { TransferStagePanel } from './transfer-stage-panel';
 import { TransferBadge } from './transfer-status';
+import { DialogPresence } from '@/components/ui/dialog';
 
 export function TransferRecordView({ transferId }: { transferId: string }) {
   const { company: { company_id: id }, can } = useCompany();
@@ -61,8 +62,8 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
       </div>
       {(record.status === 'received' || record.status === 'reversed') && can('journals', 'view') &&
         <TransferReversalPanel transfer={record} onUpdated={resource.reload} />}
-      {replacing && <TransferCreateDialog original={record} onClose={() => setReplacing(false)}
-        onCreated={(row) => { setReplacing(false); router.push(`${base}/transfers/${row.id}`); }} />}
+      <DialogPresence>{replacing && <TransferCreateDialog original={record} onClose={() => setReplacing(false)}
+        onCreated={(row) => { setReplacing(false); router.push(`${base}/transfers/${row.id}`); }} />}</DialogPresence>
     </>}
   </>;
 }

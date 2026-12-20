@@ -50,6 +50,12 @@ class ChannelAnswer(Answer):
     chat_id: PrivateChat
 
 
+@router.get("/channels")
+def channels(company_id: uuid.UUID, actor: CurrentActor) -> list[messengers.Channel]:
+    with company_scope(actor, company_id) as (_, access):
+        return messengers.available_channels(access)
+
+
 @router.get("/pairings")
 def pairings(company_id: uuid.UUID, actor: CurrentActor) -> list[messengers.Pairing]:
     with company_scope(actor, company_id) as (session, access):

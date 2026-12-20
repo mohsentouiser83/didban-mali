@@ -1,11 +1,11 @@
 'use client';
 
-import { ClipboardTextIcon } from '@phosphor-icons/react';
+import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -49,27 +49,25 @@ export function FinanceWorkView() {
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id="work-owner-filter" label="دامنهٔ کارها" value={mine ? 'mine' : 'all'} options={[{ value: 'all', label: 'همهٔ کارهای مجاز' }, { value: 'mine', label: 'در انتظار اقدام من' }]}
           onChange={(e) => { setMine(e.target.value === 'mine'); setStatus(''); setPage(0); }}/>
-        <SelectField id="work-status-filter" label="وضعیت" value={status} options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, ...Object.entries(workStatusLabels).filter(([value]) => !mine || value !== 'resolved').map(([value,label]) => ({ value, label }))]}
-          onChange={(e) => { setStatus(e.target.value as WorkStatus | ''); setPage(0); }}/>
-        <SelectField id="work-source-filter" label="منبع" value={kind} options={[{ value: '', label: 'همهٔ منابع' }, ...Object.entries(workKindLabels).map(([value,label]) => ({ value, label }))]}
-          onChange={(e) => { setKind(e.target.value as WorkKind | ''); setPage(0); }}/>
       </div>
-      {list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> :
-        !list.data?.length ? <EmptyState icon={<ClipboardTextIcon size={36} weight="duotone"/>} title={mine ? 'کاری در انتظار اقدام شما نیست' : status || kind ? 'کاری مطابق فیلتر یافت نشد' : 'کار مالی ثبت نشده است'}
-          action={status || kind ? <Button variant="secondary" onClick={()=>{setStatus('');setKind('');setPage(0);}}>پاک کردن فیلترها</Button> : can('reports','create') && !mine ? <div className="flex flex-wrap justify-center gap-2">{can('journals','view') && <ButtonLink href={`/companies/${id}/journals`}>اسناد حسابداری</ButtonLink>}{can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}{can('reconciliation','view') && <ButtonLink href={`/companies/${id}/reconciliation`}>مغایرت‌گیری</ButtonLink>}</div> : undefined}/>
-          : <Table stickyFirstColumn caption="کارهای مالی"><THead><tr><TH>کار و شرح</TH><TH>اثر مورد انتظار</TH><TH>مسئول</TH><TH>مهلت</TH><TH>وضعیت</TH></tr></THead>
-          <tbody>{list.data.map((record) => <TR key={record.id}>
+      <Table stickyFirstColumn caption="کارهای مالی"
+        serverFilters={{
+          0: { value: kind ? workKindLabels[kind] : '', options: Object.values(workKindLabels), onChange: value => { setKind((Object.entries(workKindLabels).find(([, label]) => label === value)?.[0] ?? '') as WorkKind | ''); setPage(0); } },
+          4: { value: status ? workStatusLabels[status] : '', options: Object.entries(workStatusLabels).filter(([value]) => !mine || value !== 'resolved').map(([,label]) => label), onChange: value => { setStatus((Object.entries(workStatusLabels).find(([,label]) => label === value)?.[0] ?? '') as WorkStatus | ''); setPage(0); } },
+        }} emptyContent={list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title={mine ? 'کاری در انتظار اقدام شما نیست' : status || kind ? 'کاری مطابق فیلتر یافت نشد' : 'کار مالی ثبت نشده است'} action={can('reports','create') && !mine && !status && !kind ? <div className="flex flex-wrap justify-center gap-2">{can('journals','view') && <ButtonLink href={`/companies/${id}/journals`}>اسناد حسابداری</ButtonLink>}{can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}{can('reconciliation','view') && <ButtonLink href={`/companies/${id}/reconciliation`}>مغایرت‌گیری</ButtonLink>}</div> : undefined}/>  }>
+        <THead><tr><TH type="options">کار و شرح</TH><TH>اثر مورد انتظار</TH><TH>مسئول</TH><TH>مهلت</TH><TH>وضعیت</TH></tr></THead>
+          <tbody>{(list.data??[]).map((record) => <TR key={record.id}>
             <TD className="min-w-44"><ButtonLink variant="ghost" className="justify-start px-0 text-start" aria-label={`جزئیات ${workKindLabels[record.evidence.source.kind]} ${record.current.note}`} href={`${path}?case=${record.id}`}>{workKindLabels[record.evidence.source.kind]}</ButtonLink><p className="max-w-64 truncate text-xs text-muted">{record.current.note}</p></TD>
             <TD className="whitespace-nowrap">{workAmount(record.evidence.expected_irr)}</TD><TD>{members.ownerName(record.current.owner_membership_id)}</TD>
             <TD className="whitespace-nowrap">{formatDate(record.current.due_on)}</TD><TD><Badge tone={tone(record.current.status)}>{workStatusLabels[record.current.status]}</Badge></TD>
-          </TR>)}</tbody></Table>}
+          </TR>)}</tbody></Table>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button variant="secondary" busy={list.loading} onClick={list.reload}>به‌روزرسانی</Button>
         {(page > 0 || (list.data?.length ?? 0) >= pageSize) && <div className="flex items-center gap-2"><Button variant="secondary" disabled={!page} onClick={() => setPage(page - 1)}>قبلی</Button><span className="text-sm text-muted">صفحهٔ {(page + 1).toLocaleString('fa-IR')}</span><Button variant="secondary" disabled={(list.data?.length ?? 0) < pageSize} onClick={() => setPage(page + 1)}>بعدی</Button></div>}
       </div>
     </Panel>
-    {caseId && (detail.data ? <WorkCaseDetail key={detail.data.id} record={detail.data} onClose={() => router.replace(path)} onUpdated={(row) => { detail.setData(row); list.reload(); }} onRefresh={()=>{detail.reload();list.reload();}}/> :
-      <Dialog open title="جزئیات کار مالی" onClose={() => router.replace(path)} placement="end">{detail.loading ? <SkeletonRows/> : <ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>}/>}</Dialog>)}
+    <DialogPresence>{caseId && (detail.data ? <WorkCaseDetail key={detail.data.id} record={detail.data} onClose={() => router.replace(path)} onUpdated={(row) => { detail.setData(row); list.reload(); }} onRefresh={()=>{detail.reload();list.reload();}}/> :
+      <Dialog open title="جزئیات کار مالی" onClose={() => router.replace(path)} placement="end">{detail.loading ? <SkeletonRows/> : <ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>}/>}</Dialog>)}</DialogPresence>
   </>;
 }
 
@@ -109,7 +107,7 @@ export function WorkCaseDetail({ record, onClose, onUpdated, onRefresh }: { reco
           {row.observed_irr !== null && <p className="mt-1">اثر مشاهده‌شده {workAmount(row.observed_irr)} · اختلاف {workAmount(row.difference_irr)}</p>}
         </li>)}</ol>}
       </section>
-      {edit && <WorkCaseForm record={record} onClose={() => setEdit(false)} onSaved={(row) => { setEdit(false); onUpdated(row); }} onRefresh={()=>{setEdit(false);onRefresh();}}/>}
+      <DialogPresence>{edit && <WorkCaseForm record={record} onClose={() => setEdit(false)} onSaved={(row) => { setEdit(false); onUpdated(row); }} onRefresh={()=>{setEdit(false);onRefresh();}}/>}</DialogPresence>
     </div>
   </Dialog>;
 }

@@ -1,3 +1,5 @@
-import { PayrollView } from '@/components/payroll/payroll-view';
-import { RequirePermission } from '@/components/workspace/require-permission';
-export default function Page(){return <RequirePermission module="payroll" action="view"><PayrollView/></RequirePermission>;}
+import { MasterSettingsRoute } from '@/components/ledger/master-settings-routes';
+
+export default function Page() {
+  return <MasterSettingsRoute kind="employee" />;
+}

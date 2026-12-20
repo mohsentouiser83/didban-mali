@@ -1,6 +1,6 @@
 'use client';
 
-import { BankIcon } from '@phosphor-icons/react';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
@@ -23,6 +23,11 @@ import { formatOrderAmount } from '@/lib/trade-orders';
 const kinds = { cash_box: 'صندوق', bank_account: 'حساب بانکی', employee: 'تنخواه' };
 const pageSize = 50;
 export function TreasuryActivityView() {
+  const { year } = useCompanyPeriod();
+  return <TreasuryActivity key={year ?? "unselected"} />;
+}
+
+function TreasuryActivity() {
   const { company: { company_id: id }, can } = useCompany();
   const { period } = useCompanyPeriod();
   const [kind, setKind] = useState<ActivityInstrument>(() => can('cashboxes','view') ? 'cash_box' : can('bank_accounts','view') ? 'bank_account' : 'employee');
@@ -32,7 +37,8 @@ export function TreasuryActivityView() {
   const [end, setEnd] = useState<string>();
   const [page, setPage] = useState(0);
   const startText = start ?? (period ? journalDateInput(period.start_date) : journalDateInput());
-  const endText = end ?? journalDateInput();
+  const today = journalDateToIso(journalDateInput());
+  const endText = end ?? (period && today && (period.end_date < today || period.start_date > today) ? journalDateInput(period.end_date) : journalDateInput());
   const startIso = journalDateToIso(startText);
   const endIso = journalDateToIso(endText);
   const valid = startIso && endIso && startIso <= endIso;
@@ -49,7 +55,7 @@ export function TreasuryActivityView() {
   const money = (value: string | undefined) => value === undefined ? 'ناموجود' : formatOrderAmount(value);
 
   return <>
-    <PageHeader title="گردش حساب‌های خزانه‌داری" icon={<BankIcon size={24} />} actions={<ButtonLink href={`/companies/${id}/treasury`}>خزانه‌داری</ButtonLink>} />
+    <PageHeader title="گردش حساب‌های خزانه‌داری" icon={<BankIcon size={24} />} />
     <Panel className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <SelectField id="treasury-activity-kind" label="نوع حساب" value={kind}
@@ -60,10 +66,10 @@ export function TreasuryActivityView() {
         {branches.data?.length ? <SelectField id="treasury-activity-branch" label="شعبه" value={branch}
           options={[{ value: '', label: 'تمام شعب مجاز' }, ...branches.data.map((row) => ({ value: row.id, label: row.name }))]}
           onChange={(event) => { setBranch(event.target.value); setInstrument(''); setPage(0); }} /> : null}
-        <TextField id="treasury-activity-start" label="از تاریخ (شمسی)" ltr value={startText} onChange={(event) => { setStart(event.target.value); setPage(0); }} error={!startIso ? 'تاریخ معتبر وارد کنید.' : undefined} />
-        <TextField id="treasury-activity-end" label="تا تاریخ (شمسی)" ltr value={endText} onChange={(event) => { setEnd(event.target.value); setPage(0); }} error={!endIso || Boolean(startIso && endIso < startIso) ? 'تاریخ پایان معتبر وارد کنید.' : undefined} />
+        <TextField id="treasury-activity-start" label="از تاریخ (شمسی)" calendar ltr value={startText} onChange={(event) => { setStart(event.target.value); setPage(0); }} error={!startIso ? 'تاریخ معتبر وارد کنید.' : undefined} />
+        <TextField id="treasury-activity-end" label="تا تاریخ (شمسی)" calendar ltr value={endText} onChange={(event) => { setEnd(event.target.value); setPage(0); }} error={!endIso || Boolean(startIso && endIso < startIso) ? 'تاریخ پایان معتبر وارد کنید.' : undefined} />
       </div>
-      {!instrument && <EmptyState icon={<BankIcon size={32} />} title="برای مشاهدهٔ گردش، حساب را انتخاب کنید" />}
+      {!instrument && <EmptyState icon={<BankIcon size={40} weight="duotone" />} title="برای مشاهدهٔ گردش، حساب را انتخاب کنید" />}
       {instruments.error ? <ErrorState message={errorMessage(instruments.error)} action={<Button onClick={instruments.reload}>تلاش مجدد</Button>} /> : null}
       {report.loading ? <SkeletonRows /> : report.error ? <ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>} /> : data && <>
         <PanelTitle>مانده و گردش دفتر</PanelTitle>
@@ -72,13 +78,13 @@ export function TreasuryActivityView() {
           {[['گردش بدهکار', position?.debit_irr], ['گردش بستانکار', position?.credit_irr], ['ماندهٔ بدهکار', position?.closing_debit_irr], ['ماندهٔ بستانکار', position?.closing_credit_irr]].map(([label, amount]) =>
             <div key={label} className="rounded-panel bg-canvas p-3"><dt className="text-sm text-muted">{label}</dt><dd className="mt-2 text-lg font-semibold tabular-nums">{money(amount)}</dd></div>)}
         </dl>
-        {data.rows.length ? <Table stickyFirstColumn caption="گردش ثبت‌شده خزانه‌داری" className="[&_table]:min-w-[600px]">
+        {<Table stickyFirstColumn caption="گردش ثبت‌شده خزانه‌داری" className="[&_table]:min-w-[600px]" emptyContent={<EmptyState icon={<BankIcon size={40} weight="duotone" />} title="گردشی در بازهٔ انتخابی ثبت نشده است" />}>
           <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>شرح</TH><TH>بدهکار</TH><TH>بستانکار</TH></tr></THead>
-          <tbody>{data.rows.slice(0,pageSize).map((row) => <TR key={`${row.journal_id}:${row.position}`}>
+          <tbody>{data.rows.length ? data.rows.slice(0,pageSize).map((row) => <TR key={`${row.journal_id}:${row.position}`}>
             <TD>{can('journals','view') ? <ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>{row.number}</ButtonLink> : row.number}</TD>
             <TD>{formatDate(row.document_date)}</TD><TD>{row.description}</TD><TD>{row.side === 'debit' ? formatOrderAmount(row.amount_irr) : '—'}</TD>
             <TD>{row.side === 'credit' ? formatOrderAmount(row.amount_irr) : '—'}</TD>
-          </TR>)}</tbody></Table> : <EmptyState icon={<BankIcon size={32} />} title="گردشی در بازهٔ انتخابی ثبت نشده است" />}
+          </TR>) : null}</tbody></Table>}
         {(page > 0 || data.rows.length > pageSize) && <nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={() => setPage(page-1)}>قبلی</Button>
           <Button variant="secondary" disabled={data.rows.length <= pageSize} onClick={() => setPage(page+1)}>بعدی</Button></nav>}
       </>}

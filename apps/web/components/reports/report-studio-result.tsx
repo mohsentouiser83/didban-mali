@@ -1,4 +1,4 @@
-import { ChartBarIcon } from '@phosphor-icons/react';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/field';

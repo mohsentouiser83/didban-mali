@@ -1,6 +1,10 @@
 'use client';
 
-import { CaretLeftIcon, EnvelopeSimpleIcon, IdentificationBadgeIcon, UserPlusIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon } from '@phosphor-icons/react/dist/csr/CaretLeft';
+import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
+import { IdentificationBadgeIcon } from '@phosphor-icons/react/dist/csr/IdentificationBadge';
+import { UserPlusIcon } from '@phosphor-icons/react/dist/csr/UserPlus';
+import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
@@ -14,6 +18,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -48,9 +53,9 @@ export function MembersView() {
         description="نقش، دامنهٔ شعبه و مجوزهای اعضای این شرکت"
         actions={addButton}
       />
-      <Panel aria-label="اعضای شرکت" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="اعضای شرکت" className="flex flex-col gap-4">
         {can('members', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="members" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="members" /></TableExchange>
         ) : null}
         {members.data === undefined && members.loading ? (
           <SkeletonRows rows={4} />
@@ -63,15 +68,12 @@ export function MembersView() {
               </Button>
             }
           />
-        ) : members.data.length === 0 ? (
-          <EmptyState
+        ) : <Table stickyFirstColumn searchScope="all" caption="اعضای شرکت با نقش، دامنهٔ شعبه و وضعیت" emptyContent={<EmptyState
             icon={<UsersThreeIcon size={40} weight="duotone" />}
             title="هنوز عضوی ندارد"
             description="کاربران نصب را با نقش مناسب به این شرکت اضافه کنید."
             action={addButton}
-          />
-        ) : (
-          <Table stickyFirstColumn caption="اعضای شرکت با نقش، دامنهٔ شعبه و وضعیت">
+          />}>
             <THead>
               <tr>
                 <TH>عضو</TH>
@@ -84,7 +86,7 @@ export function MembersView() {
               </tr>
             </THead>
             <tbody>
-              {members.data.map((member) => (
+              {!(members.data.length === 0) ? members.data.map((member) => (
                 <TR key={member.membership_id} className="hover:bg-canvas">
                   <TD>
                     <span className="block font-medium">{member.display_name}</span>
@@ -110,11 +112,10 @@ export function MembersView() {
                     </Link>
                   </TD>
                 </TR>
-              ))}
+              )) : null}
             </tbody>
-          </Table>
-        )}
-      </Panel>
+          </Table>}
+      </Panel></TableToolbarScope>
       {canAdd ? <AddMemberDialog open={adding} onClose={() => setAdding(false)} /> : null}
     </>
   );

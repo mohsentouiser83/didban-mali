@@ -1,6 +1,7 @@
 'use client';
 
-import { CashRegisterIcon, PlusIcon } from '@phosphor-icons/react';
+import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -19,6 +20,7 @@ import { formatDate } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { CashOperationCreateDialog } from './cash-operation-create-dialog';
 import { documentStatusLabels, operationLabels } from './cash-operation-types';
+import { DialogPresence } from '@/components/ui/dialog';
 
 export function CashOperationsView() {
   const { company: { company_id: id }, can } = useCompany();
@@ -36,25 +38,24 @@ export function CashOperationsView() {
 
   return <>
     <PageHeader title="عملیات صندوق و تنخواه" icon={<CashRegisterIcon size={24} />} actions={<>
-      <ButtonLink href={base}>خزانه‌داری</ButtonLink>{createAction}
+      {createAction}
     </>} />
     <Panel className="grid gap-4">
       <SelectField id="cash-operation-kind" label="نوع عملیات" value={kind}
         options={Object.entries(operationLabels).filter(([value]) => !value.startsWith('petty_') || can('payroll', 'view')).map(([value, label]) => ({ value, label }))}
         onChange={(event) => setKind(event.target.value as CashOperationKind)} />
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> :
-        !list.data?.length ? <EmptyState icon={<CashRegisterIcon size={32} />} title="عملیاتی ثبت نشده است" action={createAction} /> :
-          <Table stickyFirstColumn caption={operationLabels[kind]} className="[&_table]:min-w-[650px]"><THead><tr><TH>مرجع و تاریخ</TH><TH>حساب یا شخص</TH><TH>{kind === 'cash_count' ? 'مبلغ شمارش' : 'مبلغ'}</TH>
+        <Table stickyFirstColumn caption={operationLabels[kind]} className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<CashRegisterIcon size={40} weight="duotone" />} title="عملیاتی ثبت نشده است" action={createAction} />}><THead><tr><TH>مرجع و تاریخ</TH><TH>حساب یا شخص</TH><TH>{kind === 'cash_count' ? 'مبلغ شمارش' : 'مبلغ'}</TH>
             {kind === 'cash_count' && <><TH>مانده دفتر</TH><TH>اختلاف</TH></>}<TH>وضعیت</TH></tr></THead>
-            <tbody>{list.data.map((row) => <TR key={row.id}><TD><ButtonLink variant="ghost" className="justify-start px-0" href={`${base}/operations/${row.id}`}>{row.reference}</ButtonLink><p className="text-xs text-muted">{formatDate(row.document_date)}</p></TD>
+            <tbody>{list.data?.length ? list.data.map((row) => <TR key={row.id}><TD><ButtonLink variant="ghost" className="justify-start px-0" href={`${base}/operations/${row.id}`}>{row.reference}</ButtonLink><p className="text-xs text-muted">{formatDate(row.document_date)}</p></TD>
               <TD>{scopes.data?.find((scope) => scope.id === row.scope_id)?.name ?? '—'}</TD>
               <TD className="whitespace-nowrap">{formatOrderAmount(row.payload.amount_irr)}</TD>
               {kind === 'cash_count' && <><TD>{row.payload.book_irr == null ? 'ناموجود' : formatOrderAmount(row.payload.book_irr)}</TD>
                 <TD>{row.payload.difference_irr == null ? 'ناموجود' : formatOrderAmount(row.payload.difference_irr)}</TD></>}
               <TD><Badge tone={row.status === 'posted' || row.status === 'balanced' ? 'success' : row.status === 'draft' ? 'warning' : 'neutral'}>{documentStatusLabels[row.status]}</Badge></TD>
-            </TR>)}</tbody>
+            </TR>) : null}</tbody>
           </Table>}
     </Panel>
-    {creating && <CashOperationCreateDialog kind={kind} onClose={() => setCreating(false)} onCreated={(row) => router.push(`${base}/operations/${row.id}`)} />}
+    <DialogPresence>{creating && <CashOperationCreateDialog kind={kind} onClose={() => setCreating(false)} onCreated={(row) => router.push(`${base}/operations/${row.id}`)} />}</DialogPresence>
   </>;
 }

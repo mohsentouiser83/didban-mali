@@ -1,13 +1,15 @@
 'use client';
 
-import { FileArrowUpIcon } from '@phosphor-icons/react';
+import { FileArrowUpIcon } from '@phosphor-icons/react/dist/csr/FileArrowUp';
 import { useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { useCompany } from '@/components/workspace/company-access-provider';
 import type { WorkbookImport, WorkbookKind } from '@/lib/api/workbooks';
 
-import { Button } from './button';
+import { TableToolButton, TableToolbarScope } from './table-tools';
 import { WorkbookImportDrawer } from './workbook-import-drawer';
+import { DialogPresence } from '@/components/ui/dialog';
 
 const modules: Record<WorkbookKind, string> = {
   'chart': 'chart_of_accounts', 'counterparties': 'counterparties', 'items': 'items',
@@ -32,14 +34,12 @@ export function WorkbookImportButton({
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="secondary" aria-haspopup="dialog" icon={<FileArrowUpIcon size={18} aria-hidden />} onClick={() => setOpen(true)}>
-        {label}
-      </Button>
-      {open ? (
-        <WorkbookImportDrawer companyId={company.company_id} kind={kind} title={title}
+      <TableToolButton label={label} aria-haspopup="dialog" aria-expanded={open} icon={<FileArrowUpIcon size={18} aria-hidden />} onClick={() => setOpen(true)} />
+      <DialogPresence>{open ? createPortal(
+        <TableToolbarScope><WorkbookImportDrawer companyId={company.company_id} kind={kind} title={title}
           onClose={() => setOpen(false)} onConfirmed={onConfirmed}
-          canExportPreview={can(modules[kind], 'export')} renderResult={renderResult} />
-      ) : null}
+          canExportPreview={can(modules[kind], 'export')} renderResult={renderResult} /></TableToolbarScope>, document.body
+      ) : null}</DialogPresence>
     </>
   );
 }

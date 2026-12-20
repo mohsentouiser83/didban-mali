@@ -13,7 +13,7 @@ function readTheme(element: HTMLElement, reducedMotion: boolean): ChartTheme {
   const styles = getComputedStyle(element);
   const token = (name: string) => styles.getPropertyValue(`--color-${name}`).trim();
   return {
-    primary: token('primary'), analytical: token('analytical'), lilac: token('lilac'), foreground: token('foreground'), muted: token('muted'), border: token('border'), surface: token('surface'), canvas: token('canvas'), danger: token('danger'), warning: token('warning'), success: token('success'), font: styles.fontFamily, reducedMotion,
+    primary: token('primary'), analytical: token('analytical'), accent: token('accent'), foreground: token('foreground'), muted: token('muted'), border: token('border'), surface: token('surface'), canvas: token('canvas'), danger: token('danger'), warning: token('warning'), success: token('success'), font: styles.fontFamily, reducedMotion,
   };
 }
 

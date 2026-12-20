@@ -1,6 +1,10 @@
 'use client';
 
-import { BuildingOfficeIcon, CheckIcon, EnvelopeSimpleIcon, LockKeyIcon, UserIcon } from '@phosphor-icons/react';
+import { BuildingOfficeIcon } from '@phosphor-icons/react/dist/csr/BuildingOffice';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 

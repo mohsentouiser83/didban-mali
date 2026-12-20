@@ -1,10 +1,10 @@
 'use client';
-import { ShoppingCartIcon } from '@phosphor-icons/react';
+import { ShoppingCartIcon } from '@phosphor-icons/react/dist/csr/ShoppingCart';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -32,13 +32,12 @@ export function RequisitionsView(){
   const items=useResource(can('items','view')?`requisition-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
   const warehouses=useResource(can('warehouses','view')?`requisition-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
   return <>
-    <PageHeader icon={<ShoppingCartIcon size={24}/>} title="درخواست‌های خرید" actions={<ButtonLink href={`/companies/${id}/purchases`}>سفارش‌های خرید</ButtonLink>}/>
+    <PageHeader icon={<ShoppingCartIcon size={24}/>} title="درخواست‌های خرید"/>
     <Panel className="flex flex-col gap-3">
-      {result.loading?<SkeletonRows/>:result.error?<ErrorState message={errorMessage(result.error)}/>:!result.data?.length?<EmptyState icon={<ShoppingCartIcon size={32}/>} title="درخواست خریدی ثبت نشده است"/>:
-        <Table stickyFirstColumn caption="درخواست‌های خرید"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH><TH>بررسی</TH></tr></THead><tbody>{result.data.slice(0,25).map((row)=><TR key={row.id}><TD>{items.data?.find((x)=>x.id===row.item_id)?.name ?? row.item_id}</TD><TD>{warehouses.data?.find((x)=>x.id===row.warehouse_id)?.name ?? row.warehouse_id}</TD><TD>{formatDate(row.order_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD><Badge tone={row.status==='converted'?'success':'neutral'}>{labels[row.status]}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>جزئیات</Button></TD></TR>)}</tbody></Table>}
+      {result.loading?<SkeletonRows/>:result.error?<ErrorState message={errorMessage(result.error)}/>:<Table stickyFirstColumn caption="درخواست‌های خرید" emptyContent={<EmptyState icon={<ShoppingCartIcon size={40} weight="duotone"/>} title="درخواست خریدی ثبت نشده است"/>}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH><TH>بررسی</TH></tr></THead><tbody>{result.data?.length ? result.data.slice(0,25).map((row)=><TR key={row.id}><TD>{items.data?.find((x)=>x.id===row.item_id)?.name ?? row.item_id}</TD><TD>{warehouses.data?.find((x)=>x.id===row.warehouse_id)?.name ?? row.warehouse_id}</TD><TD>{formatDate(row.order_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD><Badge tone={row.status==='converted'?'success':'neutral'}>{labels[row.status]}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>جزئیات</Button></TD></TR>) : null}</tbody></Table>}
       {page>0 || (result.data?.length ?? 0)>25?<nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(result.data?.length ?? 0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
     </Panel>
-    {selected?<RequisitionReview key={selected.id} record={selected} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);result.reload();}}/>:null}
+    <DialogPresence>{selected?<RequisitionReview key={selected.id} record={selected} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);result.reload();}}/>:null}</DialogPresence>
   </>;
 }
 
@@ -66,7 +65,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
       <p>{formatOrderQuantity(record.quantity)} · {formatDate(record.order_date)} · {labels[record.status]}</p>
       {record.purchase_order_id?<ButtonLink href={`/companies/${id}/purchases/${record.purchase_order_id}`}>مشاهدهٔ سفارش خرید</ButtonLink>:null}
       {record.dismissal_reason?<p>{record.dismissal_reason}</p>:null}
-      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:quotes.data?.quotes.length?<Table stickyFirstColumn caption="مقایسه پیشنهاد تأمین‌کنندگان"><THead><tr><TH>تأمین‌کننده</TH><TH>مرجع</TH><TH>قیمت واحد</TH><TH>جمع</TH><TH>اعتبار تا</TH><TH>انتخاب</TH></tr></THead><tbody>{quotes.data.quotes.map((quote)=><TR key={quote.id}><TD>{quote.supplier_name}</TD><TD>{quote.reference}</TD><TD>{formatOrderAmount(quote.unit_price_irr)}</TD><TD>{formatOrderAmount(quote.total_irr)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{canReview&&quote.date_status==='valid'?<Button variant={choice?.id===quote.id?'primary':'secondary'} onClick={()=>{setChoice(quote);setAction('convert_quote');}}>انتخاب</Button>:'—'}</TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">پیشنهاد تأمین‌کننده ثبت نشده است.</p>}
+      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="مقایسه پیشنهاد تأمین‌کنندگان" emptyContent={<EmptyState title="پیشنهاد تأمین‌کننده ثبت نشده است." />}><THead><tr><TH>تأمین‌کننده</TH><TH>مرجع</TH><TH>قیمت واحد</TH><TH>جمع</TH><TH>اعتبار تا</TH><TH>انتخاب</TH></tr></THead><tbody>{quotes.data?.quotes.length ? quotes.data.quotes.map((quote)=><TR key={quote.id}><TD>{quote.supplier_name}</TD><TD>{quote.reference}</TD><TD>{formatOrderAmount(quote.unit_price_irr)}</TD><TD>{formatOrderAmount(quote.total_irr)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{canReview&&quote.date_status==='valid'?<Button variant={choice?.id===quote.id?'primary':'secondary'} onClick={()=>{setChoice(quote);setAction('convert_quote');}}>انتخاب</Button>:'—'}</TD></TR>) : null}</tbody></Table>}
       {record.status==='pending'&&can('purchasing','create')&&can('counterparties','view')?<Button variant="secondary" onClick={()=>setAddingQuote(true)}>ثبت پیشنهاد تأمین‌کننده</Button>:null}
       {canReview?<div className="flex flex-col gap-3">
         <SelectField id="requisition-action" label="تصمیم" value={action} options={[{value:'convert',label:'تبدیل مستقیم به سفارش'},{value:'dismiss',label:'رد درخواست'},...(choice?[{value:'convert_quote',label:'تبدیل پیشنهاد منتخب'}]:[])]} onChange={(e)=>setAction(e.target.value as typeof action)}/>
@@ -78,7 +77,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
         <Button busy={busy} onClick={()=>void review()}>تأیید تصمیم</Button>
       </div>:null}
     </div>
-    {addingQuote?<SupplierQuoteForm record={record} onClose={()=>setAddingQuote(false)} onSaved={()=>{setAddingQuote(false);quotes.reload();}}/>:null}
+    <DialogPresence>{addingQuote?<SupplierQuoteForm record={record} onClose={()=>setAddingQuote(false)} onSaved={()=>{setAddingQuote(false);quotes.reload();}}/>:null}</DialogPresence>
   </Dialog>;
 }
 
@@ -106,9 +105,9 @@ function SupplierQuoteForm({record,onClose,onSaved}:{record:Requisition;onClose:
     <div className="flex flex-col gap-3">
       <SelectField id="supplier-quote-supplier_id" label="تأمین‌کننده" required value={supplier} placeholder="انتخاب" options={(parties.data??[]).filter((x)=>x.is_active).map((x)=>({value:x.id,label:x.name}))} onChange={(e)=>setSupplier(e.target.value)} error={fieldErrors.supplier_id}/>
       <TextField id="supplier-quote-reference" label="مرجع" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/>
-      <TextField id="supplier-quote-quoted_on" label="تاریخ پیشنهاد" required value={quoted} onChange={(e)=>setQuoted(e.target.value)} error={fieldErrors.quoted_on}/>
-      <TextField id="supplier-quote-valid_until" label="اعتبار تا" required value={valid} onChange={(e)=>setValid(e.target.value)} error={fieldErrors.valid_until}/>
-      <TextField id="supplier-quote-expected_delivery_date" label="تاریخ مورد انتظار دریافت" value={delivery} onChange={(e)=>setDelivery(e.target.value)} error={fieldErrors.expected_delivery_date}/>
+      <TextField calendar id="supplier-quote-quoted_on" label="تاریخ پیشنهاد" required value={quoted} onChange={(e)=>setQuoted(e.target.value)} error={fieldErrors.quoted_on}/>
+      <TextField calendar id="supplier-quote-valid_until" label="اعتبار تا" required value={valid} onChange={(e)=>setValid(e.target.value)} error={fieldErrors.valid_until}/>
+      <TextField calendar id="supplier-quote-expected_delivery_date" label="تاریخ مورد انتظار دریافت" value={delivery} onChange={(e)=>setDelivery(e.target.value)} error={fieldErrors.expected_delivery_date}/>
       <TextField id="supplier-quote-quantity" label="مقدار" required value={quantity} onChange={(e)=>setQuantity(e.target.value)} error={fieldErrors.quantity}/>
       <AmountField id="supplier-quote-unit_price_irr" label="قیمت واحد (ریال)" required value={price} onValueChange={setPrice} error={fieldErrors.unit_price_irr}/>
       <TextField id="supplier-quote-evidence" label="مدرک" required value={evidence} onChange={(e)=>setEvidence(e.target.value)} error={fieldErrors.evidence}/>

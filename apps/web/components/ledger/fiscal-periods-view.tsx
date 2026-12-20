@@ -1,25 +1,24 @@
 'use client';
 
-import {
-  CalendarBlankIcon,
-  ClockCounterClockwiseIcon,
-  LockKeyIcon,
-  LockKeyOpenIcon,
-  NotePencilIcon,
-  PlusIcon,
-} from '@phosphor-icons/react';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { LockKeyOpenIcon } from '@phosphor-icons/react/dist/csr/LockKeyOpen';
+import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState, type FormEvent } from 'react';
 
 import { FiscalMonthsDialog, PeriodEventList } from '@/components/ledger/fiscal-months-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -101,21 +100,18 @@ export function FiscalPeriodsView() {
           </Button>
         ) : null}
       />
-      <Panel aria-label="دوره‌های مالی شرکت" aria-busy={resource.loading} className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="دوره‌های مالی شرکت" aria-busy={resource.loading} className="flex flex-col gap-4">
         {can('periods', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="periods" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="periods" /></TableExchange>
         ) : null}
         {!data && resource.loading ? (
           <SkeletonRows />
         ) : !data ? (
           <ErrorState message={errorMessage(resource.error)} />
-        ) : data.periods.length === 0 ? (
-          <EmptyState
+        ) : <Table stickyFirstColumn caption="سال، تاریخ آغاز، تاریخ پایان و وضعیت هر دورهٔ مالی" emptyContent={<EmptyState
             icon={<CalendarBlankIcon size={40} weight="duotone" />}
             title="هنوز دوره‌ای تعریف نشده است"
-          />
-        ) : (
-          <Table stickyFirstColumn caption="سال، تاریخ آغاز، تاریخ پایان و وضعیت هر دورهٔ مالی">
+          />}>
             <THead>
               <tr>
                 <TH>سال مالی</TH>
@@ -126,7 +122,7 @@ export function FiscalPeriodsView() {
               </tr>
             </THead>
             <tbody>
-              {data.periods.map((period) => (
+              {!(data.periods.length === 0) ? data.periods.map((period) => (
                 <TR key={period.fiscal_year}>
                   <TD className="font-medium tabular-nums">
                     {can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view') ? <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/periods/${period.fiscal_year}`}>{yearLabel(period.fiscal_year)} · پایان دوره</ButtonLink> : yearLabel(period.fiscal_year)}
@@ -141,20 +137,19 @@ export function FiscalPeriodsView() {
                     <RowActions label={`عملیات دورهٔ ${yearLabel(period.fiscal_year)}`} actions={actionsFor(period)} />
                   </TD>
                 </TR>
-              ))}
+              )) : null}
             </tbody>
-          </Table>
-        )}
-      </Panel>
-      {dialog?.kind === 'create' && data ? (
+          </Table>}
+      </Panel></TableToolbarScope>
+      <DialogPresence>{dialog?.kind === 'create' && data ? (
         <CreatePeriodDialog
           companyId={companyId}
           currentYear={data.current_fiscal_year}
           onClose={() => setDialog(null)}
           onSaved={savePeriod}
         />
-      ) : null}
-      {dialog?.kind === 'lock' && activePeriod ? (
+      ) : null}</DialogPresence>
+      <DialogPresence>{dialog?.kind === 'lock' && activePeriod ? (
         <PeriodLockDialog
           companyId={companyId}
           period={activePeriod}
@@ -165,13 +160,13 @@ export function FiscalPeriodsView() {
           onClose={() => setDialog(null)}
           onSaved={savePeriod}
         />
-      ) : null}
-      {dialog?.kind === 'months' && activePeriod ? (
+      ) : null}</DialogPresence>
+      <DialogPresence>{dialog?.kind === 'months' && activePeriod ? (
         <FiscalMonthsDialog companyId={companyId} period={activePeriod} onClose={() => setDialog(null)} />
-      ) : null}
-      {dialog?.kind === 'history' ? (
+      ) : null}</DialogPresence>
+      <DialogPresence>{dialog?.kind === 'history' ? (
         <PeriodHistoryDialog companyId={companyId} year={dialog.year} onClose={() => setDialog(null)} />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

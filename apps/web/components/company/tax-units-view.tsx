@@ -1,16 +1,22 @@
 'use client';
 
-import { GitBranchIcon, HashIcon, MapPinIcon, PencilSimpleIcon, PlusIcon, ReceiptIcon } from '@phosphor-icons/react';
+import { GitBranchIcon } from '@phosphor-icons/react/dist/csr/GitBranch';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -49,9 +55,9 @@ export function TaxUnitsView() {
         description="کد شعبهٔ مالیاتی و نشانی شعبههایی که جداگانه در سامانهٔ مالیاتی ثبت شدهاند"
         actions={addButton}
       />
-      <Panel aria-label="واحدهای مالیاتی شعبه" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="واحدهای مالیاتی شعبه" className="flex flex-col gap-4">
         {can('company_settings', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="tax-units" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="tax-units" /></TableExchange>
         ) : null}
         {units.data === undefined && units.error ? (
           <ErrorState
@@ -64,15 +70,12 @@ export function TaxUnitsView() {
           />
         ) : units.data === undefined ? (
           <SkeletonRows rows={3} />
-        ) : units.data.length === 0 ? (
-          <EmptyState
+        ) : <Table stickyFirstColumn searchScope="all" caption="واحدهای مالیاتی شعبه با کد و نشانی" emptyContent={<EmptyState
             icon={<ReceiptIcon size={40} weight="duotone" />}
             title="هنوز واحد مالیاتی شعبهای ثبت نشده است"
             description="اگر شعبهها کد مالیاتی جداگانه ندارند، اسناد با هویت مالیاتی خود شرکت صادر میشوند."
             action={addButton}
-          />
-        ) : (
-          <Table stickyFirstColumn caption="واحدهای مالیاتی شعبه با کد و نشانی">
+          />}>
             <THead>
               <tr>
                 <TH>شعبه</TH>
@@ -87,7 +90,7 @@ export function TaxUnitsView() {
               </tr>
             </THead>
             <tbody>
-              {units.data.map((unit) => (
+              {!(units.data.length === 0) ? units.data.map((unit) => (
                 <TR key={unit.branch_id}>
                   <TD className="font-medium">
                     {unit.branch_name}{' '}
@@ -124,13 +127,12 @@ export function TaxUnitsView() {
                     </TD>
                   ) : null}
                 </TR>
-              ))}
+              )) : null}
             </tbody>
-          </Table>
-        )}
+          </Table>}
         {!canEdit ? <p className="text-sm text-muted">مجوز ویرایش واحدهای مالیاتی را ندارید.</p> : null}
-      </Panel>
-      {editing ? (
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editing ? (
         <TaxUnitDialog
           key={editing.mode === 'edit' ? `${editing.unit.branch_id}:${editing.unit.version}` : 'create'}
           unit={editing.mode === 'edit' ? editing.unit : null}
@@ -146,7 +148,7 @@ export function TaxUnitsView() {
             units.reload();
           }}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

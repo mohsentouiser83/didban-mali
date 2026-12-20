@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { useToast } from '@/components/ui/toast';
@@ -65,7 +65,7 @@ export function TransferStagePanel({ record, kind, onUpdated }: {
       !ready && !stage ? <p className="text-sm text-muted">پس از ثبت قطعی خروج وجه، دریافت در مقصد قابل ثبت است.</p> :
       <>
         {canPrepare && <div className="grid gap-3">
-          {kind === 'receipt' ? <TextField id={`transfer-${kind}-stage_date`} label="تاریخ دریافت (شمسی)" required ltr value={date}
+          {kind === 'receipt' ? <TextField id={`transfer-${kind}-stage_date`} label="تاریخ دریافت (شمسی)" calendar required ltr value={date}
             onChange={(event) => setDate(event.target.value)} error={fieldErrors.stage_date} /> : <p className="text-sm text-muted">تاریخ خروج {formatDate(record.transfer_date)}</p>}
           <TextAreaField id={`transfer-${kind}-evidence`} label="مدرک انتقال" required maxLength={240} value={evidence}
             onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} />
@@ -77,9 +77,9 @@ export function TransferStagePanel({ record, kind, onUpdated }: {
         {canPost && dirty && stage && <p className="text-sm text-warning">برای تأیید تغییرات، ابتدا پیش‌نویس جدید را آماده کنید.</p>}
         {!confirm && <FormMessage>{formError}</FormMessage>}
       </>}
-    {confirm && <ConfirmDialog open onCancel={() => { if (!busy) { setConfirm(null); clearErrors(); } }} onConfirm={post}
+    <DialogPresence>{confirm && <ConfirmDialog open onCancel={() => { if (!busy) { setConfirm(null); clearErrors(); } }} onConfirm={post}
       title={`تأیید ثبت قطعی ${kind === 'dispatch' ? 'خروج' : 'دریافت'} وجه`} confirmLabel="ثبت قطعی" busy={busy}
       description={<><p>{formatOrderAmount(record.amount_irr)} · نسخهٔ {toPersianDigits(String(confirm.version))}</p><p>{formatDate(confirm.stage_date)} · {record.reference}</p></>}
-      error={formError} />}
+      error={formError} />}</DialogPresence>
   </Panel>;
 }

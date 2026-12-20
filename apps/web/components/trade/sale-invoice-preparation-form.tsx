@@ -1,6 +1,8 @@
 'use client';
 
-import { CalendarBlankIcon, FileTextIcon, HashIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
@@ -42,7 +44,7 @@ export function SaleInvoicePreparationForm({ scope, invoiceId, invoice, listPage
         <TextField id="sale-invoice-preparation-invoice_reference" label="مرجع فاکتور فروش" icon={<HashIcon size={16} />}
           required maxLength={120} value={editor.reference} disabled={editor.busy} error={editor.fieldErrors.invoice_reference}
           onChange={(event) => editor.setReference(event.target.value)} />
-        <TextField id="sale-invoice-preparation-due_date" label="تاریخ سررسید (شمسی)" icon={<CalendarBlankIcon size={16} />} ltr
+        <TextField id="sale-invoice-preparation-due_date" label="تاریخ سررسید (شمسی)" calendar icon={<CalendarBlankIcon size={16} />} ltr
           value={editor.dueDate} disabled={editor.busy} error={editor.fieldErrors.due_date}
           hint="اگر سررسید نامشخص است، خالی بگذارید." onChange={(event) => editor.setDueDate(event.target.value)} />
       </div>

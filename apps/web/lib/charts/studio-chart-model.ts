@@ -5,7 +5,7 @@ import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, unitLabel } from '@/lib/journal-format';
 import { provinceLabel } from '@/lib/report-widget-catalog';
 
-export type ChartTheme = { primary: string; analytical: string; lilac: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string; reducedMotion: boolean };
+export type ChartTheme = { primary: string; analytical: string; accent: string; foreground: string; muted: string; border: string; surface: string; canvas: string; danger: string; warning: string; success: string; font: string; reducedMotion: boolean };
 export type ChartDatum = { name?: string; value: number | string | null | (number | string | null)[]; pointIndex?: number; itemStyle?: { color?: string }; group?: string; pivot?: string };
 export type ChartModel = { option?: EChartsOption; limitation?: string };
 export type ChartContext = {
@@ -42,7 +42,7 @@ export function chartContext(dataset: StudioDataset, widget: StudioWidget, theme
 export function chartBase(ctx: ChartContext): EChartsOption {
   const { theme, dataset, unit } = ctx;
   return {
-    color: [theme.primary, theme.analytical, theme.lilac, theme.warning, theme.danger, theme.success],
+    color: [theme.primary, theme.analytical, theme.accent, theme.warning, theme.danger, theme.success],
     textStyle: { fontFamily: theme.font, color: theme.foreground, fontSize: 12 },
     animation: !theme.reducedMotion,
     animationDuration: 220,

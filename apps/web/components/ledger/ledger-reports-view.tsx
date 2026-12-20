@@ -1,11 +1,12 @@
 'use client';
 
-import { ChartBarIcon } from '@phosphor-icons/react';
+import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
 import { StandardReportPanel } from '@/components/reports/standard-report-panel';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -37,8 +38,13 @@ const dimensionLabels: Record<LedgerDimension, string> = {
 const PAGE_SIZE = 50;
 
 export function LedgerReportsView() {
+  const { period } = useCompanyPeriod();
+  return <LedgerReports key={period?.fiscal_year ?? "unselected"} />;
+}
+
+function LedgerReports() {
   const { company, access, can } = useCompany();
-  const { period, data: periods, select } = useCompanyPeriod();
+  const { period } = useCompanyPeriod();
   const id = company.company_id;
   const [basis, setBasis] = useState<LedgerBasis>();
   const [view, setView] = useState('trial-balance');
@@ -92,11 +98,8 @@ export function LedgerReportsView() {
     <>
       <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"
         actions={<>
-          <ButtonLink href={`/companies/${id}/reports/financial-review`}>تحلیل مالی</ButtonLink>
-          <ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ساز</ButtonLink>
           {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
-            <ButtonLink href={`/api/companies/${id}/exports/${view}?${exportFilters}`} download prefetch={false}>خروجی اکسل</ButtonLink>
-            <ButtonLink href={`/api/companies/${id}/exports/${view}?${exportFilters}&format=pdf`} download prefetch={false}>خروجی PDF</ButtonLink>
+            <TableDownloadLinks path={`/api/companies/${id}/exports/${view}`} query={new URLSearchParams(exportFilters)} label="گزارش"/>
           </> : null}
         </>} />
       <Panel className="flex flex-col gap-4" aria-label="تنظیمات گزارش">
@@ -124,19 +127,6 @@ export function LedgerReportsView() {
             options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...options.map(({ id: value, name: label }) => ({ value, label }))]}
             onChange={(event) => { setBranch(event.target.value); setPage(0); }} />
         ) : null}
-        {periods?.periods.length ? (
-          <SelectField id="report-period" label="سال مالی" value={filters && 'fiscal_year' in filters ? filters.fiscal_year : ''}
-            placeholder="بازهٔ دلخواه" options={periods.periods.map(({ fiscal_year }) => ({
-              value: String(fiscal_year), label: toPersianDigits(String(fiscal_year)),
-            }))}
-            onChange={(event) => {
-              const value = event.target.value;
-              if (!value) return;
-              setPage(0);
-              select(Number(value));
-              setBasis({ fiscal_year: value });
-            }} />
-        ) : null}
         <DateRangeForm key={filters && 'fiscal_year' in filters ? filters.fiscal_year : 'custom'}
           start={filters && 'start_date' in filters ? filters.start_date : period?.start_date}
           end={filters && 'end_date' in filters ? filters.end_date : period?.end_date}
@@ -160,7 +150,7 @@ export function LedgerReportsView() {
           </p>
         ) : null}
         {data?.coverage_limited ? <FormMessage tone="warning">{scopeNotes.join(' ') || 'پوشش گزارش محدود است.'}</FormMessage> : null}
-        {active.loading ? <SkeletonRows /> : active.error ? <ErrorState message={errorMessage(active.error)} /> : !data?.rows.length ? (
+        {active.loading ? <SkeletonRows /> : active.error ? <ErrorState message={errorMessage(active.error)} /> : !data ? (
           <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />}
             title={filters ? 'گردشی برای این بازه ثبت نشده است' : 'بازهٔ گزارش را مشخص کنید'} />
         ) : (
@@ -203,9 +193,9 @@ function DateRangeForm({ start, end, onRange }: { start?: string; end?: string; 
 
   return (
     <form noValidate onSubmit={apply} className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_auto]">
-      <TextField id="report-start" label="از تاریخ (شمسی)" ltr required value={from}
+      <TextField id="report-start" label="از تاریخ (شمسی)" calendar ltr required value={from}
         onChange={(event) => setFrom(event.target.value)} error={fieldErrors.start} placeholder="۱۴۰۵/۰۱/۰۱" />
-      <TextField id="report-end" label="تا تاریخ (شمسی)" ltr required value={to}
+      <TextField id="report-end" label="تا تاریخ (شمسی)" calendar ltr required value={to}
         onChange={(event) => setTo(event.target.value)} error={fieldErrors.end} placeholder="۱۴۰۵/۱۲/۲۹" />
       <Button type="submit" className="sm:mt-6" variant="secondary">اعمال بازه</Button>
     </form>
@@ -218,7 +208,7 @@ function AmountCell({ amount, unit }: { amount: string; unit: DisplayUnit }) {
 
 function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: DisplayUnit; onAccount: (account: Account) => void }) {
   return (
-    <Table stickyFirstColumn caption={`تراز آزمایشی به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`تراز آزمایشی به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>حساب</TH><TH>اول دوره بدهکار</TH><TH>اول دوره بستانکار</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH>
         <TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
@@ -239,7 +229,7 @@ function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: D
 
 function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[]; unit: DisplayUnit; companyPath?: string }) {
   return (
-    <Table stickyFirstColumn caption={`دفتر و گردش حساب به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`دفتر و گردش حساب به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>حساب</TH><TH>بدهکار</TH><TH>بستانکار</TH><TH>شرح</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={`${row.journal_id}:${row.position}`}>
@@ -261,7 +251,7 @@ function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[];
 
 function DimensionsTable({ rows, unit, dimension }: { rows: LedgerDimensionRow[]; unit: DisplayUnit; dimension: LedgerDimension }) {
   return (
-    <Table stickyFirstColumn caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`}>
+    <Table stickyFirstColumn caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>{dimensionLabels[dimension]}</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={row.dimension_id ?? 'unallocated'}>

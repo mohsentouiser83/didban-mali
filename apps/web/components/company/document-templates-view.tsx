@@ -1,17 +1,22 @@
 'use client';
 
-import { CheckIcon, FileTextIcon, PencilSimpleIcon, TextAlignRightIcon, TextTIcon } from '@phosphor-icons/react';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { TextAlignRightIcon } from '@phosphor-icons/react/dist/csr/TextAlignRight';
+import { TextTIcon } from '@phosphor-icons/react/dist/csr/TextT';
 import { useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { Switch } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -45,9 +50,9 @@ export function DocumentTemplatesView() {
         description="عنوان، لوگو، هویت مالیاتی و پانویس هر نوع سند چاپی"
       />
       <LetterheadLogoPanel />
-      <Panel aria-label="قالب اسناد" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="قالب اسناد" className="flex flex-col gap-4">
         {can('company_settings', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="document-templates" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="document-templates" /></TableExchange>
         ) : null}
         {templates.data === undefined && templates.error ? (
           <ErrorState
@@ -61,7 +66,7 @@ export function DocumentTemplatesView() {
         ) : templates.data === undefined ? (
           <SkeletonRows rows={2} />
         ) : (
-          <Table stickyFirstColumn caption="قالب چاپی هر نوع سند">
+          <Table stickyFirstColumn searchScope="all" caption="قالب چاپی هر نوع سند">
             <THead>
               <tr>
                 <TH>نوع سند</TH>
@@ -102,8 +107,8 @@ export function DocumentTemplatesView() {
             </tbody>
           </Table>
         )}
-      </Panel>
-      {editing ? (
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editing ? (
         <EditTemplateDialog
           key={`${editing.document_type}:${editing.version}`}
           template={editing}
@@ -117,7 +122,7 @@ export function DocumentTemplatesView() {
             templates.reload();
           }}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

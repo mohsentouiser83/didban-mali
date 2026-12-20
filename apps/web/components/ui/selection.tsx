@@ -1,90 +1,30 @@
 'use client';
 
-import { CaretDownIcon } from '@phosphor-icons/react';
-import { useEffect, useRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useEffect, useRef, type InputHTMLAttributes, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
-import { ControlLabel, controlClasses, FieldError, fieldIds } from './field';
+import { ControlLabel, FieldError, fieldIds } from './field';
+import { Select, type SelectProps } from './select';
 
-// design.md Selection Controls. Native controls stay inside these primitives.
-
-type SelectFieldProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'id'> & {
+export function SelectField({ id, label, icon, error, required, ...props }: SelectProps & {
   id: string;
-  label: string;
   icon?: ReactNode;
   error?: string | null;
-  options: { value: string; label: string }[];
-  /** Optional prompt shown while no value is chosen; it cannot be selected back. */
-  placeholder?: string;
-};
-
-export function SelectField({ id, label, icon, error, required, options, placeholder, className, ...props }: SelectFieldProps) {
+}) {
   const ids = fieldIds(id);
   return (
-    <div className="flex flex-col gap-1.5">
-      <ControlLabel htmlFor={id} icon={icon} required={required}>
-        {label}
-      </ControlLabel>
-      <div className="relative">
-        <select
-          id={id}
-          required={required}
-          aria-required={required || undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? ids.error : undefined}
-          className={cn(controlClasses, 'appearance-none pe-10', className)}
-          {...props}
-        >
-          {placeholder !== undefined ? (
-            <option value="" disabled>
-              {placeholder}
-            </option>
-          ) : null}
-          {options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <CaretDownIcon
-          aria-hidden
-          size={16}
-          className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-muted"
-        />
-      </div>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <ControlLabel htmlFor={id} icon={icon} required={required}>{label}</ControlLabel>
+      <Select id={id} label={label} required={required} aria-invalid={error ? true : undefined}
+        aria-describedby={error ? ids.error : undefined} {...props} />
       <FieldError id={ids.error}>{error}</FieldError>
     </div>
   );
 }
 
-// Compact select for dense grids. It has no visible label, so an accessible
-// name is required; it keeps the 44 px touch target.
-export function CompactSelect({
-  label,
-  options,
-  className,
-  ...props
-}: Omit<SelectHTMLAttributes<HTMLSelectElement>, 'aria-label'> & {
-  label: string;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <div className="relative">
-      <select
-        aria-label={label}
-        className={cn(controlClasses, 'appearance-none pe-8 text-xs', className)}
-        {...props}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-      <CaretDownIcon aria-hidden size={14} className="pointer-events-none absolute end-2.5 top-1/2 -translate-y-1/2 text-muted" />
-    </div>
-  );
+export function CompactSelect(props: SelectProps) {
+  return <Select {...props} compact />;
 }
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { indeterminate?: boolean };
@@ -98,7 +38,13 @@ export function Checkbox({ indeterminate = false, className, ...props }: Checkbo
     <input
       ref={ref}
       type="checkbox"
-      className={cn('size-5 cursor-pointer accent-primary disabled:cursor-not-allowed', className)}
+      className={cn(
+        'grid size-5 shrink-0 cursor-pointer appearance-none place-content-center rounded-sm border border-muted bg-surface text-surface transition-colors',
+        'checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary disabled:cursor-not-allowed disabled:opacity-55',
+        'before:block before:h-2.5 before:w-1.5 before:rotate-45 before:border-b-2 before:border-r-2 before:border-current before:opacity-0 checked:before:opacity-100',
+        'indeterminate:before:h-0 indeterminate:before:w-2.5 indeterminate:before:rotate-0 indeterminate:before:border-r-0 indeterminate:before:opacity-100',
+        className,
+      )}
       {...props}
     />
   );
@@ -150,19 +96,17 @@ export function Switch({
         aria-describedby={descriptionId}
         disabled={disabled}
         onClick={() => onCheckedChange(!checked)}
-        className={cn(
-          'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent',
-          'transition-colors duration-(--duration-control) ease-(--ease-reveal) disabled:cursor-not-allowed disabled:opacity-55',
-          checked ? 'bg-primary' : 'bg-border',
-        )}
+        className="relative inline-flex min-h-11 w-12 shrink-0 cursor-pointer items-center rounded-control disabled:cursor-not-allowed disabled:opacity-55"
       >
-        <span
-          aria-hidden
-          className={cn(
+        <span aria-hidden className={cn(
+          'inline-flex h-7 w-12 items-center rounded-full border-2 border-transparent transition-colors duration-(--duration-control) ease-(--ease-reveal)',
+          checked ? 'bg-primary' : 'bg-border',
+        )}>
+          <span className={cn(
             'size-6 rounded-full bg-surface shadow-overlay transition-transform duration-(--duration-control) ease-(--ease-reveal)',
-            checked ? '-translate-x-5' : 'translate-x-0',
-          )}
-        />
+            checked ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0',
+          )} />
+        </span>
       </button>
     </div>
   );

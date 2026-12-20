@@ -1,16 +1,21 @@
 'use client';
 
-import { CurrencyCircleDollarIcon, HashIcon, PencilSimpleIcon, PlusIcon, TextAaIcon } from '@phosphor-icons/react';
+import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions } from '@/components/ui/row-actions';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { VersionReview } from '@/components/ui/version-review';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
@@ -35,15 +40,15 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن ارز</Button>
         ) : null}
       />
-      <Panel aria-label="ارزها و منابع نرخ" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="ارزها و منابع نرخ" className="flex flex-col gap-4">
         {can('company_settings', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="currencies" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="currencies" /></TableExchange>
         ) : null}
         {currencies.error ? <ErrorState message={errorMessage(currencies.error)} /> : null}
         {!currencies.data ? (
           currencies.loading ? <SkeletonRows rows={4} /> : null
         ) : (
-          <Table stickyFirstColumn caption="ارزهای شرکت و منابع پیش‌فرض نرخ">
+          <Table stickyFirstColumn searchScope="all" caption="ارزهای شرکت و منابع پیش‌فرض نرخ">
             <THead>
               <tr>
                 <TH>کد</TH>
@@ -73,8 +78,8 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
             </tbody>
           </Table>
         )}
-      </Panel>
-      {editor ? (
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editor ? (
         <CurrencyDialog
           companyId={companyId}
           currency={editor.currency}
@@ -83,7 +88,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
           onSaved={() => { currencies.reload(); setEditor(null); }}
           onConflict={currencies.reload}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

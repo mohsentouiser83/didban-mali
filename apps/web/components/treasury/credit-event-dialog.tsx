@@ -65,7 +65,7 @@ export function CreditEventDialog({ kind, scope, branch, amount, bankId, install
   }
   return <Dialog open placement="end" title={treasuryDocumentLabels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
     <div className="grid gap-4">
-      <TextField id="credit-event-document_date" label="تاریخ عملیات (شمسی)" required ltr value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
+      <TextField id="credit-event-document_date" label="تاریخ عملیات (شمسی)" calendar required ltr value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
       {checkEvent&&<SelectField id="credit-event-instrument_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} disabled={Boolean(bankId)} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.instrument_id}/>}
       {installment&&<>
         {(Object.keys(componentLabels) as Component[]).map(field=><AmountField key={field} id={`credit-event-${field}`} label={`${componentLabels[field]} (ریال)`} value={parts[field]} onValueChange={(value)=>setParts(current=>({...current,[field]:value}))} error={fieldErrors[field]} hint={`مانده ${formatOrderAmount(installment.remaining[field])}`}/>)}

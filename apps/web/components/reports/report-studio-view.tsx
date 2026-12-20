@@ -1,11 +1,13 @@
 'use client';
 
-import { ChartBarIcon, PlusIcon } from '@phosphor-icons/react';
+import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -46,7 +48,6 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
   const record = useResource(selection ? `studio-record:${id}:${selection.id}:${selection.version}` : null, (signal) => studioApi.read(id, selection!.id, selection!.version, signal));
   const sourceOptions = Object.entries(sources.data ?? {}).map(([value, label]) => ({ value, label }));
   const branchOptions = (branches.data ?? []).filter((item) => access?.branch_scope !== 'selected' || access.branch_ids.includes(item.id)).map(({ id: value, name: label }) => ({ value, label }));
-  const back = `/companies/${id}/reports`;
 
   function newReport() {
     const source = sourceOptions[0]?.value;
@@ -76,13 +77,12 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
 
   return <>
     <PageHeader icon={<ChartBarIcon size={24} />} title={editing ? editBase ? 'ویرایش گزارش' : 'ساخت گزارش سفارشی' : 'گزارش‌ساز'} actions={<>
-      <ButtonLink href={back}>گزارش‌های استاندارد</ButtonLink>
       {selection && !editing ? <Button variant="secondary" onClick={backToList}>گزارش‌های ذخیره‌شده</Button> : null}
       {!selection && !editing && can('reports', 'create') && period ? <Button variant="secondary" onClick={() => setProposing(true)}>ساخت از درخواست متنی</Button> : null}
       {!selection && !editing && can('reports', 'create') ? <Button icon={<PlusIcon size={18} />} disabled={!sourceOptions.length} onClick={newReport}>گزارش جدید</Button> : null}
     </>} />
-    {proposing && period && <TextReportProposal companyId={id} year={period.fiscal_year} branches={branchOptions} branchRequired={access?.branch_scope === 'selected'} onClose={() => setProposing(false)}
-      onChoose={(definition) => { setProposing(false); setUseInitial(false); setSelection(undefined); setEditBase(undefined); setEditing(definition); }} />}
+    <DialogPresence>{proposing && period && <TextReportProposal companyId={id} year={period.fiscal_year} branches={branchOptions} branchRequired={access?.branch_scope === 'selected'} onClose={() => setProposing(false)}
+      onChoose={(definition) => { setProposing(false); setUseInitial(false); setSelection(undefined); setEditBase(undefined); setEditing(definition); }} />}</DialogPresence>
     {useInitial && list.data && !initial && !selection ? <Panel><ErrorState message="گزارش درخواست‌شده در دسترس نیست." action={<Button variant="secondary" onClick={backToList}>گزارش‌های ذخیره‌شده</Button>} /></Panel> : null}
     {sources.error ? <Panel><ErrorState message={errorMessage(sources.error)} action={<Button variant="secondary" onClick={sources.reload}>تلاش مجدد</Button>} /></Panel> : null}
     {editing ? <StudioEditor key={editBase ? `${editBase.id}:${editBase.version}` : 'new'} initial={editing} saved={editBase} sources={sourceOptions} branches={branchOptions} onSaved={saved} onCancel={() => { setEditing(undefined); setEditBase(undefined); }} /> : selection ? (
@@ -92,14 +92,12 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
       <h2 className="text-base font-medium">گزارش‌ها و داشبوردهای ذخیره‌شده</h2>
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : !list.data?.length ? (
-        <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('reports', 'create') ? <Button disabled={!sourceOptions.length} onClick={newReport}>ساخت اولین گزارش</Button> : undefined} />
-      ) : <Table stickyFirstColumn caption="گزارش‌ها و داشبوردهای ذخیره‌شده"><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead>
-        <tbody>{list.data.map((item) => <TR key={item.id}>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبوردهای ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('reports', 'create') ? <Button disabled={!sourceOptions.length} onClick={newReport}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead>
+        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
           <TD className="min-w-40 font-medium">{item.title}{item.role_default ? <p className="text-xs text-muted">پیش‌فرض نقش</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
           <TD>{toPersianDigits(String(item.version))}</TD><TD><Button variant="secondary" onClick={() => setSelection({ id: item.id, version: item.version, latest: item.version })}>مشاهده</Button></TD>
-        </TR>)}</tbody></Table>}
+        </TR>) : null}</tbody></Table>}
     </Panel>}
   </>;
 }
@@ -160,16 +158,16 @@ function SavedReport({ saved, latest, onEdit, onVersion, onApproved }: {
           {!live && saved.version === latest && can('reports', 'edit') ? <Button variant="secondary" onClick={() => onEdit(saved)}>ویرایش تعریف</Button> : null}
           {!live && saved.version === latest && !saved.approved_by && can('reports', 'approve') ? <Button onClick={() => setApproving(true)}>تأیید نسخه</Button> : null}
           {!live && canExport ? <ButtonLink variant="primary" href={`/companies/${company.company_id}/reports/delivery/${saved.id}/${saved.version}`}>ارسال و زمان‌بندی</ButtonLink> : null}
-          {!live && canExport ? ([['xlsx', 'اکسل'], ['pdf', 'PDF'], ['csv', 'CSV']] as const).map(([format, label]) => <ButtonLink key={format} href={studioApi.exportUrl(company.company_id, saved, format)} download prefetch={false}>خروجی {label}</ButtonLink>) : null}
+          {!live && canExport ? <TableDownloadMenu label="نسخه گزارش" options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: studioApi.exportUrl(company.company_id, saved, format) }))}/> : null}
         </div>
       </div>
       <SelectField id="studio-version" label="نسخهٔ گزارش" value={String(saved.version)} options={Array.from({ length: Math.max(latest, saved.version) }, (_, index) => ({ value: String(Math.max(latest, saved.version) - index), label: toPersianDigits(String(Math.max(latest, saved.version) - index)) }))} onChange={(event) => onVersion(Number(event.target.value))} />
       <p className="text-xs text-muted wrap-anywhere">اثر انگشت نسخه <bdi>{saved.digest}</bdi></p>
     </Panel>
     {live ? <><FormMessage tone="warning">نمایش زنده بر اساس داده‌های جاری؛ تأیید و خروجی مربوط به نسخهٔ ثبت‌شده است.</FormMessage>{current.loading ? <Panel><SkeletonRows /></Panel> : current.error ? <Panel><ErrorState message={errorMessage(current.error)} action={<Button onClick={current.reload}>تلاش مجدد</Button>} /></Panel> : current.data ? <><Button variant="secondary" onClick={current.reload}>به‌روزرسانی</Button><StudioResult report={current.data.report} definition={current.data.definition} capture={{ id: current.data.id, version: current.data.version, live: true }} /></> : null}</> : <StudioResult report={saved.report} definition={saved.definition} capture={{ id: saved.id, version: saved.version }} onEvidence={setEvidence} />}
-    {evidence ? <StudioEvidenceDialog saved={saved} selection={evidence} onClose={() => setEvidence(undefined)} /> : null}
-    {approving ? <Dialog open title="تأیید نسخهٔ گزارش" onClose={() => { if (!form.busy) setApproving(false); }} footer={<Button busy={form.busy} onClick={approve}>تأیید نسخه {toPersianDigits(String(saved.version))}</Button>}>
+    <DialogPresence>{evidence ? <StudioEvidenceDialog saved={saved} selection={evidence} onClose={() => setEvidence(undefined)} /> : null}</DialogPresence>
+    <DialogPresence>{approving ? <Dialog open title="تأیید نسخهٔ گزارش" onClose={() => { if (!form.busy) setApproving(false); }} footer={<Button busy={form.busy} onClick={approve}>تأیید نسخه {toPersianDigits(String(saved.version))}</Button>}>
       <div className="space-y-3"><p>گزارش «{saved.definition.title}» با همین نسخه و اثر انگشت تأیید می‌شود.</p><p className="text-xs wrap-anywhere"><bdi>{saved.digest}</bdi></p><FormMessage>{form.formError}</FormMessage></div>
-    </Dialog> : null}
+    </Dialog> : null}</DialogPresence>
   </>;
 }

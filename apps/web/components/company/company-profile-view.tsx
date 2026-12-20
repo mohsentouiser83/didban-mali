@@ -1,19 +1,17 @@
 'use client';
 
-import {
-  BuildingsIcon,
-  CalendarBlankIcon,
-  CheckIcon,
-  CoinsIcon,
-  HashIcon,
-  IdentificationCardIcon,
-  LockSimpleIcon,
-  MapPinIcon,
-  PhoneIcon,
-  ShieldCheckIcon,
-  TextAaIcon,
-  UserIcon,
-} from '@phosphor-icons/react';
+import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { CoinsIcon } from '@phosphor-icons/react/dist/csr/Coins';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
+import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
+import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
+import { PhoneIcon } from '@phosphor-icons/react/dist/csr/Phone';
+import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
+import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
+import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
 import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';

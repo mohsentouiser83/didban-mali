@@ -1,4 +1,4 @@
-import { ShieldCheckIcon } from '@phosphor-icons/react/dist/ssr';
+import { ShieldCheckIcon } from '@phosphor-icons/react/dist/ssr/ShieldCheck';
 import type { ReactNode } from 'react';
 
 // Narrow, centered surface for setup and sign-in; fits mobile widths.

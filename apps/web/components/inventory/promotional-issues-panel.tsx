@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
@@ -32,10 +32,10 @@ export function PromotionalIssuesPanel() {
   const update=(record:PromotionalIssue)=>{setAdding(false);setSelected(record);records.reload();};
   return <Panel className="space-y-3">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>خروج کالای تبلیغاتی مستقل</PanelTitle>{can('inventory','create')&&can('journals','create')&&can('warehouses','view')&&can('items','view')&&can('chart_of_accounts','view')?<Button onClick={()=>setAdding(true)}>ثبت خروج تبلیغاتی</Button>:null}</div>
-    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی خروج تبلیغاتی لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:records.data?.length?<Table caption="سوابق خروج تبلیغاتی"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{formatDate(row.document_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">خروج تبلیغاتی ثبت نشده است.</p>}
+    {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ سند حسابداری برای بررسی خروج تبلیغاتی لازم است.</p>:records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق خروج تبلیغاتی" emptyContent={<EmptyState title="خروج تبلیغاتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>ارزش</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.journal.id}><TD>{row.reference}</TD><TD>{formatDate(row.document_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD><TD><Badge tone={row.journal.status==='posted'?'success':'neutral'}>{row.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
-    {adding?<IssueEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}
-    {selected?<IssueReview key={selected.journal.id} record={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}
+    <DialogPresence>{adding?<IssueEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
+    <DialogPresence>{selected?<IssueReview key={selected.journal.id} record={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
   </Panel>;
 }
 
@@ -62,7 +62,7 @@ function IssueEditor({onClose,onSaved}:{onClose:()=>void;onSaved:(record:Promoti
     <SelectField id="promotion-item_id" label="کالا" required placeholder="انتخاب" value={item} options={(items.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))} onChange={e=>{setItem(e.target.value);setLot('');}} error={fieldErrors.item_id}/>
     {lots.data?.length?<SelectField id="promotion-lot_id" label="سری / بچ" value={lot} options={[{value:'',label:'بدون سری'},...lots.data.map(row=>({value:row.id,label:row.lot_code}))]} onChange={e=>setLot(e.target.value)} error={fieldErrors.lot_id}/>:null}
     <TextField id="promotion-quantity" label="مقدار خروج" required ltr value={quantity} onChange={e=>setQuantity(e.target.value)} error={fieldErrors.quantity}/>
-    <TextField id="promotion-document_date" label="تاریخ خروج (شمسی)" required ltr value={date} onChange={e=>setDate(e.target.value)} error={fieldErrors.document_date}/>
+    <TextField id="promotion-document_date" label="تاریخ خروج (شمسی)" calendar required ltr value={date} onChange={e=>setDate(e.target.value)} error={fieldErrors.document_date}/>
     <TextField id="promotion-reference" label="مرجع و مدرک تبلیغات" required value={reference} onChange={e=>setReference(e.target.value)} error={fieldErrors.reference}/>
     <SelectField id="promotion-expense_account_id" label="حساب هزینه تبلیغات" required placeholder="انتخاب" value={account} options={(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&row.code.startsWith('801')&&!row.detail1?.required&&!row.detail2?.required&&roles.data&&!roles.data.some(role=>role.account_id===row.id)).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={e=>setAccount(e.target.value)} error={fieldErrors.expense_account_id}/>
     <FormMessage>{formError}</FormMessage>

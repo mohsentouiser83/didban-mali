@@ -53759,6 +53759,57 @@
         ]
       }
     },
+    "/api/companies/{company_id}/messengers/channels": {
+      "get": {
+        "operationId": "channels_api_companies__company_id__messengers_channels_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "enum": [
+                      "telegram",
+                      "bale"
+                    ],
+                    "type": "string"
+                  },
+                  "title": "Response Channels Api Companies  Company Id  Messengers Channels Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Channels",
+        "tags": [
+          "messengers"
+        ]
+      }
+    },
     "/api/companies/{company_id}/messengers/pairings": {
       "get": {
         "operationId": "pairings_api_companies__company_id__messengers_pairings_get",

@@ -2,10 +2,10 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { CreditCardIcon } from '@phosphor-icons/react';
+import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -61,17 +61,16 @@ export function PaymentChannelRecordView({channelId}:{channelId:string}){
         </div>}
       </Panel>
       <Panel className="grid gap-3"><PanelTitle>رسیدها و تخصیص تسویه</PanelTitle>
-        {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ رسید مستلزم دسترسی به اسناد حسابداری است.</p>:receipts.loading?<SkeletonRows/>:receipts.error?<ErrorState message={errorMessage(receipts.error)} action={<Button onClick={receipts.reload}>تلاش مجدد</Button>}/>:!receipts.data?.length?<EmptyState icon={<CreditCardIcon size={32}/>} title="رسیدی ثبت نشده است"/>:
-          <Table stickyFirstColumn caption="رسیدهای کانال" className="[&_table]:min-w-[700px]"><THead><tr><TH>مرجع و سند</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>تسویه‌شده</TH><TH>کسری تعدیل‌شده</TH><TH>مانده</TH><TH>وضعیت</TH></tr></THead><tbody>
-            {receipts.data.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>{row.reference}</ButtonLink>{can('treasury','approve')&&!row.void_reason&&row.allocated_irr==='0'&&<Button variant="ghost" className="px-0" onClick={()=>setVoiding(row)}>ابطال ثبت رسید</Button>}</TD>
-              <TD>{formatDate(row.receipt_date)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.payout_irr)}</TD><TD>{formatOrderAmount(row.adjusted_shortage_irr)}</TD><TD>{formatOrderAmount(row.unsettled_irr)}</TD><TD>{row.void_reason?<><Badge>ابطال‌شده</Badge><p className="text-xs">{row.void_reason}</p></>:<Badge tone={row.unsettled_irr==='0'?'success':'warning'}>{row.unsettled_irr==='0'?'تسویه‌شده':'باز'}</Badge>}</TD></TR>)}
+        {!can('journals','view')?<p className="text-sm text-muted">مشاهدهٔ رسید مستلزم دسترسی به اسناد حسابداری است.</p>:receipts.loading?<SkeletonRows/>:receipts.error?<ErrorState message={errorMessage(receipts.error)} action={<Button onClick={receipts.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="رسیدهای کانال" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<CreditCardIcon size={40} weight="duotone"/>} title="رسیدی ثبت نشده است"/>}><THead><tr><TH>مرجع و سند</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>تسویه‌شده</TH><TH>کسری تعدیل‌شده</TH><TH>مانده</TH><TH>وضعیت</TH></tr></THead><tbody>
+            {receipts.data?.length ? receipts.data.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>{row.reference}</ButtonLink>{can('treasury','approve')&&!row.void_reason&&row.allocated_irr==='0'&&<Button variant="ghost" className="px-0" onClick={()=>setVoiding(row)}>ابطال ثبت رسید</Button>}</TD>
+              <TD>{formatDate(row.receipt_date)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.payout_irr)}</TD><TD>{formatOrderAmount(row.adjusted_shortage_irr)}</TD><TD>{formatOrderAmount(row.unsettled_irr)}</TD><TD>{row.void_reason?<><Badge>ابطال‌شده</Badge><p className="text-xs">{row.void_reason}</p></>:<Badge tone={row.unsettled_irr==='0'?'success':'warning'}>{row.unsettled_irr==='0'?'تسویه‌شده':'باز'}</Badge>}</TD></TR>) : null}
           </tbody></Table>}
       </Panel>
       <CreditEventPanel scope={channelId}/>
       {can('reconciliation','view')&&can('bank_accounts','view')&&<PayoutReconciliationPanel channel={channel}/>}
-      {register&&<ChannelReceiptDialog channel={channel} onClose={()=>setRegister(false)} onCreated={()=>{setRegister(false);receipts.reload();}}/>}
-      {event&&<ChannelOperationDialog channel={channel} kind={event} receipts={receipts.data??[]} onClose={()=>setEvent(null)} onCreated={row=>router.push(`${base}/operations/${row.id}`)}/>}
-      {voiding&&<VoidReceiptDialog channel={channel} receipt={voiding} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);receipts.reload();}}/>}
+      <DialogPresence>{register&&<ChannelReceiptDialog channel={channel} onClose={()=>setRegister(false)} onCreated={()=>{setRegister(false);receipts.reload();}}/>}</DialogPresence>
+      <DialogPresence>{event&&<ChannelOperationDialog channel={channel} kind={event} receipts={receipts.data??[]} onClose={()=>setEvent(null)} onCreated={row=>router.push(`${base}/operations/${row.id}`)}/>}</DialogPresence>
+      <DialogPresence>{voiding&&<VoidReceiptDialog channel={channel} receipt={voiding} onClose={()=>setVoiding(null)} onSaved={()=>{setVoiding(null);receipts.reload();}}/>}</DialogPresence>
     </>}
   </>;
 }
@@ -83,7 +82,7 @@ function PayoutReconciliationPanel({channel}:{channel:PaymentChannel}){
   const query=new URLSearchParams({through_date:iso??'',offset:String(page*50),limit:'51'});
   const data=useResource(iso?`payout-reconciliation:${id}:${channel.id}:${query}`:null,(signal)=>paymentChannelsApi.reconciliation(id,channel.id,query,signal));
   return <Panel className="grid gap-3">
-    <div className="flex flex-wrap items-end justify-between gap-2"><PanelTitle>مغایرت‌گیری واریزهای کانال</PanelTitle><TextField id="payout-through" label="تا تاریخ (شمسی)" ltr value={date} onChange={event=>{setDate(event.target.value);setPage(0);}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/></div>
+    <div className="flex flex-wrap items-end justify-between gap-2"><PanelTitle>مغایرت‌گیری واریزهای کانال</PanelTitle><TextField id="payout-through" label="تا تاریخ (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);setPage(0);}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/></div>
     {data.loading?<SkeletonRows/>:data.error?<ErrorState message={errorMessage(data.error)} action={<Button onClick={data.reload}>تلاش مجدد</Button>}/>:iso&&!data.data?.payouts.length?<p className="text-sm text-muted">واریز ثبت قطعی در این تاریخ وجود ندارد.</p>:data.data&&<Table stickyFirstColumn caption="مغایرت‌گیری واریز" className="[&_table]:min-w-[720px]"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>ناخالص</TH><TH>کارمزد</TH><TH>خالص</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH></tr></THead><tbody>{data.data.payouts.slice(0,50).map(row=><TR key={row.payout_id}>
       <TD><ButtonLink variant="ghost" href={`/companies/${id}/treasury/operations/${row.payout_id}`}>{row.reference}</ButtonLink></TD><TD>{formatDate(row.payout_date)}</TD>
       {[row.gross_irr,row.fee_irr,row.net_irr,row.matched_irr,row.unmatched_irr].map((amount,index)=><TD key={index}>{formatOrderAmount(amount)}</TD>)}

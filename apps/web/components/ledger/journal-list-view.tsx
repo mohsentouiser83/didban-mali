@@ -1,16 +1,16 @@
 'use client';
 
-import { NotebookIcon, PlusIcon } from '@phosphor-icons/react';
+import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
@@ -29,16 +29,23 @@ export function JournalStatusBadge({ status }: { status: JournalStatus }) {
 }
 
 export function JournalListView() {
+  const { year, loading } = useCompanyPeriod();
+  return <JournalList key={year ?? 'unselected'} year={year} periodLoading={loading} />;
+}
+
+function JournalList({ year, periodLoading }: { year?: number; periodLoading: boolean }) {
   const { company, can } = useCompany();
-  const { data: periods, select } = useCompanyPeriod();
-  const [year, setYear] = useState<number>();
   const [status, setStatus] = useState<JournalStatus>();
   const [page, setPage] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setSearch(searchText.trim()); setPage(0); }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchText]);
   const companyId = company.company_id;
   const path = `/companies/${companyId}/journals`;
-  const result = useResource(`journals:${companyId}:${year ?? ''}:${status ?? ''}:${search}:${page}`, (signal) =>
+  const result = useResource(periodLoading ? null : `journals:${companyId}:${year ?? ''}:${status ?? ''}:${search}:${page}`, (signal) =>
     journalsApi.list(companyId, { year, status, search, limit: pageSize + 1, offset: page * pageSize }, signal),
   );
   const rows = result.data?.slice(0, pageSize);
@@ -48,10 +55,10 @@ export function JournalListView() {
   return (
     <>
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="اسناد حسابداری"
-        actions={<><ButtonLink href={`${path}/adjustments`}>تعدیلات دوره</ButtonLink>{can('journals','create')&&<ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سند جدید</ButtonLink>}</>} />
-      <Panel aria-label="فهرست اسناد حسابداری" className="flex flex-col gap-4" aria-busy={result.loading}>
+        actions={<>{can('journals','create')&&<ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سند جدید</ButtonLink>}</>} />
+      <TableToolbarScope><Panel aria-label="فهرست اسناد حسابداری" className="flex flex-col gap-4" aria-busy={result.loading}>
         {canImport || canExport ? (
-          <div className="flex flex-wrap gap-2">
+          <TableExchange>
             {canImport ? (
               <>
                 <WorkbookImportButton
@@ -74,68 +81,29 @@ export function JournalListView() {
                 />
               </>
             ) : null}
-            {canExport ? (
+            {canExport && !periodLoading && !result.loading && !result.error && searchText.trim() === search ? (
               <WorkbookExportLink companyId={companyId} kind="journals" filters={{ fiscal_year: year, status, search: search || undefined }} />
             ) : null}
-          </div>
+          </TableExchange>
         ) : null}
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
-          event.preventDefault();
-          setSearch(searchText.trim());
-          setPage(0);
-        }}>
-          <div className="min-w-0 flex-1">
-            <TextField id="journal-search" label="جست‌وجوی سند" value={searchText}
-              maxLength={120} onChange={(event) => setSearchText(event.target.value)} />
-          </div>
-          <Button type="submit" variant="secondary">جست‌وجو</Button>
-          {search || searchText ? <Button variant="ghost" onClick={() => {
-            setSearchText('');
-            setSearch('');
-            setPage(0);
-          }}>پاک کردن</Button> : null}
-        </form>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {periods?.periods.length ? (
-            <SelectField id="journal-filter-year" label="سال مالی" value={year ? String(year) : ''}
-              options={[{ value: '', label: 'همهٔ دوره‌ها' }, ...periods.periods.map((period) => ({
-                value: String(period.fiscal_year), label: toPersianDigits(String(period.fiscal_year)),
-              }))]}
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                setYear(value || undefined);
-                select(value || periods.current_fiscal_year);
-                setPage(0);
-              }} />
-          ) : null}
-          <SelectField id="journal-filter-status" label="وضعیت" value={status ?? ''}
-            options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, { value: 'draft', label: 'پیش‌نویس' }, { value: 'posted', label: 'ثبت قطعی' }]}
-            onChange={(event) => {
-              const value = event.target.value;
-              setStatus(value === 'posted' || value === 'draft' ? value : undefined);
-              setPage(0);
-            }} />
-        </div>
-        {result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : rows?.length ? (
-          <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری">
+        <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری"
+          serverSearch={{ value: searchText, onChange: setSearchText }}
+          serverFilters={{ 4: { value: status === 'posted' ? 'ثبت قطعی' : status === 'draft' ? 'پیش‌نویس' : '', options: ['پیش‌نویس', 'ثبت قطعی'], onChange: value => { setStatus(value === 'ثبت قطعی' ? 'posted' : value === 'پیش‌نویس' ? 'draft' : undefined); setPage(0); } } }}
+          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} weight="duotone" />} title={year || status || search ? 'سندی با این فیلترها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
-              {rows.map((row) => (
+              {(rows ?? []).map((row) => (
                 <TR key={row.id}>
                   <TD><Link className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary hover:underline"
                     href={`${path}/${row.id}`}><bdi dir="ltr">{row.number ?? row.provisional_number}</bdi></Link></TD>
                   <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>
                   <TD className="whitespace-nowrap">{kindLabel[row.kind]}</TD>
                   <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.total_debit_irr, row.display_unit)} {unitLabel[row.display_unit]}</TD>
-                  <TD className="whitespace-nowrap"><JournalStatusBadge status={row.status} /></TD>
+                  <TD value={row.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'} className="whitespace-nowrap"><JournalStatusBadge status={row.status} /></TD>
                 </TR>
               ))}
             </tbody>
           </Table>
-        ) : (
-          <EmptyState icon={<NotebookIcon size={40} weight="duotone" />}
-            title={year || status || search ? 'سندی با این فیلترها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />
-        )}
         {result.data && (page > 0 || result.data.length > pageSize) ? (
           <nav aria-label="صفحات اسناد" className="flex items-center justify-between gap-2">
             <Button disabled={!page} variant="secondary" onClick={() => setPage((value) => value - 1)}>قبلی</Button>
@@ -143,7 +111,7 @@ export function JournalListView() {
             <Button disabled={result.data.length <= pageSize} variant="secondary" onClick={() => setPage((value) => value + 1)}>بعدی</Button>
           </nav>
         ) : null}
-      </Panel>
+      </Panel></TableToolbarScope>
     </>
   );
 }

@@ -10,6 +10,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function SetupPage() {
   const state = await getSessionState();
+  if (state.kind === 'api_unreachable') redirect('/');
   if (state.kind === 'signed_in') redirect('/');
   if (state.kind === 'signed_out' && state.initialized) redirect('/login');
   return (

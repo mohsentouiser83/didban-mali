@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -38,10 +38,10 @@ export function LinkedPurchaseCostPanel() {
   if(!visible)return null;
   return <Panel className="space-y-3">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>اصلاح بهای خرید بین شعب</PanelTitle>{can('inventory','create')&&can('purchasing','create')&&can('journals','create')?<Button onClick={()=>setAdding(true)}>ثبت اصلاح بهای بین شعب</Button>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:rows.length?<Table caption="اصلاحات بهای خرید با اسناد مرتبط"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{rows.slice(0,25).map(group=><TR key={group[0].plan_digest}><TD>{group[0].reference}</TD><TD>{formatDate(group[0].document_date)}</TD><TD>{formatOrderAmount(group[0].amount_irr)}</TD><TD>{group.every(row=>row.journal.status==='posted')?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(group)}>بازبینی</Button></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">اصلاحی ثبت نشده است.</p>}
+    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="اصلاحات بهای خرید با اسناد مرتبط" emptyContent={<EmptyState title="اصلاحی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{rows.length ? rows.slice(0,25).map(group=><TR key={group[0].plan_digest}><TD>{group[0].reference}</TD><TD>{formatDate(group[0].document_date)}</TD><TD>{formatOrderAmount(group[0].amount_irr)}</TD><TD>{group.every(row=>row.journal.status==='posted')?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(group)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={rows.length} onPage={setPage}/>
-    {adding?<LinkedCostEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}
-    {selected?<LinkedCostReview key={selected[0].plan_digest} rows={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}
+    <DialogPresence>{adding?<LinkedCostEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
+    <DialogPresence>{selected?<LinkedCostReview key={selected[0].plan_digest} rows={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
   </Panel>;
 }
 
@@ -71,7 +71,7 @@ function LinkedCostEditor({onClose,onSaved}:{onClose:()=>void;onSaved:(rows:Link
   return <Dialog open placement="end" title="ثبت اصلاح بهای بین شعب" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>آماده‌سازی اسناد</Button>}><div className="space-y-3">
     <SelectField id="linked-cost-order" label="سفارش خرید" required placeholder="انتخاب" value={order} options={(orders.data??[]).map(row=>({value:row.id,label:`${row.counterparty_name} · ${formatDate(row.order_date)} · ${row.id.slice(0,8)}`}))} onChange={event=>{setOrder(event.target.value);setLine('');}}/>
     <SelectField id="linked-cost-receipt_line_id" label="ردیف رسید ثبت‌شده" required placeholder="انتخاب" value={line} options={choices} onChange={event=>setLine(event.target.value)} error={fieldErrors.receipt_line_id}/>
-    <TextField id="linked-cost-document_date" label="تاریخ اصلاح (شمسی)" required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.document_date}/>
+    <TextField id="linked-cost-document_date" label="تاریخ اصلاح (شمسی)" calendar required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.document_date}/>
     <SelectField id="linked-cost-direction" label="نوع اصلاح" value={direction} options={[{value:'increase',label:'افزایش بها'},{value:'decrease',label:'کاهش بها'}]} onChange={event=>setDirection(event.target.value)}/>
     <AmountField id="linked-cost-amount_irr" label="مبلغ اصلاح (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
     <SelectField id="linked-cost-clearing_account_id" label="حساب واسط انتقال داخلی" required placeholder="انتخاب" value={account} options={(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&row.code.startsWith('105')&&!row.detail1?.required&&!row.detail2?.required&&roles.data&&!roles.data.some(role=>role.account_id===row.id)).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={event=>setAccount(event.target.value)} error={fieldErrors.clearing_account_id}/>

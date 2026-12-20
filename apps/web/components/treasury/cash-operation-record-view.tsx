@@ -1,10 +1,10 @@
 'use client';
 
-import { CashRegisterIcon } from '@phosphor-icons/react';
+import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ConfirmDialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -172,8 +172,8 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
     </> : !canPrepare && <p className="text-sm text-muted">سند در دسترس نیست.</p>}
     {canPost && <Button className="justify-self-start" disabled={busy || Boolean(account)} onClick={() => { clearErrors(); setConfirm(true); }}>تأیید و ثبت قطعی</Button>}
     {!confirm && <FormMessage>{formError}</FormMessage>}
-    {confirm && <ConfirmDialog open busy={busy} title="تأیید ثبت قطعی سند" confirmLabel="ثبت قطعی"
+    <DialogPresence>{confirm && <ConfirmDialog open busy={busy} title="تأیید ثبت قطعی سند" confirmLabel="ثبت قطعی"
       description={<><p>{record.reference} · نسخهٔ {toPersianDigits(String(record.journal_version))}</p><p>{formatDate(record.document_date)}</p></>}
-      onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} onConfirm={post} error={formError} />}
+      onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} onConfirm={post} error={formError} />}</DialogPresence>
   </Panel>;
 }

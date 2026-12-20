@@ -1,6 +1,7 @@
 'use client';
 
-import { ArchiveBoxIcon, ReceiptIcon } from '@phosphor-icons/react';
+import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import Link from 'next/link';
 import { useState } from 'react';
 
@@ -9,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useTradeDocument, useTradeDocumentAccess } from '@/hooks/use-trade-documents';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
@@ -75,9 +77,9 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </div>
             </dl>
           </Panel>
-          <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
+          <TableToolbarScope><Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
             <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
-            {can('reports','export') && <div className="flex flex-wrap gap-2"><TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/lines`} label="اقلام"/>{canViewOpposite && <TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/matches`} label="تطبیق‌ها"/>}</div>}
+            {can('reports','export') && <TableExchange><TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/lines`} label="اقلام"/>{canViewOpposite && <TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/matches`} label="تطبیق‌ها"/>}</TableExchange>}
             <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
               <THead><tr>
                 <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>{document.status === 'posted' ? 'مقدار ثبت‌شده' : 'مقدار پیش‌نویس'}</TH>
@@ -119,7 +121,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
                 })}
               </tbody>
             </Table>
-          </Panel>
+          </Panel></TableToolbarScope>
           {invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/>}
           {invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null}
           {invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null}

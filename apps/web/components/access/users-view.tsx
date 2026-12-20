@@ -1,6 +1,11 @@
 'use client';
 
-import { ArrowRightIcon, EnvelopeSimpleIcon, LockKeyIcon, UserIcon, UserPlusIcon, UsersIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
+import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
+import { UserPlusIcon } from '@phosphor-icons/react/dist/csr/UserPlus';
+import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
@@ -13,6 +18,7 @@ import { Panel } from '@/components/ui/panel';
 import { CheckboxField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -31,13 +37,13 @@ export function UsersView() {
     <>
       <PageHeader
         icon={<UsersIcon size={24} weight="duotone" />}
-        title="کاربران نصب"
+        title="مدیریت نصب"
         description="حسابهای ورود این نصب. دسترسی به هر شرکت جداگانه در صفحهٔ اعضای آن شرکت تعیین میشود."
         actions={
           <>
             <Link
               href="/"
-              className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium hover:border-lilac hover:bg-lilac-soft"
+              className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium hover:border-accent hover:bg-accent-soft"
             >
               <ArrowRightIcon aria-hidden size={16} />
               شرکتها
@@ -48,9 +54,9 @@ export function UsersView() {
           </>
         }
       />
-      <Panel aria-label="کاربران نصب" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="کاربران نصب" className="flex flex-col gap-4">
         {users.data !== undefined ? (
-          <div className="flex flex-wrap gap-2"><TableDownloadLinks path="/api/users/export" /></div>
+          <TableExchange><TableDownloadLinks path="/api/users/export" /></TableExchange>
         ) : null}
         {users.data === undefined && users.loading ? (
           <SkeletonRows rows={3} />
@@ -64,7 +70,7 @@ export function UsersView() {
             }
           />
         ) : (
-          <Table stickyFirstColumn caption="کاربران این نصب">
+          <Table stickyFirstColumn searchScope="all" caption="کاربران این نصب">
             <THead>
               <tr>
                 <TH>نام</TH>
@@ -85,7 +91,7 @@ export function UsersView() {
             </tbody>
           </Table>
         )}
-      </Panel>
+      </Panel></TableToolbarScope>
       <CreateUserDialog
         open={creating}
         onClose={() => setCreating(false)}

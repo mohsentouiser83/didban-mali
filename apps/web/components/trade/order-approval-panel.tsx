@@ -105,7 +105,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
           <SelectField id="order-approval-warehouse_id" label="انبار دریافت" required value={warehouse}
             options={eligibleWarehouses.map((entry) => ({ value: entry.id, label: entry.name }))}
             placeholder="انتخاب انبار" onChange={(event) => setWarehouse(event.target.value)} error={fieldErrors.warehouse_id} />
-          <TextField id="order-approval-expected_receipt_date" label="تاریخ مورد انتظار دریافت (شمسی)" required
+          <TextField id="order-approval-expected_receipt_date" label="تاریخ مورد انتظار دریافت (شمسی)" calendar required
             value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.expected_receipt_date} />
           {assessment?.budget_assessments.map(entry=><div key={entry.budget_id} className="rounded-control bg-canvas p-3 grid gap-1 text-sm"><p className="font-medium">بودجه {entry.project_id&&entry.cost_center_id?'پروژه و مرکز هزینه':entry.project_id?'پروژه':entry.cost_center_id?'مرکز هزینه':'شعبه'} · نسخه {toPersianDigits(String(entry.budget_version))}</p><p>عملکرد {formatOrderAmount(entry.actual_irr)} · تعهد باز {formatOrderAmount(entry.committed_irr)}</p><p>تعهد این سفارش {formatOrderAmount(entry.order_commitment_irr)}</p><p className={entry.exceeds_limit?'text-warning':''}>مانده پس از سفارش {formatOrderAmount(entry.available_after_irr)} · {entry.overrun_policy==='block'?'مسدودسازی مازاد':'استثنای مجاز'}</p></div>)}
           {blockedByBudget&&<FormMessage tone="warning">این سفارش از سقف بودجه دارای سیاست مسدودسازی بیشتر است.</FormMessage>}

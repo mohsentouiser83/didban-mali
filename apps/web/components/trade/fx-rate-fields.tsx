@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -33,7 +33,7 @@ export function FxRateFields({prefix,currency,rate,setCurrency,setRate,date}:{pr
         {proposal.data?.proposed_rate_irr?<Button type="button" variant="secondary" onClick={()=>setDialog('proposal')}>تأیید نرخ پیشنهادی {formatOrderQuantity(proposal.data.proposed_rate_irr)} ریال</Button>:null}
         <Button type="button" variant="secondary" onClick={()=>setDialog('manual')}>ثبت و تأیید نرخ دستی</Button>
       </div>:null}
-      {dialog&&date?<RateConfirmationDialog key={`${currency}:${date}:${dialog}`} currency={currency} date={date} defaultSource={source} proposal={dialog==='proposal'?proposal.data??null:null} onClose={()=>setDialog(null)} onSaved={(saved)=>{setRate(saved);setDialog(null);rates.reload();proposal.reload();}}/>:null}
+      <DialogPresence>{dialog&&date?<RateConfirmationDialog key={`${currency}:${date}:${dialog}`} currency={currency} date={date} defaultSource={source} proposal={dialog==='proposal'?proposal.data??null:null} onClose={()=>setDialog(null)} onSaved={(saved)=>{setRate(saved);setDialog(null);rates.reload();proposal.reload();}}/>:null}</DialogPresence>
       {rates.error?<FormMessage>{errorMessage(rates.error)}</FormMessage>:null}
       {proposal.error?<FormMessage>{errorMessage(proposal.error)}</FormMessage>:null}
     </>:null}

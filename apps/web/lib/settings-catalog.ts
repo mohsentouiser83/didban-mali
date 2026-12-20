@@ -1,3 +1,4 @@
+import type { CompanyAccess } from './api/types';
 import { masterDataKind, type MasterKind } from './api/master-data';
 
 // Shared navigation catalog for the gear menu. Each entry is a dedicated,
@@ -12,9 +13,10 @@ export type SettingsEntry = {
   label: string;
   description: string;
   keywords: string[];
-  permission: readonly [module: string, action: string];
+  permission?: readonly [module: string, action: string];
   path: string;
   allBranches?: boolean;
+  installationAdmin?: boolean;
 };
 
 export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
@@ -27,9 +29,14 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
 
 export const settingsEntries: SettingsEntry[] = [
   {
-    id: 'model-usage', category: 'automation_ai', label: 'مصرف مدل هوش مصنوعی',
-    description: 'سهمیه و تعداد تلاش‌های استنتاج روزانه', keywords: ['هوش مصنوعی', 'مدل', 'مصرف', 'سهمیه'],
-    permission: ['company_settings', 'view'], path: 'settings/model-usage', allBranches: true,
+    id: 'my-access', category: 'company_users', label: 'دسترسی من',
+    description: 'نقش و دامنهٔ شعبه', keywords: ['حساب کاربری', 'نقش', 'دسترسی من'],
+    path: 'settings/my-access',
+  },
+  {
+    id: 'model-usage', category: 'automation_ai', label: 'سهمیهٔ هوش مصنوعی',
+    description: 'مصرف و سهمیهٔ روزانه', keywords: ['هوش مصنوعی', 'مدل', 'مصرف', 'سهمیه'],
+    permission: ['company_settings', 'view'], path: 'settings/model-usage', allBranches: true, installationAdmin: true,
   },
   {
     id: 'finance-automation', category: 'automation_ai', label: 'خودکارسازی مالی',
@@ -41,11 +48,11 @@ export const settingsEntries: SettingsEntry[] = [
     description: 'اتصال شخصی تلگرام و بله به شرکت', keywords: ['پیام‌رسان', 'تلگرام', 'بله', 'ربات', 'کد اتصال'],
     permission: ['reports', 'view'], path: 'settings/connections',
   },
-  ...(Object.keys(masterDataKind) as MasterKind[]).map((kind): SettingsEntry => ({
+  ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').map((kind): SettingsEntry => ({
     id: kind,
     category: 'accounting',
     label: masterDataKind[kind].plural,
-    description: '',
+    description: masterDataKind[kind].description,
     keywords: [masterDataKind[kind].label],
     permission: [masterDataKind[kind].module, 'view'],
     path: `settings/master-data/${kind}`,
@@ -73,7 +80,7 @@ export const settingsEntries: SettingsEntry[] = [
     category: 'accounting',
     label: 'سرفصل حسابها',
     description: 'گروه، کل و معین حسابها با ماهیت و تفصیلیهای هر معین',
-    keywords: ['سرفصل', 'کدینگ', 'حساب', 'معین', 'کل', 'گروه', 'تفصیلی', 'ماهیت'],
+    keywords: ['تنظیمات سرفصل‌ها', 'سرفصل', 'کدینگ', 'حساب', 'معین', 'کل', 'گروه', 'تفصیلی', 'ماهیت'],
     permission: ['chart_of_accounts', 'view'],
     path: 'settings/chart-of-accounts',
   },
@@ -91,7 +98,7 @@ export const settingsEntries: SettingsEntry[] = [
     category: 'company_users',
     label: 'مشخصات شرکت',
     description: 'هویت حقوقی و مالیاتی، نشانی، واحد نمایش مبلغ و آغاز سال مالی',
-    keywords: ['شرکت', 'شناسه ملی', 'کد اقتصادی', 'سال مالی', 'ریال', 'تومان', 'نشانی', 'هویت'],
+    keywords: ['تنظیمات شرکت', 'شرکت', 'شناسه ملی', 'کد اقتصادی', 'سال مالی', 'ریال', 'تومان', 'نشانی', 'هویت'],
     permission: ['company_settings', 'view'],
     path: 'settings/company',
   },
@@ -161,6 +168,28 @@ export function findSettingsEntry(id: string): SettingsEntry {
   return entry;
 }
 
-export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string, action: string) => boolean, branchScope?: string) {
-  return can(...entry.permission) && (!entry.allBranches || branchScope === 'all');
+export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string, action: string) => boolean, access?: CompanyAccess) {
+  return !!access && (!entry.permission || can(...entry.permission)) && (!entry.allBranches || access?.branch_scope === 'all') && (!entry.installationAdmin || access?.is_installation_admin === true);
+}
+
+export const accountingConfiguration = [findSettingsEntry('chart-of-accounts'), findSettingsEntry('account-roles')];
+export const companyConfiguration = ['company-profile', 'numbering', 'document-templates', 'tax-units'].map(findSettingsEntry);
+
+export function visibleSettingsCategories(can: (module: string, action: string) => boolean, access?: CompanyAccess) {
+  return settingsCategories.map(category => ({
+    ...category,
+    entries: settingsEntries.filter(entry => entry.category === category.id && settingsEntryAllowed(entry, can, access)),
+  })).filter(category => category.entries.length > 0);
+}
+
+export function settingsCategoryHref(companyId: string, categoryId: SettingsCategoryId) {
+  return `/companies/${companyId}/settings/categories/${categoryId}`;
+}
+
+export function activeSettingsCategory(companyId: string, pathname: string, categories: ReturnType<typeof visibleSettingsCategories>) {
+  return categories.find(category => pathname === settingsCategoryHref(companyId, category.id) ||
+    category.entries.some(entry => {
+      const href = settingsHref(companyId, entry);
+      return pathname === href || pathname.startsWith(`${href}/`);
+    }));
 }

@@ -1,10 +1,10 @@
 'use client';
 
-import { CurrencyCircleDollarIcon } from '@phosphor-icons/react';
+import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -54,20 +54,19 @@ export function ExchangeView(){
   }
   function change(){setDraft(null);clearErrors();}
   return <>
-    <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>} actions={<ButtonLink href={`/companies/${id}/treasury`}>خزانه‌داری</ButtonLink>}/>
+    <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>}/>
     {can('company_settings','view')&&<RatesPanel/>}
     {options.length>0&&<Panel className="grid gap-4">
       <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
       <div className="grid gap-3 sm:grid-cols-3">
         <SelectField id="fx-revaluation-kind" label="نوع مانده" value={kind} options={options} onChange={event=>{setKind(event.target.value as RevaluationKind);change();}}/>
-        <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
+        <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
         {branches.data?.length?<SelectField id="fx-revaluation-branch" label="شعبه" value={branch} options={[{value:'',label:'سطح شرکت'},...branches.data.map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setBranch(event.target.value);change();}}/>:null}
       </div>
       {preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
         {preview.data.limitations.length>0&&<ul className="grid gap-2 rounded-control bg-warning-soft p-3 text-warning text-sm">{preview.data.limitations.map(value=><li key={value}>{limitation(value)}</li>)}</ul>}
-        {kind==='invoices'&&rows.length>0?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</ButtonLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
-        kind==='instruments'&&positions.length>0?<Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>:
-        <EmptyState icon={<CurrencyCircleDollarIcon size={32}/>} title="مانده ارزی قابل تسعیر یافت نشد"/>}
+        {kind==='invoices'?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40} weight="duotone"/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</ButtonLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
+        <Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40} weight="duotone"/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>}
         {!hasChanges&&!preview.data.limitations.length&&<p className="text-sm text-muted">تعدیلی برای این مبنا لازم نیست.</p>}
         {canPrepare&&<Button className="justify-self-start" busy={busy} onClick={prepare}>آماده‌سازی پیش‌نویس تسعیر</Button>}
         <FormMessage>{formError}</FormMessage>
@@ -88,7 +87,7 @@ function RatesPanel(){
     <div className="flex flex-wrap items-end gap-3"><SelectField id="fx-rate-currency" label="ارز" placeholder="انتخاب ارز" value={currency} options={(currencies.data??[]).filter(row=>row.code!=='IRR').map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>setCurrency(event.target.value)}/>
       {active&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
     {rates.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currency&&!rates.data?.length?<p className="text-sm text-muted">نرخی ثبت نشده است.</p>:rates.data&&<Table caption="سوابق نرخ ارز"><THead><tr><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data.map(row=><TR key={`${row.effective_date}:${row.version}`}><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
-    {creating&&active&&<RateCreateDialog currency={currency} defaultSource={active.default_rate_source??''} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}
+    <DialogPresence>{creating&&active&&<RateCreateDialog currency={currency} defaultSource={active.default_rate_source??''} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}</DialogPresence>
   </Panel>;
 }
 
@@ -107,7 +106,7 @@ function RateCreateDialog({currency,defaultSource,onClose,onSaved}:{currency:str
     if(result){toast.success('نسخه نرخ ثبت شد.');onSaved();}
   }
   return <Dialog open title={`ثبت نرخ ${currency}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}><div className="grid gap-3">
-    <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
+    <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
     <AmountField id="rate-create-rate_irr" label="نرخ تبدیل به ریال" required value={rate} onValueChange={setRate} error={fieldErrors.rate_irr}/>
     <TextField id="rate-create-source" label="منبع" required value={source} maxLength={120} onChange={event=>setSource(event.target.value)} error={fieldErrors.source}/>
     <TextAreaField id="rate-create-source_evidence" label="مدرک نرخ" required value={evidence} maxLength={500} onChange={event=>setEvidence(event.target.value)} error={fieldErrors.source_evidence}/>

@@ -68,7 +68,7 @@ class CrossSiteGuard(BaseHTTPMiddleware):
         if request.method not in _SAFE_METHODS and request.url.path.startswith("/api/"):
             origin = request.headers.get("origin")
             allowed = (
-                origin == get_settings().web_origin
+                get_settings().allow_all_origins or origin == get_settings().web_origin
                 if origin
                 else bool(request.headers.get(REQUEST_HEADER))
             )

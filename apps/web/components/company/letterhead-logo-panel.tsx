@@ -1,6 +1,8 @@
 'use client';
 
-import { ImageIcon, TrashIcon, UploadSimpleIcon } from '@phosphor-icons/react';
+import { ImageIcon } from '@phosphor-icons/react/dist/csr/Image';
+import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
+import { UploadSimpleIcon } from '@phosphor-icons/react/dist/csr/UploadSimple';
 import { useRef, useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -103,7 +105,10 @@ function LogoEditor({
     const done = await run(() => companyApi.uploadLogo(company.company_id, settings.version, file), 'لوگوی سربرگ ذخیره شد.');
     if (done) {
       setFile(null);
-      if (input.current) input.current.value = '';
+      if (input.current) {
+        input.current.value = '';
+        input.current.dispatchEvent(new Event('change', { bubbles: true }));
+      }
     }
   }
 

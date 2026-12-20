@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { SparkleIcon, BankIcon } from '@phosphor-icons/react';
+import { SparkleIcon } from '@phosphor-icons/react/dist/csr/Sparkle';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage } from '@/components/ui/field';
 import { SkeletonRows, EmptyState, ErrorState } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
@@ -76,18 +77,18 @@ export function AssistedBankReview({ record, accountName, onMatch }: { record: B
       </div>}
     </>}
     {!!analysis.error&&<>{fallback.loading?<SkeletonRows rows={2}/>:fallback.error?<ErrorState message={errorMessage(fallback.error)} action={<Button onClick={fallback.reload}>تلاش مجدد</Button>}/>:fallback.data&&<CandidateList companyId={id} suggestions={fallback.data} editable={can('reconciliation','edit')} onMatch={onMatch}/>}</>}
-    {review?.proposal && <Dialog open title="بازبینی پیش‌نویس پیشنهادی" description="مدرک بانکی و مبالغ سند را بررسی کنید." onClose={() => { if (!form.busy) { setReview(undefined); form.clearErrors(); } }} footer={<Button busy={form.busy} onClick={() => void prepare()}>تأیید و تهیهٔ پیش‌نویس</Button>}>
+    <DialogPresence>{review?.proposal && <Dialog open title="بازبینی پیش‌نویس پیشنهادی" description="مدرک بانکی و مبالغ سند را بررسی کنید." onClose={() => { if (!form.busy) { setReview(undefined); form.clearErrors(); } }} footer={<Button busy={form.busy} onClick={() => void prepare()}>تأیید و تهیهٔ پیش‌نویس</Button>}>
       <div className="space-y-3"><ProposalLines proposal={review.proposal} accountName={accountName}/><p className="text-sm">{review.proposal.description}</p><p className="text-xs text-muted wrap-anywhere"><bdi>{review.proposal_digest}</bdi></p><FormMessage>{form.formError ?? form.fieldErrors.digest}</FormMessage>
         {form.formError && <Button variant="secondary" onClick={() => { setReview(undefined); form.clearErrors(); analysis.reload(); }}>بازخوانی پیشنهاد</Button>}
       </div>
-    </Dialog>}
+    </Dialog>}</DialogPresence>
   </section>;
 }
 
 function CandidateList({companyId,suggestions,matchInput,editable,onMatch}:{companyId:string;suggestions:AssistedBankAnalysis['candidates'];matchInput?:AssistedBankAnalysis['match_input'];editable:boolean;onMatch:(candidate:MatchCandidate,note?:string)=>void}){
   return <div className="space-y-3">
       <h4 className="font-medium">اسناد پیشنهادی برای تطبیق</h4>
-      {!suggestions.candidates.length ? <EmptyState icon={<BankIcon size={28}/>} title="سند پیشنهادی یافت نشد"/> : suggestions.candidates.map((candidate) => {
+      {!suggestions.candidates.length ? <EmptyState icon={<BankIcon size={40} weight="duotone"/>} title="سند پیشنهادی یافت نشد"/> : suggestions.candidates.map((candidate) => {
         const suggested = matchInput && matchInput.journal_id === candidate.journal_id && matchInput.journal_position === candidate.journal_position;
         return <div key={`${candidate.journal_id}:${candidate.journal_position}`} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3 text-sm">
           <div className="space-y-1"><p className="font-medium">سند {candidate.journal_number ?? 'بدون شماره'} · {formatDate(candidate.journal_date)}</p>

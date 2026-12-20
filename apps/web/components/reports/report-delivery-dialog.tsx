@@ -76,7 +76,7 @@ export function ReportDeliveryDialog({ companyId, saved, recipients, canSchedule
         {recipient && recipient.channels.length < 3 ? <p className="text-sm text-muted">کانال‌های پیام‌رسان متصل به گیرنده در فهرست نمایش داده می‌شوند. <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/connections`}>مدیریت اتصال شخصی</ButtonLink></p> : null}
         <SelectField id="delivery-mode" label="زمان تحویل" value={mode} options={[{ value: 'now', label: 'اکنون' }, { value: 'scheduled', label: 'زمان مشخص' }, ...(canSchedule ? [{ value: 'recurring', label: 'تکرارشونده' }] : [])]} onChange={(event) => setMode(event.target.value as DeliveryMode)} />
         {mode !== 'now' ? <div className="grid gap-3 sm:grid-cols-2">
-          <TextField id="delivery-date" label="تاریخ اجرا (شمسی)" ltr required value={date} placeholder="۱۴۰۵/۱۰/۰۱" error={form.fieldErrors.date} onChange={(event) => setDate(event.target.value)} />
+          <TextField id="delivery-date" label="تاریخ اجرا (شمسی)" calendar ltr required value={date} placeholder="۱۴۰۵/۱۰/۰۱" error={form.fieldErrors.date} onChange={(event) => setDate(event.target.value)} />
           <TextField id="delivery-time" label="ساعت تهران" ltr required value={time} placeholder="09:00" error={form.fieldErrors.time} onChange={(event) => setTime(event.target.value)} />
         </div> : null}
         {mode === 'recurring' ? <TextField id="delivery-interval" label="فاصلهٔ تکرار (روز)" required inputMode="numeric" value={interval} error={form.fieldErrors.interval} onChange={(event) => setInterval(event.target.value)} hint="هر اجرا همین نسخهٔ ثابت را ارسال می‌کند." /> : null}

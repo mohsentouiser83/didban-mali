@@ -102,8 +102,8 @@ function ClarificationForm({ request, onClose, onAnswer }: AnswerProps) {
           <SelectField id="assistant-period-mode" label="نوع دوره" value={periodMode} onChange={(e) => { setPeriodMode(e.target.value); setValue(''); }} options={[{ value: 'year', label: 'سال مالی' }, { value: 'range', label: 'بازهٔ تاریخ' }]} />
           {periodMode === 'year' ? <SelectField id="assistant-period" label="سال مالی" required placeholder="انتخاب دوره" value={value} onChange={(e) => setValue(e.target.value)}
             options={(periods.data?.periods ?? []).map((row) => ({ value: String(row.fiscal_year), label: row.fiscal_year.toLocaleString('fa-IR', { useGrouping: false }) }))} /> : <>
-            <TextField id="assistant-start" label="از تاریخ (شمسی)" ltr required placeholder="۱۴۰۳/۰۱/۰۱" value={value} onChange={(e) => setValue(e.target.value)} />
-            <TextField id="assistant-end" label="تا تاریخ (شمسی)" ltr required value={end} onChange={(e) => setEnd(e.target.value)} />
+            <TextField id="assistant-start" label="از تاریخ (شمسی)" calendar ltr required placeholder="۱۴۰۳/۰۱/۰۱" value={value} onChange={(e) => setValue(e.target.value)} />
+            <TextField id="assistant-end" label="تا تاریخ (شمسی)" calendar ltr required value={end} onChange={(e) => setEnd(e.target.value)} />
           </>}
         </> : field === 'lines' ? (order.data?.lines ?? []).map((line) => <fieldset key={line.id} className="space-y-2 rounded-control border border-border p-3">
           <legend className="px-1 text-sm font-medium">{line.item_name} · ردیف {line.position.toLocaleString('fa-IR')} · {line.unit}</legend>
@@ -112,7 +112,7 @@ function ClarificationForm({ request, onClose, onAnswer }: AnswerProps) {
           {(movements.data ?? []).filter((doc) => doc.status !== 'withdrawn').flatMap((doc) => doc.lines.filter((row) => row.order_line_id === line.id).map((row) =>
             <TextField key={row.id} id={`match-${row.id}`} label={`مقدار تطبیق با گردش ${formatDate(doc.document_date)} · ${doc.warehouse_name} · ${doc.status === 'posted' ? 'ثبت‌شده' : 'پیش‌نویس'}`} inputMode="decimal" value={matches[row.id] ?? ''} onChange={(e) => setMatches((current) => ({ ...current, [row.id]: e.target.value }))} />))}
         </fieldset>) :
-          <TextField id="assistant-value" label={field === 'source_id' ? 'شناسهٔ منبع' : 'تاریخ (شمسی)'} required ltr value={value} onChange={(e) => setValue(e.target.value)} />}
+          <TextField id="assistant-value" label={field === 'source_id' ? 'شناسهٔ منبع' : 'تاریخ (شمسی)'} calendar={field !== 'source_id'} required ltr value={value} onChange={(e) => setValue(e.target.value)} />}
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     </form>
   </Dialog>;

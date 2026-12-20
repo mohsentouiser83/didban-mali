@@ -3,11 +3,11 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -37,10 +37,10 @@ export function StocktakesPanel(){
   const items=useResource(can('items','view')?`stocktake-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
   const warehouses=useResource(can('warehouses','view')?`stocktake-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
   return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>انبارگردانی</PanelTitle>{can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}</div>
-    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:counts.data?.length?<Table caption="سوابق انبارگردانی"><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD><Button variant="ghost" onClick={()=>setSelected(count)}>بازبینی</Button></TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">شمارشی ثبت نشده است.</p>}
+    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی" emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD><Button variant="ghost" onClick={()=>setSelected(count)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={counts.data?.length??0} onPage={setPage}/>
-    {adding?<CountEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);counts.reload();}}/>:null}
-    {selected?<CountReview key={selected.id} count={selected} items={items.data??[]} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);counts.reload();}}/>:null}
+    <DialogPresence>{adding?<CountEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);counts.reload();}}/>:null}</DialogPresence>
+    <DialogPresence>{selected?<CountReview key={selected.id} count={selected} items={items.data??[]} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);counts.reload();}}/>:null}</DialogPresence>
   </Panel>;
 }
 function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Count)=>void}){
@@ -60,7 +60,7 @@ function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];wa
   }
   return <Dialog open placement="end" title="ثبت شمارش" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>ثبت پیش‌نویس</Button>}><div className="space-y-3">
     <SelectField id="count-warehouse_id" label="انبار" required value={warehouse} placeholder="انتخاب" options={warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:warehouseLabel(warehouses,row.id)}))} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
-    <TextField id="count-count_date" label="تاریخ شمارش (شمسی)" ltr required value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.count_date}/>
+    <TextField id="count-count_date" label="تاریخ شمارش (شمسی)" calendar ltr required value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.count_date}/>
     <TextField id="count-reference" label="مرجع شمارش" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/>
     {lines.map((line,index)=><CountLineEditor key={index} index={index} line={line} items={items} update={(next)=>setLines((current)=>current.map((row,i)=>i===index?next:row))} remove={lines.length>1?()=>setLines((current)=>current.filter((_,i)=>i!==index)):undefined}/>)}
     <Button variant="secondary" onClick={()=>setLines((current)=>[...current,newLine()])}>افزودن ردیف</Button><FormMessage>{formError}</FormMessage>

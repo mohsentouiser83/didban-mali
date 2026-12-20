@@ -1,7 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { BuildingsIcon, CalendarBlankIcon, HashIcon, PackageIcon, PlusIcon, TagIcon, TrashIcon, UserCircleIcon } from '@phosphor-icons/react';
+import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
+import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
+import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -89,9 +96,9 @@ function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; 
   return (
     <form noValidate onSubmit={editor.onSubmit} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
       <Panel aria-label="مشخصات سفارش" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <TextField id="trade-order-order_date" label={quote ? "تاریخ پیشنهاد (شمسی)" : "تاریخ سفارش (شمسی)"} icon={<CalendarBlankIcon size={16} />} required ltr
+        <TextField id="trade-order-order_date" label={quote ? "تاریخ پیشنهاد (شمسی)" : "تاریخ سفارش (شمسی)"} calendar icon={<CalendarBlankIcon size={16} />} required ltr
           value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.order_date} disabled={editor.busy} />
-        {quote ? <TextField id="trade-order-valid_until" label="اعتبار تا (شمسی)" required ltr value={editor.validUntil} onChange={(event) => editor.setValidUntil(event.target.value)} error={editor.fieldErrors.valid_until} disabled={editor.busy} /> : null}
+        {quote ? <TextField id="trade-order-valid_until" label="اعتبار تا (شمسی)" calendar required ltr value={editor.validUntil} onChange={(event) => editor.setValidUntil(event.target.value)} error={editor.fieldErrors.valid_until} disabled={editor.busy} /> : null}
         {branchRequired || options.branches.length ? (
           <SelectField id="trade-order-branch_id" label="شعبه" icon={<BuildingsIcon size={16} />} required={branchRequired}
             placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches} disabled={editor.busy}

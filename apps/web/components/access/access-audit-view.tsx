@@ -1,12 +1,14 @@
 'use client';
 
-import { ArrowClockwiseIcon, ClockCounterClockwiseIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowClockwise';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
 
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
@@ -43,9 +45,9 @@ export function AccessAuditView() {
           </Button>
         }
       />
-      <Panel aria-label="رویدادهای دسترسی" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="رویدادهای دسترسی" className="flex flex-col gap-4">
         {can('members', 'export') ? (
-          <div className="flex flex-wrap gap-2"><WorkbookExportLink companyId={companyId} kind="access-audit" /></div>
+          <TableExchange><WorkbookExportLink companyId={companyId} kind="access-audit" /></TableExchange>
         ) : null}
         {events.data === undefined && events.loading ? (
           <SkeletonRows rows={5} />
@@ -58,11 +60,9 @@ export function AccessAuditView() {
               </Button>
             }
           />
-        ) : events.data.length === 0 ? (
-          <EmptyState icon={<ClockCounterClockwiseIcon size={40} weight="duotone" />} title="هنوز رویدادی ثبت نشده است" />
         ) : (
           <>
-            <Table stickyFirstColumn caption="رویدادهای دسترسی این شرکت، از تازهترین">
+            <Table emptyContent={<EmptyState icon={<ClockCounterClockwiseIcon size={40} weight="duotone" />} title="هنوز رویدادی ثبت نشده است" />} stickyFirstColumn caption="رویدادهای دسترسی این شرکت، از تازهترین">
               <THead>
                 <tr>
                   <TH>زمان</TH>
@@ -95,7 +95,7 @@ export function AccessAuditView() {
             ) : null}
           </>
         )}
-      </Panel>
+      </Panel></TableToolbarScope>
     </>
   );
 }

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { useToast } from '@/components/ui/toast';
@@ -107,14 +107,14 @@ export function CheckCreateDialog({ original, onClose, onCreated }: { original?:
         <Button className="justify-self-start" variant="secondary" onClick={() => setBookCreating(true)}>تعریف دسته‌چک</Button>
         <TextField id="check-create-leaf_number" label="شماره برگ" required ltr inputMode="numeric" value={leaf} onChange={(event) => setLeaf(latinDigits(event.target.value))} error={fieldErrors.leaf_number} />
       </>}
-      <TextField id="check-create-instrument_date" label="تاریخ چک (شمسی)" required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.instrument_date} />
-      <TextField id="check-create-due_date" label="سررسید (شمسی)" required ltr value={due} onChange={(event) => setDue(event.target.value)} error={fieldErrors.due_date} />
+      <TextField id="check-create-instrument_date" label="تاریخ چک (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.instrument_date} />
+      <TextField id="check-create-due_date" label="سررسید (شمسی)" calendar required ltr value={due} onChange={(event) => setDue(event.target.value)} error={fieldErrors.due_date} />
       <AmountField id="check-create-amount_irr" label="مبلغ چک (ریال)" required disabled={Boolean(original)} value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr} />
       <TextField id="check-create-reference" label="شناسه چک" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
       <TextAreaField id="check-create-evidence" label="مدرک چک" required maxLength={240} value={evidence} onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} />
       {Boolean(refs.parties.error || books.error) && <FormMessage>{errorMessage(refs.parties.error || books.error)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
-    {bookCreating && <CheckbookCreateDialog onClose={() => setBookCreating(false)} onCreated={(row) => { setBookCreating(false); books.reload(); if (row.branch_id === (branch || null)) setBook(row.id); }} />}
+    <DialogPresence>{bookCreating && <CheckbookCreateDialog onClose={() => setBookCreating(false)} onCreated={(row) => { setBookCreating(false); books.reload(); if (row.branch_id === (branch || null)) setBook(row.id); }} />}</DialogPresence>
   </Dialog>;
 }

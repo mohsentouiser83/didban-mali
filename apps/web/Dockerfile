@@ -4,7 +4,8 @@ WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@12.16.1 --activate
 COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/web/package.json apps/web/package.json
-RUN --mount=type=cache,id=didban-day0-pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+# The Node 22 base image already provides the runtime for container builds.
+RUN --mount=type=cache,id=didban-day0-pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --no-runtime
 COPY apps/web apps/web
 ENV NEXT_TELEMETRY_DISABLED=1 DIDBAN_API_URL=http://api:8000
 RUN pnpm --dir apps/web build

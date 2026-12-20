@@ -1,6 +1,8 @@
 'use client';
 
-import { EnvelopeSimpleIcon, LockKeyIcon, SignInIcon } from '@phosphor-icons/react';
+import { EnvelopeSimpleIcon } from '@phosphor-icons/react/dist/csr/EnvelopeSimple';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { SignInIcon } from '@phosphor-icons/react/dist/csr/SignIn';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 

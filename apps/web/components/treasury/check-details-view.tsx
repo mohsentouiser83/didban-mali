@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { MoneyIcon } from '@phosphor-icons/react';
+import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -59,9 +59,9 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
         {Boolean(books.error||presentment.error)&&<FormMessage>{errorMessage(books.error||presentment.error)}</FormMessage>}
       </Panel>
       <CreditEventPanel scope={row.id}/>
-      {cancel&&<CancelCheckDialog record={row} onClose={()=>setCancel(false)} onSaved={(next)=>{setCancel(false);result.setData(next);}}/>}
-      {replace&&<CheckCreateDialog original={row} onClose={()=>setReplace(false)} onCreated={(next)=>{setReplace(false);router.push(`${base}/checks/${next.id}`);}}/>}
-      {event&&<CreditEventDialog kind={event} scope={row.id} branch={row.branch_id} amount={row.amount_irr} bankId={bank} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}
+      <DialogPresence>{cancel&&<CancelCheckDialog record={row} onClose={()=>setCancel(false)} onSaved={(next)=>{setCancel(false);result.setData(next);}}/>}</DialogPresence>
+      <DialogPresence>{replace&&<CheckCreateDialog original={row} onClose={()=>setReplace(false)} onCreated={(next)=>{setReplace(false);router.push(`${base}/checks/${next.id}`);}}/>}</DialogPresence>
+      <DialogPresence>{event&&<CreditEventDialog kind={event} scope={row.id} branch={row.branch_id} amount={row.amount_irr} bankId={bank} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}</DialogPresence>
     </>}
   </>;
 }

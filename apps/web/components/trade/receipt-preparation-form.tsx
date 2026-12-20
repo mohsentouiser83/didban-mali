@@ -1,6 +1,7 @@
 'use client';
 
-import { FileTextIcon, TagIcon } from '@phosphor-icons/react';
+import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
+import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
 
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';

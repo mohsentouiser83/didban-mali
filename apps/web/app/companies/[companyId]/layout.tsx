@@ -2,14 +2,14 @@ import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 
 import { AssistantChat } from '@/components/assistant/assistant-chat';
-import { Badge } from '@/components/ui/badge';
 import { AppHeader } from '@/components/workspace/app-header';
 import { CompanyAccessProvider } from '@/components/workspace/company-access-provider';
 import { GlobalSearch } from '@/components/workspace/global-search';
 import { SettingsMenu } from '@/components/workspace/settings-menu';
 import { CompanyPeriodProvider, WorkspacePeriod } from '@/components/workspace/company-period-provider';
+import { SettingsWorkspace } from '@/components/workspace/settings-workspace';
 import { WorkspaceNavigation } from '@/components/workspace/workspace-navigation';
-import { profileLabels } from '@/lib/access-labels';
+import { CompanySwitcher } from '@/components/workspace/company-switcher';
 import { getSessionState } from '@/lib/server-session';
 
 export const dynamic = 'force-dynamic';
@@ -38,20 +38,17 @@ export default async function CompanyLayout({
       <CompanyPeriodProvider>
         <AppHeader
           user={state.me.user}
+          activeCompany={company}
           navigation={<WorkspaceNavigation mobile />}
-          company={
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="sr-only">شرکت فعال:</span>
-              <span className="truncate text-sm font-medium">{company.name}</span>
-              <Badge>{profileLabels[company.profile]}</Badge>
-            </div>
-          }
+          companyHref={`/companies/${company.company_id}`}
+          company={<CompanySwitcher companies={state.me.companies} active={company}
+            canCreate={state.me.user.is_installation_admin} allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />}
           period={<WorkspacePeriod />}
           actions={<><GlobalSearch /><SettingsMenu /></>}
         />
-        <div className="mx-auto grid max-w-[1600px] items-start gap-0 px-4 sm:px-6 md:grid-cols-[auto_minmax(0,1fr)] md:gap-4 2xl:px-8">
+        <div className="grid items-start md:grid-cols-[auto_minmax(0,1fr)]">
           <WorkspaceNavigation />
-          <main className="flex min-w-0 animate-page-reveal flex-col gap-4 py-4 sm:py-5">{children}</main>
+          <SettingsWorkspace>{children}</SettingsWorkspace>
         </div>
         <AssistantChat key={state.me.user.user_id} />
       </CompanyPeriodProvider>

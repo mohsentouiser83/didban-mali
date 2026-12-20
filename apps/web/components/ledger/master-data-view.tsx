@@ -1,15 +1,21 @@
 'use client';
 
-import {
-  ArchiveIcon, BuildingsIcon, CheckCircleIcon, CurrencyCircleDollarIcon, HashIcon,
-  ListBulletsIcon, PencilSimpleIcon, PlusIcon, RulerIcon, TextAaIcon,
-} from '@phosphor-icons/react';
+import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
+import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
+import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
+import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { RulerIcon } from '@phosphor-icons/react/dist/csr/Ruler';
+import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { useState, type FormEvent } from 'react';
 
 import { CounterpartyProfileDialog } from './counterparty-profile-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -17,6 +23,7 @@ import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { VersionReview } from '@/components/ui/version-review';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
@@ -103,28 +110,30 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
     <>
       <PageHeader
         icon={<ListBulletsIcon size={24} weight="duotone" />}
-        title={plural}
-        actions={allowCreate ? (
+        title={kind === 'employee' ? 'پرسنل و حقوق و دستمزد' : plural}
+        actions={<>
+          {allowCreate ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>
             افزودن {label}
           </Button>
-        ) : null}
+        ) : null}</>}
       />
-      <Panel aria-label={plural} className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label={plural} className="flex flex-col gap-4">
         {canImport || canExport ? (
-          <div className="flex flex-wrap gap-2">
+          <TableExchange>
             {canImport ? <WorkbookImportButton kind={exchangeKind} onConfirmed={records.reload} /> : null}
+            {kind === 'employee' && canImport && <>
+              <WorkbookImportButton kind="employment-agreements" title="ورود قراردادهای پرسنلی" label="ورود قراردادها از اکسل" onConfirmed={records.reload} />
+              <WorkbookImportButton kind="payroll-attendance" title="ورود کارکرد پرسنل" label="ورود کارکرد از اکسل" onConfirmed={records.reload} />
+            </>}
             {canExport ? <WorkbookExportLink companyId={companyId} kind={exchangeKind}
               dimension={exchangeKind === 'dimensions' ? kind : undefined} /> : null}
-          </div>
+          </TableExchange>
         ) : null}
         {records.error ? <ErrorState message={errorMessage(records.error)} /> : null}
         {!records.data ? (
           records.loading ? <SkeletonRows rows={5} /> : null
-        ) : !records.data.length ? (
-          <EmptyState icon={<ListBulletsIcon size={36} weight="duotone" />} title={`فهرست ${plural} خالی است`} />
-        ) : (
-          <Table stickyFirstColumn caption={plural}>
+        ) : <Table stickyFirstColumn searchScope="all" caption={plural} emptyContent={<EmptyState icon={<ListBulletsIcon size={40} weight="duotone" />} title={`فهرست ${plural} خالی است`} />}>
             <THead>
               <tr>
                 <TH>کد</TH>
@@ -138,10 +147,10 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
               </tr>
             </THead>
             <tbody>
-              {records.data.map((record) => (
+              {records.data.length ? records.data.map((record) => (
                 <TR key={record.id}>
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
-                  <TD className="min-w-32 font-medium">{record.name}</TD>
+                  <TD className="min-w-32 font-medium">{kind === 'employee' ? <ButtonLink variant="ghost" href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</ButtonLink> : record.name}</TD>
                   {branched ? <TD>{record.branch_id ? names.get(record.branch_id) ?? '—' : 'سطح شرکت'}</TD> : null}
                   {kind==='warehouse'?<TD>{record.parent_warehouse_id?records.data?.find(row=>row.id===record.parent_warehouse_id)?.name??'—':'—'}</TD>:null}
                   {monetary ? <TD><bdi dir="ltr" className="font-mono">{record.currency_code}</bdi></TD> : null}
@@ -153,12 +162,11 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
                     </TD>
                   ) : null}
                 </TR>
-              ))}
+              )) : null}
             </tbody>
-          </Table>
-        )}
-      </Panel>
-      {editor ? (
+          </Table>}
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editor ? (
         <MasterRecordDialog
           companyId={companyId}
           kind={kind}
@@ -172,10 +180,10 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           onSaved={() => { records.reload(); setEditor(null); }}
           onConflict={records.reload}
         />
-      ) : null}
-      {profile?<ItemProfileDialog record={profile} onClose={()=>setProfile(null)}/>:null}
-      {counterpartyProfile?<CounterpartyProfileDialog record={counterpartyProfile} canEdit={!!fullScope&&canEdit} onClose={()=>setCounterpartyProfile(null)}/>:null}
-      {activity ? (
+      ) : null}</DialogPresence>
+      <DialogPresence>{profile?<ItemProfileDialog record={profile} onClose={()=>setProfile(null)}/>:null}</DialogPresence>
+      <DialogPresence>{counterpartyProfile?<CounterpartyProfileDialog record={counterpartyProfile} canEdit={!!fullScope&&canEdit} onClose={()=>setCounterpartyProfile(null)}/>:null}</DialogPresence>
+      <DialogPresence>{activity ? (
         <MasterActivityDialog
           companyId={companyId}
           record={activity}
@@ -183,7 +191,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           onSaved={() => { records.reload(); setActivity(null); }}
           onConflict={records.reload}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

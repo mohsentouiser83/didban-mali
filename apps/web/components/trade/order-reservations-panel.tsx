@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -27,9 +27,9 @@ export function OrderReservationsPanel({order}:{order:Order}) {
   const {busy,formError,submit}=useFormSubmit('reservation-release');
   return <Panel className="space-y-3" aria-label="رزرو موجودی">
     <div className="flex justify-between gap-2"><PanelTitle>رزرو موجودی</PanelTitle>{order.status==='approved'&&can('inventory','create')&&can('warehouses','view')?<Button variant="secondary" onClick={()=>setAdding(true)}>رزرو کالا</Button>:null}</div>
-    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button variant="secondary" onClick={records.reload}>تلاش دوباره</Button>}/>:records.data?.length?<Table caption="رزروهای سفارش"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>رزرو</TH><TH>مصرف‌شده</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data.map((record)=><TR key={record.id}><TD>{order.lines.find((line)=>line.id===record.order_line_id)?.item_name??record.item_id}</TD><TD>{warehouseLabel(warehouses.data??[],record.warehouse_id)}</TD><TD>{formatOrderQuantity(record.quantity)}</TD><TD>{formatOrderQuantity(record.consumed_quantity)}</TD><TD>{record.status==='active'?'فعال':record.status==='consumed'?'مصرف‌شده':'آزادشده'}</TD><TD>{record.status==='active'&&can('inventory','edit')?<Button variant="secondary" onClick={()=>setReleasing(record)}>آزادسازی</Button>:'—'}</TD></TR>)}</tbody></Table>:<p className="text-sm text-muted">رزروی برای سفارش ثبت نشده است.</p>}
-    {adding?<ReservationEditor order={order} onClose={()=>setAdding(false)} onSaved={()=>{setAdding(false);records.reload();}}/>:null}
-    {releasing?<Dialog open title="آزادسازی رزرو" onClose={()=>{if(!busy)setReleasing(null);}} footer={<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryOperationsApi.releaseReservation(id,releasing));if(result){setReleasing(null);records.reload();}}}>تأیید آزادسازی</Button>}><p>رزرو {formatOrderQuantity(releasing.quantity)} واحد آزاد می‌شود.</p><FormMessage>{formError}</FormMessage></Dialog>:null}
+    {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button variant="secondary" onClick={records.reload}>تلاش دوباره</Button>}/>:<Table caption="رزروهای سفارش" emptyContent={<EmptyState title="رزروی برای سفارش ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>رزرو</TH><TH>مصرف‌شده</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.map((record)=><TR key={record.id}><TD>{order.lines.find((line)=>line.id===record.order_line_id)?.item_name??record.item_id}</TD><TD>{warehouseLabel(warehouses.data??[],record.warehouse_id)}</TD><TD>{formatOrderQuantity(record.quantity)}</TD><TD>{formatOrderQuantity(record.consumed_quantity)}</TD><TD>{record.status==='active'?'فعال':record.status==='consumed'?'مصرف‌شده':'آزادشده'}</TD><TD>{record.status==='active'&&can('inventory','edit')?<Button variant="secondary" onClick={()=>setReleasing(record)}>آزادسازی</Button>:'—'}</TD></TR>) : null}</tbody></Table>}
+    <DialogPresence>{adding?<ReservationEditor order={order} onClose={()=>setAdding(false)} onSaved={()=>{setAdding(false);records.reload();}}/>:null}</DialogPresence>
+    <DialogPresence>{releasing?<Dialog open title="آزادسازی رزرو" onClose={()=>{if(!busy)setReleasing(null);}} footer={<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryOperationsApi.releaseReservation(id,releasing));if(result){setReleasing(null);records.reload();}}}>تأیید آزادسازی</Button>}><p>رزرو {formatOrderQuantity(releasing.quantity)} واحد آزاد می‌شود.</p><FormMessage>{formError}</FormMessage></Dialog>:null}</DialogPresence>
   </Panel>;
 }
 

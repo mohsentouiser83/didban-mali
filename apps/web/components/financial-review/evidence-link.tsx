@@ -2,8 +2,8 @@
 
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { ReportTable } from '@/components/reports/standard-report-panel';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -24,7 +24,7 @@ export function EvidenceLink({ companyId, path, sourceId, label = 'بررسی ش
   if (href && !kind) return <ButtonLink variant="secondary" href={href}>{label}</ButtonLink>;
   if (!kind) return null;
   return <><Button variant="secondary" onClick={() => setOpen(true)}>{label}</Button>
-    {open && <ReportEvidenceDialog companyId={companyId} path={path} kind={kind} onClose={() => setOpen(false)}/>}</>;
+    <DialogPresence>{open && <ReportEvidenceDialog companyId={companyId} path={path} kind={kind} onClose={() => setOpen(false)}/>}</DialogPresence></>;
 }
 
 function ReportEvidenceDialog({ companyId, path, kind, onClose }: { companyId: string; path: string; kind: 'report' | 'account' | 'credit'; onClose: () => void }) {
@@ -41,9 +41,9 @@ function ReportEvidenceDialog({ companyId, path, kind, onClose }: { companyId: s
     <div className="space-y-3">
       {resource.loading ? <SkeletonRows/> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/> :
         Array.isArray(result) ? <>
-          {result.length ? <Table stickyFirstColumn caption="ردیف‌های مستند حساب"><THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>حساب</TH><TH>سمت</TH><TH>مبلغ</TH></tr></THead><tbody>{result.map(row=><TR key={`${row.journal_id}:${row.journal_version}:${row.position}`}>
+          {<Table stickyFirstColumn caption="ردیف‌های مستند حساب" emptyContent={<EmptyState title="ردیف مستندی در این بازه وجود ندارد." />}><THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>حساب</TH><TH>سمت</TH><TH>مبلغ</TH></tr></THead><tbody>{result.length ? result.map(row=><TR key={`${row.journal_id}:${row.journal_version}:${row.position}`}>
             <TD>{can('journals','view')?<ButtonLink variant="ghost" href={`/companies/${companyId}/journals/${row.journal_id}?version=${row.journal_version}`}>{row.journal_number ?? 'مشاهدهٔ سند'} · نسخهٔ {row.journal_version.toLocaleString('fa-IR')}</ButtonLink>:row.journal_number??'—'}</TD><TD>{formatDate(row.document_date)}</TD><TD>{row.account_code} · {row.account_title}</TD><TD>{row.side==='debit'?'بدهکار':'بستانکار'}</TD><TD>{amount(row.amount_irr)}</TD>
-          </TR>)}</tbody></Table> : <p className="text-sm text-muted">ردیف مستندی در این بازه وجود ندارد.</p>}
+          </TR>) : null}</tbody></Table>}
           {(page>0||result.length===50) && <div className="flex items-center gap-2"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><span className="text-sm">صفحهٔ {(page+1).toLocaleString('fa-IR')}</span><Button variant="secondary" disabled={result.length<50} onClick={()=>setPage(page+1)}>بعدی</Button></div>}
         </> : result && 'available_credit_irr' in result ? <><h3 className="font-medium">وضعیت اعتبار مشتری</h3><p className="text-sm text-muted">{result.coverage==='company'?'دامنهٔ شرکت':'شعب مجاز'}</p><dl className="grid gap-3 sm:grid-cols-2 text-sm">{[['سقف اعتبار',result.limit_irr],['ماندهٔ مطالبات',result.open_receivables_irr],['تحویل بدون صورتحساب',result.unbilled_deliveries_irr],['تعهد سفارش',result.order_commitments_irr],['اعتبار قابل استفاده',result.available_credit_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><dt className="text-muted">{label}</dt><dd className="font-medium">{amount(value)}</dd></div>)}</dl></> : result && <><h3 className="font-medium">{result.title}</h3><p className="text-xs text-muted">{formatDate(result.basis.start_date)} تا {formatDate(result.basis.end_date)}</p>{result.coverage.map(row=><p key={row.code} className="text-sm text-warning">{row.description}</p>)}<ReportTable report={result} journalPath={can('journals','view')?`/companies/${companyId}/journals`:undefined}/><p className="text-xs text-muted wrap-anywhere"><bdi>{result.source_version}</bdi></p></>}
     </div>

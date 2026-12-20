@@ -6,18 +6,18 @@
   --font-sans: var(--font-iranyekanx), system-ui, sans-serif;
   --font-mono: var(--font-iranyekanx), ui-monospace, monospace;
 
-  --color-canvas: #f6f7fc;
+  --color-canvas: #f5f7fa;
   --color-surface: #ffffff;
-  --color-foreground: #20243f;
-  --color-muted: #68718a;
-  --color-border: #e9ecf5;
-  --color-primary: #5556de;
-  --color-primary-hover: #4345bf;
-  --color-primary-soft: #eeedff;
-  --color-analytical: #368c98;
-  --color-analytical-soft: #edf6f7;
-  --color-lilac: #c9bce8;
-  --color-lilac-soft: #f5f1fb;
+  --color-foreground: #172b45;
+  --color-muted: #526478;
+  --color-border: #dfe5ed;
+  --color-primary: #234e80;
+  --color-primary-hover: #193b63;
+  --color-primary-soft: #e6edf5;
+  --color-analytical: #287985;
+  --color-analytical-soft: #eaf4f5;
+  --color-accent: #6b8eb4;
+  --color-accent-soft: #eef3f8;
   --color-success: #237b64;
   --color-success-soft: color-mix(in srgb, #237b64 10%, white);
   --color-warning: #93631b;
@@ -26,21 +26,23 @@
   --color-danger-soft: color-mix(in srgb, #b34b59 10%, white);
 
   /* Derive control surfaces from the approved Didban Mali palette. */
-  --color-field: color-mix(in srgb, #68718a 8%, #f6f7fc);
-  --color-field-hover: color-mix(in srgb, #68718a 13%, #f6f7fc);
-  --color-field-focus: #eeedff;
+  --color-field: color-mix(in srgb, var(--color-muted) 8%, var(--color-canvas));
+  --color-field-hover: color-mix(in srgb, var(--color-muted) 13%, var(--color-canvas));
+  --color-field-focus: var(--color-primary-soft);
 
-  --radius-summary: 12px;
-  --radius-panel: 12px;
+  --radius-summary: 8px;
+  --radius-panel: 8px;
   --radius-control: 8px;
 
-  --shadow-overlay: 0 12px 32px -12px rgb(32 36 63 / 0.18);
+  --shadow-overlay: 0 12px 32px -12px rgb(23 43 69 / 0.18);
 
   --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
   --duration-control: 150ms;
+  --duration-navigation: 200ms;
   --duration-page: 220ms;
   --duration-dialog: 210ms;
   --duration-drawer: 220ms;
+  --duration-overlay-exit: 180ms;
 
   /* `backwards`, not `both`: a retained end-state transform would make the element the
      containing block for `position: fixed` descendants and offset row-action menus. */
@@ -49,6 +51,26 @@
 
   --animate-drawer-end: drawer-end var(--duration-drawer) var(--ease-reveal) backwards;
   --animate-drawer-start: drawer-start var(--duration-drawer) var(--ease-reveal) backwards;
+  --animate-dialog-close: dialog-close var(--duration-overlay-exit) ease-in forwards;
+  --animate-drawer-end-close: drawer-end-close var(--duration-overlay-exit) ease-in forwards;
+  --animate-drawer-start-close: drawer-start-close var(--duration-overlay-exit) ease-in forwards;
+  --animate-backdrop-close: backdrop-close var(--duration-overlay-exit) ease-in forwards;
+
+  @keyframes dialog-close {
+    to { opacity: 0; scale: 0.98; }
+  }
+
+  @keyframes drawer-end-close {
+    to { opacity: 0; transform: translateX(-1rem); }
+  }
+
+  @keyframes drawer-start-close {
+    to { opacity: 0; transform: translateX(100%); }
+  }
+
+  @keyframes backdrop-close {
+    to { background-color: transparent; }
+  }
 
   @keyframes drawer-end {
     from { opacity: 0; transform: translateX(-1rem); }

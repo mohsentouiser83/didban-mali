@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -42,13 +42,13 @@ export function TransferReversalPanel({ transfer, onUpdated }: {
             {reversal.dispatch_reversal.status === 'posted' ? 'ثبت قطعی برگشت' : transfer.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس برگشت'}
           </Badge><Button variant="secondary" onClick={() => setSelected(reversal)}>بررسی اسناد</Button></div>
         </div>)}
-    {creating && <ReversalPreparation transfer={transfer} onClose={() => setCreating(false)} onCreated={(reversal) => {
+    <DialogPresence>{creating && <ReversalPreparation transfer={transfer} onClose={() => setCreating(false)} onCreated={(reversal) => {
       setCreating(false); setSelected(reversal); reversals.reload();
-    }} />}
-    {selected && <ReversalReview transfer={transfer} reversal={selected} canPost={canPost}
+    }} />}</DialogPresence>
+    <DialogPresence>{selected && <ReversalReview transfer={transfer} reversal={selected} canPost={canPost}
       onClose={() => setSelected(null)} onPosted={(reversal) => {
         setSelected(reversal); reversals.reload(); onUpdated();
-      }} />}
+      }} />}</DialogPresence>
   </Panel>;
 }
 
@@ -83,7 +83,7 @@ function ReversalPreparation({ transfer, onClose, onCreated }: {
   return <Dialog open title="آماده‌سازی برگشت انتقال" onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} busyLabel="در حال آماده‌سازی" onClick={save}>آماده‌سازی دو سند برگشت</Button>}>
     <div className="grid gap-4">
-      <TextField id="transfer-reversal-document_date" label="تاریخ برگشت (شمسی)" required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
+      <TextField id="transfer-reversal-document_date" label="تاریخ برگشت (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       <TextAreaField id="transfer-reversal-reason" label="علت برگشت" required maxLength={240} value={reason} onChange={(event) => setReason(event.target.value)} error={fieldErrors.reason} />
       <FormMessage>{formError}</FormMessage>
     </div>
@@ -118,8 +118,8 @@ function ReversalReview({ transfer, reversal, canPost, onClose, onPosted }: {
       <section className="grid gap-3"><h3 className="font-medium">سند برگشت خروج وجه</h3><TreasuryStageReview companyId={id} stage={reversal.dispatch_reversal} /></section>
       <section className="grid gap-3"><h3 className="font-medium">سند برگشت دریافت وجه</h3><TreasuryStageReview companyId={id} stage={reversal.receipt_reversal} /></section>
     </div>
-    {confirm && <ConfirmDialog open destructive busy={busy} onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} onConfirm={post}
+    <DialogPresence>{confirm && <ConfirmDialog open destructive busy={busy} onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} onConfirm={post}
       title="تأیید قطعی برگشت انتقال" description="هر دو سند برگشتِ خروج و دریافت با نسخه‌های بررسی‌شده ثبت قطعی می‌شوند."
-      confirmLabel="ثبت قطعی برگشت" error={formError} />}
+      confirmLabel="ثبت قطعی برگشت" error={formError} />}</DialogPresence>
   </Dialog>;
 }

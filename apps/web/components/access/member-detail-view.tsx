@@ -1,12 +1,10 @@
 'use client';
 
-import {
-  ArrowRightIcon,
-  IdentificationBadgeIcon,
-  LockKeyIcon,
-  ShieldCheckIcon,
-  UserCircleIcon,
-} from '@phosphor-icons/react';
+import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
+import { IdentificationBadgeIcon } from '@phosphor-icons/react/dist/csr/IdentificationBadge';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { ShieldCheckIcon } from '@phosphor-icons/react/dist/csr/ShieldCheck';
+import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 
@@ -185,7 +183,7 @@ function BackLink({ href }: { href: string }) {
   return (
     <Link
       href={href}
-      className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium hover:border-lilac hover:bg-lilac-soft"
+      className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium hover:border-accent hover:bg-accent-soft"
     >
       <ArrowRightIcon aria-hidden size={16} />
       بازگشت به اعضا

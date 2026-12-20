@@ -1,7 +1,8 @@
-import { ChartBarIcon } from '@phosphor-icons/react';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import Link from 'next/link';
 
-import { Button, ButtonLink } from '@/components/ui/button';
+import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
+import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -37,9 +38,7 @@ export function StandardReportPanel({ kind, query }: { kind: string; query: stri
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" busy={report.loading} onClick={report.reload}>به‌روزرسانی</Button>
-              {canExport && !report.loading && !report.error && ([['xlsx', 'اکسل'], ['pdf', 'PDF'], ['csv', 'CSV']] as const).map(([format, label]) => (
-                <ButtonLink key={format} href={standardReportsApi.exportUrl(id, kind, query, data.source_version, format)} download prefetch={false}>خروجی {label}</ButtonLink>
-              ))}
+              {canExport && !report.loading && !report.error && <TableDownloadMenu options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: standardReportsApi.exportUrl(id, kind, query, data.source_version, format) }))} label="گزارش"/>}
             </div>
           </div>
           {report.loading ? <FormMessage tone="warning">در حال به‌روزرسانی؛ نتیجهٔ قبلی نمایش داده می‌شود.</FormMessage> : null}

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -52,7 +52,7 @@ export function BankLineReview({ record, accountName, onClose, onUpdated }: {
       {open && can('journals', 'view') && <AssistedBankReview key={`${record.id}:${record.status}:${record.matched_irr}`} record={record} accountName={accountName} onMatch={(candidate,note)=>setDecision({kind:'match',candidate,note})}/>}
       {edit && record.status === 'unmatched' && <Button variant="secondary" onClick={() => setDecision({ kind: 'explain' })}>ثبت توضیح مغایرت</Button>}
     </div>
-    {decision && <BankDecisionDialog decision={decision} record={record} onClose={() => setDecision(null)} onUpdated={updated} />}
+    <DialogPresence>{decision && <BankDecisionDialog decision={decision} record={record} onClose={() => setDecision(null)} onUpdated={updated} />}</DialogPresence>
   </Dialog>;
 }
 

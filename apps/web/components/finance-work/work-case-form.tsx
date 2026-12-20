@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { AmountField } from '@/components/ui/amount-field';
@@ -72,7 +72,7 @@ export function WorkCaseForm({ source, record, onClose, onSaved, onRefresh }: { 
       {preview.loading && !evidence ? <SkeletonRows rows={2}/> : preview.error ? <ErrorState message={errorMessage(preview.error)} action={<Button variant="secondary" onClick={preview.reload}>تلاش مجدد</Button>}/> : evidence && <WorkEvidenceSummary evidence={evidence}/>}
       {!!members.error && <FormMessage tone="warning">{errorMessage(members.error)}</FormMessage>}
       <SelectField id="finance-case-owner_membership_id" required placeholder="انتخاب مسئول" label="مسئول رسیدگی" options={options} value={owner} onChange={(e) => setOwner(e.target.value)} error={form.fieldErrors.owner_membership_id}/>
-      <TextField id="finance-case-due_on" label="مهلت رسیدگی (شمسی)" ltr required value={date} onChange={(e) => setDate(e.target.value)} error={form.fieldErrors.due_on}/>
+      <TextField id="finance-case-due_on" label="مهلت رسیدگی (شمسی)" calendar ltr required value={date} onChange={(e) => setDate(e.target.value)} error={form.fieldErrors.due_on}/>
       {record && <SelectField id="finance-case-status" label="وضعیت" options={Object.entries(workStatusLabels).map(([value,label]) => ({ value, label }))} value={status} onChange={(e) => setStatus(e.target.value as WorkStatus)}/>}
       <TextAreaField id="finance-case-note" label={record ? 'شرح رسیدگی و نتیجه' : 'شرح اقدام موردنیاز'} required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} error={form.fieldErrors.note}/>
       {record && status === 'resolved' && manualAmount && <AmountField id="finance-case-observed_irr" label="اثر مشاهده‌شده (ریال)" hint="فقط مبلغ اندازه‌گیری‌شده بر مبنای مالی همین کار را وارد کنید." value={observed} onValueChange={setObserved} error={form.fieldErrors.observed_irr}/>}
@@ -92,6 +92,6 @@ export function FinanceWorkAction({ source, label = 'ثبت کار مالی' }: 
   return <>
     <Button variant="secondary" onClick={() => setOpen(true)}>{label}</Button>
     {created && <ButtonLink variant="ghost" href={`/companies/${company.company_id}/finance-work?case=${created.id}`}>مشاهدهٔ کار</ButtonLink>}
-    {open && <WorkCaseForm source={source} onClose={() => setOpen(false)} onSaved={(record) => { setOpen(false); setCreated(record); }}/>}
+    <DialogPresence>{open && <WorkCaseForm source={source} onClose={() => setOpen(false)} onSaved={(record) => { setOpen(false); setCreated(record); }}/>}</DialogPresence>
   </>;
 }

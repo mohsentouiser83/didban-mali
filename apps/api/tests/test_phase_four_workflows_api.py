@@ -828,3 +828,22 @@ def test_manufacturing_explanation_preserves_verified_zero_with_missing_producti
     assert {"production_cost_variance", "work_in_progress", "waste_and_capacity"}.issubset(
         monthly["unavailable_sources"]
     )
+
+
+def test_unconfigured_messenger_cannot_start_pairing(books, monkeypatch):  # noqa: F811
+    from didban.settings import get_settings
+
+    monkeypatch.delenv("DIDBAN_TELEGRAM_GATEWAY_KEY", raising=False)
+    monkeypatch.delenv("DIDBAN_BALE_GATEWAY_KEY", raising=False)
+    get_settings.cache_clear()
+    try:
+        root = f"{books.base}/messengers"
+        assert _ok(books.manager.get(f"{root}/channels")) == []
+        assert books.manager.post(f"{root}/telegram/pairings").status_code == 403
+        monkeypatch.setenv("DIDBAN_TELEGRAM_GATEWAY_KEY", "t" * 40)
+        get_settings.cache_clear()
+        assert _ok(books.manager.get(f"{root}/channels")) == ["telegram"]
+        assert books.manager.post(f"{root}/telegram/pairings").status_code == 201
+        assert books.manager.post(f"{root}/bale/pairings").status_code == 403
+    finally:
+        get_settings.cache_clear()

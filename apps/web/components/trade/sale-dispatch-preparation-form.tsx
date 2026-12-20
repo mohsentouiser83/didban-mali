@@ -1,6 +1,6 @@
 'use client';
 
-import { FileTextIcon } from '@phosphor-icons/react';
+import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 
 import { Button } from '@/components/ui/button';
 import { FieldError, FormMessage, TextField } from '@/components/ui/field';

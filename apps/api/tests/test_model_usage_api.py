@@ -57,7 +57,8 @@ def test_invoice_and_voice_share_a_reserved_attempt_limit(books, monkeypatch):  
         voice_view["reason"],
         invoice_view["snapshot"].get("reason"),
     )
-    report = _ok(manager.get(f"{assistant}/model-usage"))
+    assert manager.get(f"{assistant}/model-usage").status_code == 403
+    report = _ok(books.admin.get(f"{assistant}/model-usage"))
     assert {key: report[key] for key in ("reserved_attempts", "limit", "remaining_attempts")} == {
         "reserved_attempts": 1,
         "limit": 1,
@@ -72,7 +73,7 @@ def test_invoice_and_voice_share_a_reserved_attempt_limit(books, monkeypatch):  
             },
         )
     )
-    unrelated = _ok(manager.get(f"{books.other}/assistant/model-usage"))
+    unrelated = _ok(books.admin.get(f"{books.other}/assistant/model-usage"))
     assert unrelated["reserved_attempts"] == 0 and unrelated["remaining_attempts"] == 1
     assert (
         manager.get(

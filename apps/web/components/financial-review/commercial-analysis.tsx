@@ -1,14 +1,15 @@
 'use client';
 
+import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { TextField, FormMessage } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { SkeletonRows, ErrorState, EmptyState } from '@/components/ui/states';
-import { ChartBarIcon } from '@phosphor-icons/react';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
@@ -48,10 +49,10 @@ function PeriodForm({ initial, comparison, onApply, children }: { initial: Compa
     setError(''); onApply({start_date:from,end_date:to,comparison_start_date:previousFrom??initial.comparison_start_date,comparison_end_date:previousTo??initial.comparison_end_date,...(branch?{branch_id:branch}:{})});
   }}>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <TextField id="analysis-start" label="از تاریخ جاری (شمسی)" ltr required value={start} onChange={e=>setStart(e.target.value)}/>
-      <TextField id="analysis-end" label="تا تاریخ جاری (شمسی)" ltr required value={end} onChange={e=>setEnd(e.target.value)}/>
-      {comparison&&<><TextField id="analysis-prior-start" label="از تاریخ مقایسه (شمسی)" ltr required value={priorStart} onChange={e=>setPriorStart(e.target.value)}/>
-      <TextField id="analysis-prior-end" label="تا تاریخ مقایسه (شمسی)" ltr required value={priorEnd} onChange={e=>setPriorEnd(e.target.value)}/></>}
+      <TextField id="analysis-start" label="از تاریخ جاری (شمسی)" calendar ltr required value={start} onChange={e=>setStart(e.target.value)}/>
+      <TextField id="analysis-end" label="تا تاریخ جاری (شمسی)" calendar ltr required value={end} onChange={e=>setEnd(e.target.value)}/>
+      {comparison&&<><TextField id="analysis-prior-start" label="از تاریخ مقایسه (شمسی)" calendar ltr required value={priorStart} onChange={e=>setPriorStart(e.target.value)}/>
+      <TextField id="analysis-prior-end" label="تا تاریخ مقایسه (شمسی)" calendar ltr required value={priorEnd} onChange={e=>setPriorEnd(e.target.value)}/></>}
     </div>
     <div className="flex flex-wrap gap-3 items-end">
       {can('branches','view')&&<SelectField id="analysis-branch" label="شعبه" value={branch} options={[{value:'',label:'همهٔ شعب مجاز'},...(branches.data??[]).filter(row=>access?.branch_scope==='all'||access?.branch_ids.includes(row.id)).map(row=>({value:row.id,label:row.name}))]} onChange={e=>setBranch(e.target.value)}/>}
@@ -64,7 +65,7 @@ function PeriodForm({ initial, comparison, onApply, children }: { initial: Compa
 export function ReviewExport({ path, version }: { path: string; version:string }) {
   const { company, can }=useCompany();
   if(!can('reports','export'))return null;
-  return <div className="flex flex-wrap gap-2"><ButtonLink download prefetch={false} href={exportHref(company.company_id,path,version,'xlsx')}>دریافت اکسل</ButtonLink><ButtonLink download prefetch={false} href={exportHref(company.company_id,path,version,'pdf')}>دریافت PDF</ButtonLink></div>;
+  return <TableDownloadMenu label="تحلیل" options={(['xlsx','pdf'] as const).map(format => ({ format, href: exportHref(company.company_id,path,version,format) }))}/>;
 }
 
 export function MarginAnalysis({ asOf, initial, initialVariance=false }: { asOf:string; initial?:ComparisonQuery; initialVariance?:boolean }) {
@@ -96,8 +97,8 @@ function VarianceResult({ result }: { result: MarginVariance }) {
     <div className="grid gap-3 sm:grid-cols-3">{Object.entries(effectLabels).map(([key,label])=><div key={key} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{label}</p><p className="font-medium">{amount(result.delivery_effects_irr?.[key as keyof typeof effectLabels]??null)}</p></div>)}</div>
     <Table caption="تطبیق اثرها با دفتر کل"><THead><tr><TH>عامل</TH><TH>تغییر</TH></tr></THead><tbody>{[['حاشیهٔ سود تحویل',result.delivery_margin_change_irr],['تخفیف‌های ثبت‌شده',result.booked_discount_change_irr],['برگشت فروش',result.sales_return_change_irr],['اصلاح بهای خرید',result.late_purchase_cost_change_irr],['سایر تغییرات دفتر',result.other_ledger_change_irr],['تغییر سود ناخالص دفتر',result.ledger_margin_change_irr]].map(([label,value])=><TR key={label}><TD>{label}</TD><TD>{amount(value)}</TD></TR>)}</tbody></Table>
     <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={()=>open('current')}>شواهد جاری</Button><Button variant="secondary" onClick={()=>open('comparison')}>شواهد مقایسه</Button></div>
-    {result.items.length?<Table stickyFirstColumn caption="تغییر سود براساس کالا"><THead><tr><TH>کالا</TH><TH>مقدار مقایسه</TH><TH>مقدار جاری</TH><TH>تغییر سود</TH>{Object.values(effectLabels).map(label=><TH key={label}>{label}</TH>)}<TH>شواهد</TH></tr></THead><tbody>{result.items.map(row=><TR key={`${row.item_id}:${row.unit}`}><TD className="min-w-36">{row.item_name}<p className="text-xs text-muted">{reviewLabel(row.state)} · {row.unit}</p></TD><TD>{formatOrderQuantity(row.comparison_quantity)}</TD><TD>{formatOrderQuantity(row.current_quantity)}</TD><TD>{amount(row.margin_change_irr)}</TD>{Object.keys(effectLabels).map(key=><TD key={key}>{amount(row.effects[key as keyof typeof effectLabels]?.irr??null)}</TD>)}<TD><Button variant="secondary" onClick={()=>open('current',row)}>جاری</Button><Button variant="secondary" onClick={()=>open('comparison',row)}>مقایسه</Button></TD></TR>)}</tbody></Table>:<EmptyState icon={<ChartBarIcon size={28}/>} title="ردیف قابل مقایسه‌ای ثبت نشده است"/>}
-    {evidence&&<MovementEvidenceDialog path={evidence} type="margin" onClose={()=>setEvidence(undefined)}/>}
+    {<Table stickyFirstColumn caption="تغییر سود براساس کالا" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone"/>} title="ردیف قابل مقایسه‌ای ثبت نشده است"/>}><THead><tr><TH>کالا</TH><TH>مقدار مقایسه</TH><TH>مقدار جاری</TH><TH>تغییر سود</TH>{Object.values(effectLabels).map(label=><TH key={label}>{label}</TH>)}<TH>شواهد</TH></tr></THead><tbody>{result.items.length ? result.items.map(row=><TR key={`${row.item_id}:${row.unit}`}><TD className="min-w-36">{row.item_name}<p className="text-xs text-muted">{reviewLabel(row.state)} · {row.unit}</p></TD><TD>{formatOrderQuantity(row.comparison_quantity)}</TD><TD>{formatOrderQuantity(row.current_quantity)}</TD><TD>{amount(row.margin_change_irr)}</TD>{Object.keys(effectLabels).map(key=><TD key={key}>{amount(row.effects[key as keyof typeof effectLabels]?.irr??null)}</TD>)}<TD><Button variant="secondary" onClick={()=>open('current',row)}>جاری</Button><Button variant="secondary" onClick={()=>open('comparison',row)}>مقایسه</Button></TD></TR>) : null}</tbody></Table>}
+    <DialogPresence>{evidence&&<MovementEvidenceDialog path={evidence} type="margin" onClose={()=>setEvidence(undefined)}/>}</DialogPresence>
   </Panel>;
 }
 
@@ -116,9 +117,9 @@ export function ProfitabilityAnalysis({ asOf }: { asOf:string }) {
     {resource.loading?<Panel><SkeletonRows/></Panel>:resource.error?<Panel><ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/></Panel>:row&&<Panel className="space-y-3">
       <div className="flex flex-wrap justify-between gap-2"><PanelTitle>سودآوری تفکیکی</PanelTitle><ReviewExport path={row.export_path} version={row.source_version}/></div>
       <ReviewLimits limits={row.coverage_limits}/><div className="grid gap-3 sm:grid-cols-2"><div className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">سود تخصیص‌یافته</p><p>{amount(row.allocated_margin_irr)}</p></div><div className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">اثر تخصیص‌نیافتهٔ دفتر کل</p><p>{amount(row.unallocated_ledger_irr)}</p></div></div>
-      {row.groups.length?<Table stickyFirstColumn caption="گروه‌های سودآوری"><THead><tr><TH>گروه</TH><TH>درآمد خالص</TH><TH>بهای خالص</TH><TH>سود ناخالص</TH>{by==='customer'&&<TH>مطالبات باز / معوق</TH>}<TH>شواهد</TH></tr></THead><tbody>{row.groups.map(group=><TR key={group.id??'unassigned'}><TD>{group.name}</TD><TD>{amount(group.net_revenue_irr)}</TD><TD>{amount(group.net_cost_irr)}</TD><TD>{amount(group.gross_profit_irr)}</TD>{by==='customer'&&<TD>{group.collection?<>{amount(group.collection.open_irr)}<p className="text-xs text-muted">{amount(group.collection.overdue_irr)} معوق</p></>:'نامشخص'}</TD>}<TD><Button onClick={()=>setEvidence(group.evidence_path)} variant="secondary">جزئیات</Button></TD></TR>)}</tbody></Table>:<EmptyState icon={<ChartBarIcon size={28}/>} title="گروه سودآوری در بازه ثبت نشده است"/>}
+      {<Table stickyFirstColumn caption="گروه‌های سودآوری" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone"/>} title="گروه سودآوری در بازه ثبت نشده است"/>}><THead><tr><TH>گروه</TH><TH>درآمد خالص</TH><TH>بهای خالص</TH><TH>سود ناخالص</TH>{by==='customer'&&<TH>مطالبات باز / معوق</TH>}<TH>شواهد</TH></tr></THead><tbody>{row.groups.length ? row.groups.map(group=><TR key={group.id??'unassigned'}><TD>{group.name}</TD><TD>{amount(group.net_revenue_irr)}</TD><TD>{amount(group.net_cost_irr)}</TD><TD>{amount(group.gross_profit_irr)}</TD>{by==='customer'&&<TD>{group.collection?<>{amount(group.collection.open_irr)}<p className="text-xs text-muted">{amount(group.collection.overdue_irr)} معوق</p></>:'نامشخص'}</TD>}<TD><Button onClick={()=>setEvidence(group.evidence_path)} variant="secondary">جزئیات</Button></TD></TR>) : null}</tbody></Table>}
     </Panel>}
-    {evidence&&<MovementEvidenceDialog path={evidence} type="profitability" onClose={()=>setEvidence(undefined)}/>}
+    <DialogPresence>{evidence&&<MovementEvidenceDialog path={evidence} type="profitability" onClose={()=>setEvidence(undefined)}/>}</DialogPresence>
   </>;
 }
 
@@ -130,7 +131,7 @@ function MovementEvidenceDialog({ path,type,onClose }: {path:string;type:'margin
   const total=result?Math.max(result.total,'open_invoice_total'in result?result.open_invoice_total:0):0;
   return <Dialog open title={type === 'margin' ? 'شواهد تغییر سود' : 'شواهد سودآوری'} size="lg" onClose={onClose}>
     <div className="space-y-3">{resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:result&&<>
-      {result.rows.length?<Table stickyFirstColumn caption="مدارک مبنای تحلیل"><THead><tr><TH>شرح</TH><TH>درآمد / اثر</TH><TH>بها</TH><TH>منبع</TH></tr></THead><tbody>{result.rows.map((row,index)=><MovementEvidenceRow key={index} row={row} companyId={id}/>)}</tbody></Table>:<p className="text-sm text-muted">مدرکی در این صفحه ثبت نشده است.</p>}
+      {<Table stickyFirstColumn caption="مدارک مبنای تحلیل" emptyContent={<EmptyState title="مدرکی در این صفحه ثبت نشده است." />}><THead><tr><TH>شرح</TH><TH>درآمد / اثر</TH><TH>بها</TH><TH>منبع</TH></tr></THead><tbody>{result.rows.length ? result.rows.map((row,index)=><MovementEvidenceRow key={index} row={row} companyId={id}/>) : null}</tbody></Table>}
       {'open_invoices'in result&&result.open_invoice_total>0&&<><PanelTitle>صورتحساب‌های باز مشتری</PanelTitle><Table caption="مانده‌های باز"><THead><tr><TH>صورتحساب</TH><TH>سررسید</TH><TH>مانده</TH></tr></THead><tbody>{result.open_invoices.map(row=><TR key={row.invoice_id}><TD>{row.order_id?<ButtonLink href={`/companies/${id}/sales/${row.order_id}/documents/invoice/${row.invoice_id}`}>{row.invoice_reference}</ButtonLink>:row.invoice_reference}</TD><TD>{row.due_date?formatDate(row.due_date):'نامشخص'}</TD><TD>{amount(row.open_irr)}</TD></TR>)}</tbody></Table></>}
       {(page>0||total>50)&&<div className="flex items-center gap-2"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><span>صفحهٔ {(page+1).toLocaleString('fa-IR')}</span><Button variant="secondary" disabled={(page+1)*50>=total} onClick={()=>setPage(page+1)}>بعدی</Button></div>}
       <p className="text-xs text-muted wrap-anywhere"><bdi>{result.source_version}</bdi></p>

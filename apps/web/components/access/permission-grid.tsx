@@ -1,6 +1,7 @@
 'use client';
 
-import { CheckCircleIcon, MinusCircleIcon } from '@phosphor-icons/react';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { MinusCircleIcon } from '@phosphor-icons/react/dist/csr/MinusCircle';
 
 import { CompactSelect } from '@/components/ui/selection';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';

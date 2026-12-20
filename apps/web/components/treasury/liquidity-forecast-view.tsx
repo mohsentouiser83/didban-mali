@@ -1,15 +1,15 @@
 'use client';
-import { ChartLineIcon } from '@phosphor-icons/react';
+import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
@@ -42,7 +42,7 @@ export function LiquidityForecastView(){
   }
   return <>
     <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<><ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}</>}/>
-    <Panel className="flex flex-wrap items-end justify-between gap-3"><TextField id="forecast-date" label="تاریخ مبنا (شمسی)" ltr value={date} error={!iso?'تاریخ معتبر وارد کنید.':undefined} onChange={event=>{setDate(event.target.value);setComparison(null);clearSaveError();}}/>{forecast.data&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</div>}<FormMessage>{saveError}</FormMessage></Panel>
+    <Panel className="flex flex-wrap items-end justify-between gap-3"><TextField id="forecast-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} error={!iso?'تاریخ معتبر وارد کنید.':undefined} onChange={event=>{setDate(event.target.value);setComparison(null);clearSaveError();}}/>{forecast.data&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</div>}<FormMessage>{saveError}</FormMessage></Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>
       <ProjectionPanel title="پیش‌بینی مبنا" projection={forecast.data.baseline} onDay={setSelected} onUnknown={setUnknown} action={<div className="flex flex-wrap gap-2">
@@ -51,9 +51,9 @@ export function LiquidityForecastView(){
       </div>}/>
       {result?.scenarios.map(scenario=><ProjectionPanel key={scenario.name} title={scenario.name} projection={scenario.projection} onDay={setSelected} onUnknown={setUnknown} action={<Button variant="secondary" onClick={()=>setComparison(null)}>حذف مقایسه</Button>}/>)}
     </>}
-    {selected&&<Dialog open title={`جزئیات جریان نقدی ${formatDate(selected.day)}`} size="lg" onClose={()=>setSelected(null)}><DriverTable rows={selected.drivers}/></Dialog>}
-    {unknown&&<Dialog open title="جریان‌های نقدی بدون زمان یا مبلغ معتبر" size="lg" onClose={()=>setUnknown(null)}><DriverTable rows={unknown}/></Dialog>}
-    {creating&&forecast.data&&<ScenarioDialog forecast={forecast.data} onClose={()=>setCreating(false)} onCompared={value=>{setComparison(value);setCreating(false);}}/>}
+    <DialogPresence>{selected&&<Dialog open title={`جزئیات جریان نقدی ${formatDate(selected.day)}`} size="lg" onClose={()=>setSelected(null)}><DriverTable rows={selected.drivers}/></Dialog>}</DialogPresence>
+    <DialogPresence>{unknown&&<Dialog open title="جریان‌های نقدی بدون زمان یا مبلغ معتبر" size="lg" onClose={()=>setUnknown(null)}><DriverTable rows={unknown}/></Dialog>}</DialogPresence>
+    <DialogPresence>{creating&&forecast.data&&<ScenarioDialog forecast={forecast.data} onClose={()=>setCreating(false)} onCompared={value=>{setComparison(value);setCreating(false);}}/>}</DialogPresence>
   </>;
 }
 function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string;projection:Projection;onDay:(day:ForecastDay)=>void;onUnknown:(drivers:Driver[])=>void;action?:React.ReactNode}){
@@ -67,7 +67,7 @@ function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string
   </Panel>;
 }
 function DriverTable({rows}:{rows:Driver[]}){
-  return rows.length?<Table caption="منابع جریان نقدی" className="[&_table]:min-w-[550px]"><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>مبلغ (ریال)</TH><TH>تاریخ مورد انتظار</TH><TH>محدودیت</TH></tr></THead><tbody>{rows.map((driver,index)=><TR key={index}><TD>{driver.reference}</TD><TD>{liquidityLabel(driver.kind)} · {driver.direction==='inflow'?'ورودی':'خروجی'}</TD><TD>{money(driver.amount_irr)}</TD><TD>{driver.expected_date?formatDate(driver.expected_date):'نامشخص'}</TD><TD>{driver.missing?liquidityLabel(driver.missing):'—'}</TD></TR>)}</tbody></Table>:<p className="p-3 text-sm text-muted">جریان معلومی برای این روز ثبت نشده است.</p>;
+  return <Table caption="منابع جریان نقدی" className="[&_table]:min-w-[550px]" emptyContent={<EmptyState title="جریان معلومی برای این روز ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>نوع</TH><TH>مبلغ (ریال)</TH><TH>تاریخ مورد انتظار</TH><TH>محدودیت</TH></tr></THead><tbody>{rows.length ? rows.map((driver,index)=><TR key={index}><TD>{driver.reference}</TD><TD>{liquidityLabel(driver.kind)} · {driver.direction==='inflow'?'ورودی':'خروجی'}</TD><TD>{money(driver.amount_irr)}</TD><TD>{driver.expected_date?formatDate(driver.expected_date):'نامشخص'}</TD><TD>{driver.missing?liquidityLabel(driver.missing):'—'}</TD></TR>) : null}</tbody></Table>;
 }
 function ScenarioDialog({forecast,onClose,onCompared}:{forecast:Forecast;onClose:()=>void;onCompared:(value:Forecast)=>void}){
   const {company:{company_id:id}}=useCompany();
@@ -86,7 +86,7 @@ function ScenarioDialog({forecast,onClose,onCompared}:{forecast:Forecast;onClose
   return <Dialog open title="مقایسه سناریوی تغییر تاریخ جریان نقدی" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} disabled={!drivers.length} onClick={compare}>مقایسه</Button>}><div className="grid gap-3">
     <TextField id="liquidity-scenario-name" label="نام سناریو" required value={name} onChange={event=>setName(event.target.value)} maxLength={120} error={fieldErrors.name}/>
     <SelectField id="liquidity-scenario-driver" label="جریان نقدی" placeholder="انتخاب جریان" value={driver} options={drivers.map((row,index)=>({value:String(index),label:`${row.reference} · ${liquidityLabel(row.kind)} · ${money(row.amount_irr)}`}))} onChange={event=>setDriver(event.target.value)} error={fieldErrors.driver}/>
-    <TextField id="liquidity-scenario-expected_date" label="تاریخ جدید (شمسی)" required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.expected_date}/>
+    <TextField id="liquidity-scenario-expected_date" label="تاریخ جدید (شمسی)" calendar required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.expected_date}/>
     <FormMessage>{formError}</FormMessage>
   </div></Dialog>;
 }

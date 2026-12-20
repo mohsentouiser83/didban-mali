@@ -1,13 +1,11 @@
 'use client';
 
-import {
-  ArrowRightIcon,
-  CalendarBlankIcon,
-  ClockCounterClockwiseIcon,
-  LockKeyIcon,
-  LockKeyOpenIcon,
-  NotePencilIcon,
-} from '@phosphor-icons/react';
+import { ArrowRightIcon } from '@phosphor-icons/react/dist/csr/ArrowRight';
+import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
+import { LockKeyOpenIcon } from '@phosphor-icons/react/dist/csr/LockKeyOpen';
+import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { Badge } from '@/components/ui/badge';

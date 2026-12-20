@@ -1,6 +1,8 @@
 'use client';
 
-import { NotebookIcon, PlusIcon, TrashIcon } from '@phosphor-icons/react';
+import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { TrashIcon } from '@phosphor-icons/react/dist/csr/Trash';
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 
@@ -115,7 +117,7 @@ function Editor({ journal, correction = false, adjustment = false, options }: Pr
                 if (value === 'manual' || value === 'opening' || value === 'closing') editor.setKind(value);
               }} />
           ) : null}
-          <TextField id="journal-document_date" label="تاریخ سند (شمسی)" inputMode="text" required ltr
+          <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
             value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
           {!correction ? (
             <SelectField id="journal-branch_id" label="شعبه" required={branchRequired} disabled={adjusting&&!!journal}

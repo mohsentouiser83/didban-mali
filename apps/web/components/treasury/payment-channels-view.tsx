@@ -1,6 +1,7 @@
 'use client';
 
-import { CreditCardIcon, PlusIcon } from '@phosphor-icons/react';
+import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import { paymentChannelsApi, type ChannelKind } from '@/lib/api/payment-channels
 import { errorMessage } from '@/lib/api/messages';
 import { PaymentChannelCreateDialog } from './payment-channel-forms';
 import { useCreditReferences } from './credit-controls';
+import { DialogPresence } from '@/components/ui/dialog';
 
 export const channelLabels:Record<ChannelKind,string>={pos:'کارت‌خوان',gateway:'درگاه پرداخت'};
 export function PaymentChannelsView(){
@@ -26,12 +28,11 @@ export function PaymentChannelsView(){
   const base=`/companies/${id}/treasury`;
   return <>
     <PageHeader title="کانال‌های پرداخت" icon={<CreditCardIcon size={24}/>} actions={<>
-      <ButtonLink href={base}>خزانه‌داری</ButtonLink>{can('treasury','create')&&can('chart_of_accounts','view')&&<Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating(true)}>ثبت کانال</Button>}
+      {can('treasury','create')&&can('chart_of_accounts','view')&&<Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating(true)}>ثبت کانال</Button>}
     </>}/>
     <Panel>
-      {channels.loading?<SkeletonRows/>:channels.error?<ErrorState message={errorMessage(channels.error)} action={<Button onClick={channels.reload}>تلاش مجدد</Button>}/>:!channels.data?.length?<EmptyState icon={<CreditCardIcon size={32}/>} title="کانال پرداختی ثبت نشده است"/>:
-        <Table stickyFirstColumn caption="کانال‌های پرداخت" className="[&_table]:min-w-[590px]"><THead><tr><TH>نام و کد</TH><TH>نوع</TH><TH>شعبه</TH><TH>حساب واسط</TH></tr></THead><tbody>{channels.data.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`${base}/channels/${row.id}`}>{row.name}</ButtonLink><p className="text-xs text-muted" dir="ltr">{row.code}</p></TD><TD>{channelLabels[row.kind]}</TD><TD>{row.branch_id?refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'—':'سطح شرکت'}</TD><TD>{chart.data?.find(a=>a.id===row.clearing_account_id)?.title??'—'}</TD></TR>)}</tbody></Table>}
+      {channels.loading?<SkeletonRows/>:channels.error?<ErrorState message={errorMessage(channels.error)} action={<Button onClick={channels.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="کانال‌های پرداخت" className="[&_table]:min-w-[590px]" emptyContent={<EmptyState icon={<CreditCardIcon size={40} weight="duotone"/>} title="کانال پرداختی ثبت نشده است"/>}><THead><tr><TH>نام و کد</TH><TH>نوع</TH><TH>شعبه</TH><TH>حساب واسط</TH></tr></THead><tbody>{channels.data?.length ? channels.data.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`${base}/channels/${row.id}`}>{row.name}</ButtonLink><p className="text-xs text-muted" dir="ltr">{row.code}</p></TD><TD>{channelLabels[row.kind]}</TD><TD>{row.branch_id?refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'—':'سطح شرکت'}</TD><TD>{chart.data?.find(a=>a.id===row.clearing_account_id)?.title??'—'}</TD></TR>) : null}</tbody></Table>}
     </Panel>
-    {creating&&<PaymentChannelCreateDialog channels={channels.data??[]} onClose={()=>setCreating(false)} onCreated={row=>router.push(`${base}/channels/${row.id}`)}/>}
+    <DialogPresence>{creating&&<PaymentChannelCreateDialog channels={channels.data??[]} onClose={()=>setCreating(false)} onCreated={row=>router.push(`${base}/channels/${row.id}`)}/>}</DialogPresence>
   </>;
 }

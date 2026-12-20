@@ -46,7 +46,7 @@ export function FiscalObservationDialog({direction,onClose,onSaved}:{direction:O
     <TextField id="fiscal-observation-source_sha256" label="اثر انگشت گزارش منبع (SHA-256)" ltr required maxLength={64} value={hash} onChange={event=>setHash(event.target.value.toLowerCase())} error={form.fieldErrors.source_sha256}/>
     <TextField id="fiscal-observation-source_row" label="شماره ردیف گزارش" ltr required inputMode="numeric" value={row} onChange={event=>setRow(event.target.value)} error={form.fieldErrors.source_row}/>
     <TextField id="fiscal-observation-report_version" label="نسخه گزارش منبع" required maxLength={160} value={reportVersion} onChange={event=>setReportVersion(event.target.value)} error={form.fieldErrors.report_version}/>
-    <TextField id="fiscal-observation-document_date" label="تاریخ صورتحساب (شمسی)" ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.document_date}/>
+    <TextField id="fiscal-observation-document_date" label="تاریخ صورتحساب (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.document_date}/>
     <TextField id="fiscal-observation-company_economic_code" label="کد اقتصادی شرکت" ltr maxLength={14} value={companyCode} onChange={event=>setCompanyCode(event.target.value)} error={form.fieldErrors.company_economic_code}/>
     <TextField id="fiscal-observation-counterparty_economic_code" label="کد اقتصادی طرف حساب" ltr maxLength={14} value={partyCode} onChange={event=>setPartyCode(event.target.value)} error={form.fieldErrors.counterparty_economic_code}/>
     <AmountField id="fiscal-observation-net_irr" label="خالص (ریال)" required value={net} onValueChange={setNet} error={form.fieldErrors.net_irr}/>

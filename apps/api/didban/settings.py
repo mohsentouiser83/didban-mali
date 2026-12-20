@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     # Owner role. Used only by the migration command.
     migration_database_url: SecretStr | None = None
     web_origin: str = "http://127.0.0.1:3000"
+    allow_all_origins: bool = False
     private_storage_dir: Path = Path("var/day0/private")
     telegram_bot_token: SecretStr | None = None
     bale_bot_token: SecretStr | None = None
@@ -59,6 +60,8 @@ class Settings(BaseSettings):
                 raise ValueError("production environment requires DIDBAN_PRODUCTION=true")
             if not self.web_origin.startswith("https://"):
                 raise ValueError("production requires an HTTPS DIDBAN_WEB_ORIGIN")
+            if self.allow_all_origins:
+                raise ValueError("production cannot enable DIDBAN_ALLOW_ALL_ORIGINS")
         return self
 
     @property

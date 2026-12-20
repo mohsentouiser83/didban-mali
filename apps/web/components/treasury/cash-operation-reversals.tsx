@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
+import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -36,9 +36,9 @@ export function CashOperationReversals({ record, onUpdated }: { record: Treasury
         <div className="flex items-center gap-2"><Badge tone={row.posted ? 'success' : 'warning'}>{row.posted ? 'ثبت قطعی' : record.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس'}</Badge>
           <Button variant="secondary" onClick={() => setSelected(row)}>بررسی سند</Button></div>
       </div>)}
-    {creating && <ReversalPrepare record={record} onClose={() => setCreating(false)} onSaved={(row) => { setCreating(false); setSelected(row); reversals.reload(); }} />}
-    {selected && <ReversalReview record={record} reversal={selected} canPost={post} onClose={() => setSelected(null)}
-      onSaved={(row) => { setSelected(row); reversals.reload(); onUpdated(); }} />}
+    <DialogPresence>{creating && <ReversalPrepare record={record} onClose={() => setCreating(false)} onSaved={(row) => { setCreating(false); setSelected(row); reversals.reload(); }} />}</DialogPresence>
+    <DialogPresence>{selected && <ReversalReview record={record} reversal={selected} canPost={post} onClose={() => setSelected(null)}
+      onSaved={(row) => { setSelected(row); reversals.reload(); onUpdated(); }} />}</DialogPresence>
   </Panel>;
 }
 
@@ -57,7 +57,7 @@ function ReversalPrepare({ record, onClose, onSaved }: { record: TreasuryDocumen
     if (result) { toast.success('پیش‌نویس برگشت آماده شد.'); onSaved(result); }
   }
   return <Dialog open title="آماده‌سازی سند برگشت" onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} onClick={save}>آماده‌سازی پیش‌نویس</Button>}>
-    <div className="grid gap-4"><TextField id="cash-reversal-document_date" label="تاریخ برگشت (شمسی)" ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
+    <div className="grid gap-4"><TextField id="cash-reversal-document_date" label="تاریخ برگشت (شمسی)" calendar ltr required value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.document_date} />
       <TextAreaField id="cash-reversal-reason" label="علت برگشت" required value={reason} maxLength={240} onChange={(event) => setReason(event.target.value)} error={fieldErrors.reason} />
       <FormMessage>{formError}</FormMessage></div>
   </Dialog>;
@@ -80,8 +80,8 @@ function ReversalReview({ record, reversal, canPost, onClose, onSaved }: {
       <p className="text-sm">{formatDate(reversal.document_date)} · نسخهٔ {toPersianDigits(String(reversal.version))}</p><p>{reversal.reason}</p>
       <DocumentEntries entries={reversal.entries} /><ButtonLink className="justify-self-start" href={`/companies/${id}/journals/${reversal.id}`}>مشاهدهٔ سند</ButtonLink>
     </div>
-    {confirm && <ConfirmDialog open destructive busy={busy} title="تأیید ثبت قطعی برگشت" confirmLabel="ثبت قطعی برگشت"
+    <DialogPresence>{confirm && <ConfirmDialog open destructive busy={busy} title="تأیید ثبت قطعی برگشت" confirmLabel="ثبت قطعی برگشت"
       description={<p>{record.reference} · نسخهٔ {toPersianDigits(String(reversal.version))}</p>}
-      onConfirm={post} onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} error={formError} />}
+      onConfirm={post} onCancel={() => { if (!busy) { setConfirm(false); clearErrors(); } }} error={formError} />}</DialogPresence>
   </Dialog>;
 }

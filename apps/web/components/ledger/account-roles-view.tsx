@@ -1,10 +1,13 @@
 'use client';
 
-import { ArrowsLeftRightIcon, CheckIcon, LinkSimpleIcon, TreeStructureIcon } from '@phosphor-icons/react';
+import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
+import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
+import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
+import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
 import { useMemo, useState, type FormEvent } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
@@ -12,6 +15,7 @@ import { RowActions } from '@/components/ui/row-actions';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { VersionReview } from '@/components/ui/version-review';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
@@ -56,27 +60,25 @@ export function AccountRolesView() {
         icon={<LinkSimpleIcon size={24} weight="duotone" />}
         title="حساب‌های پیش‌فرض عملیات"
       />
-      <Panel aria-label="حساب‌های پیش‌فرض عملیات" className="flex flex-col gap-4">
-        {can('chart_of_accounts', 'export') ? <div className="flex flex-wrap gap-2">
+      <TableToolbarScope><Panel aria-label="حساب‌های پیش‌فرض عملیات" className="flex flex-col gap-4">
+        {can('chart_of_accounts', 'export') ? <TableExchange>
           <WorkbookExportLink companyId={companyId} kind="account-roles" />
-        </div> : null}
+        </TableExchange> : null}
         {failed && loading ? (
           <ErrorState message={errorMessage(failed)} />
         ) : loading ? (
           <SkeletonRows rows={6} />
-        ) : !hasChart ? (
-          <EmptyState
-            icon={<TreeStructureIcon size={36} weight="duotone" />}
+        ) : (
+          <>
+            <Table emptyContent={<EmptyState
+            icon={<TreeStructureIcon size={40} weight="duotone" />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
               <ButtonLink href={settingsHref(companyId, findSettingsEntry('chart-of-accounts'))}>
                 رفتن به سرفصل حساب‌ها
               </ButtonLink>
             }
-          />
-        ) : (
-          <>
-            <Table stickyFirstColumn caption="هر عملیات و حساب معین پیش‌فرض آن">
+          />} stickyFirstColumn searchScope="all" caption="هر عملیات و حساب معین پیش‌فرض آن">
               <THead>
                 <tr>
                   <TH>عملیات</TH>
@@ -89,7 +91,7 @@ export function AccountRolesView() {
                 </tr>
               </THead>
               <tbody>
-                {roleCodes.map((code) => {
+                {(hasChart ? roleCodes : []).map((code) => {
                   const role = mappedRoles.get(code) ?? { role: code, account_id: '', version: 0 };
                   const account = byId.get(role.account_id);
                   return (
@@ -137,8 +139,8 @@ export function AccountRolesView() {
             </Table>
           </>
         )}
-      </Panel>
-      {editing ? (
+      </Panel></TableToolbarScope>
+      <DialogPresence>{editing ? (
         <ChangeRoleDialog
           key={`${editing.role}:${editing.version}`}
           role={editing}
@@ -151,7 +153,7 @@ export function AccountRolesView() {
           }}
           onConflict={roles.reload}
         />
-      ) : null}
+      ) : null}</DialogPresence>
     </>
   );
 }

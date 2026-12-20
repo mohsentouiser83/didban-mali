@@ -57,6 +57,12 @@ def test_production_settings_accept_https() -> None:
     assert settings.production is True
 
 
+def test_production_rejects_all_origins() -> None:
+    with pytest.raises(ValidationError, match="DIDBAN_ALLOW_ALL_ORIGINS"):
+        Settings(environment="production", production=True,
+                 web_origin="https://didban.example", allow_all_origins=True)
+
+
 def test_sqlite_is_rejected() -> None:
     from didban.persistence.database import build_engine
 

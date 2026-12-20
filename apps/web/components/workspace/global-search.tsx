@@ -1,12 +1,13 @@
 'use client';
 
-import { MagnifyingGlassIcon, NotebookIcon } from '@phosphor-icons/react';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
+import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { controlClasses } from '@/components/ui/field';
+import { SearchInput } from '@/components/ui/field';
 import { useResource } from '@/hooks/use-resource';
 import { journalsApi } from '@/lib/api/journals';
 import { cn } from '@/lib/cn';
@@ -42,10 +43,13 @@ export function GlobalSearch() {
   );
   const pages = term
     ? [
-      ...workspaceLinks(company.company_id, can).filter((entry) => entry.allowed).map((entry) => ({
-        href: entry.href, label: entry.label, description: '', keywords: [entry.label],
-      })),
-      ...settingsEntries.filter((entry) => settingsEntryAllowed(entry,can,access?.branch_scope)).map((entry) => ({
+      ...workspaceLinks(company.company_id, can).filter(entry => entry.allowed).flatMap(entry => [
+        { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
+        ...(entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
+          href: section.href, label: section.label, description: entry.label, keywords: [section.label],
+        })),
+      ]),
+      ...settingsEntries.filter((entry) => settingsEntryAllowed(entry, can, access)).map((entry) => ({
         href: settingsHref(company.company_id, entry), label: entry.label,
         description: entry.description, keywords: [entry.label, entry.description, ...entry.keywords],
       })),
@@ -73,17 +77,15 @@ export function GlobalSearch() {
 
   return (
     <>
-      <Button variant="ghost" className="px-0 xl:px-3" aria-label="جست‌وجو" aria-haspopup="dialog"
+      <Button variant="ghost" className="rounded-full px-0 text-muted hover:text-foreground" aria-label="جست‌وجو" aria-haspopup="dialog"
         onClick={() => setOpen(true)} icon={<MagnifyingGlassIcon size={20} aria-hidden />}>
-        <span className="max-xl:sr-only">جست‌وجو</span>
       </Button>
       <Dialog open={open} onClose={close} size="lg" title="جست‌وجو" description={company.name}>
         <div className="flex flex-col gap-3">
-          <label htmlFor={`${listId}-input`} className="sr-only">جست‌وجو در صفحات و اسناد</label>
-          <input id={`${listId}-input`} type="search" role="combobox" data-initial-focus
+          <SearchInput label="جست‌وجو در صفحات و اسناد" id={`${listId}-input`} role="combobox" data-initial-focus
             aria-expanded={results.length > 0} aria-controls={listId} aria-autocomplete="list"
             aria-activedescendant={results.length ? `${listId}-${active}` : undefined}
-            className={controlClasses} value={query} maxLength={120} placeholder="عنوان صفحه یا شماره و شرح سند"
+            value={query} maxLength={120} placeholder="عنوان صفحه یا شماره و شرح سند"
             onChange={(event) => { setQuery(event.target.value); setSelected(0); }}
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

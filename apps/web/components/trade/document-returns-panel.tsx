@@ -4,11 +4,11 @@ import { useState } from 'react';
 import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -40,12 +40,11 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
   return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>برگشت‌ها</PanelTitle>
       {canCreate ? <Button variant="secondary" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
-    {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : resource.data?.length ?
-      <Table stickyFirstColumn caption="برگشت‌های فاکتور"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data.map((item) => <TR key={item.id}>
+    {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id}>
         <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.reference}</Button></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
-      </TR>)}</tbody></Table> : <p className="text-sm text-muted">برگشتی ثبت نشده است.</p>}
-    {creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}
-    {selected ? <ReturnReview scope={scope} record={selected} onClose={() => setSelected(null)} onUpdated={update} /> : null}
+      </TR>) : null}</tbody></Table>}
+    <DialogPresence>{creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}</DialogPresence>
+    <DialogPresence>{selected ? <ReturnReview scope={scope} record={selected} onClose={() => setSelected(null)} onUpdated={update} /> : null}</DialogPresence>
   </Panel>;
 }
 
@@ -72,7 +71,7 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
     <div className="flex flex-col gap-3">
       <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
       <SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />
-      <TextField id="return-document_date" label="تاریخ شمسی" required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
+      <TextField id="return-document_date" label="تاریخ شمسی" calendar required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
       <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} onChange={(e) => setQuantity(e.target.value)} error={fieldErrors.quantity} />
       {scope.kind === 'sale' ? <SelectField id="return-stock_state" label="وضعیت کالا" value={state} options={[{value:'available',label:'قابل فروش'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e) => setState(e.target.value as typeof state)} /> : null}
       <TextField id="return-reference" label="مرجع" required value={reference} onChange={(e) => setReference(e.target.value)} error={fieldErrors.reference} />

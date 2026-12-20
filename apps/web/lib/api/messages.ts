@@ -147,6 +147,8 @@ const byMessage: Record<string, string> = {
   'installation is already initialized': 'راهاندازی اولیه قبلاً انجام شده است.',
   'installation is not initialized': 'ابتدا راهاندازی اولیه را کامل کنید.',
   'a user with this email already exists': 'کاربری با این ایمیل وجود دارد.',
+  'model usage requires installation administration': 'مشاهدهٔ سهمیهٔ هوش مصنوعی نیازمند مدیریت نصب است.',
+  'messenger gateway is unavailable': 'اتصال پیام‌رسان در دسترس نیست.',
   'unsupported company profile': 'نوع فعالیت شرکت پشتیبانی نمیشود.',
   'company not found': 'شرکت پیدا نشد یا به آن دسترسی ندارید.',
   'logo must be a PNG or JPEG image': 'لوگو باید تصویر PNG یا JPEG باشد.',

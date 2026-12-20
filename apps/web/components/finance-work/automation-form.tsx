@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { Dialog } from '@/components/ui/dialog';
+import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { AmountField } from '@/components/ui/amount-field';
@@ -155,7 +155,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       {(kind === 'case_assignment' || invoiceAction) && <SelectField id="automation-owner" label="مسئول" required placeholder="انتخاب عضو" value={owner} options={ownerOptions} onChange={(e) => setOwner(e.target.value)} error={form.fieldErrors.owner}/>}
       {kind === 'case_assignment' && <AmountField id="automation-minimum" label="حداقل اثر مالی (ریال)" required value={minimum} onValueChange={setMinimum} error={form.fieldErrors.minimum}/>}
       {kind === 'journal_approval_routing' && <>
-        <TextField id="automation-review_due" label="مهلت بررسی سند (شمسی)" required ltr value={reviewDue} onChange={(e) => setReviewDue(e.target.value)} error={form.fieldErrors.review_due}/>
+        <TextField id="automation-review_due" label="مهلت بررسی سند (شمسی)" calendar required ltr value={reviewDue} onChange={(e) => setReviewDue(e.target.value)} error={form.fieldErrors.review_due}/>
         <div className="space-y-3"><h3 className="font-medium">سطوح ارجاع براساس جمع بدهکار</h3><p className="text-sm text-muted">نقش و مجوزهای تأیید و ثبت قطعی عضو در زمان اجرا بررسی می‌شود.</p>
         {tiers.map((row, index) => <fieldset key={row.key} className="space-y-2 rounded-control border border-border p-3"><legend className="px-1 text-sm">سطح {(index + 1).toLocaleString('fa-IR')}</legend>
           <AmountField id={`automation-tier-minimum-${row.key}`} label="حداقل مبلغ (ریال)" required value={row.minimum} onValueChange={(minimum) => updateTier(row.key, { minimum })}/>
@@ -166,7 +166,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
         <FormMessage>{form.fieldErrors.tiers}</FormMessage></div>
       </>}
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextField id="automation-date" label="تاریخ نخستین اجرا (شمسی)" ltr required value={date} onChange={(e) => setDate(e.target.value)} error={form.fieldErrors.date}/>
+        <TextField id="automation-date" label="تاریخ نخستین اجرا (شمسی)" calendar ltr required value={date} onChange={(e) => setDate(e.target.value)} error={form.fieldErrors.date}/>
         <TextField id="automation-time" label="ساعت تهران" ltr required value={time} onChange={(e) => setTime(e.target.value)} error={form.fieldErrors.time}/>
       </div>
       {kind !== 'journal_approval_routing' && <SelectField id="automation-repeat" label="تکرار" value={repeat} options={[{ value: 'once', label: 'یک‌بار' }, { value: 'repeat', label: 'دوره‌ای' }]} onChange={(e) => setRepeat(e.target.value)}/>}
@@ -184,6 +184,6 @@ export function AutomationAction({ context }: { context: AutomationContext }) {
   if (!can('reports','create') || !automationChoices(context, can).length) return null;
   return <><Button variant="secondary" onClick={() => setOpen(true)}>خودکارسازی</Button>
     {saved && <ButtonLink variant="ghost" href={`/companies/${company.company_id}/settings/finance-automation?rule=${saved.id}`}>مشاهدهٔ برنامه</ButtonLink>}
-    {open && <AutomationForm context={context} onClose={() => setOpen(false)} onSaved={(rule) => { setOpen(false); setSaved(rule); }}/>}
+    <DialogPresence>{open && <AutomationForm context={context} onClose={() => setOpen(false)} onSaved={(rule) => { setOpen(false); setSaved(rule); }}/>}</DialogPresence>
   </>;
 }

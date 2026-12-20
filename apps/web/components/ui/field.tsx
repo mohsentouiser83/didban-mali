@@ -1,6 +1,10 @@
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
 import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react';
 
 import { cn } from '@/lib/cn';
+
+import { FileInput } from './file-input';
+import { JalaliDatePicker } from './jalali-date-picker';
 
 // design.md Fields and Icons: persistent label, red asterisk for required
 // fields, a meaningful icon, and a specific error below the control that is
@@ -64,10 +68,11 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id'> & {
   error?: string | null;
   hint?: string;
   ltr?: boolean;
+  calendar?: boolean;
   ref?: Ref<HTMLInputElement>;
 };
 
-export function TextField({ id, label, icon, error, hint, required, ltr, className, ref, ...props }: TextFieldProps) {
+export function TextField({ id, label, icon, error, hint, required, ltr, calendar, className, ref, ...props }: TextFieldProps) {
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
   return (
@@ -75,23 +80,36 @@ export function TextField({ id, label, icon, error, hint, required, ltr, classNa
       <ControlLabel htmlFor={id} icon={icon} required={required}>
         {label}
       </ControlLabel>
-      <input
-        ref={ref}
-        id={id}
-        required={required}
-        aria-required={required || undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        dir={ltr ? 'ltr' : undefined}
-        className={cn(controlClasses, ltr && 'text-start font-mono', className)}
-        {...props}
-      />
+      <div className="relative">
+        <input
+          ref={ref}
+          id={id}
+          required={required}
+          aria-required={required || undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          dir={ltr || calendar ? 'ltr' : undefined}
+          className={cn(controlClasses, (ltr || calendar) && 'text-start font-mono', calendar && 'ps-12', props.type === 'number' && 'appearance-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', className)}
+          {...props}
+        />
+        {calendar ? <JalaliDatePicker inputId={id} label={label} disabled={props.disabled || props.readOnly} /> : null}
+      </div>
       {hint ? (
         <p id={ids.hint} className="text-xs text-muted">
           {hint}
         </p>
       ) : null}
       <FieldError id={ids.error}>{error}</FieldError>
+    </div>
+  );
+}
+
+// Shared search input for short filters and searchable selectors.
+export function SearchInput({ label, className, ref, ...props }: InputHTMLAttributes<HTMLInputElement> & { label: string; ref?: Ref<HTMLInputElement> }) {
+  return (
+    <div className="relative min-w-0">
+      <MagnifyingGlassIcon aria-hidden size={18} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-muted" />
+      <input ref={ref} type="search" aria-label={label} className={cn(controlClasses, 'ps-10', className)} {...props} />
     </div>
   );
 }
@@ -143,8 +161,7 @@ type FileFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'id' | 'type' 
   ref?: Ref<HTMLInputElement>;
 };
 
-// The native file input stays inside this primitive so keyboard and assistive
-// technology keep the platform behavior; only its button is styled.
+// The file input keeps platform file selection while the visible field uses the shared theme.
 export function FileField({ id, label, icon, error, hint, required, className, ref, ...props }: FileFieldProps) {
   const ids = fieldIds(id);
   const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ') || undefined;
@@ -153,22 +170,9 @@ export function FileField({ id, label, icon, error, hint, required, className, r
       <ControlLabel htmlFor={id} icon={icon} required={required}>
         {label}
       </ControlLabel>
-      <input
-        ref={ref}
-        id={id}
-        type="file"
-        required={required}
-        aria-required={required || undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        className={cn(
-          controlClasses,
-          'cursor-pointer py-1.5 text-muted file:me-3 file:min-h-8 file:cursor-pointer file:rounded-control file:border file:border-border',
-          'file:bg-canvas file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:border-lilac',
-          className,
-        )}
-        {...props}
-      />
+      <FileInput ref={ref} id={id} required={required} aria-required={required || undefined}
+        aria-invalid={error ? true : undefined} aria-describedby={describedBy}
+        className={cn(controlClasses, className)} {...props} />
       {hint ? (
         <p id={ids.hint} className="text-xs text-muted">
           {hint}

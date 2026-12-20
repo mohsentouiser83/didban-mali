@@ -1,5 +1,5 @@
 'use client';
-import { ChartLineIcon } from '@phosphor-icons/react';
+import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
@@ -24,7 +24,7 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
   return <>
     <PageHeader icon={<ChartLineIcon size={24}/>} title="مقایسه پیش‌بینی ذخیره‌شده با عملکرد" actions={<ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}/>
     <Panel className="grid gap-3"><div className="text-sm break-all">شناسه پیش‌بینی <bdi>{snapshot}</bdi></div>{cutoff&&<p className="text-sm">تاریخ مبنا {formatDate(cutoff)}</p>}
-      <TextField id="forecast-actual-date" label="تا تاریخ (شمسی)" ltr value={date} onChange={event=>setDate(event.target.value)} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
+      <TextField id="forecast-actual-date" label="تا تاریخ (شمسی)" calendar ltr value={date} onChange={event=>setDate(event.target.value)} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
       {!ready&&iso&&<p className="text-sm text-muted">برای مشاهده عملکرد، یک روز سپری‌شده پس از تاریخ مبنا را انتخاب کنید.</p>}
     </Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مقایسه پیش‌بینی وجود ندارد."/>:comparison.loading?<SkeletonRows/>:comparison.error?<ErrorState message={errorMessage(comparison.error)} action={<Button onClick={comparison.reload}>تلاش مجدد</Button>}/>:comparison.data&&<Panel className="grid gap-3">

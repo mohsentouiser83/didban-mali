@@ -154,7 +154,16 @@ Approved December 12, 2026, in D13. Give the finance manager a daily view of **c
 - **Access and audit.** Company and branch access, user-level module and action permissions, independent posting and report approval, payroll confidentiality, audit history for fields and journals, auditor access, and retention of original documents, report versions, and earlier approvals. See [Permissions and spreadsheet exchange](#permissions-and-spreadsheet-exchange).
 - **Integrations.** APIs and batch imports and exports. Supported shop, POS, gateway, banking, email, messaging, and fiscal connections under authorized contracts. Keep synchronization state, duplicate prevention, failure recovery, and conflict resolution visible.
 - **Operations.** Private organizational deployment, company isolation, tested backup and restore, data-preserving upgrades, queue and error monitoring, protection of financial data, AI cost and usage controls, and administrator activity records.
-- **Onboarding and support.** Sample company, migration guidance, role-based walkthroughs, printing and export documentation, and issue reporting that can reference the related entry or operation.
+- **Onboarding and support.** Sample company in an isolated onboarding installation, migration guidance, role-based walkthroughs, printing and export documentation, and issue reporting that can reference the related entry or operation.
+
+### Commercial production interface
+
+Approved December 20, 2026, in D50.
+
+- Production company creation offers the commercial profile until the manufacturing release is approved. Existing company records and authorized access remain available. Use a separate onboarding or test installation for sample companies and synthetic financial records.
+- The company workspace opens the authorized dashboard and finance work. The gear menu contains settings and the user's own role and branch scope. Installation administrators manage users and service diagnostics through installation administration. Company-wide AI usage requires installation administration, company settings view permission and all-branch access.
+- Personnel management, employee contracts and payroll share one personnel register. Payroll retains its statutory workflows and confidential access rules. Group account configuration and company configuration in the gear menu, and standard reports, financial analysis and custom reports and dashboards within the reports workspace. Preserve dedicated workflow routes and document evidence.
+- Enable new private messenger pairing only when its gateway is configured. Allow authorized users to revoke existing connections. Complete the authorized external verification required for release before offering live service capabilities.
 
 ### Permissions and spreadsheet exchange
 

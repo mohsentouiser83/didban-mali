@@ -61,8 +61,8 @@ export function CommitmentCreateDialog({onClose,onCreated}:{onClose:()=>void;onC
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField id="commitment-branch_id" label="شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={(event)=>{setBranch(event.target.value);setParty('');setBank('');}} error={fieldErrors.branch_id}/>
         <SelectField id="commitment-counterparty_id" label="طرف حساب" required placeholder="انتخاب" value={party} options={refs.partyOptions} onChange={(event)=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>
-        <TextField id="commitment-document_date" label="تاریخ قرارداد (شمسی)" ltr required value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
-        <TextField id="commitment-maturity_date" label="سررسید (شمسی)" ltr required value={maturity} onChange={(event)=>setMaturity(event.target.value)} error={fieldErrors.maturity_date}/>
+        <TextField id="commitment-document_date" label="تاریخ قرارداد (شمسی)" calendar ltr required value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.document_date}/>
+        <TextField id="commitment-maturity_date" label="سررسید (شمسی)" calendar ltr required value={maturity} onChange={(event)=>setMaturity(event.target.value)} error={fieldErrors.maturity_date}/>
         <AmountField id="commitment-amount_irr" label={loan?'اصل تسهیلات (ریال)':'مبلغ ضمانت‌نامه (ریال)'} required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
         <TextField id="commitment-reference" label="مرجع قرارداد" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
         {loan&&<>
@@ -76,7 +76,7 @@ export function CommitmentCreateDialog({onClose,onCreated}:{onClose:()=>void;onC
         {rows.map((row,index)=><div key={row.key} className="rounded-panel bg-canvas p-3 grid gap-3">
           <div className="flex items-center justify-between"><span className="text-sm font-medium">قسط {toPersianDigits(String(index+1))}</span>{rows.length>1&&<Button variant="ghost" onClick={()=>setRows(current=>current.filter(item=>item.key!==row.key))}>حذف قسط</Button>}</div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextField id={index===0?'commitment-installments':`installment-${row.key}-date`} label="سررسید قسط (شمسی)" ltr required value={row.due_date} onChange={(event)=>updateRow(row.key,'due_date',event.target.value)} error={index===0?fieldErrors.installments:undefined}/>
+            <TextField id={index===0?'commitment-installments':`installment-${row.key}-date`} label="سررسید قسط (شمسی)" calendar ltr required value={row.due_date} onChange={(event)=>updateRow(row.key,'due_date',event.target.value)} error={index===0?fieldErrors.installments:undefined}/>
             {([['principal_irr','اصل'],['interest_irr','سود'],['penalty_irr','جریمه']] as const).map(([field,label])=><AmountField key={field} id={`installment-${row.key}-${field}`} label={`${label} (ریال)`} value={row[field]} onValueChange={(value)=>updateRow(row.key,field,value)}/>)}
           </div>
         </div>)}
