@@ -1,6 +1,5 @@
 'use client';
 import { useState } from 'react';
-import { ViewTabs } from '@/components/ui/choice-field';
 import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -27,23 +26,20 @@ import { treatmentLabels,directionLabels,percent } from './tax-shared';
 
 export function VatRulesView(){
   const {company:{company_id:id},can}=useCompany(),toast=useToast();
-  const [item,setItem]=useState(''),[direction,setDirection]=useState<OrderKind>('sale');
   const [editing,setEditing]=useState<{rule?:VatRule}|null>(null),[viewing,setViewing]=useState<VatRule|null>(null),[approving,setApproving]=useState<VatRule|null>(null);
   const items=useResource(can('items','view')?`tax-items:${id}`:null,signal=>masterApi.list(id,'item',signal));
-  const rules=useResource(item?`vat-rules:${id}:${item}:${direction}`:null,signal=>taxApi.rules(id,item,direction,signal));
-  const selected=items.data?.find(row=>row.id===item);
+  const rules=useResource(can('items','view')?`vat-rules:${id}`:null,signal=>taxApi.allRules(id,signal));
+  const activeItem=(row:VatRule)=>items.data?.some(item=>item.id===row.item_id&&item.is_active);
+  const samePeriod=(a:VatRule,b:VatRule)=>a.item_id===b.item_id&&a.direction===b.direction&&a.effective_from===b.effective_from;
   const form=useFormSubmit('vat-approve');
-  const latest=(rules.data??[]).filter((row,index,list)=>list.findIndex(other=>other.effective_from===row.effective_from)===index);
-  const approved=(rules.data??[]).filter((row,index,list)=>row.approval&&list.findIndex(other=>other.approval&&other.effective_from===row.effective_from)===index);
+  const latest=(rules.data??[]).filter((row,index,list)=>list.findIndex(other=>samePeriod(other,row))===index);
+  const approved=(rules.data??[]).filter((row,index,list)=>row.approval&&list.findIndex(other=>other.approval&&samePeriod(other,row))===index);
   async function approve(){if(!approving)return;const result=await form.submit(()=>taxApi.approveRule(id,approving));if(result){setApproving(null);rules.reload();toast.success('نسخه قاعده مالیات تأیید شد.');}}
   return <><PageHeader icon={<PercentIcon size={24}/>} title="نرخ‌ها و معافیت‌های ارزش افزوده"/>
-    <Panel className="grid gap-3"><div className="grid gap-3 sm:grid-cols-2"><ViewTabs className="sm:col-span-full" label="جهت معامله" value={direction} options={Object.entries(directionLabels).map(([value,label])=>({value,label}))} onChange={value=>setDirection(value as OrderKind)}/>
-    <SelectField id="vat-item" label="کالا" value={item} placeholder="انتخاب کالا" options={(items.data??[]).map(row=>({value:row.id,label:`${row.name} · ${row.code}`}))} onChange={event=>setItem(event.target.value)} /></div>
-    {!can('items','view')&&<FormMessage tone="warning">برای انتخاب کالا، دسترسی مشاهده کالا لازم است.</FormMessage>}{items.loading&&<SkeletonRows rows={1}/>} {!!items.error&&<ErrorState message={errorMessage(items.error)} action={<Button onClick={items.reload}>تلاش مجدد</Button>}/>}</Panel>
-    <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>دوره‌های اثر و نسخه‌های قاعده</PanelTitle>{selected?.is_active&&can('tax','create')&&!rules.loading&&!rules.error&&<Button onClick={()=>setEditing({})}>ثبت دوره جدید</Button>}</div>
-    {!item?<EmptyState icon={<PercentIcon size={40} weight="duotone"/>} title="ابتدا کالا را انتخاب کنید"/>:rules.loading?<SkeletonRows/>:rules.error?<ErrorState message={errorMessage(rules.error)} action={<Button onClick={rules.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="قواعد مالیاتی" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<PercentIcon size={40} weight="duotone"/>} title="برای این کالا قاعده‌ای ثبت نشده است"/>}><THead><tr><TH>دوره و نسخه</TH><TH>وضعیت مالیاتی</TH><TH>نرخ</TH><TH>مرجع</TH><TH>وضعیت تأیید</TH><TH>عملیات</TH></tr></THead><tbody>{rules.data?.length ? rules.data.map(row=><TR key={row.id}><TD><Button variant="ghost" onClick={()=>setViewing(row)}>نسخه {toPersianDigits(String(row.version))}</Button><p className="text-xs text-muted">{formatDate(row.effective_from)} – {formatDate(row.effective_through)}</p></TD><TD>{treatmentLabels[row.treatment]}</TD><TD>{percent(row.rate_percent)}</TD><TD>{row.source_reference}</TD><TD><Badge tone={approved.some(value=>value.id===row.id)?'success':row.approval?'neutral':'warning'}>{approved.some(value=>value.id===row.id)?'تأیید‌شده':row.approval?'نسخه پیشین':'پیش‌نویس'}</Badge></TD><TD><div className="flex flex-wrap gap-1">{selected?.is_active&&latest.some(value=>value.id===row.id)&&can('tax','edit')&&<Button variant="secondary" onClick={()=>setEditing({rule:row})}>اصلاح نسخه</Button>}{selected?.is_active&&!row.approval&&can('tax','approve')&&!approved.some(value=>value.effective_from===row.effective_from&&value.version>row.version)&&<Button variant="secondary" onClick={()=>setApproving(row)}>تأیید</Button>}</div></TD></TR>) : null}</tbody></Table>}
+    <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>دوره‌های اثر و نسخه‌های قاعده</PanelTitle>{items.data?.some(item=>item.is_active)&&can('tax','create')&&!rules.loading&&!rules.error&&<Button onClick={()=>setEditing({})}>ثبت دوره جدید</Button>}</div>
+    {!can('items','view')?<ErrorState message="مجوز مشاهده کالا لازم است."/>:items.error?<ErrorState message={errorMessage(items.error)} action={<Button onClick={items.reload}>تلاش مجدد</Button>}/>:items.loading||rules.loading?<SkeletonRows/>:rules.error?<ErrorState message={errorMessage(rules.error)} action={<Button onClick={rules.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="قواعد مالیاتی" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<PercentIcon size={40} weight="duotone"/>} title="قاعده‌ای ثبت نشده است"/>}><THead><tr><TH type="options">کالا</TH><TH>جهت معامله</TH><TH>نسخه</TH><TH type="date">از تاریخ</TH><TH type="date">تا تاریخ</TH><TH>وضعیت مالیاتی</TH><TH>نرخ</TH><TH>مرجع</TH><TH>وضعیت تأیید</TH><TH>عملیات</TH></tr></THead><tbody>{rules.data?.length ? rules.data.map(row=><TR key={row.id}><TD>{items.data?.find(item=>item.id===row.item_id)?.name??row.item_id}</TD><TD>{directionLabels[row.direction]}</TD><TD><Button variant="ghost" onClick={()=>setViewing(row)}>نسخه {toPersianDigits(String(row.version))}</Button></TD><TD>{formatDate(row.effective_from)}</TD><TD>{formatDate(row.effective_through)}</TD><TD>{treatmentLabels[row.treatment]}</TD><TD>{percent(row.rate_percent)}</TD><TD>{row.source_reference}</TD><TD><Badge tone={approved.some(value=>value.id===row.id)?'success':row.approval?'neutral':'warning'}>{approved.some(value=>value.id===row.id)?'تأیید‌شده':row.approval?'نسخه پیشین':'پیش‌نویس'}</Badge></TD><TD><div className="flex flex-wrap gap-1">{activeItem(row)&&latest.some(value=>value.id===row.id)&&can('tax','edit')&&<Button variant="secondary" onClick={()=>setEditing({rule:row})}>اصلاح نسخه</Button>}{activeItem(row)&&!row.approval&&can('tax','approve')&&!approved.some(value=>samePeriod(value,row)&&value.version>row.version)&&<Button variant="secondary" onClick={()=>setApproving(row)}>تأیید</Button>}</div></TD></TR>) : null}</tbody></Table>}
     </Panel>
-    <DialogPresence>{editing&&item&&<RuleDialog item={item} direction={direction} previous={editing.rule} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);rules.reload();toast.success('نسخه قاعده مالیاتی ثبت شد.');}}/>}</DialogPresence>
+    <DialogPresence>{editing&&<RuleDialog items={items.data??[]} previous={editing.rule} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);rules.reload();toast.success('نسخه قاعده مالیاتی ثبت شد.');}}/>}</DialogPresence>
     <DialogPresence>{viewing&&<Dialog open title="جزئیات نسخه قاعده مالیات" onClose={()=>setViewing(null)}><RuleDetails rule={viewing}/></Dialog>}</DialogPresence>
     <DialogPresence>{approving&&<ConfirmDialog open title="تأیید نسخه قاعده مالیات" description={<RuleDetails rule={approving}/>} confirmLabel="تأیید نسخه" busy={form.busy} error={form.formError} onCancel={()=>{setApproving(null);form.clearErrors();}} onConfirm={approve}/>}</DialogPresence>
   </>;
@@ -53,13 +49,15 @@ function RuleDetails({rule}:{rule:VatRule}){
   return <dl className="grid gap-3 sm:grid-cols-2">{[['نسخه',toPersianDigits(String(rule.version))],['جهت',directionLabels[rule.direction]],['تاریخ شروع',formatDate(rule.effective_from)],['تاریخ پایان',formatDate(rule.effective_through)],['وضعیت',treatmentLabels[rule.treatment]],['نرخ',percent(rule.rate_percent)],['مرجع صادر‌کننده',rule.source_authority],['شناسه مرجع',rule.source_reference],['تاریخ صدور مرجع',formatDate(rule.source_issued_on)],['مدرک دامنه کاربرد',rule.scope_evidence]].map(([label,value])=><div key={label} className="grid gap-1"><dt className="text-sm text-muted">{label}</dt><dd className="wrap-anywhere">{value}</dd></div>)}</dl>;
 }
 
-function RuleDialog({item,direction,previous,onClose,onSaved}:{item:string;direction:OrderKind;previous?:VatRule;onClose:()=>void;onSaved:()=>void}){
+function RuleDialog({items,previous,onClose,onSaved}:{items:{id:string;name:string;code:string;is_active:boolean}[];previous?:VatRule;onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany(),{period}=useCompanyPeriod();
+  const [item,setItem]=useState(previous?.item_id??''),[direction,setDirection]=useState<OrderKind>(previous?.direction??'sale');
   const [from,setFrom]=useState(previous?journalDateInput(previous.effective_from):journalDateInput()),[through,setThrough]=useState(previous?journalDateInput(previous.effective_through):period?journalDateInput(period.end_date):journalDateInput());
   const [treatment,setTreatment]=useState<VatTreatment>(previous?.treatment??'taxable'),[rate,setRate]=useState(previous?.rate_percent??''),[authority,setAuthority]=useState(previous?.source_authority??''),[reference,setReference]=useState(previous?.source_reference??''),[issued,setIssued]=useState(previous?journalDateInput(previous.source_issued_on):''),[evidence,setEvidence]=useState(previous?.scope_evidence??'');
   const form=useFormSubmit('vat-rule');
   async function save(){
     const start=journalDateToIso(from),end=journalDateToIso(through),issue=journalDateToIso(issued),errors:Record<string,string>={};
+    if(!item)errors.item='کالا را انتخاب کنید.';
     if(!start)errors.effective_from='تاریخ معتبر وارد کنید.';if(!end||!start||end<start)errors.effective_through='تاریخ معتبر وارد کنید.';if(!issue)errors.source_issued_on='تاریخ معتبر وارد کنید.';
     const current=treatment==='taxable'?rate:'0';
     if(!/^\d{1,3}(?:\.\d{1,4})?$/.test(current)||Number(current)>100||(treatment==='taxable'&&Number(current)<=0))errors.rate_percent='نرخ معتبر بین صفر و صد وارد کنید.';
@@ -68,6 +66,8 @@ function RuleDialog({item,direction,previous,onClose,onSaved}:{item:string;direc
     const result=await form.submit(()=>taxApi.reviseRule(id,item,direction,{previous_version:previous?.version??0,effective_from:start,effective_through:end,treatment,rate_percent:current,source_authority:authority,source_reference:reference,source_issued_on:issue,scope_evidence:evidence}));if(result)onSaved();
   }
   return <Dialog open title={previous?'اصلاح نسخه قاعده مالیات':'ثبت دوره اثر قاعده مالیات'} size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ذخیره نسخه</Button>}><div className="grid gap-3 sm:grid-cols-2">
+    <SelectField id="vat-rule-item" label="کالا" required disabled={!!previous} value={item} placeholder="انتخاب کالا" options={items.filter(row=>row.is_active||row.id===item).map(row=>({value:row.id,label:`${row.name} · ${row.code}`}))} onChange={event=>setItem(event.target.value)} error={form.fieldErrors.item}/>
+    <SelectField id="vat-rule-direction" label="جهت معامله" disabled={!!previous} value={direction} options={Object.entries(directionLabels).map(([value,label])=>({value,label}))} onChange={event=>setDirection(event.target.value as OrderKind)}/>
     <TextField id="vat-rule-effective_from" label="تاریخ شروع اثر (شمسی)" calendar ltr required readOnly={!!previous} value={from} onChange={event=>setFrom(event.target.value)} error={form.fieldErrors.effective_from}/>
     <TextField id="vat-rule-effective_through" label="تاریخ پایان اثر (شمسی)" calendar ltr required value={through} onChange={event=>setThrough(event.target.value)} error={form.fieldErrors.effective_through}/>
     <SelectField id="vat-rule-treatment" label="وضعیت مالیاتی" value={treatment} options={Object.entries(treatmentLabels).map(([value,label])=>({value,label}))} onChange={event=>setTreatment(event.target.value as VatTreatment)}/>

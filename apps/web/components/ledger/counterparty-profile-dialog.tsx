@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { CreditLimitsPanel } from '@/components/trade/credit-management';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
@@ -14,10 +15,11 @@ import { errorMessage } from '@/lib/api/messages';
 import { toPersianDigits } from '@/lib/format';
 
 export function CounterpartyProfileDialog({record,canEdit,onClose}:{record:MasterRecord;canEdit:boolean;onClose:()=>void}){
-  const {company:{company_id:id}}=useCompany();
+  const {company:{company_id:id},can}=useCompany();
   const profile=useResource(`counterparty-commercial:${id}:${record.id}`,(signal)=>masterApi.counterpartyProfile(id,record.id,signal));
   return <Dialog open placement="end" title={`مشخصات تجاری ${record.name}`} onClose={onClose}>
     {profile.loading?<SkeletonRows/>:profile.error?<ErrorState message={errorMessage(profile.error)}/>:profile.data?<ProfileEditor key={profile.data.version} profile={profile.data} recordId={record.id} canEdit={canEdit} onSaved={onClose}/>:null}
+  {can('sales','view') && profile.data && profile.data.role !== 'supplier' && <div className="mt-5 border-t border-border pt-4"><CreditLimitsPanel party={record}/></div>}
   </Dialog>;
 }
 function ProfileEditor({profile,recordId,canEdit,onSaved}:{profile:CounterpartyCommercialProfile;recordId:string;canEdit:boolean;onSaved:()=>void}){

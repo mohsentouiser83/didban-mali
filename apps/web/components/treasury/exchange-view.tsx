@@ -17,7 +17,7 @@ import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useToast } from '@/components/ui/toast';
 import { accessApi } from '@/lib/api/access';
-import { masterApi } from '@/lib/api/master-data';
+import { masterApi, type Currency } from '@/lib/api/master-data';
 import { fxRatesApi, revaluationApi, type RevaluationKind } from '@/lib/api/fx-rates';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -80,24 +80,24 @@ export function ExchangeView(){
 function RatesPanel(){
   const {company:{company_id:id},can}=useCompany();
   const currencies=useResource(`currencies:${id}`,(signal)=>masterApi.currencies(id,signal));
-  const [currency,setCurrency]=useState(''),[creating,setCreating]=useState(false);
-  const rates=useResource(currency?`fx-rates:${id}:${currency}`:null,(signal)=>fxRatesApi.list(id,currency,signal));
-  const active=currencies.data?.find(row=>row.code===currency);
+  const [creating,setCreating]=useState(false);
+  const rates=useResource(`fx-rates:${id}`,signal=>fxRatesApi.listAll(id,signal));
+  const options=(currencies.data??[]).filter(row=>row.code!=='IRR');
   return <Panel className="grid gap-3">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink></div>
-    <div className="flex flex-wrap items-end gap-3"><SelectField id="fx-rate-currency" label="ارز" placeholder="انتخاب ارز" value={currency} options={(currencies.data??[]).filter(row=>row.code!=='IRR').map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>setCurrency(event.target.value)}/>
-      {active&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
-    {rates.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currency&&!rates.data?.length?<p className="text-sm text-muted">نرخی ثبت نشده است.</p>:rates.data&&<Table caption="سوابق نرخ ارز"><THead><tr><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data.map(row=><TR key={`${row.effective_date}:${row.version}`}><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
-    <DialogPresence>{creating&&active&&<RateCreateDialog currency={currency} defaultSource={active.default_rate_source??''} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}</DialogPresence>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>نرخ‌های ثبت‌شده ارز</PanelTitle><ButtonLink href={`/companies/${id}/settings/currencies`}>تعریف ارز و منبع نرخ</ButtonLink>{options.length>0&&can('company_settings','edit')&&<Button onClick={()=>setCreating(true)}>ثبت نرخ</Button>}</div>
+    {rates.loading||currencies.loading?<SkeletonRows/>:rates.error?<ErrorState message={errorMessage(rates.error)} action={<Button onClick={rates.reload}>تلاش مجدد</Button>}/>:currencies.error?<ErrorState message={errorMessage(currencies.error)} action={<Button onClick={currencies.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق نرخ ارز"><THead><tr><TH type="options">ارز</TH><TH>تاریخ اثر</TH><TH>نرخ (ریال)</TH><TH>منبع</TH><TH>نسخه</TH><TH>مدرک</TH></tr></THead><tbody>{rates.data?.map(row=><TR key={`${row.currency_code}:${row.effective_date}:${row.version}`}><TD>{row.currency_code}</TD><TD>{formatDate(row.effective_date)}</TD><TD>{formatOrderAmount(row.rate_irr)}</TD><TD>{row.source}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{row.source_evidence}</TD></TR>)}</tbody></Table>}
+    <DialogPresence>{creating&&<RateCreateDialog currencies={options} onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);rates.reload();}}/>}</DialogPresence>
   </Panel>;
 }
 
-function RateCreateDialog({currency,defaultSource,onClose,onSaved}:{currency:string;defaultSource:string;onClose:()=>void;onSaved:()=>void}){
+function RateCreateDialog({currencies,onClose,onSaved}:{currencies:Currency[];onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [date,setDate]=useState(journalDateInput),[rate,setRate]=useState(''),[source,setSource]=useState(defaultSource),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
+  const [currency,setCurrency]=useState('');
+  const [date,setDate]=useState(journalDateInput),[rate,setRate]=useState(''),[source,setSource]=useState(''),[evidence,setEvidence]=useState(''),[reason,setReason]=useState('');
   const {busy,fieldErrors,formError,reject,submit}=useFormSubmit('rate-create'),toast=useToast();
   async function save(){
     const iso=journalDateToIso(date),errors:Record<string,string>={};
+    if(!currency)errors.currency='ارز را انتخاب کنید.';
     if(!iso)errors.effective_date='تاریخ معتبر وارد کنید.';
     if(!/^\d{1,20}(?:\.\d{1,10})?$/.test(rate)||!/[1-9]/.test(rate))errors.rate_irr='نرخ مثبت معتبر وارد کنید.';
     if(!source.trim())errors.source='منبع نرخ را وارد کنید.';
@@ -106,7 +106,8 @@ function RateCreateDialog({currency,defaultSource,onClose,onSaved}:{currency:str
     const result=await submit(()=>fxRatesApi.create(id,currency,{effective_date:iso,rate_irr:rate,source:source.trim(),source_evidence:evidence.trim(),reason:reason.trim()||null}));
     if(result){toast.success('نسخه نرخ ثبت شد.');onSaved();}
   }
-  return <Dialog open title={`ثبت نرخ ${currency}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}><div className="grid gap-3">
+  return <Dialog open title="ثبت نرخ ارز" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت نرخ</Button>}><div className="grid gap-3">
+    <SelectField id="rate-create-currency" label="ارز" required value={currency} placeholder="انتخاب ارز" options={currencies.map(row=>({value:row.code,label:`${row.name} · ${row.code}`}))} onChange={event=>{setCurrency(event.target.value);setSource(currencies.find(row=>row.code===event.target.value)?.default_rate_source??'');}} error={fieldErrors.currency}/>
     <TextField id="rate-create-effective_date" label="تاریخ اثر (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.effective_date}/>
     <AmountField id="rate-create-rate_irr" label="نرخ تبدیل به ریال" required value={rate} onValueChange={setRate} error={fieldErrors.rate_irr}/>
     <TextField id="rate-create-source" label="منبع" required value={source} maxLength={120} onChange={event=>setSource(event.target.value)} error={fieldErrors.source}/>

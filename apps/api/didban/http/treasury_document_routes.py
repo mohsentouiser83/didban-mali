@@ -314,6 +314,20 @@ def void_channel_receipt(
         return channels.void_receipt(session, access, channel_id, receipt_id, reason=body.reason)
 
 
+@router.get("/activity/{kind}", response_model=list[reports.InstrumentActivity])
+def instruments_activity(
+    company_id: uuid.UUID,
+    kind: reports.ReportInstrument,
+    actor: CurrentActor,
+    start_date: Annotated[ISODate, Query()],
+    end_date: Annotated[ISODate, Query()],
+) -> list[reports.InstrumentActivity]:
+    with company_scope(actor, company_id) as (session, access):
+        return reports.instruments_activity(
+            session, access, kind=kind, filters=Filters(None, start_date, end_date, None),
+        )
+
+
 @router.get("/activity/{kind}/{instrument_id}", response_model=reports.InstrumentActivity)
 def instrument_activity(
     company_id: uuid.UUID,

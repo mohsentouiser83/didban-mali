@@ -11,6 +11,7 @@ import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { workbooksApi } from '@/lib/api/workbooks';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useTradeOrder, useTradeOrderBranches } from '@/hooks/use-trade-orders';
+import { purchaseListPath, type PurchaseStatus } from '@/lib/api/purchase-workflow';
 import { errorMessage } from '@/lib/api/messages';
 import type { OrderKind } from '@/lib/api/trade-orders';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -22,7 +23,7 @@ import { PurchaseShipmentsPanel } from './purchase-shipments-panel';
 import { OrderReservationsPanel } from './order-reservations-panel';
 import { OrderDocuments } from './order-documents';
 
-export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; orderId: string; listPage: number }) {
+export function OrderRecordView({ kind, orderId, listPage, purchaseStatus = '' }: { kind: OrderKind; orderId: string; listPage: number; purchaseStatus?: PurchaseStatus | '' }) {
   const { company: { company_id: id }, can } = useCompany();
   const resource = useTradeOrder(kind, orderId);
   const order = resource.data;
@@ -34,7 +35,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
   return (
     <>
       <PageHeader icon={<Icon size={24} weight="duotone" />} title={`سفارش ${config.title}`}
-        actions={<ButtonLink href={withOrderListPage(tradeOrderPath(id, kind), listPage)}>فهرست سفارش‌ها</ButtonLink>} />
+        actions={<ButtonLink href={kind === 'purchase' ? purchaseListPath(tradeOrderPath(id, kind), listPage, purchaseStatus) : withOrderListPage(tradeOrderPath(id, kind), listPage)}>{kind === 'purchase' ? 'فهرست خرید' : 'فهرست سفارش‌ها'}</ButtonLink>} />
       {resource.loading ? <Panel><SkeletonRows rows={6} /></Panel> : resource.error || !order ? (
         <Panel><ErrorState message={errorMessage(resource.error)} action={
           <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>

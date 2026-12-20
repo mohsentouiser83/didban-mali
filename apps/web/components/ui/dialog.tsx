@@ -33,6 +33,7 @@ type DialogProps = {
   footer?: ReactNode;
   size?: 'md' | 'lg';
   placement?: 'center' | 'end' | 'start';
+  returnFocusFallback?: () => HTMLElement | null;
 };
 
 export function Dialog({ open, ...props }: DialogProps) {
@@ -48,6 +49,7 @@ function DialogPanel({
   footer,
   size = 'md',
   placement = 'center',
+  returnFocusFallback,
 }: Omit<DialogProps, 'open'>) {
   const isDrawer = placement !== 'center';
   const presence = useOverlayPresence();
@@ -86,6 +88,7 @@ function DialogPanel({
       const target = returnFocus.current;
       returnFocus.current = null;
       if (target && document.contains(target)) target.focus();
+      else returnFocusFallback?.()?.focus();
     };
     dialog.addEventListener('close', handleClose);
     return () => {
@@ -96,11 +99,14 @@ function DialogPanel({
       const target = returnFocus.current;
       if (target) {
         window.setTimeout(() => {
-          if (!dialog.isConnected && document.contains(target)) target.focus();
+          if (!dialog.isConnected) {
+            if (document.contains(target)) target.focus();
+            else returnFocusFallback?.()?.focus();
+          }
         }, 0);
       }
     };
-  }, []);
+  }, [returnFocusFallback]);
 
   return (
     <dialog

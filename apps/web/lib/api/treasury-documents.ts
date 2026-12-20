@@ -98,6 +98,8 @@ export const treasuryDocumentsApi = {
     apiRequest<DocumentReversal>(`${record(id, document)}/reversals/${reversal.id}/post`, {
       method: 'POST', body: { version: reversal.version, digest: reversal.digest },
     }),
+  allActivity: (id:string, kind:ActivityInstrument, query:URLSearchParams, signal?:AbortSignal) =>
+    apiRequest<InstrumentActivity[]>(`${root(id)}/activity/${kind}?${query}`, {signal}),
   activity: (id: string, kind: ActivityInstrument, instrument: string, query: URLSearchParams, signal?: AbortSignal) =>
     apiRequest<InstrumentActivity>(`${root(id)}/activity/${kind}/${encodeURIComponent(instrument)}?${query}`, { signal }),
 };

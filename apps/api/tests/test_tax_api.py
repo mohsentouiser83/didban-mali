@@ -92,6 +92,8 @@ def test_dated_vat_rate_versions_apply_to_the_posted_invoice_basis(
     overlapping = _rule(books, effective_from="2026-12-15", effective_through="2027-01-15")
     _reject(_approve_rule(books, overlapping), "effective_from", status=409)
     revised = _rule(books, amount="7.5", previous_version=1)
+    listed = _ok(manager.get(f"{books.base}/tax/vat/rules"))
+    assert {row["id"] for row in listed} == {original["id"], overlapping["id"], revised["id"]}
     assert _ok(manager.get(preview)) == priced
     _ok(_approve_rule(books, revised))
     exact = _ok(manager.get(preview))

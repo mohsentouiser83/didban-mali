@@ -1,18 +1,15 @@
 'use client';
-import { ShoppingCartIcon } from '@phosphor-icons/react/dist/csr/ShoppingCart';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
-import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
-import { PageHeader } from '@/components/ui/page-header';
-import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
+import { usePurchaseRequisition } from '@/hooks/use-purchase-workflow';
 import { useResource } from '@/hooks/use-resource';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { masterApi } from '@/lib/api/master-data';
@@ -24,24 +21,19 @@ import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib
 
 const labels={pending:'در انتظار بررسی',converted:'تبدیل به سفارش',dismissed:'رد‌شده'};
 
-export function RequisitionsView(){
-  const {company:{company_id:id},can}=useCompany();
-  const [page,setPage]=useState(0);
-  const [selected,setSelected]=useState<Requisition|null>(null);
-  const result=useResource(`requisitions:${id}:${page}`,(signal)=>replenishmentApi.list(id,page*25,signal));
-  const items=useResource(can('items','view')?`requisition-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
-  const warehouses=useResource(can('warehouses','view')?`requisition-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
-  return <>
-    <PageHeader icon={<ShoppingCartIcon size={24}/>} title="درخواست‌های خرید"/>
-    <Panel className="flex flex-col gap-3">
-      {result.loading?<SkeletonRows/>:result.error?<ErrorState message={errorMessage(result.error)}/>:<Table stickyFirstColumn caption="درخواست‌های خرید" emptyContent={<EmptyState icon={<ShoppingCartIcon size={40} weight="duotone"/>} title="درخواست خریدی ثبت نشده است"/>}><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH><TH>بررسی</TH></tr></THead><tbody>{result.data?.length ? result.data.slice(0,25).map((row)=><TR key={row.id}><TD>{items.data?.find((x)=>x.id===row.item_id)?.name ?? row.item_id}</TD><TD>{warehouses.data?.find((x)=>x.id===row.warehouse_id)?.name ?? row.warehouse_id}</TD><TD>{formatDate(row.order_date)}</TD><TD>{formatOrderQuantity(row.quantity)}</TD><TD><Badge tone={row.status==='converted'?'success':'neutral'}>{labels[row.status]}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>جزئیات</Button></TD></TR>) : null}</tbody></Table>}
-      {page>0 || (result.data?.length ?? 0)>25?<nav className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(result.data?.length ?? 0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
-    </Panel>
-    <DialogPresence>{selected?<RequisitionReview key={selected.id} record={selected} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);result.reload();}}/>:null}</DialogPresence>
-  </>;
+export function RequisitionReview({recordId,onClose,onUpdated}:{recordId:string;onClose:()=>void;onUpdated:()=>void}){
+  const resource=usePurchaseRequisition(recordId);
+  const form=useFormSubmit('requisition');
+  return <Dialog open placement="end" title="بررسی درخواست خرید" onClose={()=>{if(!form.busy)onClose();}} returnFocusFallback={focusPurchaseStatus}>
+    {resource.loading?<SkeletonRows/>:resource.error||!resource.data?<ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>}/>:<RequisitionReviewContent record={resource.data} form={form} onUpdated={row=>{resource.setData(row);onUpdated();}}/>}
+  </Dialog>;
 }
 
-function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClose:()=>void;onUpdated:(record:Requisition)=>void}){
+function focusPurchaseStatus(){
+  return document.getElementById('purchase-status');
+}
+
+function RequisitionReviewContent({record,form,onUpdated}:{record:Requisition;form:ReturnType<typeof useFormSubmit>;onUpdated:(record:Requisition)=>void}){
   const {company:{company_id:id},can}=useCompany();
   const [addingQuote,setAddingQuote]=useState(false);
   const [choice,setChoice]=useState<SupplierQuote|null>(null);
@@ -49,7 +41,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
   const [party,setParty]=useState('');
   const [price,setPrice]=useState('');
   const [reason,setReason]=useState('');
-  const {busy,formError,submit,reject,fieldErrors}=useFormSubmit('requisition');
+  const {busy,formError,submit,reject,fieldErrors}=form;
   const quotes=useResource(can('counterparties','view')?`supplier-quotes:${id}:${record.id}:${record.version}`:null,(signal)=>replenishmentApi.quotes(id,record.id,signal));
   const parties=useResource(can('counterparties','view')?`requisition-parties:${id}`:null,(signal)=>masterApi.list(id,'counterparty',signal));
   const canReview=can('purchasing','approve') && record.status==='pending';
@@ -61,7 +53,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
     const result=await submit(()=>replenishmentApi.review(id,record,action==='dismiss'?{action,reason:reason.trim()}:action==='convert_quote'?{action,quote_id:choice!.id,comparison_digest:quotes.data!.comparison_digest,reason:reason.trim()}:{action,counterparty_id:party,unit_price_irr:parseOrderDecimal(price)!}));
     if(result)onUpdated(result);
   }
-  return <Dialog open placement="end" title="بررسی درخواست خرید" onClose={()=>{if(!busy)onClose();}}>
+  return <>
     <div className="flex flex-col gap-4">
       <p>{formatOrderQuantity(record.quantity)} · {formatDate(record.order_date)} · {labels[record.status]}</p>
       {record.purchase_order_id?<ButtonLink href={`/companies/${id}/purchases/${record.purchase_order_id}`}>مشاهدهٔ سفارش خرید</ButtonLink>:null}
@@ -85,7 +77,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
       </div>:null}
     </div>
     <DialogPresence>{addingQuote?<SupplierQuoteForm record={record} onClose={()=>setAddingQuote(false)} onSaved={()=>{setAddingQuote(false);quotes.reload();}}/>:null}</DialogPresence>
-  </Dialog>;
+  </>;
 }
 
 function SupplierQuoteForm({record,onClose,onSaved}:{record:Requisition;onClose:()=>void;onSaved:()=>void}){

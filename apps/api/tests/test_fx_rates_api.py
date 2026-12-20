@@ -124,6 +124,7 @@ def test_rates_are_versioned_and_missing_dates_propose_latest_earlier_rate(
     rates = manager.get(f"{base}/USD")
     assert rates.status_code == 200, rates.text
     assert len(rates.json()) == 3
+    assert manager.get(base).json() == rates.json()
     assert manager.get(f"{base}/IRR").status_code == 422
     assert manager.get(f"{base}/EUR").status_code == 422
     assert (

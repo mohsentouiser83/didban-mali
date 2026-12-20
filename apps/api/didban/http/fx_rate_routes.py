@@ -172,6 +172,12 @@ def confirm_rate(
         return RateOut.model_validate(row)
 
 
+@router.get("", response_model=list[RateOut])
+def list_all_rates(company_id: uuid.UUID, actor: CurrentActor) -> list[RateOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [RateOut.model_validate(row) for row in service.list_rates(session, access)]
+
+
 @router.get("/{currency_code}", response_model=list[RateOut])
 def list_rates(
     company_id: uuid.UUID, currency_code: CurrencyCode, actor: CurrentActor

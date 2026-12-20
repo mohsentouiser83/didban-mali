@@ -426,7 +426,7 @@ class CreditOut(CreditRequest):
 
 @router.get("/contracts")
 def list_contracts(
-    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID,
+    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID | None = None,
 ) -> list[ContractOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = commercial.list_contracts(session, access, counterparty_id)
@@ -435,7 +435,7 @@ def list_contracts(
 
 @router.get("/price-rules")
 def list_prices(
-    company_id: uuid.UUID, actor: CurrentActor, item_id: uuid.UUID,
+    company_id: uuid.UUID, actor: CurrentActor, item_id: uuid.UUID | None = None,
 ) -> list[EffectivePriceOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = commercial.list_prices(session, access, item_id)
@@ -444,7 +444,7 @@ def list_prices(
 
 @router.get("/credit-limits")
 def list_credit_limits(
-    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID,
+    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID | None = None,
 ) -> list[CreditOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = commercial.list_credit_limits(session, access, counterparty_id)
@@ -619,7 +619,7 @@ def list_replenishment_policies(
 
 @router.get("/replenishment/transfer-preview")
 def preview_replenishment_transfers(
-    company_id: uuid.UUID, item_id: uuid.UUID, order_date: date, actor: CurrentActor,
+    company_id: uuid.UUID, order_date: date, actor: CurrentActor, item_id: uuid.UUID | None = None,
 ) -> tuple[replenishment_service.TransferSuggestion, ...]:
     with company_scope(actor, company_id) as (session, access):
         return replenishment_service.transfer_preview(

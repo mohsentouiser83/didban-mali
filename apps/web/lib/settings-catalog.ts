@@ -65,6 +65,18 @@ export const settingsEntries: SettingsEntry[] = [
     path: `settings/master-data/${kind}`,
   })),
   {
+    id: 'pricing', category: 'master_data', label: 'قیمت‌گذاری',
+    description: 'قواعد قیمت فروش کالا، گروه قیمت، شعبه، کانال و قرارداد',
+    keywords: ['قیمت کالا', 'قیمت فروش', 'عمده فروشی', 'خرده فروشی', 'حاشیه سود'],
+    permission: ['sales', 'view'], path: 'settings/pricing',
+  },
+  {
+    id: 'customer-credit', category: 'master_data', label: 'مدیریت اعتبار مشتریان',
+    description: 'سقف اعتبار اختصاصی مشتری و سقف گروه اعتباری',
+    keywords: ['سقف اعتبار', 'سقف گروه اعتباری', 'فروش', 'اعتبار مشتری'],
+    permission: ['sales', 'view'], path: 'settings/customer-credit',
+  },
+  {
     id: 'chart-of-accounts',
     category: 'accounting',
     label: 'سرفصل حساب‌ها',
@@ -176,6 +188,8 @@ export function findSettingsEntry(id: string): SettingsEntry {
 }
 
 export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string, action: string) => boolean, access?: CompanyAccess) {
+  if (entry.id === 'pricing' && !can('items', 'view')) return false;
+  if (entry.id === 'customer-credit' && access?.branch_scope !== 'all' && !can('counterparties', 'view')) return false;
   return !!access && (!entry.permission || can(...entry.permission)) && (!entry.allBranches || access?.branch_scope === 'all') && (!entry.installationAdmin || access?.is_installation_admin === true);
 }
 

@@ -80,6 +80,7 @@ def _transfer_preview(books: TradeDrafts, item: str, lot: str) -> None:
             },
         )
     )
+    assert _ok(manager.get(f"{root}/transfer-preview", params={"order_date": "2026-12-23"})) == [candidate]
     assert candidate["source_warehouse_id"] == books.warehouse
     assert candidate["destination_warehouse_id"] == books.annex
     assert candidate["lot_id"] == lot

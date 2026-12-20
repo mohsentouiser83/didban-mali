@@ -22,6 +22,7 @@ async function all<T>(path:string,query:URLSearchParams,signal?:AbortSignal):Pro
   for(let offset=0;;offset+=100){query.set('offset',String(offset));query.set('limit','100');const rows=await apiRequest<T[]>(`${path}?${query}`,{signal});values.push(...rows);if(rows.length<100)return values;}
 }
 export const taxApi={
+  allRules:(id:string,signal?:AbortSignal)=>all<VatRule>(`${root(id)}/vat/rules`,new URLSearchParams(),signal),
   rules:(id:string,item:string,direction:OrderKind,signal?:AbortSignal)=>all<VatRule>(rules(id,item,direction),new URLSearchParams(),signal),
   reviseRule:(id:string,item:string,direction:OrderKind,body:VatRuleInput)=>apiRequest<VatRule>(rules(id,item,direction),{method:'POST',body}),
   approveRule:(id:string,rule:VatRule)=>apiRequest<VatRule>(`${root(id)}/vat/rules/${rule.id}/approve`,{method:'POST',body:{digest:rule.digest}}),

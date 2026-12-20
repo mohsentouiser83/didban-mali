@@ -252,6 +252,27 @@ def versions(
     )
 
 
+def all_versions(
+    session: Session, access: CompanyAccess, *, offset: int, limit: int,
+) -> list[RuleRecord]:
+    access.require("tax", "view")
+    item_ids = [row.id for row in master_data.list_records(session, access, kind="item")
+                if row.branch_id is None]
+    rule, approval = VatRuleVersion, VatRuleApproval
+    query = (
+        select(rule, approval)
+        .outerjoin(
+            approval, and_(approval.company_id == rule.company_id, approval.rule_id == rule.id)
+        )
+        .where(rule.company_id == access.company_id, rule.item_id.in_(item_ids))
+        .order_by(
+            rule.item_id, rule.direction, rule.effective_from.desc(), rule.version.desc(), rule.id
+        )
+        .offset(offset).limit(limit)
+    )
+    return list(session.execute(query).tuples())
+
+
 def get(session: Session, access: CompanyAccess, rule_id: uuid.UUID) -> RuleRecord:
     access.require("tax", "view")
     rule = session.get(VatRuleVersion, (access.company_id, rule_id))

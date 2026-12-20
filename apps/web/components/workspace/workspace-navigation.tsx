@@ -31,7 +31,7 @@ type WorkspaceItem = WorkspaceSection & {
   direct?: boolean;
 };
 
-export function workspaceLinks(companyId: string, can: (module: string, action: string) => boolean, allBranches = false): WorkspaceItem[] {
+export function workspaceLinks(companyId: string, can: (module: string, action: string) => boolean): WorkspaceItem[] {
   const base = `/companies/${companyId}`;
   const view = (...modules: string[]) => modules.every(module => can(module, 'view'));
   const section = (path: string, label: string, allowed = true): WorkspaceSection => ({ href: `${base}/${path}`, label, allowed });
@@ -40,32 +40,26 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
       section('journals', 'فهرست اسناد'), section('journals/adjustments', 'تعدیلات دوره'),
     ] },
-    { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, sections: [
-      section('purchases', 'سفارش‌های خرید'),
-      section('purchases/requisitions', 'درخواست‌های خرید', view('inventory')),
+    { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, direct: true, sections: [
       section('purchases/open-items', 'بدهی‌های باز', view('settlements')),
       section('purchases/settlements', 'پرداخت‌ها', view('settlements')),
     ] },
     { ...section('sales', 'فروش', view('sales')), icon: orderIcons.sale, sections: [
       section('sales', 'سفارش‌های فروش'), section('sales/quotes', 'پیشنهاد‌های فروش'),
       section('sales/commercial/contract', 'قرارداد‌ها', view('counterparties')),
-      section('sales/commercial/price', 'قیمت‌گذاری', view('items')),
-      section('sales/commercial/credit', 'سقف اعتبار', view('counterparties')),
-      section('sales/commercial/credit-group', 'سقف گروه اعتباری', allBranches),
       section('sales/open-items', 'مطالبات باز', view('settlements')),
       section('sales/settlements', 'دریافت‌ها', view('settlements')),
     ] },
     { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon, sections: [
       section('inventory', 'موجودی انبار'),
+      section('inventory/receipts', 'رسید انبار'),
+      section('inventory/issues', 'حواله انبار'),
       section('inventory/cardex', 'کاردکس کالا'),
       section('inventory/planning', 'پیشنهاد تأمین'),
       section('inventory/watch', 'پایش موجودی'),
       section('inventory/operations/counts', 'انبارگردانی'),
       section('inventory/operations/valuation', 'کاهش ارزش و برگشت'),
-      section('inventory/operations/consignment', 'کالای امانی'),
       section('inventory/operations/costs', 'هزینه‌های خرید و حمل'),
-      section('inventory/operations/branch-transfer', 'انتقال بین شعب'),
-      section('inventory/operations/promotion', 'کالای تبلیغاتی'),
     ] },
     { ...section('treasury', 'خزانه‌داری', view('treasury')), icon: WalletIcon, sections: [
       section('treasury', 'انتقال وجوه'), section('treasury/liquidity', 'نقدینگی', view('reports')),
@@ -107,10 +101,10 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
 }
 
 export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
-  const { company, can, access } = useCompany();
+  const { company, can } = useCompany();
   const pathname = usePathname();
   const base = `/companies/${company.company_id}`;
-  const items = workspaceLinks(company.company_id, can, access?.branch_scope==='all');
+  const items = workspaceLinks(company.company_id, can);
 
   const [open, setOpen] = useState(false);
   const [compact, setCompact] = useState(false);

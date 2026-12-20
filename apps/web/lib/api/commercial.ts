@@ -13,9 +13,9 @@ const root = (id: string) => `/api/companies/${id}/stage2`;
 export const commercialApi = {
   creditGroupLimits:(id:string,signal?:AbortSignal)=>apiRequest<CreditGroupLimit[]>(`${root(id)}/credit-group-limits`,{signal}),
   createCreditGroupLimit:(id:string,body:CreditGroupInput)=>apiRequest<CreditGroupLimit>(`${root(id)}/credit-group-limits`,{method:'POST',body}),
-  contracts: (id: string, party: string, signal?: AbortSignal) => apiRequest<Contract[]>(`${root(id)}/contracts?counterparty_id=${encodeURIComponent(party)}`, { signal }),
-  prices: (id: string, item: string, signal?: AbortSignal) => apiRequest<PriceRule[]>(`${root(id)}/price-rules?item_id=${encodeURIComponent(item)}`, { signal }),
-  credits: (id: string, party: string, signal?: AbortSignal) => apiRequest<CreditLimit[]>(`${root(id)}/credit-limits?counterparty_id=${encodeURIComponent(party)}`, { signal }),
+  contracts: (id: string, party: string, signal?: AbortSignal) => apiRequest<Contract[]>(`${root(id)}/contracts${party ? `?counterparty_id=${encodeURIComponent(party)}` : ''}`, { signal }),
+  prices: (id: string, item: string, signal?: AbortSignal) => apiRequest<PriceRule[]>(`${root(id)}/price-rules${item ? `?item_id=${encodeURIComponent(item)}` : ''}`, { signal }),
+  credits: (id: string, party: string, signal?: AbortSignal) => apiRequest<CreditLimit[]>(`${root(id)}/credit-limits${party ? `?counterparty_id=${encodeURIComponent(party)}` : ''}`, { signal }),
   createContract: (id: string, body: ContractInput) => apiRequest<Contract>(`${root(id)}/contracts`, { method: 'POST', body }),
   createPrice: (id: string, body: PriceInput) => apiRequest<PriceRule>(`${root(id)}/price-rules`, { method: 'POST', body }),
   createCredit: (id: string, body: CreditInput) => apiRequest<CreditLimit>(`${root(id)}/credit-limits`, { method: 'POST', body }),

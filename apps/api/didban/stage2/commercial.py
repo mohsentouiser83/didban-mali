@@ -202,26 +202,40 @@ def create_consign(
 
 
 def list_contracts(
-    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID,
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID | None = None,
 ) -> list[CommercialContract]:
     access.require("sales", "view")
-    master_data.require_reference(session, access, record_id=counterparty_id, kind="counterparty",
-                                  field_name="counterparty_id", allow_inactive=True)
+    if counterparty_id is not None:
+        master_data.require_reference(
+            session, access, record_id=counterparty_id, kind="counterparty",
+            field_name="counterparty_id", allow_inactive=True,
+        )
+        reference_ids = [counterparty_id]
+    else:
+        reference_ids = [
+            row.id for row in master_data.list_records(session, access, kind="counterparty")
+            if row.branch_id is None
+        ]
     return list(session.scalars(select(CommercialContract).where(
         CommercialContract.company_id == access.company_id,
-        CommercialContract.counterparty_id == counterparty_id,
+        CommercialContract.counterparty_id.in_(reference_ids),
     ).order_by(CommercialContract.valid_from.desc(), CommercialContract.id)))
 
 
 def list_prices(
-    session: Session, access: CompanyAccess, item_id: uuid.UUID,
+    session: Session, access: CompanyAccess, item_id: uuid.UUID | None = None,
 ) -> list[CommercialPriceRule]:
     access.require("sales", "view")
-    master_data.require_reference(session, access, record_id=item_id, kind="item",
-                                  field_name="item_id", allow_inactive=True)
+    if item_id is not None:
+        master_data.require_reference(session, access, record_id=item_id, kind="item",
+                                      field_name="item_id", allow_inactive=True)
+        reference_ids = [item_id]
+    else:
+        reference_ids = [row.id for row in master_data.list_records(session, access, kind="item")
+                         if row.branch_id is None]
     query = select(CommercialPriceRule).where(
         CommercialPriceRule.company_id == access.company_id,
-        CommercialPriceRule.item_id == item_id,
+        CommercialPriceRule.item_id.in_(reference_ids),
     )
     if access.branch_scope != "all":
         query = query.where(or_(CommercialPriceRule.branch_id.is_(None),
@@ -233,14 +247,23 @@ def list_prices(
 
 
 def list_credit_limits(
-    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID,
+    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID | None = None,
 ) -> list[CommercialCreditLimit]:
     access.require("sales", "view")
-    master_data.require_reference(session, access, record_id=counterparty_id, kind="counterparty",
-                                  field_name="counterparty_id", allow_inactive=True)
+    if counterparty_id is not None:
+        master_data.require_reference(
+            session, access, record_id=counterparty_id, kind="counterparty",
+            field_name="counterparty_id", allow_inactive=True,
+        )
+        reference_ids = [counterparty_id]
+    else:
+        reference_ids = [
+            row.id for row in master_data.list_records(session, access, kind="counterparty")
+            if row.branch_id is None
+        ]
     return list(session.scalars(select(CommercialCreditLimit).where(
         CommercialCreditLimit.company_id == access.company_id,
-        CommercialCreditLimit.counterparty_id == counterparty_id,
+        CommercialCreditLimit.counterparty_id.in_(reference_ids),
     ).order_by(CommercialCreditLimit.valid_from.desc(), CommercialCreditLimit.id)))
 
 

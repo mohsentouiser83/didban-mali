@@ -79,15 +79,16 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
   const names = new Map((branches.data ?? []).map((branch) => [branch.id, branch.name]));
   const branchChoices = (branches.data ?? []).filter((branch) => branch.is_active);
   const allowCreate = canCreate && (fullScope || (branched && branchChoices.length > 0));
-  const showActions = canEdit || canDelete || (kind==='item'&&can('inventory','view')) || kind==='counterparty';
+  const itemProfileAllowed = kind==='item' && (can('inventory','view') || can('sales','view'));
+  const showActions = canEdit || canDelete || itemProfileAllowed || kind==='counterparty';
 
   function actions(record: MasterRecord): RowAction[] {
     const profileActions:RowAction[]=kind==='counterparty'?[{id:'commercial-profile',label:'مشخصات تجاری',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
+    if (itemProfileAllowed) profileActions.push({id:'profile',label:'پرونده کالا',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)});
     if (!fullScope && !record.branch_id) return profileActions;
     const canChangeActivity = record.is_active ? canDelete : canEdit;
     return [
       ...profileActions,
-      ...(kind==='item'&&can('inventory','view')?[{id:'profile',label:'مشخصات انبارداری',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)}]:[]),
       ...(canEdit ? [{
         id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
         onSelect: () => setEditor({ record }),

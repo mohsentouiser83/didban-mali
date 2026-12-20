@@ -12,6 +12,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess
+from didban.company import master_data
 from didban.errors import NotFoundError
 from didban.ledger import ledger_reports
 from didban.ledger.journal_inputs import money
@@ -60,7 +61,7 @@ def instrument_activity(
     instrument_id: uuid.UUID,
     filters: ledger_reports.Filters,
     offset: int,
-    limit: int,
+    limit: int | None,
 ) -> InstrumentActivity:
     access.require("treasury", "view")
     branch = session.scalar(
@@ -72,8 +73,6 @@ def instrument_activity(
     )
     if branch is not None and filters.branch_id is not None and filters.branch_id != branch:
         raise NotFoundError("instrument not found in this branch")
-    from didban.company import master_data  # noqa: PLC0415
-
     record = master_data.require_reference(
         session,
         access,
@@ -105,6 +104,19 @@ def instrument_activity(
         balance.rows[0] if balance.rows else None,
         entries.rows,
     )
+
+
+def instruments_activity(
+    session: Session, access: CompanyAccess, *, kind: ReportInstrument,
+    filters: ledger_reports.Filters,
+) -> list[InstrumentActivity]:
+    access.require("treasury", "view")
+    records = master_data.list_records(session, access, kind=kind, branch_id=filters.branch_id)
+    return [
+        instrument_activity(session, access, kind=kind, instrument_id=record.id,
+                            filters=filters, offset=0, limit=None)
+        for record in records
+    ]
 
 
 def in_transit(

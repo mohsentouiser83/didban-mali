@@ -87,6 +87,19 @@ class CardexOut(StockPositionOut):
     value_balance_irr: Decimal
 
 
+class StockDocumentOut(StockPositionOut):
+    id: uuid.UUID
+    document_type: reports.InventoryDocumentType
+    document_date: date
+    direction: Literal["in", "out"]
+    source_document_id: uuid.UUID
+    source_line_id: uuid.UUID
+    journal_id: uuid.UUID | None
+    quantity: Decimal
+    value_irr: Decimal
+    ownership: str
+
+
 def _stock_filters(
     item_id: uuid.UUID | None = None,
     warehouse_id: uuid.UUID | None = None,
@@ -133,6 +146,42 @@ def cost_impact(company_id: uuid.UUID, cost_id: uuid.UUID, actor: CurrentActor) 
             status=impact.status,
             lines=output_lines,
         )
+
+
+@router.get(
+    "/api/companies/{company_id}/inventory/stock-documents", response_model=list[StockDocumentOut]
+)
+def stock_documents(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    filters: StockQuery,
+    direction: Literal["in", "out"],
+    document_type: reports.InventoryDocumentType | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[StockDocumentOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            StockDocumentOut.model_validate(
+                {
+                    **{
+                        name: getattr(row, name)
+                        for name in StockDocumentOut.model_fields
+                        if name != "document_type"
+                    },
+                    "document_type": kind,
+                }
+            )
+            for row, kind in reports.stock_documents(
+                session,
+                access,
+                direction=direction,
+                document_type=document_type,
+                filters=filters,
+                limit=limit,
+                offset=offset,
+            )
+        ]
 
 
 @router.get("/api/companies/{company_id}/inventory/balances", response_model=list[StockBalanceOut])

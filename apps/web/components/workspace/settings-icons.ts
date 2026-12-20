@@ -43,6 +43,8 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   'finance-automation': LightningIcon,
   'messenger-connections': PlugsConnectedIcon,
   counterparty: UsersThreeIcon,
+  'customer-credit': WalletIcon,
+  pricing: CurrencyCircleDollarIcon,
   item: PackageIcon,
   warehouse: WarehouseIcon,
   bank_account: BankIcon,

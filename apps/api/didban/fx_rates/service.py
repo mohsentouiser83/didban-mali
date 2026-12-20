@@ -236,17 +236,18 @@ def default_rate_on(
     return rate
 
 
-def list_rates(session: Session, access: CompanyAccess, *, currency_code: str) -> list[RateRecord]:
+def list_rates(
+    session: Session, access: CompanyAccess, *, currency_code: str | None = None,
+) -> list[RateRecord]:
     access.require("company_settings", "view")
-    code, _ = _currency(session, access, currency_code)
-    return [
-        _record(row)
-        for row in session.scalars(
-            select(CurrencyRate)
-            .where(CurrencyRate.company_id == access.company_id, CurrencyRate.currency_code == code)
-            .order_by(CurrencyRate.effective_date.desc(), CurrencyRate.version.desc())
-        )
-    ]
+    query = select(CurrencyRate).where(CurrencyRate.company_id == access.company_id)
+    if currency_code is not None:
+        code, _ = _currency(session, access, currency_code)
+        query = query.where(CurrencyRate.currency_code == code)
+    return [_record(row) for row in session.scalars(
+        query.order_by(CurrencyRate.effective_date.desc(), CurrencyRate.version.desc(),
+                       CurrencyRate.currency_code)
+    )]
 
 
 def _proposed_rate(

@@ -50,6 +50,14 @@ def _receipt(books: TradeDrafts, key: str, quantity: str, amount: str) -> dict:
     return _ok(books.manager.post(f"{path}/post", json=_approval(review)))
 
 
+def _assert_converted_workflow(rows: list[dict], draft: dict, pending: dict, count: int) -> None:
+    assert len(rows) == count
+    converted_row = next(row for row in rows if row["order_id"] == draft["id"])
+    assert converted_row["status"] == "draft"
+    assert converted_row["requisition_id"] == pending["id"]
+    assert converted_row["subtotal_irr"] == "723"
+
+
 def test_replenishment_review_creates_one_normal_purchase_draft(
     sales_books: TradeDrafts, admin: TestClient,
 ) -> None:
@@ -61,6 +69,7 @@ def test_replenishment_review_creates_one_normal_purchase_draft(
     trial = _trial(books)
     orders = f"{books.base}/trade/purchase/orders"
     before = _ok(manager.get(orders))
+    workflow = f"{books.base}/trade/purchase/workflow"
     with ThreadPoolExecutor(max_workers=2) as pool:
         posts = [
             pool.submit(_submit, manager, collection, proposal, "propose-order") for _ in range(2)
@@ -68,6 +77,10 @@ def test_replenishment_review_creates_one_normal_purchase_draft(
         pending, repeated = [_created(post.result()) for post in posts]
     assert pending == repeated
     assert pending["status"] == "pending"
+    [request_row] = _ok(manager.get(workflow, params={"status": "requested"}))
+    assert (request_row["id"], request_row["order_id"], request_row["subtotal_irr"]) == (
+        pending["id"], None, None,
+    )
     assert Decimal(pending["quantity"]) == 6
     assert pending["evidence"]["planned_receipt_date"] == "2026-12-22"
     assert pending["policy_version"] == 1
@@ -101,6 +114,10 @@ def test_replenishment_review_creates_one_normal_purchase_draft(
     assert line["quantity"] == "6"
     assert (line["unit_price_irr"], draft["subtotal_irr"]) == ("120.5", "723")
     assert len(_ok(manager.get(orders))) == len(before) + 1
+    assert _ok(manager.get(workflow, params={"status": "requested"})) == []
+    workflow_rows = _ok(manager.get(workflow))
+    _assert_converted_workflow(workflow_rows, draft, pending, len(before) + 1)
+    assert len(_ok(manager.get(workflow, params={"limit": 1, "offset": 1}))) == 1
     assert _trial(books) == trial
 
 
@@ -128,6 +145,7 @@ def test_stale_replenishment_evidence_does_not_create_an_order(
     )
     assert outsider.get(path).status_code == 404
     assert _ok(outsider.get(collection)) == []
+    assert _ok(outsider.get(f"{books.base}/trade/purchase/workflow")) == []
 
     _receipt(books, "requisition-second-receipt", "2", "200")
     _reject(manager.post(f"{path}/review", json={
@@ -145,6 +163,10 @@ def test_stale_replenishment_evidence_does_not_create_an_order(
     assert dismissed["evidence"] == pending["evidence"]
     assert dismissed["purchase_order_id"] is None
     assert _ok(manager.get(collection, params={"status": "pending"})) == []
+    [row] = _ok(manager.get(
+        f"{books.base}/trade/purchase/workflow", params={"status": "dismissed"},
+    ))
+    assert row["requisition_id"] == pending["id"]
 
 
 def test_requisition_can_explicitly_account_for_stock_in_transit(sales_books: TradeDrafts) -> None:

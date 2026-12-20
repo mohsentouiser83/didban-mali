@@ -20,11 +20,13 @@ import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib
 export type Action='transfer'|'receive'|'quarantine'|'release';
 export const movementLabels={transfer:'ارسال به انبار یا محل دیگر',receive:'دریافت کالای در راه',quarantine:'انتقال به قرنطینه',release:'آزادسازی از قرنطینه'};
 
-export function StockMovementDialog({action,row,warehouses,itemName,onClose,onSaved}:{action:Action;row:StockBalance;warehouses:MasterRecord[];itemName:string;onClose:()=>void;onSaved:()=>void}) {
+export function StockMovementDialog({action,row,warehouses,itemName,locationOnly,onClose,onSaved}:{locationOnly?:boolean;action:Action;row:StockBalance;warehouses:MasterRecord[];itemName:string;onClose:()=>void;onSaved:()=>void}) {
   const {company:{company_id:id}}=useCompany();
   const [date,setDate]=useState(journalDateInput);
   const [quantity,setQuantity]=useState('');
   const [destination,setDestination]=useState('');
+  const sourceWarehouse=warehouses.find(w=>w.id===row.warehouse_id);
+  const root=sourceWarehouse?.parent_warehouse_id??row.warehouse_id;
   const [transfer,setTransfer]=useState('');
   const [result,setResult]=useState<{quantity:string;value_irr:string}|null>(null);
   const documentKey=useTradeDraftRequestKey();
@@ -47,7 +49,7 @@ export function StockMovementDialog({action,row,warehouses,itemName,onClose,onSa
 
         <TextField id="stock-movement-document_date" label="تاریخ (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
         <TextField id="stock-movement-quantity" label="مقدار" required value={quantity} onChange={(e)=>setQuantity(e.target.value)} error={fieldErrors.quantity}/>
-        {action==='transfer'?<SelectField id="stock-movement-destination_warehouse_id" label="انبار مقصد" required value={destination} placeholder="انتخاب" options={warehouses.filter((w)=>w.is_active&&w.id!==row.warehouse_id&&(!w.branch_id||w.branch_id===row.branch_id)).map((w)=>({value:w.id,label:warehouseLabel(warehouses,w.id)}))} onChange={(e)=>setDestination(e.target.value)} error={fieldErrors.destination_warehouse_id}/>:null}
+        {action==='transfer'?<SelectField id="stock-movement-destination_warehouse_id" label="انبار مقصد" required value={destination} placeholder="انتخاب" options={warehouses.filter((w)=>w.is_active&&w.id!==row.warehouse_id&&(!w.branch_id||w.branch_id===row.branch_id)&&(!locationOnly||(w.parent_warehouse_id??w.id)===root)).map((w)=>({value:w.id,label:warehouseLabel(warehouses,w.id)}))} onChange={(e)=>setDestination(e.target.value)} error={fieldErrors.destination_warehouse_id}/>:null}
         {action==='receive'?<SelectField id="stock-movement-transfer" label="مرجع ارسال" required value={transfer} placeholder="انتخاب" disabled={history.loading} options={received.map((entry)=>({value:entry.source_document_id,label:`${formatDate(entry.document_date)} · ${formatOrderQuantity(entry.quantity)} · ${entry.source_document_id.slice(0,8)}`}))} onChange={(e)=>setTransfer(e.target.value)} error={fieldErrors.document_id}/>:null}
         {action==='receive'&&history.data&&!received.length?<p className="text-sm text-muted">تحویل کالای خرید در راه از رسید خرید و تحویل بین شعب از عملیات انتقال بین شعب ثبت می‌شود.</p>:null}
         {history.error?<FormMessage>{errorMessage(history.error)}</FormMessage>:null}<FormMessage>{formError}</FormMessage>

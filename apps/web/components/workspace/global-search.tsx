@@ -44,7 +44,7 @@ export function GlobalSearch() {
   const navigationTerm = normalizeNavigationSearch(query);
   const pages = navigationTerm
     ? [
-      ...workspaceLinks(company.company_id, can, access?.branch_scope==='all').filter(entry => entry.allowed).flatMap(entry => [
+      ...workspaceLinks(company.company_id, can).filter(entry => entry.allowed).flatMap(entry => [
         { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
         ...(entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
           href: section.href, label: section.label, description: entry.label, keywords: [section.label],

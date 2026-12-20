@@ -19,11 +19,14 @@ from pydantic import (
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
-from didban.trade import orders, purchase_orders, sales_credit, sales_quotes
+from didban.trade import orders, purchase_orders, purchase_workflow, sales_credit, sales_quotes
 
 router = APIRouter(prefix="/api/companies/{company_id}/trade/{kind}/orders", tags=["trade orders"])
 purchase_router = APIRouter(
     prefix="/api/companies/{company_id}/trade/purchase/orders", tags=["purchase order approval"]
+)
+workflow_router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/purchase/workflow", tags=["purchase workflow"]
 )
 sales_router = APIRouter(
     prefix="/api/companies/{company_id}/trade/sale/orders", tags=["sales order approval"]
@@ -474,4 +477,20 @@ def convert_sales_quote(
         )
 
 
-ROUTERS: tuple[APIRouter, ...] = (router, purchase_router, sales_router, quote_router)
+@workflow_router.get("")
+def list_purchase_workflow(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    status: purchase_workflow.WorkflowStatus | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 26,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[purchase_workflow.PurchaseWorkflowRow]:
+    with company_scope(actor, company_id) as (session, access):
+        return purchase_workflow.list_workflow(
+            session, access, status=status, limit=limit, offset=offset,
+        )
+
+
+ROUTERS: tuple[APIRouter, ...] = (
+    router, purchase_router, sales_router, quote_router, workflow_router,
+)

@@ -247,6 +247,15 @@ def list_vat_rules(
         ]
 
 
+@router.get("/vat/rules")
+def list_all_vat_rules(
+    company_id: uuid.UUID, actor: CurrentActor, offset: Offset = 0, limit: Limit = 50,
+) -> list[RuleOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [RuleOut.from_record(record) for record in
+                rates.all_versions(session, access, offset=offset, limit=limit)]
+
+
 @router.post("/vat/rules/{rule_id}/approve")
 def approve_vat_rule(
     company_id: uuid.UUID,

@@ -141,3 +141,52 @@ def test_pending_requisition_from_before_purchase_approvals_remains_reviewable(
     }))
     assert response["status"] == "converted"
     assert response["evidence"] == snapshot
+
+
+def test_purchase_workflow_tracks_posted_receipts_and_invoices(sales_books: TradeDrafts) -> None:
+    from tests.test_purchase_invoice_posting_api import _invoice_evidence
+    from tests.test_trade_documents_api import _document, _line
+
+    books = sales_books
+    manager = books.manager
+    order_path = books.documents.removesuffix("/documents")
+    workflow = f"{books.base}/trade/purchase/workflow"
+
+    def status() -> str:
+        [row] = _ok(manager.get(workflow))
+        return row["status"]
+
+    assert status() == "draft"
+    draft = _ok(manager.get(f"{order_path}/approval"))
+    _ok(manager.post(f"{order_path}/approve", json={
+        "version": draft["version"], "digest": draft["digest"], "warehouse_id": books.warehouse,
+        "expected_receipt_date": "2026-12-22",
+    }))
+    assert status() == "approved"
+    first, second = books.order_lines
+    path, receipt, reviewed = dispatch_api._receipt(
+        books, "workflow-first", "2026-12-20", (first, "5", "1000"),
+    )
+    assert status() == "approved"
+    _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
+    assert status() == "partial_receipt"
+    path, other_receipt, reviewed = dispatch_api._receipt(
+        books, "workflow-second", "2026-12-21", (second, "2", "360"),
+    )
+    _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
+    assert status() == "full_receipt"
+
+    invoice_path = f"{books.documents}/invoice"
+    bill = _created(_submit(manager, invoice_path, {
+        **_document(books.warehouse,
+            _line(first, "5", (receipt["lines"][0]["id"], "5"), price="200"),
+            _line(second, "2", (other_receipt["lines"][0]["id"], "2"), price="180"),
+        ), "document_date": "2026-12-22",
+    }, "workflow-invoice"))
+    posting = f"{invoice_path}/{bill['id']}/posting"
+    review = _ok(manager.put(posting, json=_invoice_evidence("workflow-complete")))
+    assert status() == "full_receipt"
+    _ok(manager.post(f"{posting}/post", json=_approval(review)))
+    assert status() == "completed"
+    assert _ok(manager.get(workflow, params={"status": "full_receipt"})) == []
+    assert len(_ok(manager.get(workflow, params={"status": "completed"}))) == 1

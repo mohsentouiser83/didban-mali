@@ -437,10 +437,20 @@ def transfer_preview(
     session: Session,
     access: CompanyAccess,
     *,
-    item_id: uuid.UUID,
+    item_id: uuid.UUID | None,
     order_date: date,
 ) -> tuple[TransferSuggestion, ...]:
     """Propose transfers from available stock above the source's minimum."""
+    access.require("inventory", "view")
+    if item_id is None:
+        scope = _policy_scope(access, None).subquery()
+        item_ids = session.scalars(
+            select(scope.c.item_id).distinct().order_by(scope.c.item_id)
+        ).all()
+        return tuple(
+            suggestion for key in item_ids
+            for suggestion in transfer_preview(session, access, item_id=key, order_date=order_date)
+        )
     plan = planning(
         session,
         access,

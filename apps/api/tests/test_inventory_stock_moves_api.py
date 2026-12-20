@@ -319,6 +319,19 @@ def test_transfer_quarantine_release_and_issue_preserve_fifo_and_landed_cost(
     }
     cardex = _ok(manager.get(f"{books.base}/inventory/cardex", params={"item_id": item_id}))
     assert Decimal(cardex[-1]["value_balance_irr"]) == 378
+    endpoint = f"{books.base}/inventory/stock-documents"
+    receipts = _ok(manager.get(endpoint, params={"direction": "in", "item_id": item_id}))
+    issues = _ok(manager.get(endpoint, params={"direction": "out", "item_id": item_id}))
+    assert [row["document_type"] for row in receipts] == [
+        "release", "transfer_receipt", "purchase_receipt", "purchase_receipt", "purchase_receipt",
+    ]
+    assert [row["document_type"] for row in issues] == [
+        "stocktake_shortage", "quarantine", "sales_issue", "transfer_dispatch",
+    ]
+    filtered = _ok(manager.get(endpoint, params={
+        "direction": "in", "document_type": "purchase_receipt", "limit": 1, "offset": 1,
+    }))
+    assert filtered == [receipts[3]]
 
 
 def test_sale_groups_transferred_fragments_from_the_same_purchase_receipt(

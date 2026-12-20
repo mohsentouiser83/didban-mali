@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import (
     BigInteger,
@@ -18,7 +19,7 @@ from sqlalchemy import (
     select,
     union_all,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from sqlalchemy.sql.selectable import Subquery
 
 from didban.access.service import CompanyAccess
@@ -377,6 +378,132 @@ def stock_cardex(
         query = query.where(row.document_date >= start_date)
     query = query.order_by(row.document_date, row.posted_at, row.posting_sequence, row.entry_id)
     return tuple(CardexRow(**result) for result in session.execute(query).mappings())
+
+
+InventoryDocumentType = Literal[
+    "purchase_receipt",
+    "purchase_return",
+    "sales_return",
+    "sales_issue",
+    "branch_receipt",
+    "branch_dispatch",
+    "branch_loss",
+    "transfer_receipt",
+    "transfer_dispatch",
+    "location_receipt",
+    "location_dispatch",
+    "consignment_receipt",
+    "consignment_return",
+    "promotion",
+    "stocktake_surplus",
+    "stocktake_shortage",
+    "quarantine",
+    "release",
+    "purchase_arrival",
+    "opening",
+    "other",
+]
+
+
+def stock_documents(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    direction: Literal["in", "out"],
+    document_type: InventoryDocumentType | None,
+    filters: StockFilters,
+    limit: int,
+    offset: int,
+) -> list[tuple[InventoryMovement, InventoryDocumentType]]:
+    """List physical warehouse document lines, excluding paired transit/state bookkeeping."""
+    access.require("inventory", "view")
+    move = InventoryMovement
+    dispatch, arrival = aliased(move), aliased(move)
+    source, destination = aliased(MasterDataRecord), aliased(MasterDataRecord)
+    location_transfer = (
+        select(dispatch.id)
+        .join(
+            arrival,
+            and_(
+                arrival.company_id == dispatch.company_id,
+                arrival.counterpart_movement_id == dispatch.id,
+            ),
+        )
+        .join(
+            source,
+            and_(source.company_id == dispatch.company_id, source.id == dispatch.warehouse_id),
+        )
+        .join(
+            destination,
+            and_(
+                destination.company_id == arrival.company_id, destination.id == arrival.warehouse_id
+            ),
+        )
+        .where(
+            dispatch.company_id == move.company_id,
+            dispatch.source_document_id == move.source_document_id,
+            dispatch.item_id == move.item_id,
+            dispatch.source_kind == "inventory_transfer",
+            dispatch.direction == "out",
+            func.coalesce(source.parent_warehouse_id, source.id)
+            == func.coalesce(destination.parent_warehouse_id, destination.id),
+        )
+        .correlate(move)
+        .exists()
+    )
+    kind = case(
+        (move.source_kind == "branch_transfer_receipt", "branch_receipt"),
+        (move.source_kind == "branch_transfer_dispatch", "branch_dispatch"),
+        (move.source_kind == "branch_transfer_loss", "branch_loss"),
+        (
+            move.source_kind == "inventory_transfer:complete",
+            case((location_transfer, "location_receipt"), else_="transfer_receipt"),
+        ),
+        (
+            move.source_kind == "inventory_transfer",
+            case((location_transfer, "location_dispatch"), else_="transfer_dispatch"),
+        ),
+        (move.source_kind == "purchase_transit_arrival", "purchase_arrival"),
+        (
+            move.source_kind == "consignment",
+            case((move.direction == "in", "consignment_receipt"), else_="consignment_return"),
+        ),
+        (move.source_kind == "promotional_issue", "promotion"),
+        (move.source_kind == "stocktake_surplus", "stocktake_surplus"),
+        (move.source_kind == "stocktake_shortage", "stocktake_shortage"),
+        (
+            move.movement_kind.in_(
+                (
+                    "purchase_receipt",
+                    "purchase_return",
+                    "sales_return",
+                    "sales_issue",
+                    "opening",
+                    "quarantine",
+                    "release",
+                )
+            ),
+            move.movement_kind,
+        ),
+        else_="other",
+    ).label("document_type")
+    query = select(move, kind).where(
+        *_stock_scope(move, access, filters),
+        move.direction == direction,
+        # A dispatch enters transit; receipt leaves it. Only the physical side
+        # of these transactions belongs to the receipt/issue lists.
+        (move.stock_state != "in_transit") | (move.source_kind == "branch_transfer_loss"),
+        ~and_(move.direction == "in", move.movement_kind == "quarantine"),
+        ~and_(move.direction == "out", move.movement_kind == "release"),
+    )
+    if document_type is not None:
+        query = query.where(kind == document_type)
+    query = (
+        query.order_by(move.document_date.desc(), move.posting_sequence.desc(), move.id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list(session.execute(query).all())
 
 
 def stock_balances(

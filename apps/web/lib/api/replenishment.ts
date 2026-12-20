@@ -7,9 +7,10 @@ export type TransferSuggestion = {item_id:string;branch_id:string|null;source_wa
 const root = (id: string) => `/api/companies/${id}/stage2/replenishment`;
 const requests = (id: string) => `${root(id)}/requests`;
 export const replenishmentApi = {
-  transfers: (id:string,item:string,date:string,signal?:AbortSignal) => apiRequest<TransferSuggestion[]>(`${root(id)}/transfer-preview?${new URLSearchParams({item_id:item,order_date:date})}`,{signal}),
+  transfers: (id:string,item:string,date:string,signal?:AbortSignal) => apiRequest<TransferSuggestion[]>(`${root(id)}/transfer-preview?${new URLSearchParams({...(item?{item_id:item}:{}),order_date:date})}`,{signal}),
   policies: (id: string, signal?: AbortSignal) => apiRequest<Policy[]>(`${root(id)}/policies?limit=200`, { signal }),
   save: (id: string, body: Omit<Policy,'id'|'version'> & { version: number | null }) => apiRequest<Policy>(`${root(id)}/policies`, { method: 'PUT', body }),
+  get: (id: string, record: string, signal?: AbortSignal) => apiRequest<Requisition>(`${requests(id)}/${record}`, { signal }),
   list: (id: string, offset: number, signal?: AbortSignal) => apiRequest<Requisition[]>(`${requests(id)}?limit=26&offset=${offset}`, { signal }),
   submit: (id: string, body: { policy_id: string; order_date: string; basis: 'current_stock'|'after_transfers'; review_digest: string }, key: string) =>
     apiRequest<Requisition>(requests(id), { method: 'POST', body, headers: { 'Idempotency-Key': key } }),

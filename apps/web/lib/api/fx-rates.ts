@@ -5,6 +5,7 @@ export type FxRateProposal={currency_code:string;target_date:string;proposed_eff
 type Confirmation={target_date:string;source:string;evidence:string;reason:string;rate_effective_date?:string;rate_version?:number;rate_irr?:string};
 const root=(id:string,currency:string)=>`/api/companies/${id}/fx-rates/${encodeURIComponent(currency)}`;
 export const fxRatesApi={
+  listAll:(id:string,signal?:AbortSignal)=>apiRequest<FxRate[]>(`/api/companies/${id}/fx-rates`,{signal}),
   create:(id:string,currency:string,body:{effective_date:string;rate_irr:string;source:string;source_evidence:string;reason?:string|null})=>apiRequest<FxRate>(root(id,currency),{method:'POST',body}),
   list:(id:string,currency:string,signal?:AbortSignal)=>apiRequest<FxRate[]>(root(id,currency),{signal}),
   proposal:(id:string,currency:string,date:string,signal?:AbortSignal)=>apiRequest<FxRateProposal>(`${root(id,currency)}/proposal?${new URLSearchParams({target_date:date})}`,{signal}),

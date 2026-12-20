@@ -1,6 +1,6 @@
-import { CommercialView } from "@/components/trade/commercial-view";
-import { RequirePermission } from "@/components/workspace/require-permission";
+import { redirect } from 'next/navigation';
 
-export default function Page() {
-  return <RequirePermission module="sales" action="view"><CommercialView kind="price" /></RequirePermission>;
+export default async function Page({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  redirect(`/companies/${companyId}/settings/pricing`);
 }

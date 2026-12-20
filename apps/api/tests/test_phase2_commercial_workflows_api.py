@@ -41,6 +41,7 @@ def test_confirmed_order_transfers_credit_to_delivery_and_invoice_once(
     )
     limits = _ok(manager.get(f"{credit}/credit-limits", params={"counterparty_id": customer}))
     assert len(limits) == 1 and Decimal(limits[0]["limit_irr"]) == 700
+    assert _ok(manager.get(f"{credit}/credit-limits")) == limits
     contract = _ok(
         manager.post(
             f"{credit}/contracts",
@@ -54,6 +55,7 @@ def test_confirmed_order_transfers_credit_to_delivery_and_invoice_once(
     )
     contracts = _ok(manager.get(f"{credit}/contracts", params={"counterparty_id": customer}))
     assert [row["id"] for row in contracts] == [contract["id"]]
+    assert _ok(manager.get(f"{credit}/contracts")) == contracts
     order_path = documents.removesuffix("/documents/movement")
     quote = _ok(manager.get(f"{order_path}/approval"))
     assert quote["approved_at"] is None
@@ -151,6 +153,14 @@ def test_consignment_moves_physical_stock_at_zero_value_without_sellable_stock(
         )
     )
     assert _ok(client.get(movements)) == [received, returned]
+    endpoint = f"{base}/inventory/stock-documents"
+    for direction, kind, expected in (
+        ("in", "consignment_receipt", received), ("out", "consignment_return", returned),
+    ):
+        [row] = _ok(client.get(endpoint, params={"direction": direction, "document_type": kind}))
+        assert row["id"] == expected["id"]
+        assert Decimal(row["value_irr"]) == 0
+        assert row["ownership"] == "consigned"
     [stock] = _ok(client.get(f"{base}/inventory/balances"))
     assert stock["ownership"] == "consigned"
     assert tuple(Decimal(stock[key]) for key in ("quantity", "value_irr", "sellable_quantity")) == (
@@ -382,6 +392,7 @@ def test_price_rule_tier_is_preserved_on_a_sales_order(sales_books: TradeDrafts)
     )
     listed = _ok(manager.get(f"{root}/price-rules", params={"item_id": item}))
     assert {row["id"] for row in listed} == {standard["id"], bulk["id"]}
+    assert _ok(manager.get(f"{root}/price-rules")) == listed
     criteria = {
         "item_id": item,
         "price_group": "wholesale",

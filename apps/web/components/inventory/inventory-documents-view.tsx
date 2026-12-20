@@ -1,0 +1,70 @@
+'use client';
+
+import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Badge } from '@/components/ui/badge';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { Dialog } from '@/components/ui/dialog';
+import { PageHeader } from '@/components/ui/page-header';
+import { Panel } from '@/components/ui/panel';
+import { SelectField } from '@/components/ui/selection';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { useCompany } from '@/components/workspace/company-access-provider';
+import { useInventoryDocuments } from '@/hooks/use-inventory-documents';
+import { errorMessage } from '@/lib/api/messages';
+import { formatDate } from '@/lib/format';
+import { inventoryDocumentLabels, issueTypes, receiptTypes, type InventoryDirection, type InventoryDocumentType } from '@/lib/inventory-documents';
+import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
+import { InventoryPagination } from './inventory-pagination';
+import { InventoryDocumentWorkflow } from './inventory-document-workflow';
+
+export function InventoryDocumentsView({direction}: {direction: InventoryDirection}) {
+  const {company: {company_id: id}, can} = useCompany();
+  const params = useSearchParams();
+  const types = direction === 'in' ? receiptTypes : issueTypes;
+  const initialType = params.get('type') ?? '';
+  const [type, setType] = useState(initialType in types ? initialType : '');
+  const [page, setPage] = useState(0);
+  const [workflow, setWorkflow] = useState(false);
+  const [workflowType, setWorkflowType] = useState('');
+  const {records, items, warehouses, itemLabel, warehouseLabel} = useInventoryDocuments(direction, type, page);
+  const title = direction === 'in' ? 'رسید انبار' : 'حواله انبار';
+  const options = Object.entries(types).map(([value, label]) => ({value, label}));
+  const startWorkflow = () => {setWorkflowType(type === 'other' ? '' : type); setWorkflow(true);};
+  const closeWorkflow = () => {setWorkflow(false); records.reload();};
+  const loading = records.loading || items.loading || warehouses.loading;
+  const error = records.error || items.error || warehouses.error;
+  const empty = loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={() => {records.reload();items.reload();warehouses.reload();}}>تلاش مجدد</Button>}/> : <EmptyState title="سندی برای نمایش وجود ندارد."/>;
+
+  return <>
+    <PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone"/>} title={title}
+      actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
+    <Panel className="space-y-4">
+      <div className="max-w-sm">
+        <SelectField id="inventory-document-type-filter" label="نوع سند" value={type}
+          options={[{value:'',label:'همه انواع'}, ...options]}
+          onChange={event => {setType(event.target.value); setPage(0);}}/>
+      </div>
+      <Table stickyFirstColumn caption={`ردیف‌های قطعی ${title}`} emptyContent={empty}>
+        <THead><tr><TH>نوع سند</TH><TH>تاریخ</TH><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مرجع سند</TH><TH>عملیات</TH></tr></THead>
+        <tbody>{!loading && !error && records.data?.slice(0,25).map(row => <TR key={row.id}>
+          <TD><Badge tone="primary">{row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}</Badge></TD>
+          <TD>{formatDate(row.document_date)}</TD><TD>{itemLabel(row.item_id)}</TD><TD>{warehouseLabel(row.warehouse_id)}</TD>
+          <TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>
+          <TD><span dir="ltr" aria-label={row.source_document_id}>{row.source_document_id.slice(0,8)}</span></TD>
+          <TD>{row.journal_id && can('journals','view') ? <ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>سند حسابداری</ButtonLink> : '—'}</TD>
+        </TR>)}</tbody>
+      </Table>
+      <InventoryPagination page={page} count={records.data?.length ?? 0} onPage={setPage}/>
+    </Panel>
+    <Dialog open={workflow} title={`ثبت و بازبینی ${title}`} size="lg" onClose={closeWorkflow}>
+      <div className="space-y-4">
+        <SelectField id="inventory-workflow-type" label="نوع سند" value={workflowType} placeholder="انتخاب نوع سند"
+          options={options.filter(option => option.value !== 'other')} onChange={event => setWorkflowType(event.target.value)}/>
+        {workflowType ? <InventoryDocumentWorkflow key={workflowType} type={workflowType as InventoryDocumentType} onChanged={records.reload}/> : null}
+      </div>
+    </Dialog>
+  </>;
+}
