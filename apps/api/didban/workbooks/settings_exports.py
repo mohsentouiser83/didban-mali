@@ -32,14 +32,14 @@ Kind = Literal[
 TITLES: Final[dict[Kind, str]] = {
     "access-audit": "سابقهٔ تغییر دسترسی",
     "branches": "شعب شرکت",
-    "currencies": "ارزها و منابع نرخ",
+    "currencies": "ارز‌ها و منابع نرخ",  # noqa: RUF001
     "document-templates": "قالب اسناد",
     "members": "اعضای شرکت",
-    "member-permissions": "مجوزهای عضو",
+    "member-permissions": "مجوز‌های عضو",
     "number-series": "شماره‌گذاری اسناد",
     "periods": "دوره‌های مالی",
     "period-history": "تاریخچهٔ دورهٔ مالی",
-    "tax-units": "واحدهای مالیاتی شعبه",
+    "tax-units": "واحد‌های مالیاتی شعبه",
 }
 
 _ROLES = {
@@ -238,7 +238,7 @@ def _period_history(session: Session, access: CompanyAccess, year: int) -> Expor
 def _number_series(session: Session, access: CompanyAccess, year: int) -> ExportTable:
     series = company_settings.list_series(session, access, year, permission="export")
     return ExportTable(
-        ("نوع سند", "شمارهٔ بعدی", "آخرین شمارهٔ صادرشده", "وضعیت"),
+        ("نوع سند", "شمارهٔ بعدی", "آخرین شمارهٔ صادر‌شده", "وضعیت"),
         (
             (
                 item.label,

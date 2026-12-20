@@ -38,11 +38,11 @@ Channel = Literal["application", "telegram", "bale"]
 
 Quantity = Annotated[str, Field(pattern=r"^[0-9]{1,24}(\.[0-9]{1,6})?$")]
 _INVOICE_COMMAND = re.compile(
-    r"(?:(?:ایجاد|ساخت) )?(?P<draft>پیش نویس )?(?:فاکتور|صورتحساب|صورت حساب) "
+    r"(?:(?:ایجاد|ساخت) )?(?P<draft>پیش ?نویس )?(?:فاکتور|صورت ?حساب) "
     r"(?P<kind>خرید|فروش)(?P<verb> (?:را |رو )?(?:بساز|ایجاد کن|آماده کن))?"
 )
 _SETTLEMENT_COMMAND = re.compile(
-    r"(?:(?:ایجاد|ساخت) )?(?P<draft>پیش نویس )?(?P<kind>دریافت|پرداخت)"
+    r"(?:(?:ایجاد|ساخت) )?(?P<draft>پیش ?نویس )?(?P<kind>دریافت|پرداخت)"
     r"(?P<verb> (?:را |رو )?(?:بساز|ایجاد کن|آماده کن))?"
 )
 _PENDING_QUESTIONS = frozenset(
@@ -125,9 +125,9 @@ _REQUIRED = {
     "draft_settlement": ("settlement",),
 }
 QUESTIONS = {
-    "order_id": "سفارش مربوط به صورتحساب کدام است؟",
-    "warehouse_id": "انبار مربوط به صورتحساب کدام است؟",
-    "document_date": "تاریخ صورتحساب چه روزی است؟",
+    "order_id": "سفارش مربوط به‌صورت‌حساب کدام است؟",
+    "warehouse_id": "انبار مربوط به‌صورت‌حساب کدام است؟",
+    "document_date": "تاریخ صورت‌حساب چه روزی است؟",
     "lines": "ردیف‌ها و مقدار هر کالا را مشخص کنید.",  # noqa: RUF001
     "source_id": "شناسهٔ فایل اکسل بررسی‌شده را وارد کنید.",
     "period": "گزارش مربوط به کدام دوره یا بازه است؟",
@@ -360,7 +360,7 @@ def _execute(
     if isinstance(intent, Invoice):
         return create_invoice_draft(session, access, intent, request_key=f"assistant:{request_id}")
     if isinstance(intent, PendingWork):
-        return Result(f"{base}/assistant/pending-work", None, None, "کارهای در انتظار اقدام شما")
+        return Result(f"{base}/assistant/pending-work", None, None, "کار‌های در انتظار اقدام شما")
     if isinstance(intent, SettlementDraft) and intent.settlement is not None:
         detail = intent.settlement.values(intent.direction)
         record = settlements.create(
@@ -423,7 +423,7 @@ def create_invoice_draft(
         f"{order}/documents/invoice/{record.id}",
         record.id,
         record.version,
-        "پیش‌نویس صورتحساب",
+        "پیش‌نویس صورت‌حساب",
     )
 
 
@@ -625,7 +625,7 @@ def post_invoice_draft(
     )
     base = f"/api/companies/{access.company_id}/journals/{invoice.journal_id}"
     path = f"{base}/versions/{invoice.version}"
-    return Result(path, invoice.journal_id, invoice.version, "سند ثبت‌قطعی صورتحساب")
+    return Result(path, invoice.journal_id, invoice.version, "سند ثبت قطعی صورت‌حساب")
 
 
 def analysis(
@@ -660,7 +660,7 @@ def _draft_command(pattern: re.Pattern[str], text: str) -> str | None:
 def text_intent(message: str) -> Intent:
     """Resolve supported Persian requests into the same validated assistant intents."""
     plain = report_language.normalize_text(message).removeprefix("لطفا ").removeprefix("لطفاً ")
-    if plain in _PENDING_QUESTIONS:
+    if plain.replace("کار ها", "کارها") in _PENDING_QUESTIONS:  # noqa: RUF001
         return PendingWork(operation="pending_work")
     invoice = _draft_command(_INVOICE_COMMAND, plain)
     if invoice is not None:

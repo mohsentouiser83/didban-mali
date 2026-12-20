@@ -27,7 +27,7 @@ import { BankLineReview } from './bank-line-review';
 import { DialogPresence } from '@/components/ui/dialog';
 
 const labels: Record<BankLineStatus, string> = {
-  unmatched: 'تطبیق‌نیافته', partial: 'تطبیق جزئی', matched: 'تطبیق کامل', explained: 'توضیح ثبت شده',
+  unmatched: 'تطبیق‌نیافته', partial: 'تطبیق جزئی', matched: 'تطبیق کامل', explained: 'توضیح ثبت‌شده',
 };
 export function BankLineBadge({ status }: { status: BankLineStatus }) {
   return <Badge tone={status === 'matched' ? 'success' : status === 'explained' ? 'neutral' : 'warning'}>{labels[status]}</Badge>;
@@ -40,7 +40,7 @@ export function BankReconciliationView() {
   const [through, setThrough] = useState(() => params.get('through') ? journalDateInput(params.get('through')!) : '');
   const iso = through ? journalDateToIso(through) : null;
   const [status, setStatus] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"deposit"|"withdrawal"|null>(null);
   const [selected, setSelected] = useState<BankLine | null>(null);
   const [initialLine, setInitialLine] = useState(params.get('line'));
   const line = useResource(initialLine ? `bank-line:${id}:${initialLine}` : null, signal => reconciliationApi.get(id, initialLine!, signal));
@@ -56,7 +56,7 @@ export function BankReconciliationView() {
   const accountOptions = (accounts.data ?? []).map(row => ({ id: row.id, label: `${row.name} · ${row.code}` }));
   const eligible = accounts.data?.filter((row) => row.is_active && row.currency_code === 'IRR') ?? [];
   const createAction = can('reconciliation', 'create') && eligible.length > 0
-    ? <Button icon={<PlusIcon size={18} />} onClick={() => setCreating(true)}>ثبت تراکنش بانکی</Button> : null;
+    ? <div className="flex flex-wrap gap-2"><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("deposit")}>ثبت واریز بانکی</Button><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("withdrawal")}>ثبت برداشت بانکی</Button></div> : null;
 
   return <>
     <PageHeader icon={<BankIcon size={24} weight="duotone" />} title="مغایرت‌گیری بانکی"
@@ -82,8 +82,8 @@ export function BankReconciliationView() {
           </TR>)}</tbody>
         </Table>
     </Panel></TableToolbarScope>
-    <DialogPresence>{creating && <BankLineCreateDialog accounts={eligible} initialAccount={account} onClose={() => setCreating(false)}
-      onSaved={() => { setCreating(false); records.reload(); }} />}</DialogPresence>
+    <DialogPresence>{creating && <BankLineCreateDialog direction={creating} accounts={eligible} initialAccount={account} onClose={() => setCreating(null)}
+      onSaved={() => { setCreating(null); records.reload(); }} />}</DialogPresence>
     {initialLine && !active && (line.loading ? <Panel><SkeletonRows rows={2}/></Panel> : line.error ? <ErrorState message={errorMessage(line.error)} action={<Button onClick={() => setInitialLine(null)}>بستن</Button>}/> : null)}
     <DialogPresence>{active && <BankLineReview key={active.id} record={active} accountName={name(active.bank_account_id)}
       onClose={() => { setSelected(null); setInitialLine(null); }} onUpdated={(row) => { setSelected(row); records.reload(); }} />}</DialogPresence>

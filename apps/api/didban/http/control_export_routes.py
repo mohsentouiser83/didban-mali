@@ -109,7 +109,7 @@ def bank_lines(
             through_date=through_value_date,
         )
         return company_file(
-            session, company_id, "bank-lines", "ردیف‌های صورتحساب بانکی", table, file_format
+            session, company_id, "bank-lines", "ردیف‌های صورت‌حساب بانکی", table, file_format
         )
 
 
@@ -126,7 +126,7 @@ def bank_open_items(
             session, access, bank_account_id, through_date=through_value_date
         )
         return company_file(
-            session, company_id, "bank-lines", "اقلام باز صورتحساب بانکی", table, file_format
+            session, company_id, "bank-lines", "اقلام باز صورت‌حساب بانکی", table, file_format
         )
 
 
@@ -198,7 +198,7 @@ def payroll_agreements(
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         table = control_exports.payroll_agreements(session, access, employee_id)
         return company_file(
-            session, company_id, "payroll-agreements", "قراردادهای کار", table, file_format
+            session, company_id, "payroll-agreements", "قرارداد‌های کار", table, file_format
         )
 
 

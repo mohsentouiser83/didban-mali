@@ -1,3 +1,4 @@
+import { ChoiceField } from '@/components/ui/choice-field';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useRef, useState } from 'react';
@@ -130,16 +131,14 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
           {branches.length ? <SelectField id="studio-branch" label="شعبه" value={definition.period.branch_id ?? ''} options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...branches]} onChange={(event) => setBranch(event.target.value)} /> : null}
           <SelectField id="studio-visibility" label="دسترسی" value={definition.visibility} options={[{ value: 'personal', label: 'شخصی' }, { value: 'shared', label: 'مشترک' }]}
             onChange={(event) => patch({ visibility: event.target.value as StudioDefinition['visibility'], default_for_roles: [] })} />
-          <SelectField id="studio-presentation" label="نوع نمایش" value={definition.presentation}
-            options={[{ value: 'report', label: 'گزارش' }, { value: 'dashboard', label: 'داشبورد' }]}
-            onChange={(event) => patch({ presentation: event.target.value as StudioDefinition['presentation'], mode: 'fixed', default_for_roles: [] })} />
+          <ChoiceField label="نوع نمایش" value={definition.presentation} options={[{value:"report",label:"گزارش"},{value:"dashboard",label:"داشبورد"}]} onChange={value=>patch({presentation:value,mode:"fixed",default_for_roles:[]})}/>
           {definition.presentation === 'dashboard' ? <SelectField id="studio-mode" label="مبنای داشبورد" value={definition.mode} options={[{ value: 'fixed', label: 'ثابت' }, { value: 'live', label: 'به‌روز (زنده)' }]} onChange={(event) => patch({ mode: event.target.value as StudioDefinition['mode'] })} /> : null}
           {definition.presentation === 'dashboard' && definition.visibility === 'shared' && can('members', 'edit') ? <fieldset className="grid gap-1"><legend className="text-sm font-medium">داشبورد پیش‌فرض نقش‌ها</legend>{Object.entries(roleLabels).map(([role, label]) => <CheckboxField key={role} id={`studio-default-${role}`} label={label} checked={definition.default_for_roles.includes(role)} onChange={(event) => patch({ default_for_roles: event.target.checked ? [...definition.default_for_roles, role] : definition.default_for_roles.filter((item) => item !== role) })} />)}</fieldset> : null}
           <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
             <h3 className="text-sm font-medium">بخش‌های گزارش</h3>
             <Button icon={<PlusIcon size={18} />} variant="secondary" disabled={definition.widgets.length >= 32} onClick={() => { patch({ widgets: [...definition.widgets, newWidget()] }); setActiveWidget(definition.widgets.length); }}>افزودن بخش</Button>
           </div>
-          {definition.widgets.length ? <SelectField id="studio-widget" label="بخش انتخاب‌شده" value={String(activeWidget)} options={definition.widgets.map((item, index) => ({ value: String(index), label: item.title || 'بخش بدون عنوان' }))} onChange={(event) => setActiveWidget(Number(event.target.value))} /> : null}
+          {definition.widgets.length ? <ChoiceField className="max-h-44 overflow-y-auto" label="بخش انتخاب‌شده" value={String(activeWidget)} options={definition.widgets.map((item,index)=>({value:String(index),label:`${toPersianDigits(String(index+1))} · ${item.title||"بخش بدون عنوان"}`}))} onChange={value=>setActiveWidget(Number(value))}/> : null}
           {widget ? <StudioWidgetFields key={activeWidget} companyId={id} definition={effective} widget={widget} index={activeWidget} titleError={form.fieldErrors[`widget-${activeWidget}-title`]} sources={sources} branches={branches} onChange={updateWidget} onRemove={removeWidget} onMove={moveWidget} /> : null}
         </fieldset>
         <FormMessage>{form.formError}</FormMessage>

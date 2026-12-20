@@ -28,26 +28,26 @@ import { InventoryPagination } from './inventory-pagination';
 
 export function LinkedPurchaseCostPanel() {
   const {company:{company_id:id},can}=useCompany();
-  const [page,setPage]=useState(0),[adding,setAdding]=useState(false),[selected,setSelected]=useState<LinkedPurchaseCost[]|null>(null);
+  const [page,setPage]=useState(0),[adding,setAdding]=useState<"increase"|"decrease"|null>(null),[selected,setSelected]=useState<LinkedPurchaseCost[]|null>(null);
   const visible=can('journals','view')&&can('purchasing','view');
   const records=useResource(visible?`linked-costs:${id}:${page}`:null,signal=>inventoryOperationsApi.linkedCosts(id,page*25,signal));
   const groups=new Map<string,LinkedPurchaseCost[]>();
   for(const row of records.data??[])groups.set(row.plan_digest,[...(groups.get(row.plan_digest)??[]),row]);
   const rows=Array.from(groups.values());
-  function update(group:LinkedPurchaseCost[]){setAdding(false);setSelected(group);records.reload();}
+  function update(group:LinkedPurchaseCost[]){setAdding(null);setSelected(group);records.reload();}
   if(!visible)return null;
   return <Panel className="space-y-3">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>اصلاح بهای خرید بین شعب</PanelTitle>{can('inventory','create')&&can('purchasing','create')&&can('journals','create')?<Button onClick={()=>setAdding(true)}>ثبت اصلاح بهای بین شعب</Button>:null}</div>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>اصلاح بهای خرید بین شعب</PanelTitle>{can('inventory','create')&&can('purchasing','create')&&can('journals','create')?<div className="flex flex-wrap gap-2"><Button onClick={()=>setAdding("increase")}>افزایش بهای بین شعب</Button><Button onClick={()=>setAdding("decrease")}>کاهش بهای بین شعب</Button></div>:null}</div>
     {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="اصلاحات بهای خرید با اسناد مرتبط" emptyContent={<EmptyState title="اصلاحی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{rows.length ? rows.slice(0,25).map(group=><TR key={group[0].plan_digest}><TD>{group[0].reference}</TD><TD>{formatDate(group[0].document_date)}</TD><TD>{formatOrderAmount(group[0].amount_irr)}</TD><TD>{group.every(row=>row.journal.status==='posted')?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(group)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={rows.length} onPage={setPage}/>
-    <DialogPresence>{adding?<LinkedCostEditor onClose={()=>setAdding(false)} onSaved={update}/>:null}</DialogPresence>
+    <DialogPresence>{adding?<LinkedCostEditor direction={adding} onClose={()=>setAdding(null)} onSaved={update}/>:null}</DialogPresence>
     <DialogPresence>{selected?<LinkedCostReview key={selected[0].plan_digest} rows={selected} onClose={()=>setSelected(null)} onUpdated={update}/>:null}</DialogPresence>
   </Panel>;
 }
 
-function LinkedCostEditor({onClose,onSaved}:{onClose:()=>void;onSaved:(rows:LinkedPurchaseCost[])=>void}) {
+function LinkedCostEditor({direction,onClose,onSaved}:{direction:"increase"|"decrease";onClose:()=>void;onSaved:(rows:LinkedPurchaseCost[])=>void}) {
   const {company:{company_id:id}}=useCompany();
-  const [order,setOrder]=useState(''),[line,setLine]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[direction,setDirection]=useState('increase'),[account,setAccount]=useState(''),[reference,setReference]=useState(''),[party,setParty]=useState('');
+  const [order,setOrder]=useState(''),[line,setLine]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[account,setAccount]=useState(''),[reference,setReference]=useState(''),[party,setParty]=useState('');
   const [returnedFreight,setReturnedFreight]=useState(false),[expense,setExpense]=useState(''),[claim,setClaim]=useState(''),[claimAccount,setClaimAccount]=useState(''),[claimParty,setClaimParty]=useState(''),[evidence,setEvidence]=useState('');
   const {busy,fieldErrors,formError,submit,reject}=useFormSubmit('linked-cost');
   const requestKey=useTradeDraftRequestKey();
@@ -68,11 +68,11 @@ function LinkedCostEditor({onClose,onSaved}:{onClose:()=>void;onSaved:(rows:Link
     const result=await submit(()=>inventoryOperationsApi.prepareLinkedCost(id,{...body,correction_id:requestKey(body)}));
     if(result)onSaved(result);
   }
-  return <Dialog open placement="end" title="ثبت اصلاح بهای بین شعب" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>آماده‌سازی اسناد</Button>}><div className="space-y-3">
+  return <Dialog open placement="end" title={direction==="increase"?"افزایش بهای بین شعب":"کاهش بهای بین شعب"} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>آماده‌سازی اسناد</Button>}><div className="space-y-3">
     <SelectField id="linked-cost-order" label="سفارش خرید" required placeholder="انتخاب" value={order} options={(orders.data??[]).map(row=>({value:row.id,label:`${row.counterparty_name} · ${formatDate(row.order_date)} · ${row.id.slice(0,8)}`}))} onChange={event=>{setOrder(event.target.value);setLine('');}}/>
     <SelectField id="linked-cost-receipt_line_id" label="ردیف رسید ثبت‌شده" required placeholder="انتخاب" value={line} options={choices} onChange={event=>setLine(event.target.value)} error={fieldErrors.receipt_line_id}/>
     <TextField id="linked-cost-document_date" label="تاریخ اصلاح (شمسی)" calendar required ltr value={date} onChange={event=>setDate(event.target.value)} error={fieldErrors.document_date}/>
-    <SelectField id="linked-cost-direction" label="نوع اصلاح" value={direction} options={[{value:'increase',label:'افزایش بها'},{value:'decrease',label:'کاهش بها'}]} onChange={event=>setDirection(event.target.value)}/>
+
     <AmountField id="linked-cost-amount_irr" label="مبلغ اصلاح (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
     <SelectField id="linked-cost-clearing_account_id" label="حساب واسط انتقال داخلی" required placeholder="انتخاب" value={account} options={(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&row.code.startsWith('105')&&!row.detail1?.required&&!row.detail2?.required&&roles.data&&!roles.data.some(role=>role.account_id===row.id)).map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={event=>setAccount(event.target.value)} error={fieldErrors.clearing_account_id}/>
     <SelectField id="linked-cost-counterparty_id" label="طرف حساب هزینه" value={party} options={[{value:'',label:'بدون طرف حساب'},...(parties.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))]} onChange={event=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>

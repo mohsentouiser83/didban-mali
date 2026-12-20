@@ -36,7 +36,7 @@ export function OpenItemsView({ kind }: { kind: OrderKind }) {
   const parties = useResource(can('counterparties', 'view') ? `open-items-parties:${id}` : null, (signal) => masterApi.list(id, 'counterparty', signal));
   const partyOptions = (parties.data??[]).map(row=>({id:row.id,label:`${row.name} · ${row.code}`}));
   const result = useResource(`open-items:${id}:${direction}:${query}`, (signal) => stageTwoApi.openItems(id, direction, query, signal));
-  const buckets:Record<string,string>={current:'سررسیدنشده',no_due_date:'سررسید نامشخص','1_30':'۱ تا ۳۰ روز','31_60':'۳۱ تا ۶۰ روز','61_90':'۶۱ تا ۹۰ روز',over_90:'بیش از ۹۰ روز'};
+  const buckets:Record<string,string>={current:'سررسید‌نشده',no_due_date:'سررسید نامشخص','1_30':'۱ تا ۳۰ روز','31_60':'۳۱ تا ۶۰ روز','61_90':'۶۱ تا ۹۰ روز',over_90:'بیش از ۹۰ روز'};
   const rows=(result.data??[]).filter((row)=>(!invoiceFilter||row.invoice_id===invoiceFilter));
   const title = kind === 'sale' ? 'مطالبات باز' : 'بدهی‌های باز';
 
@@ -44,12 +44,12 @@ export function OpenItemsView({ kind }: { kind: OrderKind }) {
     <PageHeader icon={<ReceiptIcon size={24} weight="duotone" />} title={title} />
     <TableToolbarScope><Panel className="flex flex-col gap-4">
       {can('settlements', 'import') && <TableExchange>
-        <WorkbookImportButton kind="opening-invoices" title="ورود ماندهٔ ریالی صورتحساب‌های افتتاحیه" label="ورود ماندهٔ ریالی افتتاحیه" onConfirmed={result.reload} />
-        <WorkbookImportButton kind="opening-foreign-invoices" title="ورود ماندهٔ ارزی صورتحساب‌های افتتاحیه" label="ورود ماندهٔ ارزی افتتاحیه" onConfirmed={result.reload} />
+        <WorkbookImportButton kind="opening-invoices" title="ورود ماندهٔ ریالی صورت‌حساب‌های افتتاحیه" label="ورود ماندهٔ ریالی افتتاحیه" onConfirmed={result.reload} />
+        <WorkbookImportButton kind="opening-foreign-invoices" title="ورود ماندهٔ ارزی صورت‌حساب‌های افتتاحیه" label="ورود ماندهٔ ارزی افتتاحیه" onConfirmed={result.reload} />
       </TableExchange>}
       {can('settlements', 'export') ? <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/settlements/${direction}/open-items`} query={query} /></TableExchange> : null}
 
-      <Table stickyFirstColumn caption={title} searchScope="all" actions={invoiceFilter ? <Button variant="soft" onClick={()=>setInvoiceFilter('')}>نمایش همهٔ صورتحساب‌ها</Button> : undefined} serverFilters={{ 0: { value: partyOptions.find(row=>row.id===party)?.label??'', options: partyOptions.map(row=>row.label), onChange: value=>setParty(partyOptions.find(row=>row.label===value)?.id??'') } }}
+      <Table stickyFirstColumn caption={title} searchScope="all" actions={invoiceFilter ? <Button variant="soft" onClick={()=>setInvoiceFilter('')}>نمایش همهٔ صورت‌حساب‌ها</Button> : undefined} serverFilters={{ 0: { value: partyOptions.find(row=>row.id===party)?.label??'', options: partyOptions.map(row=>row.label), onChange: value=>setParty(partyOptions.find(row=>row.label===value)?.id??'') } }}
         emptyContent={result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<ReceiptIcon size={40} weight="duotone" />} title="مانده‌ای برای نمایش وجود ندارد" />}>
           <THead><tr><TH type="options">طرف حساب</TH><TH>فاکتور</TH><TH>تاریخ فاکتور</TH><TH>سررسید</TH><TH>مبلغ</TH><TH>تسویه</TH><TH>اعتبار</TH><TH>ماندهٔ باز</TH><TH>روز تأخیر</TH><TH>گروه سنی</TH><TH>ماندهٔ ارزی</TH>{can('reports','create') && <TH>پیگیری</TH>}</tr></THead>
           <tbody>{rows.map((row) => <TR key={row.invoice_id}>

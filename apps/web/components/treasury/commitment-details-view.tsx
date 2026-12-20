@@ -36,7 +36,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
       <Panel className="grid gap-4">
         <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{row.reference}</PanelTitle><CommitmentBadge status={row.status}/></div>
         <dl className="grid gap-3 sm:grid-cols-3">
-          {[[ 'طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ قرارداد',formatDate(row.document_date)],['سررسید',formatDate(row.maturity_date)],...(loan?[['بانک',refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—'],['نوع تسهیلات',row.loan_class==='short_term'?'کوتاه‌مدت':'بلندمدت']]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
+          {[[ 'طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ قرارداد',formatDate(row.document_date)],['سررسید',formatDate(row.maturity_date)],...(loan?[['بانک',refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—'],['نوع تسهیلات',row.loan_class==='short_term'?'کوتاه‌مدت':'بلند‌مدت']]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
         </dl><p className="text-sm">{row.evidence}</p>
         <div className="flex flex-wrap gap-2">
           {create&&row.status==='registered'&&<Button onClick={()=>setEvent({kind:loan?'loan_draw':'guarantee_record'})}>{loan?'ثبت دریافت تسهیلات':'ثبت انتظامی ضمانت‌نامه'}</Button>}

@@ -49,13 +49,13 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
   const sourceOptions = Object.entries(sources.data ?? {}).map(([value, label]) => ({ value, label }));
   const branchOptions = (branches.data ?? []).filter((item) => access?.branch_scope !== 'selected' || access.branch_ids.includes(item.id)).map(({ id: value, name: label }) => ({ value, label }));
 
-  function newReport() {
+  function newReport(presentation: StudioDefinition["presentation"]) {
     const source = sourceOptions[0]?.value;
     if (!source) return;
     setUseInitial(false);
     setSelection(undefined);
     setEditBase(undefined);
-    setEditing({ title: '', source, period: { fiscal_year: period?.fiscal_year ?? null }, visibility: 'personal', presentation: 'report', mode: 'fixed', widgets: [], default_for_roles: [] });
+    setEditing({ title: '', source, period: { fiscal_year: period?.fiscal_year ?? null }, visibility: 'personal', presentation, mode: 'fixed', widgets: [], default_for_roles: [] });
   }
   function edit(saved: StudioSaved) {
     setEditing(saved.definition);
@@ -76,10 +76,10 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
   }
 
   return <>
-    <PageHeader icon={<ChartBarIcon size={24} />} title={editing ? editBase ? 'ویرایش گزارش' : 'ساخت گزارش سفارشی' : 'گزارش‌ساز'} actions={<>
+    <PageHeader icon={<ChartBarIcon size={24} />} title={editing ? editBase ? (editing.presentation==='dashboard'?'ویرایش داشبورد':'ویرایش گزارش') : editing.presentation==='dashboard'?'ساخت داشبورد سفارشی':'ساخت گزارش سفارشی' : 'گزارش‌ساز'} actions={<>
       {selection && !editing ? <Button variant="secondary" onClick={backToList}>گزارش‌های ذخیره‌شده</Button> : null}
       {!selection && !editing && can('reports', 'create') && period ? <Button variant="secondary" onClick={() => setProposing(true)}>ساخت از درخواست متنی</Button> : null}
-      {!selection && !editing && can('reports', 'create') ? <Button icon={<PlusIcon size={18} />} disabled={!sourceOptions.length} onClick={newReport}>گزارش جدید</Button> : null}
+      {!selection && !editing && can('reports', 'create') ? <><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("report")}>گزارش جدید</Button><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("dashboard")}>داشبورد جدید</Button></> : null}
     </>} />
     <DialogPresence>{proposing && period && <TextReportProposal companyId={id} year={period.fiscal_year} branches={branchOptions} branchRequired={access?.branch_scope === 'selected'} onClose={() => setProposing(false)}
       onChoose={(definition) => { setProposing(false); setUseInitial(false); setSelection(undefined); setEditBase(undefined); setEditing(definition); }} />}</DialogPresence>
@@ -91,8 +91,8 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
           onVersion={(version) => setSelection({ ...selection, version })} onApproved={(result) => { record.setData(result); list.reload(); }} />
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
-      <h2 className="text-base font-medium">گزارش‌ها و داشبوردهای ذخیره‌شده</h2>
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبوردهای ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('reports', 'create') ? <Button disabled={!sourceOptions.length} onClick={newReport}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead>
+      <h2 className="text-base font-medium">گزارش‌ها و داشبورد‌های ذخیره‌شده</h2>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('reports', 'create') ? <Button disabled={!sourceOptions.length} onClick={()=>newReport("report")}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead>
         <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
           <TD className="min-w-40 font-medium">{item.title}{item.role_default ? <p className="text-xs text-muted">پیش‌فرض نقش</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
@@ -149,7 +149,7 @@ function SavedReport({ saved, latest, onEdit, onVersion, onApproved }: {
     <Panel className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          {!live ? <Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأییدشده' : 'در انتظار تأیید'}</Badge> : null}
+          {!live ? <Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأیید‌شده' : 'در انتظار تأیید'}</Badge> : null}
           <Badge>{saved.definition.visibility === 'shared' ? 'مشترک' : 'شخصی'}</Badge>
           <Badge>{live ? 'نمایش زنده' : saved.definition.mode === 'live' ? 'نسخهٔ ثبت‌شدهٔ داشبورد زنده' : 'نسخهٔ ثابت'}</Badge>
         </div>

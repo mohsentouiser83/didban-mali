@@ -40,12 +40,12 @@ export function FinanceWorkView() {
   const members = useFinanceWorkMembers();
 
   return <>
-    <PageHeader icon={<ClipboardTextIcon size={24} weight="duotone"/>} title="صف کارهای مالی" actions={<>
+    <PageHeader icon={<ClipboardTextIcon size={24} weight="duotone"/>} title="صف کار‌های مالی" actions={<>
       <ButtonLink href={`/companies/${id}`}>میز کار</ButtonLink>
       {can('reports','view') && <ButtonLink href={`/companies/${id}/settings/finance-automation`}>خودکارسازی</ButtonLink>}
     </>}/>
     <Panel className="space-y-4">
-      <Table stickyFirstColumn caption="کارهای مالی" actions={<Button variant={mine ? "soft" : "ghost"} aria-pressed={mine} onClick={() => { setMine(!mine); setStatus(''); setPage(0); }}>در انتظار اقدام من</Button>}
+      <Table stickyFirstColumn caption="کار‌های مالی" actions={<Button variant={mine ? "soft" : "ghost"} aria-pressed={mine} onClick={() => { setMine(!mine); setStatus(''); setPage(0); }}>در انتظار اقدام من</Button>}
         serverFilters={{
           0: { value: kind ? workKindLabels[kind] : '', options: Object.values(workKindLabels), onChange: value => { setKind((Object.entries(workKindLabels).find(([, label]) => label === value)?.[0] ?? '') as WorkKind | ''); setPage(0); } },
           4: { value: status ? workStatusLabels[status] : '', options: Object.entries(workStatusLabels).filter(([value]) => !mine || value !== 'resolved').map(([,label]) => label), onChange: value => { setStatus((Object.entries(workStatusLabels).find(([,label]) => label === value)?.[0] ?? '') as WorkStatus | ''); setPage(0); } },

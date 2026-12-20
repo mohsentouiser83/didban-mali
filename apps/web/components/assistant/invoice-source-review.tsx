@@ -13,8 +13,8 @@ import { formatDate } from '@/lib/format';
 import { errorMessage } from '@/lib/api/messages';
 
 const fields: Record<string, string> = {
-  invoice_reference: 'شماره صورتحساب', counterparty: 'طرف حساب', invoice_date: 'تاریخ صورتحساب', total: 'مبلغ کل', line: 'ردیف کالا', account_hint: 'حساب پیشنهادی',
-  order_id: 'سفارش', warehouse_id: 'انبار', document_date: 'تاریخ صورتحساب', order_line_id: 'ردیف سفارش', quantity: 'مقدار', unit_price_irr: 'بهای واحد ریال', movement_line_id: 'ردیف گردش انبار', matched_quantity: 'مقدار تطبیق',
+  invoice_reference: 'شماره صورت‌حساب', counterparty: 'طرف حساب', invoice_date: 'تاریخ صورت‌حساب', total: 'مبلغ کل', line: 'ردیف کالا', account_hint: 'حساب پیشنهادی',
+  order_id: 'سفارش', warehouse_id: 'انبار', document_date: 'تاریخ صورت‌حساب', order_line_id: 'ردیف سفارش', quantity: 'مقدار', unit_price_irr: 'بهای واحد ریال', movement_line_id: 'ردیف گردش انبار', matched_quantity: 'مقدار تطبیق',
 };
 
 const limitationLabels: Record<string, string> = {
@@ -31,7 +31,7 @@ export function InvoiceSourceReview({ sourceId, onClose, onUpdated }: { sourceId
   const snapshot = source.data?.snapshot;
   const hints = useResource(source.data && source.data.status !== 'queued' ? `invoice-hints:${id}:${sourceId}:${source.data.version}` : null,
     (signal) => assistantApi.intakeHints(id, source.data!, signal));
-  return <Dialog open title="بازبینی مدرک صورتحساب" onClose={onClose} size="lg"
+  return <Dialog open title="بازبینی مدرک صورت‌حساب" onClose={onClose} size="lg"
     footer={<Button variant="secondary" busy={source.loading} onClick={source.reload}>تازه‌سازی</Button>}>
     <div className="space-y-3">
       <ButtonLink href={assistantApi.sourceUrl(id, sourceId)} download prefetch={false}>دریافت فایل اصلی</ButtonLink>
@@ -49,12 +49,12 @@ export function InvoiceSourceReview({ sourceId, onClose, onUpdated }: { sourceId
       {hints.data && <div className="space-y-2 text-sm">
         {hints.data.counterparties.length > 0 && <p>طرف حساب احتمالی: {hints.data.counterparties.map((row) => row.name).join('، ')}</p>}
         {hints.data.accounts.length > 0 && <p>حساب احتمالی: {hints.data.accounts.map((row) => `${row.code} · ${row.name}`).join('، ')}</p>}
-        {hints.data.possible_duplicates.map((row) => <p key={row.invoice_id} className="rounded-control bg-canvas p-2 text-warning">صورتحساب احتمالاً تکراری · {row.reference} · {formatDate(row.document_date)} · {formatJournalAmount(row.booked_amount_irr, 'IRR')} ریال</p>)}
+        {hints.data.possible_duplicates.map((row) => <p key={row.invoice_id} className="rounded-control bg-canvas p-2 text-warning">صورت‌حساب احتمالاً تکراری · {row.reference} · {formatDate(row.document_date)} · {formatJournalAmount(row.booked_amount_irr, 'IRR')} ریال</p>)}
         {hints.data.limitations.map((limit) => <p key={limit} className="text-warning">{limitationLabels[limit] ?? limit}</p>)}
       </div>}
       {snapshot?.extraction?.questions.map((question, index) => <p key={index} className="text-sm text-warning">{question}</p>)}
       {source.data && snapshot?.workbook?.status === 'mapping_required' && <WorkbookMapping key={source.data.version} source={source.data} onMapped={(next) => { source.setData(next); onUpdated(); }} />}
-      {snapshot?.workbook?.status === 'rows_require_review' && <p className="text-sm text-warning">ردیف‌های فایل به بازبینی نیاز دارند. برای تکمیل اطلاعات از سؤال‌های صورتحساب استفاده کنید.</p>}
+      {snapshot?.workbook?.status === 'rows_require_review' && <p className="text-sm text-warning">ردیف‌های فایل به بازبینی نیاز دارند. برای تکمیل اطلاعات از سؤال‌های صورت‌حساب استفاده کنید.</p>}
       {snapshot?.workbook?.rows?.map((row) => <div key={row.row} className="rounded-control border border-border p-3 text-sm">
         <p className="font-medium">ردیف {row.row.toLocaleString('fa-IR')}</p>
         <dl className="my-2 space-y-1">{Object.entries(row.values).map(([field, value]) => <div key={field} className="flex flex-wrap justify-between gap-2"><dt>{fields[field] ?? field}</dt><dd className="break-all">{value ?? '—'}</dd></div>)}</dl>

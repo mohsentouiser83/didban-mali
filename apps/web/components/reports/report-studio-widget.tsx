@@ -87,7 +87,7 @@ export function StudioWidgetFields({ companyId, definition, widget, index, title
       {statusOptions.length || widget.status ? <SelectField id={`${prefix}-status`} label="وضعیت" value={widget.status ?? ''}
         options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, ...[...new Set([...statusOptions, ...(widget.status ? [widget.status] : [])])].map((value) => ({ value, label: value }))]}
         onChange={(event) => patch({ status: event.target.value || null })} /> : null}
-      {selectedBranches.length > 1 ? <fieldset className="grid gap-1"><legend className="text-sm font-medium">محدودکردن به شعبه‌ها</legend>
+      {selectedBranches.length > 1 ? <fieldset className="grid gap-1"><legend className="text-sm font-medium">محدود کردن به شعبه‌ها</legend>
         <CheckboxField id={`${prefix}-all-branches`} label="همهٔ شعبه‌های مجاز" checked={!widget.branch_ids.length} onChange={() => patch({ branch_ids: [] })} />
         {selectedBranches.map((branch) => <CheckboxField key={branch.value} id={`${prefix}-branch-${branch.value}`} label={branch.label} checked={widget.branch_ids.includes(branch.value)}
           onChange={(event) => patch({ branch_ids: event.target.checked ? [...widget.branch_ids, branch.value] : widget.branch_ids.filter((id) => id !== branch.value) })} />)}

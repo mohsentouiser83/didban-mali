@@ -191,7 +191,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
       <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} className="border border-border bg-surface" /></div>
       <TableToolGroup>
-        <TableToolButton label="نماهای جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />
+        <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />
         {actions}<TableExchangeSlot/>
         <TableToolButton label={expanded ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} aria-pressed={expanded} icon={expanded ? <CornersInIcon size={18}/> : <CornersOutIcon size={18}/>} onClick={() => setExpanded(!expanded)} />
         <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />
@@ -200,7 +200,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
     {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs">
       {search && <Button variant="soft" onClick={() => setSearch('')} icon={<XIcon size={14}/>}>{search}</Button>}
       {Object.keys(activeFilters).map(key => <Button key={key} variant="soft" onClick={() => clearFilter(Number(key))} icon={<XIcon size={14}/>}>{columns[Number(key)]?.label}</Button>)}
-      <Button variant="ghost" onClick={() => { setSearch(''); setFilters({}); Object.keys(serverFilters ?? {}).forEach(index => applyServerFilter(Number(index), { query: '' })); }}>پاک کردن فیلترها</Button>
+      <Button variant="ghost" onClick={() => { setSearch(''); setFilters({}); Object.keys(serverFilters ?? {}).forEach(index => applyServerFilter(Number(index), { query: '' })); }}>پاک کردن فیلتر‌ها</Button>
       {searchScope === 'page' && (Object.keys(filters).length > 0 || !serverSearch && search) && <span className="text-muted">فیلتر روی ردیف‌های نمایش‌داده‌شده</span>}
     </div>}
     <div className="relative min-w-0 overflow-auto">
@@ -234,7 +234,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
         }))))}
       </table>
     </div>
-    {filtered.length === 0 && (rows.length === 0 && emptyContent ? emptyContent : <EmptyState title={localFiltered || serverSearch?.value || Object.keys(activeFilters).length ? 'ردیفی مطابق فیلترها یافت نشد' : 'ردیفی ثبت نشده است'} />)}
+    {filtered.length === 0 && (rows.length === 0 && emptyContent ? emptyContent : <EmptyState title={localFiltered || serverSearch?.value || Object.keys(activeFilters).length ? 'ردیفی مطابق فیلتر‌ها یافت نشد' : 'ردیفی ثبت نشده است'} />)}
     {paginated && <nav aria-label="صفحه‌بندی جدول" className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-3 py-2 text-sm text-muted">
       <span>{toPersianDigits(String(filtered.length))} ردیف</span>
       <div className="flex items-center gap-2"><TableToolButton label="صفحه قبل" disabled={currentPage === 0} icon={<CaretRightIcon size={18}/>} onClick={() => setPage(currentPage - 1)}/><span>صفحه {toPersianDigits(String(currentPage+1))} از {toPersianDigits(String(pageCount))}</span><TableToolButton label="صفحه بعد" disabled={currentPage >= pageCount - 1} icon={<CaretLeftIcon size={18}/>} onClick={() => setPage(currentPage + 1)}/></div>
@@ -244,7 +244,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       {columnOrder.map(index => columns[index]).filter(column => column.canFilter).map(column => <div key={column.index} className="flex items-center justify-between gap-2"><CheckboxField key={column.index} id={`table-column-${column.index}`} label={column.label} checked={!view.hidden.includes(column.index)} disabled={stickyFirstColumn && column.index === 0 || !view.hidden.includes(column.index) && order.length <= 1} onChange={() => setView(previous => ({ ...previous, hidden: previous.hidden.includes(column.index) ? previous.hidden.filter(index => index !== column.index) : [...previous.hidden, column.index] }))}/><div className="flex"><TableToolButton label={`انتقال ${column.label} به راست`} disabled={columnOrder.indexOf(column.index) === 0 || pins.includes(column.index)} icon={<CaretRightIcon size={16}/>} onClick={() => moveColumn(column.index, -1)}/><TableToolButton label={`انتقال ${column.label} به چپ`} disabled={columnOrder.indexOf(column.index) === columnOrder.length - 1 || pins.includes(column.index)} icon={<CaretLeftIcon size={16}/>} onClick={() => moveColumn(column.index, 1)}/></div></div>)}
       <Button variant="secondary" onClick={() => setView(initialView)}>بازگردانی ستون‌ها</Button>
     </div></Popover>}</OverlayPresence>
-    <OverlayPresence>{dialog === 'views' && <Dialog open title="نماهای جدول" onClose={() => setDialog(null)}><div className="grid gap-3">
+    <OverlayPresence>{dialog === 'views' && <Dialog open title="نما‌های جدول" onClose={() => setDialog(null)}><div className="grid gap-3">
       {Object.entries(saved).map(([name, savedView]) => <div key={name} className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => { setView(savedView); setDialog(null); }}>{name}</Button><TableToolButton label={`حذف ${name}`} icon={<XIcon size={18}/>} onClick={() => saveViews(Object.fromEntries(Object.entries(saved).filter(([key]) => key !== name)))}/></div>)}
       {storageError && <p role="alert" className="text-sm text-danger">ذخیرهٔ نما در مرورگر امکان‌پذیر نیست.</p>}
       <TextField id="table-view-name" label="نام نما" value={viewName} maxLength={100} onChange={event => setViewName(event.target.value)}/>

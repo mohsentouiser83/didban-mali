@@ -78,7 +78,7 @@ export function MessengerConnectionsView() {
           </div>
           {active ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-panel bg-canvas p-3"><p className="text-sm">اتصال شخصی · {formatDateTime(active.confirmed_at!)}</p><Button variant="destructive" disabled={form.busy} onClick={() => { form.clearErrors(); setRevoking(active); }}>قطع اتصال</Button></div> : null}
           {configured && showCode ? <div className="space-y-3 rounded-panel bg-canvas p-3">
-            <p className="text-sm">کد یک‌بارمصرف را در گفتگوی خصوصی ربات پیکربندی‌شدهٔ سازمان برای همین شرکت استفاده کنید.</p>
+            <p className="text-sm">کد یک‌بارمصرف را در گفت‌وگوی خصوصی ربات پیکربندی‌شدهٔ سازمان برای همین شرکت استفاده کنید.</p>
             <TextField id={`messenger-${channel}-token`} label="کد یک‌بارمصرف اتصال" value={local.token} ltr readOnly />
             <Button icon={<CopyIcon size={18} />} variant="secondary" onClick={() => copy(local.token)}>کپی کد اتصال</Button>
             <TextField id={`messenger-${channel}-company`} label="شناسهٔ شرکت" value={id} ltr readOnly />

@@ -127,7 +127,7 @@ def analyze(session: Session, access: CompanyAccess, line_id: uuid.UUID) -> Anal
     )
     if channel:
         cause = "possible_channel_payout"
-        evidence.append("واریز خالص را با تسویهٔ کانال، کارمزد و رسیدهای تخصیص‌یافته تطبیق دهید.")
+        evidence.append("واریز خالص را با تسویهٔ کانال، کارمزد و رسید‌های تخصیص‌یافته تطبیق دهید.")
     elif line.status in {"unmatched", "partial"} and any(
         item.exact_amount or item.reference_match for item in matches.candidates
     ):

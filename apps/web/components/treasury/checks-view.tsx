@@ -24,7 +24,7 @@ import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { DialogPresence } from '@/components/ui/dialog';
 
-export const checkStatusLabels: Record<CheckStatus,string> = { registered:'ثبت اولیه', outstanding:'وصول‌نشده', presented:'واگذارشده به بانک', cleared:'تسویه بانکی', returned:'برگشتی', cancelled:'باطل‌شده' };
+export const checkStatusLabels: Record<CheckStatus,string> = { registered:'ثبت اولیه', outstanding:'وصول‌نشده', presented:'واگذار‌شده به بانک', cleared:'تسویه بانکی', returned:'برگشتی', cancelled:'باطل‌شده' };
 export function CheckStatusBadge({ status }: { status: CheckStatus }) {
   return <Badge tone={status === 'cleared' ? 'success' : status === 'presented' || status === 'outstanding' ? 'warning' : 'neutral'}>{checkStatusLabels[status]}</Badge>;
 }
@@ -35,7 +35,7 @@ export function ChecksView() {
   const [from, setFrom] = useState('');
   const [through, setThrough] = useState('');
   const [page, setPage] = useState(0);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<"receipt"|"payment"|null>(null);
   const [bookCreating, setBookCreating] = useState(false);
   const [booksOpen, setBooksOpen] = useState(false);
   const refs = useCreditReferences('');
@@ -50,7 +50,7 @@ export function ChecksView() {
   const books = useResource(booksOpen ? `checkbooks:${id}` : null,(signal)=>creditInstrumentsApi.checkbooks(id,signal));
   return <>
     <PageHeader title="چک‌ها و دسته‌چک‌ها" icon={<MoneyIcon size={24} />} actions={<>
-      {can('treasury','create') && <Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating(true)}>ثبت چک</Button>}
+      {can('treasury','create') && <><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("receipt")}>ثبت چک دریافتی</Button><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("payment")}>ثبت چک پرداختی</Button></>}
     </>} />
     <TableToolbarScope><Panel className="grid gap-4">
       {can('treasury', 'import') && <TableExchange>
@@ -74,7 +74,7 @@ export function ChecksView() {
       {booksOpen&&can('treasury','export')&&<TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/treasury/checkbooks`}/></TableExchange>}
       {booksOpen&&(books.loading?<SkeletonRows/>:books.error?<ErrorState message={errorMessage(books.error)} action={<Button onClick={books.reload}>تلاش مجدد</Button>}/>:<Table caption="دسته‌چک‌ها" emptyContent={<EmptyState title="دسته‌چکی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>بانک</TH><TH>برگ اول</TH><TH>برگ آخر</TH></tr></THead><tbody>{books.data?.length ? books.data.map((row)=><TR key={row.id}><TD>{row.reference}</TD><TD>{refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—'}</TD><TD>{row.first_leaf}</TD><TD>{row.last_leaf}</TD></TR>) : null}</tbody></Table>)}
     </Panel></TableToolbarScope>
-    <DialogPresence>{creating&&<CheckCreateDialog onClose={()=>setCreating(false)} onCreated={(row)=>router.push(`${base}/checks/${row.id}`)}/>}</DialogPresence>
+    <DialogPresence>{creating&&<CheckCreateDialog initialDirection={creating} onClose={()=>setCreating(null)} onCreated={(row)=>router.push(`${base}/checks/${row.id}`)}/>}</DialogPresence>
     <DialogPresence>{bookCreating&&<CheckbookCreateDialog onClose={()=>setBookCreating(false)} onCreated={()=>{setBookCreating(false);setBooksOpen(true);books.reload();}}/>}</DialogPresence>
   </>;
 }

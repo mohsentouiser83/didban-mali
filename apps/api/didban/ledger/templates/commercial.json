@@ -8,7 +8,7 @@
     {
       "level": "group",
       "code": "1",
-      "title": "داراییهای جاری"
+      "title": "دارایی‌های جاری"
     },
     {
       "level": "general",
@@ -30,7 +30,7 @@
     {
       "level": "subsidiary",
       "code": "10102",
-      "title": "تنخواهگردان",
+      "title": "تنخواه‌گردان",
       "normal_balance": "debit",
       "role": "petty_cash",
       "detail1": {
@@ -66,12 +66,12 @@
     {
       "level": "general",
       "code": "102",
-      "title": "سرمایهگذاریهای کوتاهمدت"
+      "title": "سرمایه‌گذاری‌های کوتاه‌مدت"
     },
     {
       "level": "subsidiary",
       "code": "10201",
-      "title": "سپردههای کوتاهمدت بانکی",
+      "title": "سپرده‌های کوتاه‌مدت بانکی",
       "normal_balance": "debit",
       "role": "short_term_deposit",
       "detail1": {
@@ -83,12 +83,12 @@
     {
       "level": "general",
       "code": "103",
-      "title": "دریافتنیهای تجاری"
+      "title": "دریافتنی‌های تجاری"
     },
     {
       "level": "subsidiary",
       "code": "10301",
-      "title": "حسابهای دریافتنی تجاری",
+      "title": "حساب‌های دریافتنی تجاری",
       "normal_balance": "debit",
       "role": "receivable_trade",
       "detail1": {
@@ -130,7 +130,7 @@
     {
       "level": "subsidiary",
       "code": "10304",
-      "title": "کاهش ارزش دریافتنیها",
+      "title": "کاهش ارزش دریافتنی‌ها",
       "normal_balance": "credit",
       "role": "receivable_allowance",
       "detail1": {
@@ -142,7 +142,7 @@
     {
       "level": "general",
       "code": "104",
-      "title": "سایر دریافتنیها"
+      "title": "سایر دریافتنی‌ها"
     },
     {
       "level": "subsidiary",
@@ -156,7 +156,7 @@
     {
       "level": "subsidiary",
       "code": "10402",
-      "title": "پیشپرداخت مالیات",
+      "title": "پیش‌پرداخت مالیات",
       "normal_balance": "debit",
       "role": "prepaid_tax",
       "detail1": null,
@@ -177,7 +177,7 @@
     {
       "level": "subsidiary",
       "code": "10404",
-      "title": "سایر حسابهای دریافتنی",
+      "title": "سایر حساب‌های دریافتنی",
       "normal_balance": "debit",
       "role": null,
       "detail1": {
@@ -236,12 +236,12 @@
     {
       "level": "general",
       "code": "106",
-      "title": "پیشپرداختها"
+      "title": "پیش‌پرداخت‌ها"
     },
     {
       "level": "subsidiary",
       "code": "10601",
-      "title": "پیشپرداخت خرید کالا و خدمات",
+      "title": "پیش‌پرداخت خرید کالا و خدمات",
       "normal_balance": "debit",
       "role": "supplier_advance",
       "detail1": {
@@ -253,7 +253,7 @@
     {
       "level": "subsidiary",
       "code": "10602",
-      "title": "پیشپرداخت هزینهها",
+      "title": "پیش‌پرداخت هزینه‌ها",
       "normal_balance": "debit",
       "role": "prepaid_expense",
       "detail1": {
@@ -265,7 +265,7 @@
     {
       "level": "subsidiary",
       "code": "10603",
-      "title": "سفارشهای خارجی در جریان",
+      "title": "سفارش‌های خارجی در جریان",
       "normal_balance": "debit",
       "role": "foreign_orders",
       "detail1": {
@@ -277,12 +277,12 @@
     {
       "level": "group",
       "code": "2",
-      "title": "داراییهای غیرجاری"
+      "title": "دارایی‌های غیرجاری"
     },
     {
       "level": "general",
       "code": "201",
-      "title": "داراییهای ثابت مشهود"
+      "title": "دارایی‌های ثابت مشهود"
     },
     {
       "level": "subsidiary",
@@ -323,7 +323,7 @@
     {
       "level": "subsidiary",
       "code": "20105",
-      "title": "داراییهای در جریان تکمیل",
+      "title": "دارایی‌های در جریان تکمیل",
       "normal_balance": "debit",
       "role": "asset_under_construction",
       "detail1": {
@@ -367,7 +367,7 @@
     {
       "level": "general",
       "code": "203",
-      "title": "داراییهای نامشهود"
+      "title": "دارایی‌های نامشهود"
     },
     {
       "level": "subsidiary",
@@ -381,7 +381,7 @@
     {
       "level": "subsidiary",
       "code": "20302",
-      "title": "نرمافزار",
+      "title": "نرم‌افزار",
       "normal_balance": "debit",
       "role": null,
       "detail1": null,
@@ -390,12 +390,12 @@
     {
       "level": "general",
       "code": "204",
-      "title": "سرمایهگذاریهای بلندمدت"
+      "title": "سرمایه‌گذاری‌های بلند‌مدت"
     },
     {
       "level": "subsidiary",
       "code": "20401",
-      "title": "سرمایهگذاریهای بلندمدت",
+      "title": "سرمایه‌گذاری‌های بلند‌مدت",
       "normal_balance": "debit",
       "role": "long_term_investment",
       "detail1": {
@@ -407,12 +407,12 @@
     {
       "level": "general",
       "code": "205",
-      "title": "سایر داراییها"
+      "title": "سایر دارایی‌ها"
     },
     {
       "level": "subsidiary",
       "code": "20501",
-      "title": "سپردهها و ودیعههای پرداختی",
+      "title": "سپرده‌ها و ودیعه‌های پرداختی",
       "normal_balance": "debit",
       "role": "deposit_paid",
       "detail1": {
@@ -424,17 +424,17 @@
     {
       "level": "group",
       "code": "3",
-      "title": "بدهیهای جاری"
+      "title": "بدهی‌های جاری"
     },
     {
       "level": "general",
       "code": "301",
-      "title": "پرداختنیهای تجاری"
+      "title": "پرداختنی‌های تجاری"
     },
     {
       "level": "subsidiary",
       "code": "30101",
-      "title": "حسابهای پرداختنی تجاری",
+      "title": "حساب‌های پرداختنی تجاری",
       "normal_balance": "credit",
       "role": "payable_trade",
       "detail1": {
@@ -461,7 +461,7 @@
     {
       "level": "general",
       "code": "302",
-      "title": "سایر پرداختنیها"
+      "title": "سایر پرداختنی‌ها"
     },
     {
       "level": "subsidiary",
@@ -517,7 +517,7 @@
     {
       "level": "subsidiary",
       "code": "30206",
-      "title": "سپردهها و ضمانتهای دریافتی",
+      "title": "سپرده‌ها و ضمانت‌های دریافتی",
       "normal_balance": "credit",
       "role": "deposit_received",
       "detail1": {
@@ -529,7 +529,7 @@
     {
       "level": "subsidiary",
       "code": "30207",
-      "title": "سایر حسابهای پرداختنی",
+      "title": "سایر حساب‌های پرداختنی",
       "normal_balance": "credit",
       "role": null,
       "detail1": {
@@ -541,12 +541,12 @@
     {
       "level": "general",
       "code": "303",
-      "title": "پیشدریافتها"
+      "title": "پیش‌دریافت‌ها"
     },
     {
       "level": "subsidiary",
       "code": "30301",
-      "title": "پیشدریافت فروش کالا و خدمات",
+      "title": "پیش‌دریافت فروش کالا و خدمات",
       "normal_balance": "credit",
       "role": "customer_advance",
       "detail1": {
@@ -572,7 +572,7 @@
     {
       "level": "subsidiary",
       "code": "30402",
-      "title": "هزینههای تحققیافتهٔ پرداختنشده",
+      "title": "هزینه‌های تحقق‌یافتهٔ پرداخت‌نشده",
       "normal_balance": "credit",
       "role": "accrued_expense",
       "detail1": {
@@ -584,12 +584,12 @@
     {
       "level": "general",
       "code": "305",
-      "title": "تسهیلات مالی کوتاهمدت"
+      "title": "تسهیلات مالی کوتاه‌مدت"
     },
     {
       "level": "subsidiary",
       "code": "30501",
-      "title": "تسهیلات مالی کوتاهمدت",
+      "title": "تسهیلات مالی کوتاه‌مدت",
       "normal_balance": "credit",
       "role": "short_term_loan",
       "detail1": {
@@ -618,17 +618,17 @@
     {
       "level": "group",
       "code": "4",
-      "title": "بدهیهای غیرجاری"
+      "title": "بدهی‌های غیرجاری"
     },
     {
       "level": "general",
       "code": "401",
-      "title": "تسهیلات مالی بلندمدت"
+      "title": "تسهیلات مالی بلند‌مدت"
     },
     {
       "level": "subsidiary",
       "code": "40101",
-      "title": "تسهیلات مالی بلندمدت",
+      "title": "تسهیلات مالی بلند‌مدت",
       "normal_balance": "credit",
       "role": "long_term_loan",
       "detail1": {
@@ -667,7 +667,7 @@
     {
       "level": "subsidiary",
       "code": "50101",
-      "title": "سرمایهٔ ثبتشده",
+      "title": "سرمایهٔ ثبت‌شده",
       "normal_balance": "credit",
       "role": "capital",
       "detail1": {
@@ -691,7 +691,7 @@
     {
       "level": "general",
       "code": "502",
-      "title": "اندوختهها"
+      "title": "اندوخته‌ها"
     },
     {
       "level": "subsidiary",
@@ -728,7 +728,7 @@
     {
       "level": "general",
       "code": "504",
-      "title": "حسابهای بستن و افتتاح"
+      "title": "حساب‌های بستن و افتتاح"
     },
     {
       "level": "subsidiary",
@@ -751,7 +751,7 @@
     {
       "level": "group",
       "code": "6",
-      "title": "درآمدها"
+      "title": "درآمد‌ها"
     },
     {
       "level": "general",
@@ -802,12 +802,12 @@
     {
       "level": "general",
       "code": "603",
-      "title": "سایر درآمدها"
+      "title": "سایر درآمد‌ها"
     },
     {
       "level": "subsidiary",
       "code": "60301",
-      "title": "سود سپردههای بانکی",
+      "title": "سود سپرده‌های بانکی",
       "normal_balance": "credit",
       "role": "interest_income",
       "detail1": {
@@ -828,7 +828,7 @@
     {
       "level": "subsidiary",
       "code": "60303",
-      "title": "سود فروش داراییهای ثابت",
+      "title": "سود فروش دارایی‌های ثابت",
       "normal_balance": "credit",
       "role": "asset_disposal_gain",
       "detail1": null,
@@ -837,7 +837,7 @@
     {
       "level": "subsidiary",
       "code": "60304",
-      "title": "سایر درآمدها",
+      "title": "سایر درآمد‌ها",
       "normal_balance": "credit",
       "role": null,
       "detail1": null,
@@ -846,17 +846,17 @@
     {
       "level": "group",
       "code": "7",
-      "title": "بهای تمامشده"
+      "title": "بهای تمام‌شده"
     },
     {
       "level": "general",
       "code": "701",
-      "title": "بهای تمامشدهٔ کالای فروشرفته"
+      "title": "بهای تمام‌شدهٔ کالای فروش‌رفته"
     },
     {
       "level": "subsidiary",
       "code": "70101",
-      "title": "بهای تمامشدهٔ کالای فروشرفته",
+      "title": "بهای تمام‌شدهٔ کالای فروش‌رفته",
       "normal_balance": "debit",
       "role": "cogs",
       "detail1": null,
@@ -874,7 +874,7 @@
     {
       "level": "subsidiary",
       "code": "70103",
-      "title": "بهای تمامشدهٔ خدمات ارائهشده",
+      "title": "بهای تمام‌شدهٔ خدمات ارائه‌شده",
       "normal_balance": "debit",
       "role": "service_cost",
       "detail1": null,
@@ -883,17 +883,17 @@
     {
       "level": "group",
       "code": "8",
-      "title": "هزینهها"
+      "title": "هزینه‌ها"
     },
     {
       "level": "general",
       "code": "801",
-      "title": "هزینههای فروش و توزیع"
+      "title": "هزینه‌های فروش و توزیع"
     },
     {
       "level": "subsidiary",
       "code": "80101",
-      "title": "حملونقل و ارسال فروش",
+      "title": "حمل‌ونقل و ارسال فروش",
       "normal_balance": "debit",
       "role": "selling_freight",
       "detail1": {
@@ -917,7 +917,7 @@
     {
       "level": "subsidiary",
       "code": "80103",
-      "title": "کارمزد کانالهای فروش و کارتخوان",
+      "title": "کارمزد کانال‌های فروش و کارت‌خوان",
       "normal_balance": "debit",
       "role": "channel_fees",
       "detail1": {
@@ -941,7 +941,7 @@
     {
       "level": "general",
       "code": "802",
-      "title": "هزینههای اداری و عمومی"
+      "title": "هزینه‌های اداری و عمومی"
     },
     {
       "level": "subsidiary",
@@ -1009,7 +1009,7 @@
     {
       "level": "subsidiary",
       "code": "80207",
-      "title": "ملزومات و نوشتافزار",
+      "title": "ملزومات و نوشت‌افزار",
       "normal_balance": "debit",
       "role": null,
       "detail1": null,
@@ -1018,7 +1018,7 @@
     {
       "level": "subsidiary",
       "code": "80208",
-      "title": "هزینهٔ مطالبات مشکوکالوصول",
+      "title": "هزینهٔ مطالبات مشکوک‌الوصول",
       "normal_balance": "debit",
       "role": "bad_debt_expense",
       "detail1": null,
@@ -1027,7 +1027,7 @@
     {
       "level": "general",
       "code": "803",
-      "title": "هزینههای مالی"
+      "title": "هزینه‌های مالی"
     },
     {
       "level": "subsidiary",
@@ -1056,7 +1056,7 @@
     {
       "level": "general",
       "code": "804",
-      "title": "سایر هزینهها"
+      "title": "سایر هزینه‌ها"
     },
     {
       "level": "subsidiary",
@@ -1079,7 +1079,7 @@
     {
       "level": "subsidiary",
       "code": "80403",
-      "title": "زیان فروش داراییهای ثابت",
+      "title": "زیان فروش دارایی‌های ثابت",
       "normal_balance": "debit",
       "role": "asset_disposal_loss",
       "detail1": null,
@@ -1088,7 +1088,7 @@
     {
       "level": "subsidiary",
       "code": "80404",
-      "title": "سایر هزینهها",
+      "title": "سایر هزینه‌ها",
       "normal_balance": "debit",
       "role": null,
       "detail1": null,
@@ -1111,12 +1111,12 @@
     {
       "level": "group",
       "code": "9",
-      "title": "حسابهای انتظامی"
+      "title": "حساب‌های انتظامی"
     },
     {
       "level": "general",
       "code": "901",
-      "title": "تضمینها"
+      "title": "تضمین‌ها"
     },
     {
       "level": "subsidiary",

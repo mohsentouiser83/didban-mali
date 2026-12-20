@@ -16,11 +16,11 @@ import { formatOrderAmount } from '@/lib/trade-orders';
 import { toPersianDigits } from '@/lib/format';
 import { positiveRial, wholeRial, useCreditReferences } from './credit-controls';
 
-export const commitmentLabels: Record<CommitmentKind,string>={loan:'تسهیلات',guarantee_given:'ضمانت‌نامه صادرشده',guarantee_received:'ضمانت‌نامه دریافتی'};
+export const commitmentLabels: Record<CommitmentKind,string>={loan:'تسهیلات',guarantee_given:'ضمانت‌نامه صادر‌شده',guarantee_received:'ضمانت‌نامه دریافتی'};
 type Row = InstallmentInput & {key:number};
-export function CommitmentCreateDialog({onClose,onCreated}:{onClose:()=>void;onCreated:(record:Commitment)=>void}){
+export function CommitmentCreateDialog({kind,onClose,onCreated}:{kind:CommitmentKind;onClose:()=>void;onCreated:(record:Commitment)=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [kind,setKind]=useState<CommitmentKind>('loan'),[branch,setBranch]=useState(''),[party,setParty]=useState(''),[bank,setBank]=useState('');
+  const [branch,setBranch]=useState(''),[party,setParty]=useState(''),[bank,setBank]=useState('');
   const [loanClass,setLoanClass]=useState<LoanClass>('short_term'),[date,setDate]=useState(journalDateInput),[maturity,setMaturity]=useState(journalDateInput);
   const [amount,setAmount]=useState(''),[reference,setReference]=useState(''),[evidence,setEvidence]=useState('');
   const [rows,setRows]=useState<Row[]>([{key:0,due_date:journalDateInput(),principal_irr:'0',interest_irr:'0',penalty_irr:'0'}]),[nextKey,setNextKey]=useState(1);
@@ -55,9 +55,9 @@ export function CommitmentCreateDialog({onClose,onCreated}:{onClose:()=>void;onC
     const row=await submit(()=>creditInstrumentsApi.registerCommitment(id,body,key(body)));
     if(row){toast.success('تعهد ثبت شد.');onCreated(row);}
   }
-  return <Dialog open size="lg" placement="end" title="ثبت تسهیلات یا ضمانت‌نامه" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
+  return <Dialog open size="lg" placement="end" title={`ثبت ${commitmentLabels[kind]}`} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={save}>ثبت اولیه</Button>}>
     <div className="grid gap-4">
-      <SelectField id="commitment-kind" label="نوع تعهد" value={kind} options={Object.entries(commitmentLabels).map(([value,label])=>({value,label}))} onChange={(event)=>setKind(event.target.value as CommitmentKind)}/>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField id="commitment-branch_id" label="شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={(event)=>{setBranch(event.target.value);setParty('');setBank('');}} error={fieldErrors.branch_id}/>
         <SelectField id="commitment-counterparty_id" label="طرف حساب" required placeholder="انتخاب" value={party} options={refs.partyOptions} onChange={(event)=>setParty(event.target.value)} error={fieldErrors.counterparty_id}/>
@@ -67,7 +67,7 @@ export function CommitmentCreateDialog({onClose,onCreated}:{onClose:()=>void;onC
         <TextField id="commitment-reference" label="مرجع قرارداد" required maxLength={120} value={reference} onChange={(event)=>setReference(event.target.value)} error={fieldErrors.reference}/>
         {loan&&<>
           <SelectField id="commitment-bank_account_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={refs.bankOptions} onChange={(event)=>setBank(event.target.value)} error={fieldErrors.bank_account_id}/>
-          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلندمدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
+          <SelectField id="commitment-loan_class" label="طبقه‌بندی تسهیلات" value={loanClass} options={[{value:'short_term',label:'کوتاه‌مدت'},{value:'long_term',label:'بلند‌مدت'}]} onChange={(event)=>setLoanClass(event.target.value as LoanClass)}/>
         </>}
       </div>
       <TextAreaField id="commitment-evidence" label="مدرک قرارداد" required maxLength={240} value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.evidence}/>

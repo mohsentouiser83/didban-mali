@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     bale_gateway_key: SecretStr | None = None
     model_gateway_url: str | None = None
     model_gateway_token: SecretStr | None = None
+    ai_provider: str = ""
+    ai_base_url: str = ""
+    ai_api_key: SecretStr | None = None
+    ai_model: str = ""
+    ai_transcription_model: str = ""
     ai_daily_inference_attempt_limit: int | None = Field(default=None, ge=0)
     email_smtp_host: str | None = None
     email_smtp_from: str | None = None

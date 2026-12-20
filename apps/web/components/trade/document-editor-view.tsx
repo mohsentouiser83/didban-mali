@@ -48,7 +48,7 @@ export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentSc
       ) : (
         <Panel className="space-y-3" aria-label="انبار">
           <p className="text-sm text-muted">انبار فعالی در محدودهٔ دسترسی شما نیست.</p>
-          <ButtonLink href={`/companies/${companyId}/settings/master-data/warehouse`}>فهرست انبارها</ButtonLink>
+          <ButtonLink href={`/companies/${companyId}/settings/master-data/warehouse`}>فهرست انبار‌ها</ButtonLink>
         </Panel>
       )}
     </>

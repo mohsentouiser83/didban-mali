@@ -25,7 +25,7 @@ export function StudioResult({ report, definition, capture, onEvidence }: { repo
       <div className="space-y-1">
         <h2 className="text-xl font-medium wrap-anywhere">{report.title}</h2>
         <p className="text-sm text-muted">{formatDate(report.basis.start_date)} تا {formatDate(report.basis.end_date)} · {unitLabel[report.basis.display_unit]}</p>
-        <p className="text-xs text-muted">زمان تهیه {formatDateTime(report.basis.calculated_at)} · تولیدشدهٔ سامانه</p>
+        <p className="text-xs text-muted">زمان تهیه {formatDateTime(report.basis.calculated_at)} · تولید‌شدهٔ سامانه</p>
       </div>
       {report.coverage.map(({ code, description }) => <FormMessage key={code} tone="warning">{description}</FormMessage>)}
       {definition.widgets.length ? (

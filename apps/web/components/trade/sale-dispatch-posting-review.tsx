@@ -82,7 +82,7 @@ export function SaleDispatchPostingReview({ posting, scope, listPage }: {
       </Table>
       {invoiceMatches.length ? (
         <>
-          <PanelTitle>فاکتورهای ثبت‌شدهٔ پیش از تحویل</PanelTitle>
+          <PanelTitle>فاکتور‌های ثبت‌شدهٔ پیش از تحویل</PanelTitle>
           <Table caption="مقدار تحویل و مبلغ ایفای تعهد هر فاکتور فروش ثبت‌شده">
             <THead><tr><TH>کالا</TH><TH>فاکتور فروش</TH><TH>مقدار تحویل</TH><TH className="text-end">مبلغ ایفای تعهد</TH></tr></THead>
             <tbody>

@@ -92,7 +92,7 @@ def template(fields: tuple[Field, ...]) -> bytes:
     help_sheet.append(("ستون", "عنوان", "الزامی", "قالب"))
     formats = {
         "text": "متن",
-        "amount": "عدد دقیق به صورت متن",
+        "amount": "عدد دقیق به‌صورت متن",
         "date": "YYYY-MM-DD",
         "boolean": "true / false",
     }

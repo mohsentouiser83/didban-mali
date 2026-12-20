@@ -49,7 +49,7 @@ export function TableDownloadMenu({ options, label }: { options: { format: keyof
     <TableToolButton label={title} aria-haspopup="dialog" aria-expanded={!!anchor} icon={<DownloadSimpleIcon size={18} aria-hidden />} onClick={event => setAnchor(anchor ? null : event.currentTarget)} />
     <OverlayPresence>{anchor && <Popover anchor={anchor} title={title} onClose={() => setAnchor(null)}>
       <div className="grid gap-2">
-        {localFiltered ? <p className="text-sm text-warning">فیلترهای محلی ستون‌ها در خروجی سرور اعمال نمی‌شوند. فایل شامل همهٔ نتایج محدوده گزارش است.</p> : null}
+        {localFiltered ? <p className="text-sm text-warning">فیلتر‌های محلی ستون‌ها در خروجی سرور اعمال نمی‌شوند. فایل شامل همهٔ نتایج محدوده گزارش است.</p> : null}
         {options.map(({ format, href }) => { const { label, Icon } = formats[format]; return <ButtonLink key={format} href={href} download prefetch={false} icon={<Icon size={18} aria-hidden />}>{label}</ButtonLink>; })}
       </div>
     </Popover>}</OverlayPresence>

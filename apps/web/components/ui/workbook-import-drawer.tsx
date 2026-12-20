@@ -1,4 +1,5 @@
 'use client';
+import { ChoiceField } from '@/components/ui/choice-field';
 
 import { TableExchange, TableToolbarScope } from './table-tools';
 import { ColumnsIcon } from '@phosphor-icons/react/dist/csr/Columns';
@@ -116,9 +117,7 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
               دریافت قالب اکسل
             </ButtonLink>
             <div className="flex w-full flex-col gap-4">
-              <SelectField id="workbook-import-mode" label="نوع فایل" icon={<TableIcon size={18} />} value={mode}
-                options={[{ value: 'standard', label: 'قالب استاندارد' }, { value: 'external', label: 'فایل با ساختار دیگر' }]}
-                onChange={(event) => setMode(event.target.value === 'external' ? 'external' : 'standard')} />
+              <ChoiceField label="نوع فایل" value={mode} options={[{value:"standard",label:"قالب استاندارد"},{value:"external",label:"فایل با ساختار دیگر"}]} onChange={value=>setMode(value)}/>
               <FileField id="workbook-import-file" label="فایل اکسل" required icon={<FileXlsIcon size={18} />}
                 accept=".xlsx" data-initial-focus onChange={(event) => setFile(event.target.files?.[0])}
                 hint={kind === 'opening-balances' ? 'مبالغ اعشاری را در سلول متنی وارد کنید.' : undefined}

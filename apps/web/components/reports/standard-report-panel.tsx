@@ -34,7 +34,7 @@ export function StandardReportPanel({ kind, query }: { kind: string; query: stri
             <div className="min-w-0 space-y-1">
               <h2 className="text-xl font-medium">{data.title}</h2>
               <p className="text-sm text-muted">{formatDate(data.basis.start_date)} تا {formatDate(data.basis.end_date)} · {unitLabel[data.basis.display_unit]}</p>
-              <p className="text-xs text-muted">نسخهٔ تنظیمات {toPersianDigits(String(data.basis.settings_version))} · تولیدشدهٔ سامانه</p>
+              <p className="text-xs text-muted">نسخهٔ تنظیمات {toPersianDigits(String(data.basis.settings_version))} · تولید‌شدهٔ سامانه</p>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" busy={report.loading} onClick={report.reload}>به‌روزرسانی</Button>
@@ -102,9 +102,9 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
 }
 
 const statusLabels: Record<string, string> = {
-  registered: 'ثبت اولیه', outstanding: 'وصول‌نشده', presented: 'واگذارشده به بانک',
+  registered: 'ثبت اولیه', outstanding: 'وصول‌نشده', presented: 'واگذار‌شده به بانک',
   cleared: 'تسویه بانکی', returned: 'برگشتی', cancelled: 'باطل‌شده',
-  active: 'فعال', settled: 'تسویه‌شده', released: 'آزادشده',
-  current: 'سررسید نشده', '1_30': '۱ تا ۳۰ روز', '31_60': '۳۱ تا ۶۰ روز',
+  active: 'فعال', settled: 'تسویه‌شده', released: 'آزاد‌شده',
+  current: 'سررسید‌نشده', '1_30': '۱ تا ۳۰ روز', '31_60': '۳۱ تا ۶۰ روز',
   '61_90': '۶۱ تا ۹۰ روز', over_90: 'بیش از ۹۰ روز', no_due_date: 'بدون سررسید',
 };

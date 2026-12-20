@@ -35,12 +35,12 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
     <>
       <PageHeader
         icon={<CurrencyCircleDollarIcon size={24} weight="duotone" />}
-        title="ارزها و منابع نرخ"
+        title="ارز‌ها و منابع نرخ"
         actions={canEdit ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن ارز</Button>
         ) : null}
       />
-      <TableToolbarScope><Panel aria-label="ارزها و منابع نرخ" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="ارز‌ها و منابع نرخ" className="flex flex-col gap-4">
         {can('company_settings', 'export') ? (
           <TableExchange><WorkbookExportLink companyId={companyId} kind="currencies" /></TableExchange>
         ) : null}
@@ -48,7 +48,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
         {!currencies.data ? (
           currencies.loading ? <SkeletonRows rows={4} /> : null
         ) : (
-          <Table stickyFirstColumn searchScope="all" caption="ارزهای شرکت و منابع پیش‌فرض نرخ">
+          <Table stickyFirstColumn searchScope="all" caption="ارز‌های شرکت و منابع پیش‌فرض نرخ">
             <THead>
               <tr>
                 <TH>کد</TH>

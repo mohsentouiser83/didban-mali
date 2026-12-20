@@ -7,17 +7,19 @@ import { ErrorState } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import type { AdjustmentEditor } from '@/hooks/use-period-adjustment';
 import type { FieldErrors } from '@/hooks/use-form-submit';
-import type { PeriodAdjustmentKind,PeriodAdjustment } from '@/lib/api/journals';
+import { adjustmentLabels } from '@/lib/period-adjustment-labels';
+import type { PeriodAdjustment } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate,toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 
-export const adjustmentLabels:Record<PeriodAdjustmentKind,string>={expense_accrual:'هزینه تحقق‌یافته پرداخت‌نشده',income_accrual:'درآمد تحقق‌یافته دریافت‌نشده',provision:'ذخیره',period_adjustment:'تعدیل دوره',prepayment_recognition:'شناسایی هزینه پیش‌پرداخت'};
+export { adjustmentLabels };
+
 
 export function PeriodAdjustmentFields({editor,errors,editing}:{editor:AdjustmentEditor;errors:FieldErrors;editing:boolean}){
   const {company:{company_id:id}}=useCompany();
-  return <Panel className="grid gap-3 sm:grid-cols-2"><PanelTitle>مبنای تعدیل و مستندات</PanelTitle><div className="hidden sm:block"/>
-    <SelectField id="journal-adjustment_kind" label="نوع تعدیل" value={editor.kind} disabled={editing} options={Object.entries(adjustmentLabels).map(([value,label])=>({value,label}))} onChange={event=>{editor.setKind(event.target.value as PeriodAdjustmentKind);editor.setPosition('');}}/>
+  return <Panel className="grid gap-3 sm:grid-cols-2"><PanelTitle>مبنای {adjustmentLabels[editor.kind]} و مستندات</PanelTitle><div className="hidden sm:block"/>
+
     <TextField id="journal-source_reference" label="مرجع مدرک" required maxLength={120} value={editor.reference} readOnly={editing} onChange={event=>editor.setReference(event.target.value)} error={errors.source_reference}/>
     <TextField id="journal-covered_from" label="شروع پوشش (شمسی)" calendar required ltr value={editor.from} onChange={event=>editor.setFrom(event.target.value)} error={errors.covered_from}/>
     <TextField id="journal-covered_through" label="پایان پوشش (شمسی)" calendar required ltr value={editor.through} onChange={event=>editor.setThrough(event.target.value)} error={errors.covered_through}/>

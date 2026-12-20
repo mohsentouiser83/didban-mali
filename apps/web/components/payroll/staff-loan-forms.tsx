@@ -1,4 +1,5 @@
 'use client';
+import { ChoiceField } from '@/components/ui/choice-field';
 import { useState,useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -16,9 +17,9 @@ import { masterApi } from '@/lib/api/master-data';
 import { PayrollPeriodFields,usePayrollPeriod,rialValid } from './payroll-shared';
 
 const eventLabels={disbursement:'پرداخت وام و مساعده',cash_repayment:'بازپرداخت نقدی',salary_offset:'کسر از حقوق'};
-export function LoanCreateDialog({person,onClose,onSaved}:{person:string;onClose:()=>void;onSaved:(row:StaffLoan)=>void}){
+export function LoanCreateDialog({kind,person,onClose,onSaved}:{kind:StaffLoanInput["kind"];person:string;onClose:()=>void;onSaved:(row:StaffLoan)=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [kind,setKind]=useState<StaffLoanInput['kind']>('advance'),[date,setDate]=useState(journalDateInput),[principal,setPrincipal]=useState(''),[reference,setReference]=useState(''),[evidence,setEvidence]=useState('');
+  const [date,setDate]=useState(journalDateInput),[principal,setPrincipal]=useState(''),[reference,setReference]=useState(''),[evidence,setEvidence]=useState('');
   const [installments,setInstallments]=useState([{due_on:journalDateInput(),principal_irr:''}]);
   const key=useRef<string|null>(null),form=useFormSubmit('loan-register');
   async function save(){
@@ -30,8 +31,8 @@ export function LoanCreateDialog({person,onClose,onSaved}:{person:string;onClose
     if(rows.reduce((total,row)=>total+BigInt(row.principal_irr),0n)!==BigInt(principal)){form.reject({principal_irr:'جمع اقساط باید برابر اصل وام باشد.'});return;}
     const result=await form.submit(()=>staffLoanApi.register(id,person,{kind,agreed_on:iso,principal_irr:principal,reference,evidence,installments:rows},key.current??=crypto.randomUUID()));if(result)onSaved(result);
   }
-  return <Dialog open title="ثبت وام یا مساعده کارکنان" size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت قرارداد وام</Button>}><div className="grid gap-3 sm:grid-cols-2">
-    <SelectField id="loan-register-kind" label="نوع تعهد" value={kind} onChange={event=>setKind(event.target.value as StaffLoanInput['kind'])} options={[{value:'advance',label:'مساعده'},{value:'loan',label:'وام'}]}/>
+  return <Dialog open title={kind==='advance'?'ثبت مساعده کارکنان':'ثبت وام کارکنان'} size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت قرارداد</Button>}><div className="grid gap-3 sm:grid-cols-2">
+
     <TextField id="loan-register-agreed_on" label="تاریخ توافق (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.agreed_on}/>
     <AmountField id="loan-register-principal_irr" label="اصل وام (ریال)" required value={principal} onValueChange={setPrincipal} error={form.fieldErrors.principal_irr}/>
     <TextField id="loan-register-reference" label="مرجع" required value={reference} onChange={event=>setReference(event.target.value)} maxLength={120} error={form.fieldErrors.reference}/>
@@ -58,7 +59,7 @@ export function LoanEventDialog({loan,kind,onClose,onSaved}:{loan:StaffLoan;kind
     <TextField id="staff-loan-event-document_date" label="تاریخ عملیات (شمسی)" calendar required ltr value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.document_date}/>
     <AmountField id="staff-loan-event-amount_irr" label="مبلغ (ریال)" required value={amount} onValueChange={setAmount} error={form.fieldErrors.amount_irr}/>
     {kind!=='disbursement'&&<SelectField id="staff-loan-event-installment_position" label="قسط" placeholder="انتخاب قسط" value={position} options={loan.installments.filter(row=>BigInt(row.remaining_irr)>0n).map(row=>({value:String(row.position),label:`${formatDate(row.due_on)} · مانده ${formatOrderAmount(row.remaining_irr)}`}))} onChange={event=>setPosition(event.target.value)} error={form.fieldErrors.installment_position}/>}
-    {kind==='salary_offset'?<PayrollPeriodFields {...period}/>:<><SelectField id="staff-loan-event-instrument_kind" label="نوع حساب" value={instrumentKind} options={[{value:'bank_account',label:'بانک'},{value:'cash_box',label:'صندوق'}]} onChange={event=>{setInstrumentKind(event.target.value as typeof instrumentKind);setInstrument('');}}/><SelectField id="staff-loan-event-instrument_id" label="حساب ریالی" placeholder="انتخاب حساب" value={instrument} options={(instruments.data??[]).filter(row=>row.is_active&&row.currency_code==='IRR'&&(row.branch_id===loan.branch_id||!row.branch_id)).map(row=>({value:row.id,label:row.name}))} onChange={event=>setInstrument(event.target.value)} error={form.fieldErrors.instrument_id}/></>}
+    {kind==='salary_offset'?<PayrollPeriodFields {...period}/>:<><ChoiceField label="نوع حساب" value={instrumentKind} options={[{value:"bank_account",label:"بانک"},{value:"cash_box",label:"صندوق"}]} onChange={value=>{setInstrumentKind(value);setInstrument("");}}/><SelectField id="staff-loan-event-instrument_id" label="حساب ریالی" placeholder="انتخاب حساب" value={instrument} options={(instruments.data??[]).filter(row=>row.is_active&&row.currency_code==='IRR'&&(row.branch_id===loan.branch_id||!row.branch_id)).map(row=>({value:row.id,label:row.name}))} onChange={event=>setInstrument(event.target.value)} error={form.fieldErrors.instrument_id}/></>}
     <TextAreaField id="staff-loan-event-evidence" label="مدرک عملیات" required value={evidence} onChange={event=>setEvidence(event.target.value)} maxLength={240} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage>
   </div></Dialog>;
 }

@@ -38,7 +38,7 @@ export function UsersView() {
       <PageHeader
         icon={<UsersIcon size={24} weight="duotone" />}
         title="مدیریت نصب"
-        description="حسابهای ورود این نصب. دسترسی به هر شرکت جداگانه در صفحهٔ اعضای آن شرکت تعیین میشود."
+        description="حساب‌های ورود این نصب. دسترسی به هر شرکت جداگانه در صفحهٔ اعضای آن شرکت تعیین می‌شود."
         actions={
           <>
             <Link
@@ -46,7 +46,7 @@ export function UsersView() {
               className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium transition-colors motion-control hover:border-accent hover:bg-accent-soft"
             >
               <ArrowRightIcon aria-hidden size={16} />
-              شرکتها
+              شرکت‌ها
             </Link>
             <Button icon={<UserPlusIcon size={18} aria-hidden />} onClick={() => setCreating(true)}>
               کاربر جدید
@@ -171,7 +171,7 @@ function CreateUserDialog({ open, onClose, onCreated }: { open: boolean; onClose
         />
         <CheckboxField
           id="user-is_installation_admin"
-          label="مدیر نصب (دسترسی مدیریتی به همهٔ شرکتها)"
+          label="مدیر نصب (دسترسی مدیریتی به همهٔ شرکت‌ها)"
           checked={values.is_installation_admin}
           onChange={(event) => setValues({ ...values, is_installation_admin: event.target.checked })}
         />

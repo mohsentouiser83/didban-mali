@@ -110,7 +110,7 @@ def idle_stock_table(report: IdleStock, unit: str) -> ExportTable:
         ),
         (
             ("تا تاریخ میلادی", report.as_of),
-            ("روزهای بررسی گردش", report.idle_days),
+            ("روز‌های بررسی گردش", report.idle_days),
             ("اثر انگشت نسخه", report.source_version),
             ("واحد مبلغ", "تومان" if unit == "IRT" else "ریال"),
             ("ارزش ناخالص موجودی کم‌گردش", _show(report.gross_idle_stock_value_irr, unit)),

@@ -33,7 +33,7 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
   const isCashOperation = document && Object.hasOwn(operationLabels, document.kind);
   const isCheck = document?.kind.startsWith('check_');
   const isChannel = document?.kind.startsWith('channel_');
-  const returnPath = !document || isCashOperation ? 'operations' : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
+  const returnPath = !document ? 'operations' : isCashOperation ? `operations/${document.kind.replaceAll('_','-')}` : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
   return <>
     <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات خزانه‌داری' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
       actions={<ButtonLink href={`/companies/${id}/treasury/${returnPath}`}>{isCashOperation || !document ? 'عملیات صندوق و تنخواه' : isCheck ? 'بازگشت به چک' : isChannel ? 'بازگشت به کانال' : 'بازگشت به تعهد'}</ButtonLink>} />
@@ -66,7 +66,7 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
       {allocations.length>0&&<div><dt className="text-sm text-muted">جمع تخصیص رسید</dt><dd>{formatOrderAmount(allocations.reduce((sum,[,amount])=>sum+BigInt(amount),0n).toString())}</dd></div>}
     </dl>
     <p>{record.evidence}</p>
-    {allocations.length>0&&<section className="grid gap-2"><h3 className="font-medium">رسیدهای تخصیص‌یافته</h3>{allocations.map(([receiptId,amount])=>{
+    {allocations.length>0&&<section className="grid gap-2"><h3 className="font-medium">رسید‌های تخصیص‌یافته</h3>{allocations.map(([receiptId,amount])=>{
       const receipt=receipts.data?.find(row=>row.id===receiptId);
       return <div key={receiptId} className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-canvas p-3 text-sm">
         {receipt&&can('journals','view')?<ButtonLink variant="ghost" href={`/companies/${id}/journals/${receipt.journal_id}`}>{receipt.reference}</ButtonLink>:<span dir="ltr">{receipt?.reference??receiptId}</span>}

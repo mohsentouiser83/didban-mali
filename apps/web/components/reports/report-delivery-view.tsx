@@ -1,4 +1,5 @@
 'use client';
+import { ViewTabs } from '@/components/ui/choice-field';
 
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
@@ -16,7 +17,7 @@ import { errorMessage } from '@/lib/api/messages';
 import { reportDeliveryApi, type Delivery, type DeliverySchedule } from '@/lib/api/report-delivery';
 import { studioApi, type StudioSaved } from '@/lib/api/report-studio';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { ReportDeliveryDialog } from './report-delivery-dialog';
+import { ReportDeliveryDialog, type DeliveryMode } from './report-delivery-dialog';
 import { DeliveryActionDialog, DeliveryDetailsDialog, DeliveryHistory, DeliverySchedules, ScheduleCancelDialog, ScheduleHistoryDialog } from './report-delivery-history';
 import { DialogPresence } from '@/components/ui/dialog';
 
@@ -41,7 +42,7 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
   const id = company.company_id;
   const [view, setView] = useState<'history' | 'schedules'>('history');
   const [page, setPage] = useState(0);
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<DeliveryMode|null>(null);
   const [action, setAction] = useState<{ item: Delivery; kind: 'retry' | 'revoke' }>();
   const [detail, setDetail] = useState<Delivery>();
   const [cancel, setCancel] = useState<DeliverySchedule>();
@@ -61,9 +62,8 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
     return () => window.clearInterval(timer);
   }, [pending, historyData, reloadHistory]);
   function refresh() { active.reload(); recipients.reload(); }
-  function create() { setCreating(true); }
   function created(recurring: boolean) {
-    setCreating(false); setPage(0); setView(recurring ? 'schedules' : 'history');
+    setCreating(null); setPage(0); setView(recurring ? 'schedules' : 'history');
     history.reload(); schedules.reload();
     toast.success(recurring ? 'برنامهٔ ارسال ثبت شد.' : 'درخواست ارسال در صف ثبت شد.');
   }
@@ -71,24 +71,24 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
     <Panel className="space-y-3" aria-label="نسخهٔ مورد تحویل">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-2"><h2 className="text-xl font-medium wrap-anywhere">{saved.definition.title}</h2><p className="text-sm text-muted">{formatDate(saved.report.basis.start_date)} تا {formatDate(saved.report.basis.end_date)}</p>
-          <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأییدشده' : 'تأییدنشده'}</Badge><Badge>نسخهٔ ثابت</Badge></div>
+          <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأیید‌شده' : 'تأیید‌نشده'}</Badge><Badge>نسخهٔ ثابت</Badge></div>
         </div>
-        <Button icon={<PlusIcon size={18} />} disabled={recipients.loading || Boolean(recipients.error)} onClick={create}>ارسال جدید</Button>
+        <div className="flex flex-wrap gap-2"><Button icon={<PlusIcon size={18}/>} disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("now")}>ارسال فوری</Button><Button variant="secondary" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("scheduled")}>زمان‌بندی ارسال</Button>{can("reports","create")&&<Button variant="secondary" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("recurring")}>ارسال تکرارشونده</Button>}</div>
       </div>
       <p className="text-xs text-muted wrap-anywhere">اثر انگشت نسخه <bdi>{saved.digest}</bdi></p>
       {recipients.error ? <ErrorState message={errorMessage(recipients.error)} action={<Button variant="secondary" onClick={recipients.reload}>تلاش مجدد</Button>} /> : null}
     </Panel>
     <Panel className="space-y-4" aria-label="تاریخچه و برنامه‌های تحویل">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-2"><Button variant={view === 'history' ? 'soft' : 'secondary'} aria-pressed={view === 'history'} onClick={() => setView('history')}>تاریخچهٔ تحویل</Button><Button variant={view === 'schedules' ? 'soft' : 'secondary'} aria-pressed={view === 'schedules'} onClick={() => setView('schedules')}>برنامه‌های تکرارشونده</Button></div>
+        <ViewTabs label="نمای تحویل گزارش" value={view} options={[{value:'history',label:'تاریخچهٔ تحویل'},{value:'schedules',label:'برنامه‌های تکرارشونده'}]} onChange={setView}/>
         <Button variant="secondary" busy={active.loading} onClick={refresh}>به‌روزرسانی</Button>
       </div>
       {active.loading && !active.data ? <SkeletonRows rows={4} /> : active.error ? <ErrorState message={errorMessage(active.error)} action={<Button variant="secondary" onClick={active.reload}>تلاش مجدد</Button>} /> : view === 'history' ? <>
-        <DeliveryHistory rows={history.data?.slice(0, PAGE_SIZE) ?? []} onAction={(item, kind) => setAction({ item, kind })} onCreate={create} onDetail={setDetail} />
+        <DeliveryHistory rows={history.data?.slice(0, PAGE_SIZE) ?? []} onAction={(item, kind) => setAction({ item, kind })} onCreate={()=>setCreating("now")} onDetail={setDetail} />
         {page > 0 || (history.data?.length ?? 0) > PAGE_SIZE ? <nav className="flex items-center justify-between gap-2" aria-label="صفحات تاریخچه"><Button variant="secondary" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>قبلی</Button><p className="text-sm text-muted">صفحهٔ {toPersianDigits(String(page + 1))}</p><Button variant="secondary" disabled={(history.data?.length ?? 0) <= PAGE_SIZE} onClick={() => setPage((value) => value + 1)}>بعدی</Button></nav> : null}
-      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCreate={create} onCancel={setCancel} onHistory={setScheduleHistory} />}
+      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCreate={can("reports","create")?()=>setCreating("recurring"):undefined} onCancel={setCancel} onHistory={setScheduleHistory} />}
     </Panel>
-    <DialogPresence>{creating ? <ReportDeliveryDialog companyId={id} saved={saved} recipients={recipients.data ?? []} canSchedule={can('reports', 'create')} initialRecurring={view === 'schedules'} onClose={() => setCreating(false)} onCreated={created} /> : null}</DialogPresence>
+    <DialogPresence>{creating ? <ReportDeliveryDialog companyId={id} saved={saved} recipients={recipients.data ?? []} mode={creating} onClose={() => setCreating(null)} onCreated={created} /> : null}</DialogPresence>
     <DialogPresence>{detail ? <DeliveryDetailsDialog companyId={id} item={detail} onClose={() => setDetail(undefined)} /> : null}</DialogPresence>
     <DialogPresence>{action ? <DeliveryActionDialog companyId={id} item={action.item} action={action.kind} onClose={() => setAction(undefined)} onDone={() => { toast.success(action.kind === 'retry' ? 'درخواست تلاش مجدد ثبت شد.' : 'درخواست ارسال لغو شد.'); setAction(undefined); history.reload(); }} /> : null}</DialogPresence>
     <DialogPresence>{cancel ? <ScheduleCancelDialog companyId={id} item={cancel} onClose={() => setCancel(undefined)} onDone={() => { setCancel(undefined); schedules.reload(); toast.success('برنامهٔ ارسال متوقف شد.'); }} /> : null}</DialogPresence>

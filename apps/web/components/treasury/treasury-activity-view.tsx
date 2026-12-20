@@ -2,6 +2,7 @@
 
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { useState } from 'react';
+import { ViewTabs } from '@/components/ui/choice-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -57,9 +58,7 @@ function TreasuryActivity() {
     <PageHeader title="گردش حساب‌های خزانه‌داری" icon={<BankIcon size={24} />} />
     <Panel className="grid gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <SelectField id="treasury-activity-kind" label="نوع حساب" value={kind}
-          options={Object.entries(kinds).filter(([value]) => can(value === 'cash_box' ? 'cashboxes' : value === 'bank_account' ? 'bank_accounts' : 'payroll','view')).map(([value,label]) => ({ value,label }))}
-          onChange={(event) => { setKind(event.target.value as ActivityInstrument); setInstrument(''); setPage(0); }} />
+        <ViewTabs className="sm:col-span-full" label="نوع حساب" value={kind} options={Object.entries(kinds).filter(([value]) => can(value === 'cash_box' ? 'cashboxes' : value === 'bank_account' ? 'bank_accounts' : 'payroll','view')).map(([value,label]) => ({ value,label }))} onChange={value => { setKind(value as ActivityInstrument); setInstrument(''); setPage(0); }}/>
         <SelectField id="treasury-activity-instrument" label="حساب یا شخص" value={instrument} placeholder="انتخاب"
           options={eligible.map((row) => ({ value: row.id, label: row.name }))} onChange={(event) => { setInstrument(event.target.value); setPage(0); }} />
         {branches.data?.length ? <SelectField id="treasury-activity-branch" label="شعبه" value={branch}

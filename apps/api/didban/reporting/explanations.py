@@ -188,7 +188,7 @@ def _invoice_risk(
         ),
     )
     text = (
-        "مبالغ از ماندهٔ صورتحساب‌های باز تا تاریخ بررسی به دست آمده‌اند. "
+        "مبالغ از ماندهٔ صورت‌حساب‌های باز تا تاریخ بررسی به دست آمده‌اند. "
         "ماندهٔ بدون سررسید جداگانه آمده است."
     )
     version = report.source_version
@@ -198,7 +198,7 @@ def _invoice_risk(
         version = digest((version, collection.source_version))
         text += " قول پرداخت و سابقهٔ وصول در اولویت پیگیری مشخص شده‌اند."
     else:
-        text += " دامنهٔ این مانده، تعهدات خرید دارای صورتحساب است."
+        text += " دامنهٔ این مانده، تعهدات خرید دارای صورت‌حساب است."
         limits += ("uninvoiced_purchase_commitments_excluded",)
     return _answer(
         topic,
@@ -323,7 +323,7 @@ def _cash(session: Session, access: CompanyAccess, as_of: date) -> Explanation:
         )
     elif first is not None:
         text = (
-            "کسری بر مبنای وجه نقد تأییدشده و جریان‌های تاریخ‌دار مدل محاسبه شده است. "
+            "کسری بر مبنای وجه نقد تأیید‌شده و جریان‌های تاریخ‌دار مدل محاسبه شده است. "
             "پرداخت‌های اصلی تا روز اولین کسری نیز آمده‌اند."
         )
     else:

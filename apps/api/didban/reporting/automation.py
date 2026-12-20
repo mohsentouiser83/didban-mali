@@ -458,9 +458,9 @@ def _invoice_reminder(
     if balance.open_irr == "0":
         return "invoice_balance_cleared", None
     note = (
-        "پیگیری وصول ماندهٔ فاکتور فروش سررسیدشده."
+        "پیگیری وصول ماندهٔ فاکتور فروش سررسید‌شده."
         if source.kind == "collection_due"
-        else "پیگیری پرداخت ماندهٔ فاکتور خرید سررسیدشده."
+        else "پیگیری پرداخت ماندهٔ فاکتور خرید سررسید‌شده."
     )
     case = work_queue.create(
         session,

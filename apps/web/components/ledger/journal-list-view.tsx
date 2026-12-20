@@ -89,7 +89,7 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
         <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری"
           serverSearch={{ value: searchText, onChange: setSearchText }}
           serverFilters={{ 4: { value: status === 'posted' ? 'ثبت قطعی' : status === 'draft' ? 'پیش‌نویس' : '', options: ['پیش‌نویس', 'ثبت قطعی'], onChange: value => { setStatus(value === 'ثبت قطعی' ? 'posted' : value === 'پیش‌نویس' ? 'draft' : undefined); setPage(0); } } }}
-          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} weight="duotone" />} title={year || status || search ? 'سندی با این فیلترها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
+          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} weight="duotone" />} title={year || status || search ? 'سندی با این فیلتر‌ها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (

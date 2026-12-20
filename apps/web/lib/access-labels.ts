@@ -6,7 +6,7 @@ export const roleLabels: Record<Role, string> = {
   finance_manager: 'مدیر مالی',
   advisor: 'مشاور مالی',
   owner: 'مالک',
-  viewer: 'مشاهدهگر',
+  viewer: 'مشاهده‌گر',
 };
 
 export const profileLabels: Record<CompanyProfile, string> = {
@@ -15,27 +15,27 @@ export const profileLabels: Record<CompanyProfile, string> = {
 };
 
 export const branchScopeLabels: Record<BranchScope, string> = {
-  all: 'همهٔ شعبهها',
-  selected: 'شعبههای انتخابشده',
+  all: 'همهٔ شعبه‌ها',
+  selected: 'شعبه‌های انتخاب‌شده',
 };
 
 const moduleLabels: Record<string, string> = {
   members: 'اعضا و دسترسی',
-  branches: 'شعبهها',
+  branches: 'شعبه‌ها',
   company_settings: 'تنظیمات شرکت',
-  chart_of_accounts: 'سرفصل حسابها',
-  periods: 'دورههای مالی',
+  chart_of_accounts: 'سرفصل حساب‌ها',
+  periods: 'دوره‌های مالی',
   journals: 'اسناد حسابداری',
   purchasing: 'خرید',
   sales: 'فروش',
   inventory: 'موجودی انبار',
   settlements: 'دریافت و پرداخت',
-  reconciliation: 'مغایرتگیری',
-  reports: 'گزارشها',
+  reconciliation: 'مغایرت‌گیری',
+  reports: 'گزارش‌ها',
   payroll: 'حقوق و دستمزد',
   counterparties: 'طرف‌های حساب',
-  items: 'کالاها',
-  warehouses: 'انبارها',
+  items: 'کالا‌ها',
+  warehouses: 'انبار‌ها',
   bank_accounts: 'حساب‌های بانکی',
   cashboxes: 'صندوق‌ها',
   dimensions: 'ابعاد تحلیلی',
@@ -53,7 +53,7 @@ const actionLabels: Record<string, string> = {
 };
 
 const eventLabels: Record<string, string> = {
-  'installation.bootstrapped': 'راهاندازی اولیه',
+  'installation.bootstrapped': 'راه‌اندازی اولیه',
   'user.created': 'ساخت کاربر',
   'user.locked': 'قفل شدن حساب',
   'session.created': 'ورود',

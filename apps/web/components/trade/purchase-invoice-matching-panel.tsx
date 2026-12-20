@@ -22,7 +22,7 @@ const amount=(value:string|number|null)=>value===null?'—':formatOrderAmount(St
 function blockingMessage(reason:string|null){
   if(!reason)return 'تطبیق سفارش و رسید را بررسی کنید.';
   if(reason.includes('price differs'))return 'قیمت واحد فاکتور با سفارش یکسان نیست.';
-  if(reason.includes('receipt')||reason.includes('match'))return 'مقدار و رسیدهای ثبت قطعی مرتبط برای تطبیق کامل را بررسی کنید.';
+  if(reason.includes('receipt')||reason.includes('match'))return 'مقدار و رسید‌های ثبت قطعی مرتبط برای تطبیق کامل را بررسی کنید.';
   return 'اطلاعات فاکتور نیازمند بازبینی است.';
 }
 

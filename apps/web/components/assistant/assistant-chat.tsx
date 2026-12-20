@@ -26,9 +26,9 @@ import { InvoiceSourceReview } from './invoice-source-review';
 import { AssistantAnswer } from './assistant-answer';
 import { AssistantResultView, recordLink } from './assistant-result';
 
-const operations: Record<string, string> = { draft_invoice: 'پیش‌نویس صورتحساب', open_report: 'گزارش مالی', explain_finances: 'تحلیل مالی', pending_work: 'کارهای در انتظار اقدام من', review_workbook: 'بازبینی اکسل', draft_settlement: 'پیش‌نویس تسویه' };
+const operations: Record<string, string> = { draft_invoice: 'پیش‌نویس صورت‌حساب', open_report: 'گزارش مالی', explain_finances: 'تحلیل مالی', pending_work: 'کار‌های در انتظار اقدام من', review_workbook: 'بازبینی اکسل', draft_settlement: 'پیش‌نویس تسویه' };
 const voiceLabels: Record<string, string> = { queued: 'در انتظار تبدیل گفتار', review: 'در انتظار بررسی متن', model_unavailable: 'تبدیل گفتار در دسترس نیست', forwarded: 'متن تأیید شد', cancelled: 'لغو شد' };
-const batchLabels: Record<string, string> = { ready: 'آمادهٔ پیش‌نویس', awaiting_information: 'اطلاعات ناقص', awaiting_evidence: 'در انتظار مدرک', duplicate: 'تکراری', rejected: 'رد شده', skipped: 'رد شد', draft_created: 'پیش‌نویس ایجاد شد', posted: 'ثبت قطعی شد' };
+const batchLabels: Record<string, string> = { ready: 'آمادهٔ پیش‌نویس', awaiting_information: 'اطلاعات ناقص', awaiting_evidence: 'در انتظار مدرک', duplicate: 'تکراری', rejected: 'رد‌شده', skipped: 'رد شد', draft_created: 'پیش‌نویس ایجاد شد', posted: 'ثبت قطعی شد' };
 
 export function AssistantChat() {
   const { company, userId, can } = useCompany();
@@ -46,7 +46,7 @@ export function AssistantChat() {
   const [batchQuestion, setBatchQuestion] = useState<{ batch: Batch; request: AssistantRequest } | null>(null);
   const [voiceReview, setVoiceReview] = useState<VoiceNote | null>(null);
   const [sourceReview, setSourceReview] = useState<string | null>(null);
-  const [attachment, setAttachment] = useState<'voice' | 'invoice' | null>(null);
+  const [attachment, setAttachment] = useState<'voice' | OrderKind | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
@@ -154,19 +154,19 @@ export function AssistantChat() {
         <div className="flex items-center gap-2"><ChatCircleDotsIcon size={27} weight="duotone" className="text-primary" aria-hidden /><div><h2 id="assistant-title" className="font-semibold">دستیار هوشمند</h2><p className="max-w-56 truncate text-xs text-muted">{company.name}</p></div></div>
         <Button variant="ghost" aria-label="بستن دستیار" icon={<XIcon size={18} aria-hidden />} onClick={close}><span className="sr-only">بستن</span></Button>
       </header>
-      {(threads.data?.length ?? 0) > 1 && <div className="border-b border-border px-3 py-2"><SelectField id="assistant-thread" label="گفتگو" value={thread ?? ''} disabled={busy} onChange={(e) => { setThread(e.target.value); setError(''); }}
-        options={(threads.data ?? []).map((value, index) => ({ value, label: index === 0 ? 'جدیدترین گفتگو' : `گفتگوی قبلی ${index.toLocaleString('fa-IR')}` }))} /></div>}
+      {(threads.data?.length ?? 0) > 1 && <div className="border-b border-border px-3 py-2"><SelectField id="assistant-thread" label="گفت‌وگو" value={thread ?? ''} disabled={busy} onChange={(e) => { setThread(e.target.value); setError(''); }}
+        options={(threads.data ?? []).map((value, index) => ({ value, label: index === 0 ? 'جدیدترین گفت‌وگو' : `گفت‌وگوی قبلی ${index.toLocaleString('fa-IR')}` }))} /></div>}
       <div ref={scroll} role="log" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
         {loadError ? <ErrorState message={errorMessage(loadError)} action={<Button variant="secondary" onClick={() => { threads.reload(); refresh(); }}>تلاش مجدد</Button>} /> : null}
         {loading && !history.data && <SkeletonRows rows={3} />}
         {!loading && !loadError && !history.data?.length && !voices.data?.length && !batches.data?.length && <div className="space-y-3 py-3">
           <p className="text-sm">چطور می‌توانم کمک کنم؟</p>
           <div className="flex flex-wrap gap-2">{[
-            ...(can('reports','view') ? ['کارهای منتظر من', 'گزارش سود و زیان', 'وضعیت نقدینگی'] : []),
-            ...(can('purchasing','create') ? ['پیش نویس فاکتور خرید'] : []),
-            ...(can('sales','create') ? ['پیش نویس فاکتور فروش'] : []),
-            ...(can('settlements','create') && can('sales','view') ? ['پیش نویس دریافت'] : []),
-            ...(can('settlements','create') && can('purchasing','view') ? ['پیش نویس پرداخت'] : []),
+            ...(can('reports','view') ? ['کار‌های منتظر من', 'گزارش سود و زیان', 'وضعیت نقدینگی'] : []),
+            ...(can('purchasing','create') ? ['پیش‌نویس فاکتور خرید'] : []),
+            ...(can('sales','create') ? ['پیش‌نویس فاکتور فروش'] : []),
+            ...(can('settlements','create') && can('sales','view') ? ['پیش‌نویس دریافت'] : []),
+            ...(can('settlements','create') && can('purchasing','view') ? ['پیش‌نویس پرداخت'] : []),
           ].map((text) => <Button key={text} variant="soft" disabled={busy} onClick={() => void send(text)}>{text}</Button>)}</div>
         </div>}
         {history.data?.map((row) => <div key={row.id} className="space-y-2">
@@ -182,10 +182,10 @@ export function AssistantChat() {
           {!['forwarded','cancelled'].includes(note.status) && <Button variant="soft" onClick={() => setVoiceReview(note)}>بررسی پیام صوتی</Button>}
         </div>)}
         {batches.data?.map((batch) => <div key={batch.id} className="space-y-2 rounded-control border border-border p-3 text-sm">
-          <div className="flex items-center justify-between"><strong>بررسی صورتحساب‌ها ({batch.items.length.toLocaleString('fa-IR')})</strong><Button variant="ghost" disabled={busy} onClick={() => void batchAction(batch, { action: 'refresh' })}>تازه‌سازی</Button></div>
+          <div className="flex items-center justify-between"><strong>بررسی صورت‌حساب‌ها ({batch.items.length.toLocaleString('fa-IR')})</strong><Button variant="ghost" disabled={busy} onClick={() => void batchAction(batch, { action: 'refresh' })}>تازه‌سازی</Button></div>
           {batch.items.map((row, index) => <div key={row.id} className="space-y-2 border-t border-border pt-2">
             <p>{(index + 1).toLocaleString('fa-IR')} · {row.candidate.invoice.kind === 'purchase' ? 'خرید' : 'فروش'} · {batchLabels[row.status] ?? row.status}</p>
-            {row.subtotal_irr !== null && <p className="text-sm">جمع صورتحساب: {formatJournalAmount(row.subtotal_irr, 'IRR')} ریال</p>}
+            {row.subtotal_irr !== null && <p className="text-sm">جمع صورت‌حساب: {formatJournalAmount(row.subtotal_irr, 'IRR')} ریال</p>}
             {row.candidate.invoice.document_date && <p className="text-xs text-muted">تاریخ: {formatDate(row.candidate.invoice.document_date)}</p>}
             {row.candidate.invoice.order_id && <BatchInvoiceSummary invoice={row.candidate.invoice} />}
             {row.candidate.source_id && <Button variant="secondary" onClick={() => setSourceReview(row.candidate.source_id)}>بازبینی مدرک</Button>}
@@ -196,7 +196,7 @@ export function AssistantChat() {
               <Button variant="secondary" disabled={busy} onClick={() => void batchAction(batch, { action: 'skip', item_ids: [row.id] })}>رد کردن</Button>
             </div>}
           </div>)}
-          {batch.question && <Button variant="soft" onClick={() => openBatchQuestion(batch)}>پاسخ به سؤال صورتحساب</Button>}
+          {batch.question && <Button variant="soft" onClick={() => openBatchQuestion(batch)}>پاسخ به سؤال صورت‌حساب</Button>}
         </div>)}
         {busy && <SkeletonRows rows={1} label="در حال پردازش" />}
       </div>
@@ -207,7 +207,8 @@ export function AssistantChat() {
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(message); } }} />
         <div className="flex gap-2">
           {can('reports','view') && <Button variant="secondary" aria-label="پیام صوتی" icon={<MicrophoneIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('voice')}>صوت</Button>}
-          {(can('purchasing','create') || can('sales','create')) && <Button variant="secondary" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('invoice')}>صورتحساب</Button>}
+          {can('purchasing','create') && <Button variant="secondary" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('purchase')}>صورت‌حساب خرید</Button>}
+          {can('sales','create') && <Button variant="secondary" icon={<PaperclipIcon size={18} aria-hidden />} disabled={blocked || busy || loading || !!loadError} onClick={() => setAttachment('sale')}>صورت‌حساب فروش</Button>}
           <Button type="submit" className="ms-auto" icon={<PaperPlaneTiltIcon size={18} aria-hidden />} disabled={blocked || !message.trim() || loading || !!loadError} busy={busy}>ارسال</Button>
         </div>
       </form>
@@ -239,10 +240,10 @@ function VoiceReview({ note, onClose, onDone }: { note: VoiceNote; onClose: () =
   </Dialog>;
 }
 
-function AssistantAttachment({ kind, onClose, ensureThread, onDone }: { kind: 'voice' | 'invoice'; onClose: () => void; ensureThread: () => Promise<string>; onDone: () => void }) {
-  const { company, can } = useCompany();
+function AssistantAttachment({ kind, onClose, ensureThread, onDone }: { kind: 'voice' | OrderKind; onClose: () => void; ensureThread: () => Promise<string>; onDone: () => void }) {
+  const { company } = useCompany();
   const id = company.company_id;
-  const [tradeKind, setTradeKind] = useState<OrderKind>(can('purchasing','create') ? 'purchase' : 'sale');
+  const tradeKind: OrderKind = kind==='voice'?'purchase':kind;
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -266,10 +267,8 @@ function AssistantAttachment({ kind, onClose, ensureThread, onDone }: { kind: 'v
     } catch (err) { setError(errorMessage(err)); }
     finally { setBusy(false); }
   }
-  return <Dialog open title={kind === 'voice' ? 'ارسال پیام صوتی' : 'دریافت صورتحساب'} onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} disabled={!files.length || recorder.recording || recorder.starting} onClick={() => void upload()}>ارسال برای بررسی</Button>}>
+  return <Dialog open title={kind === 'voice' ? 'ارسال پیام صوتی' : kind==='purchase'?'دریافت صورت‌حساب خرید':'دریافت صورت‌حساب فروش'} onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} disabled={!files.length || recorder.recording || recorder.starting} onClick={() => void upload()}>ارسال برای بررسی</Button>}>
     <div className="space-y-3">
-      {kind === 'invoice' && <SelectField id="assistant-intake-kind" label="نوع صورتحساب" value={tradeKind} disabled={busy || hasUploaded} onChange={(e) => setTradeKind(e.target.value as OrderKind)}
-        options={[...(can('purchasing','create') ? [{ value: 'purchase', label: 'خرید' }] : []), ...(can('sales','create') ? [{ value: 'sale', label: 'فروش' }] : [])]} />}
       {kind === 'voice' && <div className="space-y-2">
         <Button variant={recorder.recording ? 'destructive' : 'secondary'} busy={recorder.starting} disabled={busy} icon={<MicrophoneIcon size={18} aria-hidden />}
           onClick={() => recorder.recording ? recorder.stop() : void recorder.start()}>{recorder.recording ? 'پایان ضبط' : 'ضبط از میکروفون'}</Button>
@@ -277,8 +276,8 @@ function AssistantAttachment({ kind, onClose, ensureThread, onDone }: { kind: 'v
         {recorder.error && <p role="alert" className="text-sm text-danger">{recorder.error}</p>}
         {files.length > 0 && <p className="text-sm text-muted">{files[0].name}</p>}
       </div>}
-      {kind === 'invoice' && <ButtonLink href={assistantApi.templateUrl(id, tradeKind)} download prefetch={false}>قالب اکسل صورتحساب</ButtonLink>}
-      <FileField id="assistant-file" label={kind === 'voice' ? 'فایل صوتی' : 'فایل‌های صورتحساب'} required multiple={kind === 'invoice'} disabled={busy || hasUploaded || recorder.recording || recorder.starting}
+      {kind !== 'voice' && <ButtonLink href={assistantApi.templateUrl(id, tradeKind)} download prefetch={false}>قالب اکسل صورت‌حساب</ButtonLink>}
+      <FileField id="assistant-file" label={kind === 'voice' ? 'فایل صوتی' : 'فایل‌های صورت‌حساب'} required multiple={kind !== 'voice'} disabled={busy || hasUploaded || recorder.recording || recorder.starting}
         accept={kind === 'voice' ? 'audio/ogg,audio/webm,audio/wav,audio/mp4' : '.xlsx,.pdf,.png,.jpg,.jpeg'}
         hint="حداکثر ۵ مگابایت برای هر فایل" onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); key.current = crypto.randomUUID(); }} />
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}

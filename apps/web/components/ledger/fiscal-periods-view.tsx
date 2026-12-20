@@ -67,7 +67,7 @@ export function FiscalPeriodsView() {
   function actionsFor(period: FiscalPeriod): RowAction[] {
     const actions: RowAction[] = [{
       id: 'months',
-      label: 'ماههای دوره',
+      label: 'ماه‌های دوره',
       icon: <CalendarBlankIcon size={16} />,
       onSelect: () => setDialog({ kind: 'months', year: period.fiscal_year }),
     }, {
@@ -265,7 +265,7 @@ export function PeriodLockDialog({
       onClose={busy ? () => undefined : onClose}
       title={`${action}ٔ ${yearLabel(period.fiscal_year)}`}
       description={isClosed
-        ? 'پیش از بستن سال، همهٔ ماههای آن باید بسته باشند. '
+        ? 'پیش از بستن سال، همهٔ ماه‌های آن باید بسته باشند. '
           + 'با بستن این دوره، ثبت قطعی سند با تاریخ این سال مالی مسدود می‌شود.'
         : 'قفل سال باز می‌شود. برای ثبت سند در ماه بسته، بازگشایی همان ماه نیز الزامی است.'}
     >

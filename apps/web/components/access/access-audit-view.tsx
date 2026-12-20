@@ -37,15 +37,15 @@ export function AccessAuditView() {
           <Button
             variant="secondary"
             busy={events.loading && events.data !== undefined}
-            busyLabel="در حال بهروزرسانی"
+            busyLabel="در حال به‌روزرسانی"
             icon={<ArrowClockwiseIcon size={18} aria-hidden />}
             onClick={events.reload}
           >
-            بهروزرسانی
+            به‌روزرسانی
           </Button>
         }
       />
-      <TableToolbarScope><Panel aria-label="رویدادهای دسترسی" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="رویداد‌های دسترسی" className="flex flex-col gap-4">
         {can('members', 'export') ? (
           <TableExchange><WorkbookExportLink companyId={companyId} kind="access-audit" /></TableExchange>
         ) : null}
@@ -62,12 +62,12 @@ export function AccessAuditView() {
           />
         ) : (
           <>
-            <Table emptyContent={<EmptyState icon={<ClockCounterClockwiseIcon size={40} weight="duotone" />} title="هنوز رویدادی ثبت نشده است" />} stickyFirstColumn caption="رویدادهای دسترسی این شرکت، از تازهترین">
+            <Table emptyContent={<EmptyState icon={<ClockCounterClockwiseIcon size={40} weight="duotone" />} title="هنوز رویدادی ثبت نشده است" />} stickyFirstColumn caption="رویداد‌های دسترسی این شرکت، از تازه‌ترین">
               <THead>
                 <tr>
                   <TH>زمان</TH>
                   <TH>رویداد</TH>
-                  <TH>انجامدهنده</TH>
+                  <TH>انجام‌دهنده</TH>
                   <TH>عضو</TH>
                   <TH>تغییر</TH>
                 </tr>
@@ -90,7 +90,7 @@ export function AccessAuditView() {
             </Table>
             {events.data.length >= LIMIT ? (
               <p className="mt-3 text-xs text-muted">
-                {LIMIT.toLocaleString('fa-IR')} رویداد تازهتر نمایش داده شده است؛ رویدادهای قدیمیتر محفوظاند.
+                {LIMIT.toLocaleString('fa-IR')} رویداد تازه‌تر نمایش داده شده است؛ رویداد‌های قدیمی‌تر محفوظ‌اند.
               </p>
             ) : null}
           </>

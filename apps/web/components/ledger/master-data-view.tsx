@@ -123,7 +123,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           <TableExchange>
             {canImport ? <WorkbookImportButton kind={exchangeKind} onConfirmed={records.reload} /> : null}
             {kind === 'employee' && canImport && <>
-              <WorkbookImportButton kind="employment-agreements" title="ورود قراردادهای پرسنلی" label="ورود قراردادها از اکسل" onConfirmed={records.reload} />
+              <WorkbookImportButton kind="employment-agreements" title="ورود قرارداد‌های پرسنلی" label="ورود قرارداد‌ها از اکسل" onConfirmed={records.reload} />
               <WorkbookImportButton kind="payroll-attendance" title="ورود کارکرد پرسنل" label="ورود کارکرد از اکسل" onConfirmed={records.reload} />
             </>}
             {canExport ? <WorkbookExportLink companyId={companyId} kind={exchangeKind}

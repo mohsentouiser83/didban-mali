@@ -82,3 +82,74 @@ def test_email_tls_and_retry_outcomes_do_not_require_live_recipients(monkeypatch
     assert configured.send(context, body).outcome == "retryable"
     relay.send_message.side_effect = SMTPServerDisconnected("unconfirmed submission")
     assert configured.send(context, body).outcome == "inquiry_required"
+
+
+def test_gapgpt_adapts_model_contract_without_live_requests(monkeypatch) -> None:
+    import httpx
+
+    from didban.integrations import gapgpt
+
+    settings = Settings(
+        ai_provider="gapgpt",
+        ai_base_url="https://model.example/v1",
+        ai_api_key="synthetic-key",
+        ai_model="gpt-6-luna",
+        ai_transcription_model="gapgpt/whisper-1",
+    )
+    provider = gapgpt.configured(settings)
+    assert provider is not None
+    assert (
+        gapgpt.configured(settings.model_copy(update={"ai_base_url": "http://model.example"}))
+        is None
+    )
+    context = RequestContext(uuid4(), uuid4(), uuid4(), "a" * 64)
+    requests = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path.endswith("/audio/transcriptions"):
+            return httpx.Response(200, json={"text": "test transcript"})
+        return httpx.Response(
+            200,
+            json={
+                "model": "synthetic-model-version",
+                "choices": [{"message": {"content": '{"fields": [], "questions": []}'}}],
+            },
+        )
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        gapgpt.httpx, "Client", lambda **kw: client(transport=httpx.MockTransport(reply), **kw)
+    )
+    result = provider.infer(
+        context,
+        json.dumps(
+            {
+                "task": "invoice_extraction_v1",
+                "media_type": "image/png",
+                "content_base64": "AA==",
+                "response_schema": {},
+            }
+        ).encode(),
+    )
+    assert result.result.outcome == "accepted"
+    assert result.model_version == "synthetic-model-version"
+    assert json.loads(result.content) == {"fields": [], "questions": []}
+    chat = json.loads(requests[0].content)
+    assert chat["model"] == "gpt-6-luna"
+    assert chat["messages"][1]["content"][1]["image_url"]["url"] == "data:image/png;base64,AA=="
+    assert requests[0].headers["idempotency-key"] == str(context.request_id)
+    result = provider.infer(
+        context,
+        json.dumps(
+            {
+                "task": "assistant_voice_fa_v1",
+                "media_type": "audio/ogg",
+                "audio_base64": "AA==",
+            }
+        ).encode(),
+    )
+    assert result.result.outcome == "accepted"
+    assert result.model_version == "gapgpt/whisper-1"
+    assert json.loads(result.content) == {"transcript": "test transcript"}
+    assert b"gapgpt/whisper-1" in requests[1].content

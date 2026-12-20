@@ -44,7 +44,7 @@ export function BankLineReview({ record, accountName, onClose, onUpdated }: {
             {edit && <Button variant="destructive" onClick={() => setDecision({ kind: 'reverse', position: match.position })}>لغو تطبیق</Button>}</div>
         </div>)}
       </section>}
-      {record.reversed_matches.length > 0 && <section className="flex flex-col gap-2"><h3 className="font-medium">سابقهٔ تطبیق‌های لغوشده</h3>
+      {record.reversed_matches.length > 0 && <section className="flex flex-col gap-2"><h3 className="font-medium">سابقهٔ تطبیق‌های لغو‌شده</h3>
         {record.reversed_matches.map(({ match, reason, reversed_at }) => <div key={match.position} className="rounded-control bg-canvas p-3 text-sm">
           <p>{formatOrderAmount(match.matched_amount_irr)} · ردیف {toPersianDigits(String(match.journal_position))} · {formatDate(reversed_at.slice(0, 10))}</p><p className="mt-1 text-muted">{reason}</p>
         </div>)}

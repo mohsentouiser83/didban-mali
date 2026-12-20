@@ -52,7 +52,7 @@ const fieldLabels: Record<keyof CompanySettingsValues, string> = {
   display_unit: 'واحد نمایش مبلغ',
   fiscal_year_start_month: 'آغاز سال مالی',
   letterhead_footer: 'پاورقی سربرگ',
-  separate_posting_approval: 'تفکیک تهیهکننده و تأییدکنندهٔ سند',
+  separate_posting_approval: 'تفکیک تهیه‌کننده و تأیید‌کنندهٔ سند',
 };
 
 const editableKeys = Object.keys(fieldLabels) as (keyof CompanySettingsValues)[];
@@ -117,7 +117,7 @@ export function CompanyProfileView() {
       <PageHeader
         icon={<BuildingsIcon size={24} weight="duotone" />}
         title="مشخصات شرکت"
-        description="هویت حقوقی و مالیاتی که در اسناد رسمی، فاکتورها و سربرگ به کار میرود"
+        description="هویت حقوقی و مالیاتی که در اسناد رسمی، فاکتور‌ها و سربرگ به کار می‌رود"
       />
       {settings.data === undefined && settings.loading ? (
         <Panel aria-label="مشخصات شرکت">
@@ -222,7 +222,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
             />
             <TextField
               id="company-legal_name"
-              label={legal ? 'نام ثبتشدهٔ شرکت' : 'نام و نام خانوادگی مالک'}
+              label={legal ? 'نام ثبت‌شدهٔ شرکت' : 'نام و نام خانوادگی مالک'}
               icon={<TextAaIcon size={18} />}
               required
               maxLength={200}
@@ -270,7 +270,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
             />
           </div>
           <p className="text-xs leading-6 text-muted">
-            قالب شناسهها اکنون فقط از نظر تعداد رقم بررسی میشود. بررسی قانونی قالب و رقم کنترل پیش از پذیرش نهایی انجام میشود.
+            قالب شناسه‌ها اکنون فقط از نظر تعداد رقم بررسی می‌شود. بررسی قانونی قالب و رقم کنترل پیش از پذیرش نهایی انجام می‌شود.
           </p>
         </Panel>
 
@@ -336,8 +336,8 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
           <p id="company-fiscal-help" className="flex items-start gap-2 text-xs leading-6 text-muted">
             {locked ? <LockSimpleIcon size={16} aria-hidden className="mt-1 shrink-0" /> : null}
             {locked
-              ? 'دورهٔ مالی ساخته شده است؛ آغاز سال مالی دیگر تغییر نمیکند.'
-              : 'سال مالی از روز اول این ماه شروع میشود و به نام سالی که در آن پایان مییابد نامیده میشود. پس از ساخت نخستین دورهٔ مالی تغییر نمیکند.'}
+              ? 'دورهٔ مالی ساخته شده است؛ آغاز سال مالی دیگر تغییر نمی‌کند.'
+              : 'سال مالی از روز اول این ماه شروع می‌شود و به نام سالی که در آن پایان می‌یابد نامیده می‌شود. پس از ساخت نخستین دورهٔ مالی تغییر نمی‌کند.'}
           </p>
           <dl className="grid gap-1 rounded-control bg-canvas px-4 py-3 text-sm">
             <dt className="text-muted">سال مالی جاری</dt>
@@ -347,7 +347,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
             </dd>
           </dl>
           <p className="text-xs leading-6 text-muted">
-            مبلغها همیشه دقیق و به ریال نگهداری میشوند. اسناد رسمی و مالیاتی همیشه ریال نشان میدهند.
+            مبلغ‌ها همیشه دقیق و به ریال نگهداری می‌شوند. اسناد رسمی و مالیاتی همیشه ریال نشان می‌دهند.
           </p>
         </Panel>
 
@@ -358,7 +358,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
           <div className="grid gap-4 md:grid-cols-2">
             <SelectField
               id="company-separate_posting_approval"
-              label="تفکیک تهیهکننده و تأییدکنندهٔ سند"
+              label="تفکیک تهیه‌کننده و تأیید‌کنندهٔ سند"
               icon={<ShieldCheckIcon size={18} />}
               aria-describedby="company-separation-help"
               options={separationOptions}
@@ -366,7 +366,7 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
             />
           </div>
           <p id="company-separation-help" className="text-xs leading-6 text-muted">
-            وقتی روشن است، کسی که هر نسخهای از پیشنویس سند را ساخته نمیتواند همان سند را تأیید و ثبت قطعی کند. تغییر فقط روی ثبتهای بعدی اثر دارد.
+            وقتی روشن است، کسی که هر نسخه‌ای از پیش‌نویس سند را ساخته نمی‌تواند همان سند را تأیید و ثبت قطعی کند. تغییر فقط روی ثبت‌های بعدی اثر دارد.
           </p>
         </Panel>
       </fieldset>
@@ -388,8 +388,8 @@ function ProfileForm({ initial, onSaved }: { initial: CompanySettings; onSaved: 
         destructive
         description={
           <>
-            <p>با این تغییر، این شناسههای ذخیرهشده از مشخصات شرکت حذف میشوند: {pendingClear?.join('، ')}.</p>
-            <p className="text-muted">مقدار قبلی در تاریخچهٔ نسخهها میماند و اسنادی که با نسخهٔ قبلی صادر شدهاند تغییر نمیکنند.</p>
+            <p>با این تغییر، این شناسه‌های ذخیره‌شده از مشخصات شرکت حذف می‌شوند: {pendingClear?.join('، ')}.</p>
+            <p className="text-muted">مقدار قبلی در تاریخچهٔ نسخه‌ها می‌ماند و اسنادی که با نسخهٔ قبلی صادر شده‌اند تغییر نمی‌کنند.</p>
           </>
         }
       />

@@ -70,7 +70,7 @@ export function OrderEditorView({ kind, quote = false }: { kind: OrderKind; quot
                 {!data.parties.length ? (
                   <ButtonLink href={`${base}/settings/master-data/counterparty`}>طرف‌های حساب</ButtonLink>
                 ) : null}
-                {!data.items.length ? <ButtonLink href={`${base}/settings/master-data/item`}>کالاها</ButtonLink> : null}
+                {!data.items.length ? <ButtonLink href={`${base}/settings/master-data/item`}>کالا‌ها</ButtonLink> : null}
                 <Button variant="secondary" onClick={options.reload}>تلاش دوباره</Button>
               </div>
             )}

@@ -1,11 +1,10 @@
 'use client';
 
-import { useState } from 'react';
 import { ChartLineUpIcon } from '@phosphor-icons/react/dist/csr/ChartLineUp';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { CompactSelect, SelectField } from '@/components/ui/selection';
+import { WorkflowLinks } from '@/components/ui/workflow-links';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SkeletonRows, ErrorState } from '@/components/ui/states';
@@ -30,9 +29,9 @@ function validIso(value: string | null) {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && journalDateToIso(journalDateInput(value)) === value ? value : null;
 }
 
-export function FinancialReviewView() {
+export function FinancialReviewView({initialView}: {initialView?: string}) {
   const {company,can}=useCompany(),id=company.company_id;
-  const router=useRouter(),params=useSearchParams();
+  const params=useSearchParams();
 
   const asOf = useReportDate('as_of');
   const commercial=company.profile==='commercial';
@@ -46,19 +45,25 @@ export function FinancialReviewView() {
     ...(commercial&&can('inventory','view')&&can('purchasing','view')?[{value:'replenishment' as const,label:'سناریوی تأمین کالا'}]:[]),
     ...(commercial&&can('sales','view')?[{value:'discount' as const,label:'سناریوی تخفیف فروش'}]:[]),
   ];
-  const requested=params.get('view');
-  const view=options.find(option=>option.value===requested)?.value??'daily';
+  const requested=initialView??params.get('view');
+  const selected=options.find(option=>option.value===requested);
+  const view=selected?.value;
   const path=`/companies/${id}/reports/financial-review`;
-  function navigate(next:View, cutoff:string) {
-    router.replace(`${path}?${new URLSearchParams({view:next,as_of:cutoff})}`,{scroll:false});
-  }
   const start=validIso(params.get('start_date')),end=validIso(params.get('end_date')),priorStart=validIso(params.get('comparison_start_date')),priorEnd=validIso(params.get('comparison_end_date'));
   const initialComparison:ComparisonQuery|undefined=start&&end&&priorStart&&priorEnd?{start_date:start,end_date:end,comparison_start_date:priorStart,comparison_end_date:priorEnd,...(params.get('branch_id')?{branch_id:params.get('branch_id')!}:{})}:undefined;
   const version=params.get('source_version')??undefined;
   const idleDays=params.get('idle_days')??undefined;
   const initialBranch=params.get('branch_id')??undefined;
   return <>
-    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title="تحلیل مالی" actions={<><CompactSelect className="w-full sm:w-56" id="financial-review-view" label="نوع تحلیل" value={view} options={options} onChange={event=>navigate(event.target.value as View,asOf)}/><ButtonLink href={`/companies/${id}/finance-work`}>صف کارهای مالی</ButtonLink></>}/>
+    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title={selected?.label ?? 'تحلیل مالی'} actions={<>{requested&&<ButtonLink href={path}>فهرست تحلیل‌ها</ButtonLink>}<ButtonLink href={`/companies/${id}/finance-work`}>صف کار‌های مالی</ButtonLink></>}/>
+    {!requested ? <div className="space-y-4">{[
+      {label:'مرور و آمادگی مالی',views:['daily','weekly','monthly','readiness','explanations']},
+      {label:'تحلیل عملکرد',views:['margin','margin-variance','profitability','collections-priority','idle-stock']},
+      {label:'سناریوها',views:['replenishment','discount']},
+    ].map(group=>{
+      const links=options.filter(option=>group.views.includes(option.value)).map(option=>({href:`${path}/${option.value}?${new URLSearchParams({as_of:asOf})}`,label:option.label}));
+      return links.length ? <Panel key={group.label} className="space-y-3"><PanelTitle>{group.label}</PanelTitle><WorkflowLinks label={group.label} links={links}/></Panel> : null;
+    })}</div> : !selected ? <ErrorState message="این تحلیل در دسترس نیست."/> : <>
     {(view==='daily'||view==='weekly'||view==='monthly')&&<FinancialOverview cadence={view} asOf={asOf}/>}
     {view==='readiness'&&<ReadinessOnly asOf={asOf}/>}
     {view==='explanations'&&<ExplanationsView asOf={asOf}/>}
@@ -68,21 +73,25 @@ export function FinancialReviewView() {
     {view==='idle-stock'&&<IdleStockAnalysis key={`${asOf}:${version??''}:${idleDays??''}:${initialBranch??''}`} asOf={asOf} initialDays={idleDays} initialBranch={initialBranch} initialVersion={version}/>}
     {view==='replenishment'&&<ReplenishmentScenario asOf={asOf}/>}
     {view==='discount'&&<DiscountScenario/>}
+    </>}
   </>;
 }
 
 function ExplanationsView({asOf}:{asOf:string}) {
   const {company,can}=useCompany(), id=company.company_id;
-  const [topic,setTopic]=useState<Topic>('margin');
+  const params=useSearchParams();
   const options=[{value:'margin',label:topicLabels.margin},
     ...(['treasury','reconciliation','bank_accounts','cashboxes','settlements','sales','purchasing','counterparties'].every(module=>can(module,'view'))?[{value:'cash',label:topicLabels.cash}]:[]),
     ...(['purchasing','settlements','counterparties'].every(module=>can(module,'view'))?[{value:'purchasing',label:topicLabels.purchasing}]:[]),
     ...(['sales','settlements','counterparties'].every(module=>can(module,'view'))?[{value:'collections',label:topicLabels.collections}]:[])];
-  const resource=useResource(`financial-explanation:${id}:${topic}:${asOf}`,signal=>financialReviewApi.explain(id,topic,asOf,signal));
+  const topic=options.find(option=>option.value===params.get('topic'))?.value as Topic|undefined;
+  const resource=useResource(topic?`financial-explanation:${id}:${topic}:${asOf}`:null,signal=>financialReviewApi.explain(id,topic!,asOf,signal));
   const row=resource.data;
   const projectedCloseDate=row?.facts.find(fact=>fact.key==='projected_close')?.day;
+  const path=`/companies/${id}/reports/financial-review/explanations`;
+  if(!topic)return <WorkflowLinks label="موضوع توضیح" links={options.map(option=>({href:`${path}?${new URLSearchParams({topic:option.value,as_of:asOf})}`,label:option.label}))}/>;
   return <Panel className="space-y-3">
-    <SelectField id="financial-explanation-topic" label="موضوع توضیح" value={topic} options={options} onChange={event=>setTopic(event.target.value as Topic)}/>
+    <div className="flex flex-wrap items-center justify-between gap-2"><PanelTitle>{topicLabels[topic]}</PanelTitle><ButtonLink href={`${path}?as_of=${asOf}`}>موضوعات توضیح مالی</ButtonLink></div>
     {resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:row&&<>
       <div className="flex flex-wrap gap-2 justify-between items-center"><PanelTitle>{row.title}</PanelTitle><Badge tone={row.status==='available'?'success':'warning'}>{explanationLabels[row.status]??reviewLabel(row.status)}</Badge></div>
       <p className="text-sm text-muted">

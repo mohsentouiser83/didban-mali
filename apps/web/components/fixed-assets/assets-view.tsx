@@ -26,15 +26,15 @@ export function FixedAssetsView(){
   const {company:{company_id:id},can}=useCompany(),router=useRouter();
   const assets=useResource(`fixed-assets:${id}`,signal=>fixedAssetsApi.list(id,signal));
   const categories=useResource(`asset-categories:${id}`,signal=>fixedAssetsApi.categories(id,signal));
-  const [creating,setCreating]=useState(false);
+  const [creating,setCreating]=useState<"acquired"|"opening"|null>(null);
   const base=`/companies/${id}/fixed-assets`;
   const rows=assets.data??[];
-  const createAction=can('fixed_assets','create')&&can('journals','view')&&categories.data?.length?<Button onClick={()=>setCreating(true)}>ثبت دارایی</Button>:null;
+  const createAction=can('fixed_assets','create')&&can('journals','view')&&categories.data?.length?<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating("acquired")}>ثبت دارایی جدید</Button><Button onClick={()=>setCreating("opening")}>ثبت دارایی افتتاحیه</Button></div>:null;
   return <><PageHeader icon={<BuildingsIcon size={24}/>} title="دارایی‌های ثابت" actions={<> {createAction}</>}/>
     <TableToolbarScope><Panel className="grid gap-3"><TableExchange>{can('fixed_assets','import')&&<WorkbookImportButton kind="opening-assets" title="ورود دارایی‌های افتتاحیه" label="ورود افتتاحیه از اکسل" onConfirmed={assets.reload}/>}</TableExchange>
     {!!categories.error&&<ErrorState message={errorMessage(categories.error)} action={<Button onClick={categories.reload}>تلاش مجدد</Button>}/>}
     {assets.loading?<SkeletonRows/>:assets.error?<ErrorState message={errorMessage(assets.error)} action={<Button onClick={assets.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn searchScope="all" caption="دفتر دارایی‌های ثابت" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40} weight="duotone"/>} title="دارایی ثابتی ثبت نشده است" action={createAction??<ButtonLink href={`${base}/categories`}>مشاهده گروه‌های دارایی</ButtonLink>}/>}><THead><tr><TH>نام و کد دارایی</TH><TH>گروه</TH><TH>مبنای شناسایی</TH><TH>تاریخ تحصیل</TH><TH>بهای ثبت‌شده</TH><TH>شماره سریال</TH></tr></THead><tbody>{rows.length ? rows.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`${base}/${row.id}`}>{row.name}</ButtonLink><p className="text-xs text-muted"><bdi>{row.code}</bdi></p></TD><TD>{categories.data?.find(cat=>cat.id===row.category_id)?.name??'—'}</TD><TD>{basisLabels[row.basis]}</TD><TD>{formatDate(row.acquired_on)}</TD><TD>{formatOrderAmount(row.cost_irr)}</TD><TD><bdi>{row.serial_number??'—'}</bdi></TD></TR>) : null}</tbody></Table>}
-    </Panel></TableToolbarScope><DialogPresence>{creating&&categories.data&&assets.data&&<AssetRegisterDialog categories={categories.data} assets={assets.data} onClose={()=>setCreating(false)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></>;
+    </Panel></TableToolbarScope><DialogPresence>{creating&&categories.data&&assets.data&&<AssetRegisterDialog basis={creating} categories={categories.data} assets={assets.data} onClose={()=>setCreating(null)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></>;
 }
 
 export function CategoriesView(){

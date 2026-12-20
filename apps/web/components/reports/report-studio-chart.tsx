@@ -21,10 +21,10 @@ import { dimensionLabel } from './report-studio-pivot';
 
 export type StudioChartCapture = { id: string; version: number; live?: boolean };
 const limitationLabels: Record<string, string> = {
-  geographic_source_unavailable: 'استان برای داده‌های این منبع مشخص نیست.', configured_branch_regions: 'موقعیت براساس استان انتخاب‌شدهٔ شعبه است.',
+  geographic_source_unavailable: 'استان برای داده‌های این منبع مشخص نیست.', configured_branch_regions: 'موقعیت بر اساس استان انتخاب‌شدهٔ شعبه است.',
   timeline_requires_ungrouped_intervals: 'نمودار زمانی به بازه‌های بدون گروه‌بندی نیاز دارد.', additional_measures_required: 'ستون‌های عددی بیشتری برای این نمودار انتخاب کنید.',
   two_distinct_dimensions_required: 'دو بُعد متفاوت برای گروه‌بندی و محور دوم انتخاب کنید.', date_dimension_required: 'برای این نمودار بُعد تاریخ را انتخاب کنید.',
-  no_source_rows: 'ردیفی در بخش منبع ثبت نشده است.', no_filtered_rows: 'ردیفی با فیلترهای انتخابی وجود ندارد.', interval_source_unavailable: 'تاریخ ابتدا و انتهای رویدادها در منبع وجود ندارد.',
+  no_source_rows: 'ردیفی در بخش منبع ثبت نشده است.', no_filtered_rows: 'ردیفی با فیلتر‌های انتخابی وجود ندارد.', interval_source_unavailable: 'تاریخ ابتدا و انتهای رویداد‌ها در منبع وجود ندارد.',
   date_values_unavailable: 'تاریخ قابل استفاده در این بخش وجود ندارد.', measure_values_unavailable: 'مقادیر عددی انتخاب‌شده در این بخش وجود ندارد.', missing_chart_values: 'بخشی از مقادیر یا داده‌های لازم برای نمودار موجود نیست.',
 };
 

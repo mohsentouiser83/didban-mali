@@ -18,7 +18,7 @@ POLICY = "invoice_workbook_v1"
 _FIELDS = (
     workbook.Field("order_id", "شناسهٔ سفارش", aliases=("کد سفارش",)),
     workbook.Field("warehouse_id", "شناسهٔ انبار", aliases=("کد انبار",)),
-    workbook.Field("document_date", "تاریخ صورتحساب", cell_type="date"),
+    workbook.Field("document_date", "تاریخ صورت‌حساب", cell_type="date"),
     workbook.Field("order_line_id", "شناسهٔ ردیف سفارش"),
     workbook.Field("quantity", "مقدار", cell_type="amount"),
     workbook.Field("unit_price_irr", "قیمت واحد ریال", cell_type="amount"),

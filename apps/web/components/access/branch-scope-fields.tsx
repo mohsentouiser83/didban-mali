@@ -58,13 +58,13 @@ export function BranchScopeFields({
           className="rounded-control border border-border px-3 py-2 aria-invalid:border-danger"
         >
           <legend className="px-1 text-sm font-medium">
-            شعبههای مجاز <span aria-hidden className="text-danger">*</span>
+            شعبه‌های مجاز <span aria-hidden className="text-danger">*</span>
             <span className="sr-only">(الزامی)</span>
           </legend>
           {branchesUnavailable ? (
-            <p className="py-2 text-xs text-muted">برای انتخاب شعبه به مجوز مشاهدهٔ شعبهها نیاز دارید.</p>
+            <p className="py-2 text-xs text-muted">برای انتخاب شعبه به مجوز مشاهدهٔ شعبه‌ها نیاز دارید.</p>
           ) : !branches ? (
-            <p className="py-2 text-xs text-muted">در حال بارگذاری شعبهها</p>
+            <p className="py-2 text-xs text-muted">در حال بارگذاری شعبه‌ها</p>
           ) : active.length === 0 ? (
             <p className="py-2 text-xs text-muted">هنوز شعبهٔ فعالی تعریف نشده است.</p>
           ) : (

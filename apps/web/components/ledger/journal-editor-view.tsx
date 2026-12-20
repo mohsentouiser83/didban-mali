@@ -18,7 +18,7 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
 import { useJournalOptions } from '@/hooks/use-journal-options';
 import { usePeriodAdjustment } from '@/hooks/use-period-adjustment';
-import { PeriodAdjustmentFields } from './period-adjustment-fields';
+import { adjustmentLabels, PeriodAdjustmentFields } from './period-adjustment-fields';
 import type { ChartAccount } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
@@ -28,11 +28,11 @@ import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
 
-type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean };
+type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean; initialKind?: "manual"|"opening"|"closing"; adjustmentKind?: import("@/lib/api/journals").PeriodAdjustmentKind };
 type Options = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
 const treatmentOptions = [
-  { value: '', label: 'تعدیلات سنواتی (پیشفرض)' },
-  { value: 'current_profit_loss', label: 'سود و زیان سال جاری (اشتباه کماهمیت)' },
+  { value: '', label: 'تعدیلات سنواتی (پیش‌فرض)' },
+  { value: 'current_profit_loss', label: 'سود و زیان سال جاری (اشتباه کم‌اهمیت)' },
 ];
 
 export function JournalEditorView(props: Props) {
@@ -42,7 +42,7 @@ export function JournalEditorView(props: Props) {
   return <Editor {...props} options={options.data} />;
 }
 
-function Editor({ journal, correction = false, adjustment = false, options }: Props & { options: Options }) {
+function Editor({ journal, correction = false, adjustment = false, adjustmentKind, initialKind, options }: Props & { options: Options }) {
   const { company, access, can } = useCompany();
   const router = useRouter();
   const request = useRef<string>(null);
@@ -50,9 +50,9 @@ function Editor({ journal, correction = false, adjustment = false, options }: Pr
   const [newer, setNewer] = useState<Journal>();
   const unit = options.displayUnit ?? journal?.display_unit ?? 'IRR';
   const base = `/companies/${company.company_id}/journals`;
-  const editor = useJournalEditor(journal, unit, correction);
+  const editor = useJournalEditor(journal, unit, correction, initialKind);
   const adjusting = !correction && (adjustment || !!journal?.adjustment);
-  const adjustmentEditor = usePeriodAdjustment(adjusting,journal?.adjustment,editor.branch);
+  const adjustmentEditor = usePeriodAdjustment(adjusting,journal?.adjustment,editor.branch,adjustmentKind);
   const branches = options.branches.map(({ id, code, name }) => ({ value: id, label: `${name} · ${code}` }));
   const branchRequired = access?.branch_scope === 'selected';
   if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
@@ -62,7 +62,7 @@ function Editor({ journal, correction = false, adjustment = false, options }: Pr
 
   const title = correction
     ? (editor.editingCorrection ? 'ویرایش اصلاح سند' : 'اصلاح سند')
-    : adjusting ? (journal?'ویرایش تعدیل دوره':'تعدیل جدید دوره') : journal ? 'ویرایش پیش‌نویس سند' : 'سند حسابداری جدید';
+    : adjusting ? (journal?'ویرایش تعدیل دوره':adjustmentLabels[adjustmentEditor.kind]) : journal ? 'ویرایش پیش‌نویس سند' : `ثبت سند ${kindLabel[editor.kind]}`;
   const back = journal ? `${base}/${journal.id}` : adjusting ? `/companies/${company.company_id}/journals/adjustments` : base;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -109,14 +109,6 @@ function Editor({ journal, correction = false, adjustment = false, options }: Pr
         actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
         <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
-          {!journal && !correction && !adjusting ? (
-            <SelectField id="journal-kind" label="نوع سند" value={editor.kind}
-              options={(['manual', 'opening', 'closing'] as const).map((value) => ({ value, label: kindLabel[value] }))}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === 'manual' || value === 'opening' || value === 'closing') editor.setKind(value);
-              }} />
-          ) : null}
           <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
             value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
           {!correction ? (
@@ -128,7 +120,7 @@ function Editor({ journal, correction = false, adjustment = false, options }: Pr
             <div className="sm:col-span-2">
               <TextAreaField id="journal-reason" label="دلیل اصلاح" required maxLength={500}
                 value={editor.reason} onChange={(event) => editor.setReason(event.target.value)} error={editor.fieldErrors.reason} />
-              <SelectField id="journal-prior_year_treatment" label="اثر آرتیکلهای درآمد و هزینهٔ سال قبل"
+              <SelectField id="journal-prior_year_treatment" label="اثر آرتیکل‌های درآمد و هزینهٔ سال قبل"
                 value={editor.treatment} options={treatmentOptions} error={editor.fieldErrors.prior_year_treatment}
                 aria-describedby="journal-treatment-help"
                 onChange={(event) => editor.setTreatment(event.target.value === 'current_profit_loss' ? 'current_profit_loss' : '')} />

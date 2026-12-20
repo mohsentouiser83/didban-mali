@@ -43,7 +43,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
         <>
           <Panel className="space-y-4" aria-label="مشخصات سفارش">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={order.status === 'approved' ? 'success' : 'neutral'}>{order.status === 'approved' ? 'تأییدشده' : 'پیش‌نویس'}</Badge>
+              <Badge tone={order.status === 'approved' ? 'success' : 'neutral'}>{order.status === 'approved' ? 'تأیید‌شده' : 'پیش‌نویس'}</Badge>
               <p className="text-sm text-muted">نسخهٔ {toPersianDigits(String(order.version))}</p>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">

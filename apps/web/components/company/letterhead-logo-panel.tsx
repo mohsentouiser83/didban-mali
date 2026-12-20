@@ -139,7 +139,7 @@ function LogoEditor({
             label={settings.has_logo ? 'لوگوی جدید' : 'فایل لوگو'}
             icon={<UploadSimpleIcon size={18} />}
             accept="image/png,image/jpeg"
-            hint="PNG یا JPEG، حداکثر ۱ مگابایت. اسنادی که پیشتر صادر شدهاند لوگوی همان زمان را نگه میدارند."
+            hint="PNG یا JPEG، حداکثر ۱ مگابایت. اسنادی که پیش‌تر صادر شده‌اند لوگوی همان زمان را نگه می‌دارند."
             error={fieldErrors.logo}
             disabled={busy}
             onChange={(event) => {
@@ -175,7 +175,7 @@ function LogoEditor({
         confirmLabel="حذف لوگو"
         destructive
         description={
-          <p>اسناد چاپی بعدی بدون لوگو چاپ میشوند. اسنادی که پیشتر صادر شدهاند لوگوی خود را نگه میدارند.</p>
+          <p>اسناد چاپی بعدی بدون لوگو چاپ می‌شوند. اسنادی که پیش‌تر صادر شده‌اند لوگوی خود را نگه می‌دارند.</p>
         }
       />
     </div>

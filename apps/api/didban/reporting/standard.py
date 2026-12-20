@@ -23,14 +23,14 @@ _COVERAGE = {
     "confidential_scope": "اسناد محرمانهٔ خارج از سطح دسترسی حذف شده‌اند",
     "missing_period": "بخشی از بازه دورهٔ مالی ثبت‌شده ندارد",
     "branch_filter": "گزارش محدود به شعبهٔ انتخابی است",
-    "management_presentation": "مبنای مدیریتی دفتر کل. افشاهای قانونی و تأیید حسابرس پوشش داده نشده‌اند",  # noqa: E501
+    "management_presentation": "مبنای مدیریتی دفتر کل. افشا‌های قانونی و تأیید حسابرس پوشش داده نشده‌اند",  # noqa: E501
     "missing_cash_mapping": "حساب صندوق یا بانک نگاشت نشده است",
     "cash_equivalents_unverified": (
         "پوشش معادل‌های نقد، وجوه محدود و تاریخچهٔ نگاشت نیاز به بررسی دارد"
     ),
     "unclassified_cash_flows": "طبقه‌بندی بخشی از گردش نقد از شواهد موجود قابل‌اثبات نیست",
-    "missing_invoice_due_date": "برخی صورتحساب‌ها سررسید ثبت‌شده ندارند",  # noqa: RUF001
-    "purchase_invoice_face_amounts": "مبلغ ثبت اولیهٔ صورتحساب، با اقلام مالیاتی و پیش از تسویه",
+    "missing_invoice_due_date": "برخی صورت‌حساب‌ها سررسید ثبت‌شده ندارند",  # noqa: RUF001
+    "purchase_invoice_face_amounts": "مبلغ ثبت اولیهٔ صورت‌حساب، با اقلام مالیاتی و پیش از تسویه",
     "initial_delivery_margin_only": "بهای اولیهٔ تحویل، پیش از برگشت و تعدیل بهای تمام‌شده",
     "owned_stock_gross_value": "موجودی ملکی به بهای ناخالص، پیش از کسر ذخیرهٔ کاهش ارزش",
     "check_status_at_calculation": "وضعیت فعلی چک‌ها با فیلتر تاریخ سررسید",  # noqa: RUF001

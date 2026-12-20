@@ -14,7 +14,7 @@ export function CompanyHome() {
     <>
       <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name}
         actions={can('reports', 'view') ? <>
-          <ButtonLink href={`${base}/finance-work?mine=true`}>صف کارهای مالی</ButtonLink>
+          <ButtonLink href={`${base}/finance-work?mine=true`}>صف کار‌های مالی</ButtonLink>
           <ButtonLink href={`${base}/reports/financial-review`}>تحلیل مالی</ButtonLink>
         </> : undefined} />
       <DefaultDashboard />

@@ -63,7 +63,7 @@ export function useSaleInvoicePreparation(scope: TradePostingScope, invoiceId: s
     const due = hasDueDate ? journalDateToIso(dueDate) : null;
     if (!billingTiming) errors.billing_timing = 'زمان صدور فاکتور را انتخاب کنید.';
     if (!invoiceReference || invoiceReference.length > 120) errors.invoice_reference = 'مرجع فاکتور فروش را تا ۱۲۰ نویسه وارد کنید.';
-    if (hasDueDate && !due) errors.due_date = 'تاریخ سررسید شمسی را به صورت سال/ماه/روز وارد کنید.';
+    if (hasDueDate && !due) errors.due_date = 'تاریخ سررسید شمسی را به‌صورت سال/ماه/روز وارد کنید.';
     if (!entitlementConfirmed) errors.entitlement_confirmed = 'قطعی شدن حق دریافت وجه را تأیید کنید.';
     if (!entitlement || entitlement.length > 240) errors.entitlement_evidence = 'مرجع قطعی شدن حق دریافت وجه را تا ۲۴۰ نویسه وارد کنید.';
     if (billingTiming === 'before_delivery' && (!obligation || obligation.length > 240)) {

@@ -182,7 +182,7 @@ function EditTemplateDialog({
       open
       onClose={busy ? () => undefined : onClose}
       title={`قالب ${template.label}`}
-      description="تغییرها روی اسناد چاپی بعدی اثر دارد؛ نسخهٔ نهاییشدهٔ اسناد قبلی تغییر نمیکند."
+      description="تغییر‌ها روی اسناد چاپی بعدی اثر دارد؛ نسخهٔ نهایی‌شدهٔ اسناد قبلی تغییر نمی‌کند."
       icon={<FileTextIcon size={22} weight="duotone" />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">

@@ -26,21 +26,21 @@ const labels={write_down:'کاهش ارزش',reversal:'برگشت کاهش ار�
 export function ValuationsPanel(){
   const {company:{company_id:id},can}=useCompany();
   const [page,setPage]=useState(0);
-  const [adding,setAdding]=useState(false);
+  const [adding,setAdding]=useState<ValuationInput["action_kind"]|null>(null);
   const [selected,setSelected]=useState<Valuation|null>(null);
   const records=useResource(`valuations:${id}:${page}`,(signal)=>inventoryReviewApi.valuations(id,page*25,signal));
   const items=useResource(can('items','view')?`valuation-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
   const warehouses=useResource(can('warehouses','view')?`valuation-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
-  return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>کاهش ارزش موجودی</PanelTitle>{can('inventory','create')&&can('items','view')?<Button onClick={()=>setAdding(true)}>ثبت تعدیل ارزش</Button>:null}</div>
+  return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>کاهش ارزش موجودی</PanelTitle>{can('inventory','create')&&can('items','view')?<div className="flex flex-wrap gap-2">{Object.entries(labels).map(([kind,label])=><Button key={kind} onClick={()=>setAdding(kind as ValuationInput["action_kind"])}>ثبت {label}</Button>)}</div>:null}</div>
     {records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)}/>:<Table caption="سوابق کاهش ارزش" emptyContent={<EmptyState title="تعدیل ارزشی ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>نوع</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{records.data?.length ? records.data.slice(0,25).map((row)=><TR key={row.id}><TD>{items.data?.find((item)=>item.id===row.item_id)?.name??row.item_id}</TD><TD>{labels[row.action_kind]}</TD><TD>{formatDate(row.as_of)}</TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{row.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={records.data?.length??0} onPage={setPage}/>
-    <DialogPresence>{adding?<ValuationEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);records.reload();}}/>:null}</DialogPresence>
+    <DialogPresence>{adding?<ValuationEditor kind={adding} items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(null)} onSaved={(row)=>{setAdding(null);setSelected(row);records.reload();}}/>:null}</DialogPresence>
     <DialogPresence>{selected?<ValuationReview key={selected.id} record={selected} onClose={()=>setSelected(null)} onUpdated={()=>{records.reload();}}/>:null}</DialogPresence>
   </Panel>;
 }
-function ValuationEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Valuation)=>void}){
+function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:ValuationInput["action_kind"];items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Valuation)=>void}){
   const {company:{company_id:id},access}=useCompany();
-  const [item,setItem]=useState(''),[warehouse,setWarehouse]=useState(''),[kind,setKind]=useState<ValuationInput['action_kind']>('write_down'),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[nrv,setNrv]=useState(''),[evidence,setEvidence]=useState('');
+  const [item,setItem]=useState(''),[warehouse,setWarehouse]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[nrv,setNrv]=useState(''),[evidence,setEvidence]=useState('');
   const {busy,fieldErrors,formError,submit,reject}=useFormSubmit('valuation');
   async function save(){
     const as_of=journalDateToIso(date),value=parseOrderDecimal(amount),net=parseOrderDecimal(nrv);
@@ -48,10 +48,10 @@ function ValuationEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[
     const row=await submit(()=>inventoryReviewApi.createValuation(id,{item_id:item,warehouse_id:warehouse||null,action_kind:kind,as_of,amount_irr:value,net_realizable_value_irr:net,evidence:{description:evidence.trim()}}));
     if(row)onSaved(row);
   }
-  return <Dialog open placement="end" title="تعدیل ارزش موجودی" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>ثبت پیش‌نویس</Button>}><div className="space-y-3">
+  return <Dialog open placement="end" title={labels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>ثبت پیش‌نویس</Button>}><div className="space-y-3">
     <SelectField id="valuation-item_id" label="کالا" required value={item} placeholder="انتخاب" options={items.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>setItem(e.target.value)} error={fieldErrors.item_id}/>
     <SelectField id="valuation-warehouse_id" label="انبار" value={warehouse} required={access?.branch_scope!=='all'} options={[{value:'',label:'کل شرکت'},...warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))]} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
-    <SelectField id="valuation-action_kind" label="نوع تعدیل" value={kind} options={Object.entries(labels).map(([value,label])=>({value,label}))} onChange={(e)=>setKind(e.target.value as ValuationInput['action_kind'])}/>
+
     <TextField id="valuation-as_of" label="تاریخ ارزیابی (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.as_of}/>
     <AmountField id="valuation-amount_irr" label="مبلغ تعدیل (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
     <AmountField id="valuation-net_realizable_value_irr" label="خالص ارزش بازیافتنی (ریال)" required value={nrv} onValueChange={setNrv} error={fieldErrors.net_realizable_value_irr}/>

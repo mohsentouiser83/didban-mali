@@ -17,13 +17,11 @@ import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
 
-type Action='transfer'|'receive'|'quarantine'|'release';
-const labels={transfer:'ارسال به انبار یا محل دیگر',receive:'دریافت کالای در راه',quarantine:'انتقال به قرنطینه',release:'آزادسازی از قرنطینه'};
+export type Action='transfer'|'receive'|'quarantine'|'release';
+export const movementLabels={transfer:'ارسال به انبار یا محل دیگر',receive:'دریافت کالای در راه',quarantine:'انتقال به قرنطینه',release:'آزادسازی از قرنطینه'};
 
-export function StockMovementDialog({row,warehouses,itemName,onClose,onSaved}:{row:StockBalance;warehouses:MasterRecord[];itemName:string;onClose:()=>void;onSaved:()=>void}) {
-  const {company:{company_id:id},can}=useCompany();
-  const options:Action[]=row.stock_state==='in_transit'?(can('inventory','create')?['receive']:[]):row.stock_state==='quarantined'?(can('inventory','edit')?['release']:[]):[...(can('inventory','create')?['transfer' as const]:[]),...(can('inventory','edit')?['quarantine' as const]:[])];
-  const [action,setAction]=useState<Action>(options[0]);
+export function StockMovementDialog({action,row,warehouses,itemName,onClose,onSaved}:{action:Action;row:StockBalance;warehouses:MasterRecord[];itemName:string;onClose:()=>void;onSaved:()=>void}) {
+  const {company:{company_id:id}}=useCompany();
   const [date,setDate]=useState(journalDateInput);
   const [quantity,setQuantity]=useState('');
   const [destination,setDestination]=useState('');
@@ -42,11 +40,11 @@ export function StockMovementDialog({row,warehouses,itemName,onClose,onSaved}:{r
     const response=await submit(()=>action==='transfer'?inventoryOperationsApi.transfer(id,{...body,source_warehouse_id:row.warehouse_id,destination_warehouse_id:destination}):action==='receive'?inventoryOperationsApi.receive(id,{...body,transit_warehouse_id:row.warehouse_id,destination_warehouse_id:row.warehouse_id}):inventoryOperationsApi.changeState(id,action,{...body,warehouse_id:row.warehouse_id}));
     if(response)setResult(response.inbound);
   }
-  return <Dialog open title="عملیات موجودی" onClose={()=>{if(!busy){if(result)onSaved();else onClose();}}} footer={result?<Button onClick={onSaved}>بستن</Button>:<Button busy={busy} disabled={action==='receive'&&(!received.length||history.loading)} onClick={()=>void save()}>تأیید و ثبت گردش</Button>}>
+  return <Dialog open title={movementLabels[action]} onClose={()=>{if(!busy){if(result)onSaved();else onClose();}}} footer={result?<Button onClick={onSaved}>بستن</Button>:<Button busy={busy} disabled={action==='receive'&&(!received.length||history.loading)} onClick={()=>void save()}>تأیید و ثبت گردش</Button>}>
     <div className="space-y-3">
       <p>{itemName} · {warehouseLabel(warehouses,row.warehouse_id)} · {formatOrderQuantity(row.quantity)}</p>
       {result?<p role="status">گردش ثبت شد. مقدار {formatOrderQuantity(result.quantity)}، ارزش {formatOrderAmount(result.value_irr)}</p>:<>
-        <SelectField id="stock-movement-action" label="عملیات" value={action} options={options.map((value)=>({value,label:labels[value]}))} onChange={(e)=>setAction(e.target.value as Action)}/>
+
         <TextField id="stock-movement-document_date" label="تاریخ (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.document_date}/>
         <TextField id="stock-movement-quantity" label="مقدار" required value={quantity} onChange={(e)=>setQuantity(e.target.value)} error={fieldErrors.quantity}/>
         {action==='transfer'?<SelectField id="stock-movement-destination_warehouse_id" label="انبار مقصد" required value={destination} placeholder="انتخاب" options={warehouses.filter((w)=>w.is_active&&w.id!==row.warehouse_id&&(!w.branch_id||w.branch_id===row.branch_id)).map((w)=>({value:w.id,label:warehouseLabel(warehouses,w.id)}))} onChange={(e)=>setDestination(e.target.value)} error={fieldErrors.destination_warehouse_id}/>:null}

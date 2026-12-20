@@ -462,7 +462,7 @@ def _draft(
             id=uuid.UUID(saved.snapshot["record_id"]),
             path=saved.snapshot["record_path"],
             version=saved.snapshot.get("record_version", 1),
-            title="پیش‌نویس صورتحساب",
+            title="پیش‌نویس صورت‌حساب",
         )
     return _receipt(
         service.create_invoice_draft(

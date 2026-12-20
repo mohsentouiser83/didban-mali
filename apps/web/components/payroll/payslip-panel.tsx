@@ -35,18 +35,18 @@ function PayslipPeriod({person,agreements}:{person:MasterRecord;agreements:Agree
   const slip=useResource(period.valid?`payroll-slip:${id}:${person.id}:${year}:${month}`:null,async signal=>{
     try{return await payrollApi.payslip(id,person.id,year,month,signal);}catch(error){if(isApiError(error)&&error.status===404)return null;throw error;}
   });
-  const [editor,setEditor]=useState(false);
+  const [editor,setEditor]=useState<"regular"|"termination"|null>(null);
   const toast=useToast();
   const record=slip.data;
   const canPost=can('payroll','approve')&&can('payroll','post')&&can('journals','approve')&&can('journals','post');
-  return <Panel className="grid gap-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فیش حقوق و سند تعهد ماهانه</PanelTitle>{period.valid&&!slip.loading&&!slip.error&&person.is_active&&can('payroll','create')&&record?.journal.status!=='posted'&&<Button onClick={()=>setEditor(true)}>{record?'بازآماده‌سازی پیش‌نویس':'تهیه فیش حقوق'}</Button>}</div>
+  return <Panel className="grid gap-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>فیش حقوق و سند تعهد ماهانه</PanelTitle>{period.valid&&!slip.loading&&!slip.error&&person.is_active&&can('payroll','create')&&record?.journal.status!=='posted'&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setEditor("regular")}>{record?"بازآماده‌سازی فیش دوره":"تهیه فیش حقوق"}</Button><Button onClick={()=>setEditor("termination")}>{record?"بازآماده‌سازی تسویه پایان خدمت":"تهیه تسویه پایان خدمت"}</Button></div>}</div>
     <PayrollPeriodFields {...period}/>
     {slip.loading?<SkeletonRows/>:slip.error?<ErrorState message={errorMessage(slip.error)} action={<Button onClick={slip.reload}>تلاش مجدد</Button>}/>:record?<><div className="flex items-center gap-3"><Badge tone={record.journal.status==='posted'?'success':'warning'}>{record.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس'}</Badge><span className="text-sm text-muted">{record.evidence.payment_due_date?formatDate(record.evidence.payment_due_date):'سررسید نامشخص'}</span></div>
     <div className="grid gap-3 sm:grid-cols-3">{[['حقوق ناخالص',record.evidence.amounts.gross_irr],['خالص پرداختنی',record.evidence.amounts.net_irr],['بیمه سهم کارفرما',record.evidence.amounts.employer_insurance_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{label}</p><p className="mt-1 font-medium">{formatOrderAmount(value)}</p></div>)}</div>
     <Table caption="اجزای فیش حقوق"><THead><tr><TH>شرح</TH><TH>مبلغ</TH></tr></THead><tbody>{Object.entries(componentLabels).map(([field,label])=><TR key={field}><TD>{label}</TD><TD>{formatOrderAmount(record.evidence.amounts[field as keyof typeof componentLabels])}</TD></TR>)}</tbody></Table><p className="text-sm">مدرک کارکرد {record.evidence.attendance_evidence}</p><p className="text-sm">مدرک نرخ‌ها {record.evidence.rates_evidence}</p><JournalPostingReview journal={record.journal}/>
     {record.journal.status==='draft'&&canPost&&<div><PayrollPosting journal={record.journal} onPost={()=>payrollApi.post(id,person.id,year,month,record.journal)} onSaved={()=>{slip.reload();toast.success('سند حقوق ثبت قطعی شد.');}}/></div>}
     {record.journal.status==='posted'&&<PaymentsPanel key={record.id} person={person} slip={record}/>}</>:period.valid?<p className="text-sm text-muted">فیش حقوق در این دوره ثبت نشده است.</p>:<p className="text-danger text-sm">سال مالی معتبر وارد کنید.</p>}
-    <DialogPresence>{editor&&<PayslipDialog person={person.id} year={year} month={month} previous={record??undefined} agreements={agreements} onClose={()=>setEditor(false)} onSaved={()=>{setEditor(false);slip.reload();toast.success('پیش‌نویس فیش آماده شد.');}}/>}</DialogPresence>
+    <DialogPresence>{editor&&<PayslipDialog mode={editor} person={person.id} year={year} month={month} previous={record??undefined} agreements={agreements} onClose={()=>setEditor(null)} onSaved={()=>{setEditor(null);slip.reload();toast.success('پیش‌نویس فیش آماده شد.');}}/>}</DialogPresence>
   </Panel>;
 }
 

@@ -5,7 +5,7 @@ import { WorkspaceSectionLinks } from '@/components/workspace/workspace-section-
 import { accountingConfiguration } from '@/lib/settings-catalog';
 import { RequirePermission } from '@/components/workspace/require-permission';
 
-export const metadata: Metadata = { title: 'حسابهای پیشفرض عملیات' };
+export const metadata: Metadata = { title: 'حساب‌های پیش‌فرض عملیات' };
 
 export default function AccountRolesPage() {
   return (

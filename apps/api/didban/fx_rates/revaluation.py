@@ -346,7 +346,7 @@ def _journal(session: Session, company_id: uuid.UUID, preview: Preview) -> Draft
     return DraftInput(
         preview.as_of,
         preview.branch_id,
-        "تسعیر ماندهٔ فاکتورهای ارزی",
+        "تسعیر ماندهٔ فاکتور‌های ارزی",
         tuple(
             line
             for leg, amount in legs.items()

@@ -32,7 +32,7 @@ GROUPS = {
     "3": "بدهی‌های جاری",
     "4": "بدهی‌های غیرجاری",
     "5": "حقوق مالکانه ثبت‌شده",
-    "6": "درآمدها",
+    "6": "درآمد‌ها",  # noqa: RUF001
     "7": "بهای تمام‌شده",
     "8": "هزینه‌ها",  # noqa: RUF001
 }
@@ -188,7 +188,7 @@ def financial_rows(kind: Kind, entries: list[Entry]) -> list[Section]:
     profit = sum(groups[code].income for code in "678")
     if kind == "profit-and-loss":
         summary = [
-            ReportRow("درآمدها", change_irr=str(groups["6"].income)),
+            ReportRow("درآمد‌ها", change_irr=str(groups["6"].income)),  # noqa: RUF001
             ReportRow("بهای تمام‌شده", change_irr=str(groups["7"].income)),
             ReportRow("سود (زیان) ناخالص", change_irr=str(groups["6"].income + groups["7"].income)),
             ReportRow("هزینه‌ها", change_irr=str(groups["8"].income)),  # noqa: RUF001

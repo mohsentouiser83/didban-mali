@@ -14,7 +14,7 @@ const role = (value: unknown) => (typeof value === 'string' && value in roleLabe
 const scope = (value: unknown) =>
   typeof value === 'string' && value in branchScopeLabels ? branchScopeLabels[value as BranchScope] : null;
 const active = (value: unknown) => (value === true ? 'فعال' : value === false ? 'غیرفعال' : null);
-const effect = (value: unknown) => (value === 'allow' ? 'اجازهٔ فردی' : value === 'deny' ? 'منع فردی' : 'پیشفرض نقش');
+const effect = (value: unknown) => (value === 'allow' ? 'اجازهٔ فردی' : value === 'deny' ? 'منع فردی' : 'پیش‌فرض نقش');
 const count = (value: unknown) => (Array.isArray(value) ? value.length.toLocaleString('fa-IR') : null);
 
 function changes(before: Detail, after: Detail): string[] {
@@ -27,7 +27,7 @@ function changes(before: Detail, after: Detail): string[] {
   };
   add('نقش', role, 'role');
   add('دامنهٔ شعبه', scope, 'branch_scope');
-  add('تعداد شعبههای مجاز', count, 'branch_ids');
+  add('تعداد شعبه‌های مجاز', count, 'branch_ids');
   add('وضعیت', active, 'is_active');
   add('نام', (value) => (typeof value === 'string' ? `«${value}»` : null), 'name');
   return parts;

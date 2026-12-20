@@ -7,14 +7,14 @@ export const deliveryStatusLabels: Record<DeliveryStatus, { label: string; tone:
   queued: { label: 'در صف ارسال', tone: 'neutral' },
   in_flight: { label: 'در حال ارسال', tone: 'primary' },
   accepted: { label: 'پذیرفته‌شده توسط سرویس', tone: 'success' },
-  rejected: { label: 'ردشده توسط سرویس', tone: 'danger' },
+  rejected: { label: 'رد‌شده توسط سرویس', tone: 'danger' },
   retryable: { label: 'نیازمند تلاش مجدد', tone: 'warning' },
   renewal_required: { label: 'نیازمند تنظیم اتصال', tone: 'warning' },
   inquiry_required: { label: 'نتیجهٔ ارسال نامشخص', tone: 'warning' },
 };
 const reasons: Record<string, string> = {
   provider_unconfigured: 'سرویس ارسال در محیط اجرا تنظیم نشده است.', worker_interrupted: 'اجرای ارسال متوقف شده و نتیجه نزد سرویس نامشخص است.',
-  transport_outcome_unknown: 'پاسخ قطعی از سرویس دریافت نشده است.', private_chat_required: 'ارسال پیام فقط به گفتگوی خصوصی مجاز است.',
+  transport_outcome_unknown: 'پاسخ قطعی از سرویس دریافت نشده است.', private_chat_required: 'ارسال پیام فقط به گفت‌وگوی خصوصی مجاز است.',
   provider_authorization_required: 'اعتبار اتصال پیام‌رسان نیاز به بررسی دارد.',
   provider_rate_limited: 'سرویس پیام‌رسان محدودیت ارسال اعمال کرده است.',
   provider_rejected: 'سرویس پیام‌رسان درخواست را رد کرده است.',
@@ -28,7 +28,7 @@ const reasons: Record<string, string> = {
   smtp_lookup_unavailable: 'پیگیری وضعیت ایمیل در سرویس ممکن نیست.',
 };
 export function deliveryStatus(item: Delivery) {
-  return item.revoked ? { label: 'لغوشده', tone: 'neutral' as const } : item.retry_pending ? { label: 'تلاش مجدد در صف', tone: 'primary' as const } : deliveryStatusLabels[item.status] ?? { label: 'وضعیت نامشخص', tone: 'warning' as const };
+  return item.revoked ? { label: 'لغو‌شده', tone: 'neutral' as const } : item.retry_pending ? { label: 'تلاش مجدد در صف', tone: 'primary' as const } : deliveryStatusLabels[item.status] ?? { label: 'وضعیت نامشخص', tone: 'warning' as const };
 }
 export function deliveryReason(reason: string | null) { return reason ? reasons[reason] ?? 'سرویس ارسال این وضعیت را گزارش کرده است.' : null; }
 export function recipientLabel(recipient: DeliveryRecipient) { return `${recipient.display_name} · ${roleLabels[recipient.role]}`; }

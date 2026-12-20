@@ -20,7 +20,7 @@ _CHECK_STATUSES: dict[checks.Status, str] = {
     "presented": "واگذار شده",
     "cleared": "وصول شده",
     "returned": "برگشتی",
-    "cancelled": "باطل شده",
+    "cancelled": "باطل‌شده",
 }
 
 
@@ -141,16 +141,16 @@ def settlement_open_items(
     unit = companies.ensure_settings(session, access).display_unit
     return ExportTable(
         (
-            "شناسهٔ صورتحساب",
+            "شناسهٔ صورت‌حساب",
             "طرف حساب",
             "مرجع",
-            "تاریخ صورتحساب",
+            "تاریخ صورت‌حساب",
             "سررسید",
             "مبلغ",
             "مبلغ تسویه",
             "مبلغ اصلاح‌شده",
             "مبلغ باقی‌مانده",
-            "روزهای تأخیر",
+            "روز‌های تأخیر",
             "طبقهٔ سنی",
             "ارز",
             "مبلغ ارزی",

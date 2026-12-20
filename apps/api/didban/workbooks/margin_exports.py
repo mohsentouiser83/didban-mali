@@ -31,7 +31,7 @@ _COVERAGE = {
     "booked_discounts_account_60103": "تخفیف مستقل ثبت‌شده در حساب 60103",
     "some_delivery_evidence_unavailable": "شواهد بخشی از تحویل‌ها در دسترس نیست",
     "different_period_durations": "طول دوره‌ها متفاوت است",
-    "overlapping_periods": "دوره‌ها همپوشانی دارند",
+    "overlapping_periods": "دوره‌ها هم‌پوشانی دارند",
     "different_branch_scopes": "شعبه‌های دو دوره متفاوت‌اند",
 }
 
@@ -96,7 +96,7 @@ def variance_table(result: margin_variance.Variance, unit: str) -> ExportTable:
             ("واحد مبلغ", "تومان" if unit == "IRT" else "ریال"),
             ("اثر انگشت نسخه", result.source_version),
             ("نسخهٔ سیاست", result.policy_version),
-            ("روش گرد کردن", "توزیع باقیمانده بر مبنای بزرگ‌ترین جزء کسری در هر کالا"),
+            ("روش گرد کردن", "توزیع باقی‌مانده بر مبنای بزرگ‌ترین جزء کسری در هر کالا"),
             ("پوشش", "، ".join(_COVERAGE.get(code, code) for code in result.coverage_limits)),
             ("سود ناخالص دفتر در دورهٔ مبنا", _amount(previous.ledger_margin_irr, unit)),
             ("سود ناخالص دفتر در دورهٔ جاری", _amount(current.ledger_margin_irr, unit)),

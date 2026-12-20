@@ -131,6 +131,11 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     }))
     assert response["operation"] == "pending_work"
     assert _ok(manager.get(response["result"]["path"])) == pending
+    corrected = _ok(manager.post(f"{books.base}/assistant/threads/{thread}/text", json={
+        "request_key": "pending-spaced", "text": "چه کار‌هایی منتظر اقدام من است؟",
+    }))
+    assert corrected["operation"] == "pending_work"
+    assert _ok(manager.get(corrected["result"]["path"])) == pending
     payload = {
         **assignment,
         "version": 1,

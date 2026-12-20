@@ -45,7 +45,7 @@ Kind = Literal[
 
 TITLES: dict[Kind, str] = {
     "sales": "فروش شناسایی‌شده",
-    "purchase-invoices": "صورتحساب‌های ثبت‌شدهٔ خرید",
+    "purchase-invoices": "صورت‌حساب‌های ثبت‌شدهٔ خرید",
     "sales-discounts": "تخفیفات ثبت‌شدهٔ فروش",
     "trade-returns": "برگشت از خرید و فروش",
     "item-margins": "حاشیهٔ سود اولیهٔ کالا هنگام تحویل",
@@ -81,7 +81,7 @@ MODULES: dict[Kind, tuple[str, ...]] = {
     "branch-performance": ("branches",),
 }
 AGING = {
-    "current": "سررسید نشده",
+    "current": "سررسید‌نشده",
     "1_30": "۱ تا ۳۰ روز",  # noqa: RUF001
     "31_60": "۳۱ تا ۶۰ روز",
     "61_90": "۶۱ تا ۹۰ روز",

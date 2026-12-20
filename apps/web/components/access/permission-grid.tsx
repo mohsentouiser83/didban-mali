@@ -28,7 +28,7 @@ export function sourceLabel(entry: PermissionEntry): string {
 
 function choices(entry: PermissionEntry) {
   return [
-    { value: 'inherit', label: `پیشفرض نقش (${entry.role_default ? 'مجاز' : 'غیرمجاز'})` },
+    { value: 'inherit', label: `پیش‌فرض نقش (${entry.role_default ? 'مجاز' : 'غیرمجاز'})` },
     { value: 'allow', label: 'اجازهٔ فردی' },
     { value: 'deny', label: 'منع فردی' },
   ];

@@ -17,7 +17,7 @@ from didban.trade import documents, orders
 from didban.workbooks.exports import ExportTable, display_amount
 
 Status = Literal["draft", "approved", "posted", "withdrawn"]
-_STATUS = {"draft": "پیش‌نویس", "approved": "تأییدشده", "posted": "ثبت‌قطعی", "withdrawn": "مسترد"}
+_STATUS = {"draft": "پیش‌نویس", "approved": "تأیید‌شده", "posted": "ثبت قطعی", "withdrawn": "مسترد"}
 
 
 def _context(

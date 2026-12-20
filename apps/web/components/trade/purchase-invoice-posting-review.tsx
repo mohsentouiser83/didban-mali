@@ -36,8 +36,8 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
           <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
         </div>
       </dl>
-      <PanelTitle>اقلام فاکتور و تطبیق رسیدها</PanelTitle>
-      <Table caption="مقدار و مبلغ فاکتور و تخصیص به رسیدهای ثبت‌شده">
+      <PanelTitle>اقلام فاکتور و تطبیق رسید‌ها</PanelTitle>
+      <Table caption="مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده">
         <THead><tr><TH>کالا</TH><TH>مقدار</TH><TH className="text-end">مبلغ خالص</TH><TH>مقدار و مبلغ تطبیق رسید</TH></tr></THead>
         <tbody>
           {posting.lines.map((line) => (

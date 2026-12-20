@@ -31,7 +31,9 @@ _CATALOG: dict[str, standard.Kind] = {
     "ترازنامه": "financial-position",
     "سود و زیان": "profit-and-loss",
     "جریان وجوه نقد": "cash-flow",
-    "سن بدهی ها": "payables-aging",  # noqa: RUF001
+    normalize_text("سن بدهی‌ها"): "payables-aging",  # noqa: RUF001
+    "سن بدهیها": "payables-aging",
+    "صورتحساب های ثبت شدهٔ خرید": "purchase-invoices",
 }
 _ANALYSIS: dict[str, Topic] = {
     "تحلیل حاشیهٔ سود": "margin",

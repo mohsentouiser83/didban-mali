@@ -67,7 +67,7 @@ def inventory_table(
             )
         rows = inventory.stock_balances(session, access, filters=filters, limit=None, offset=0)
         return ExportTable(
-            (*_STOCK_BASIS, "مالکیت", "مقدار موجودی", "رزروشده", "موجودی قابل فروش", "ارزش"),
+            (*_STOCK_BASIS, "مالکیت", "مقدار موجودی", "رزرو‌شده", "موجودی قابل فروش", "ارزش"),
             (
                 (
                     item.item_id,
@@ -399,7 +399,7 @@ def payroll_payments(
                 row.payment.payment_date,
                 row.payment.reference,
                 money(row.payment.amount_irr),
-                "ثبت‌قطعی" if row.journal.journal.posted_at else "پیش‌نویس",
+                "ثبت قطعی" if row.journal.journal.posted_at else "پیش‌نویس",
                 row.journal.version,
                 row.journal.digest,
                 row.journal.id,

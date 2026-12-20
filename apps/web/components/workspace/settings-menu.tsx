@@ -10,14 +10,10 @@ import { Button } from '@/components/ui/button';
 import { SearchInput } from '@/components/ui/field';
 import { Popover } from '@/components/ui/popover';
 import { cn } from '@/lib/cn';
-import { activeSettingsCategory, settingsCategoryHref, settingsHref, visibleSettingsCategories } from '@/lib/settings-catalog';
+import { activeSettingsCategory, normalizeNavigationSearch, settingsCategoryHref, settingsHref, visibleSettingsCategories } from '@/lib/settings-catalog';
 import { settingsCategoryIcons, settingsEntryIcons } from './settings-icons';
 
 import { useCompany } from './company-access-provider';
-
-function normalize(value: string): string {
-  return value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\u200c/g, ' ').trim().toLowerCase();
-}
 
 export function SettingsMenu() {
   const { company, can, loading, access } = useCompany();
@@ -27,9 +23,9 @@ export function SettingsMenu() {
   const searchRef = useRef<HTMLInputElement>(null);
   const categories = visibleSettingsCategories(can, access);
   const activeCategory = activeSettingsCategory(company.company_id, pathname, categories);
-  const term = normalize(query);
+  const term = normalizeNavigationSearch(query);
   const matches = term ? categories.flatMap(category => category.entries
-    .filter(entry => [entry.label, entry.description, ...entry.keywords, category.label].some(text => normalize(text).includes(term)))
+    .filter(entry => [entry.label, entry.description, ...entry.keywords, category.label].some(text => normalizeNavigationSearch(text).includes(term)))
     .map(entry => ({ ...entry, categoryLabel: category.label }))) : [];
 
   function close() {

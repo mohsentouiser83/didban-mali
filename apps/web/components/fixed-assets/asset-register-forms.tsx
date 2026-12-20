@@ -41,9 +41,9 @@ export function CategoryDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>v
     <FormMessage>{form.formError}</FormMessage></div></Dialog>;
 }
 
-export function AssetRegisterDialog({categories,assets,onClose,onSaved}:{categories:AssetCategory[];assets:Asset[];onClose:()=>void;onSaved:(row:Asset)=>void}){
+export function AssetRegisterDialog({basis,categories,assets,onClose,onSaved}:{basis:AssetInput["basis"];categories:AssetCategory[];assets:Asset[];onClose:()=>void;onSaved:(row:Asset)=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [basis,setBasis]=useState<AssetInput['basis']>('acquired'),[category,setCategory]=useState(''),[search,setSearch]=useState(''),[submittedSearch,setSubmittedSearch]=useState(''),[source,setSource]=useState(''),[line,setLine]=useState(''),[openingLine,setOpeningLine]=useState('');
+  const [category,setCategory]=useState(''),[search,setSearch]=useState(''),[submittedSearch,setSubmittedSearch]=useState(''),[source,setSource]=useState(''),[line,setLine]=useState(''),[openingLine,setOpeningLine]=useState('');
   const [code,setCode]=useState(''),[name,setName]=useState(''),[serial,setSerial]=useState(''),[location,setLocation]=useState(''),[custodian,setCustodian]=useState(''),[parent,setParent]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[accumulated,setAccumulated]=useState('0'),[evidence,setEvidence]=useState('');
   const selectedCategory=categories.find(row=>row.id===category);
   const journals=useResource(`asset-journal-search:${id}:${submittedSearch}`,signal=>journalsApi.list(id,{status:'posted',search:submittedSearch,offset:0,limit:100},signal));
@@ -62,11 +62,11 @@ export function AssetRegisterDialog({categories,assets,onClose,onSaved}:{categor
     if(!iso||Object.keys(errors).length){form.reject(errors);return;}
     const result=await form.submit(()=>fixedAssetsApi.register(id,{code,name,category_id:category,parent_asset_id:parent||null,serial_number:serial||null,location,custodian:custodian||null,acquired_on:iso,basis,source_journal_id:source,cost_position:Number(line),cost_irr:amount,accumulated_position:basis==='opening'&&BigInt(accumulated)>0n?Number(openingLine):null,opening_accumulated_irr:basis==='opening'?accumulated:'0',evidence}));if(result)onSaved(result);
   }
-  return <Dialog open title="ثبت دارایی ثابت از سند قطعی" size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت دارایی</Button>}><div className="grid gap-3 sm:grid-cols-2">
+  return <Dialog open title={`ثبت دارایی ثابت · ${basisLabels[basis]}`} size="lg" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت دارایی</Button>}><div className="grid gap-3 sm:grid-cols-2">
     <TextField id="asset-register-code" label="کد دارایی" required ltr value={code} onChange={event=>setCode(event.target.value)} maxLength={40} error={form.fieldErrors.code}/>
     <TextField id="asset-register-name" label="نام دارایی" required value={name} onChange={event=>setName(event.target.value)} maxLength={200} error={form.fieldErrors.name}/>
     <SelectField id="asset-register-category_id" label="گروه دارایی" required placeholder="انتخاب گروه" value={category} options={categories.map(row=>({value:row.id,label:`${row.code} · ${row.name}`}))} onChange={event=>{setCategory(event.target.value);setLine('');setOpeningLine('');setAmount('');setAccumulated('0');}} error={form.fieldErrors.category_id}/>
-    <SelectField id="asset-register-basis" label="مبنای شناسایی" value={basis} options={Object.entries(basisLabels).map(([value,label])=>({value,label}))} onChange={event=>{setBasis(event.target.value as AssetInput['basis']);clearSource();}}/>
+
     <div className="sm:col-span-2 grid gap-2"><div className="flex items-end gap-2"><div className="flex-1"><TextField id="asset-source-search" label="جست‌وجوی سند قطعی" value={search} onChange={event=>setSearch(event.target.value)}/></div><Button variant="secondary" onClick={()=>setSubmittedSearch(search.trim())}>جست‌وجو</Button></div>
     {journals.error?<ErrorState message={errorMessage(journals.error)} action={<Button onClick={journals.reload}>تلاش مجدد</Button>}/>:<SelectField id="asset-register-source_journal_id" label="سند مبنا" required value={source} placeholder={journals.loading?'در حال بارگذاری':'انتخاب سند'} options={sourceRows.map(row=>({value:row.id,label:`${row.number??row.provisional_number} · ${formatDate(row.document_date)} · ${row.description}`}))} onChange={event=>{clearSource();setSource(event.target.value);}} error={form.fieldErrors.source_journal_id}/>}
     {detail.error?<ErrorState message={errorMessage(detail.error)} action={<Button onClick={detail.reload}>تلاش مجدد</Button>}/>:detail.data&&<><p className="text-sm text-muted">نسخه {toPersianDigits(String(detail.data.version))} · {formatDate(detail.data.document_date)}</p><ButtonLink className="justify-self-start" variant="ghost" href={`/companies/${id}/journals/${detail.data.id}`}>مشاهدهٔ سند مبنا</ButtonLink></>}

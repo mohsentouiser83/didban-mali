@@ -70,7 +70,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
                     </Link></TD>
                     <TD className="whitespace-nowrap">{date}</TD>
                     <TD className="whitespace-nowrap text-end">{formatOrderAmount(row.subtotal_irr)}</TD>
-                    <TD><Badge tone={row.status === 'approved' ? 'success' : 'neutral'}>{row.status === 'approved' ? 'تأییدشده' : 'پیش‌نویس'}</Badge></TD>
+                    <TD><Badge tone={row.status === 'approved' ? 'success' : 'neutral'}>{row.status === 'approved' ? 'تأیید‌شده' : 'پیش‌نویس'}</Badge></TD>
                   </TR>
                 );
               }) : null}

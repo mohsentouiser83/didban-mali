@@ -7,7 +7,7 @@ import signal
 import sys
 import threading
 
-from didban.integrations import model_gateway
+from didban.integrations import gapgpt, model_gateway
 from didban.persistence.database import get_engine
 from didban.persistence.migrator import current_version, latest_version
 from didban.settings import get_settings
@@ -26,7 +26,11 @@ def main() -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    model_provider = model_gateway.configured(settings)
+    model_provider = (
+        gapgpt.configured(settings)
+        if settings.ai_provider
+        else model_gateway.configured(settings)
+    )
     logger.info("worker started")
     while not stop.is_set():
         try:

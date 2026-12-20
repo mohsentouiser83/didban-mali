@@ -3,13 +3,13 @@ import { Panel } from '@/components/ui/panel';
 import type { CashPosition } from '@/lib/api/liquidity';
 
 const labels: Record<string,string> = {
-  verified: 'تأییدشده', derived_from_verification: 'محاسبه‌شده از مانده تأییدشده',
+  verified: 'تأیید‌شده', derived_from_verification: 'محاسبه‌شده از مانده تأیید‌شده',
   missing_verification: 'فاقد تأیید مانده', stale_verification: 'تأیید مانده قدیمی',
   ledger_changed: 'دفتر پس از تأیید تغییر کرده', missing_account_mapping: 'حساب دفتر تعریف نشده',
   unsupported_currency: 'ارز خارج از پوشش', unreconciled_bank_activity: 'گردش بانکی مغایرت‌گیری نشده',
   ledger_period_unavailable: 'دوره دفتر در دسترس نیست', restricted_balance_needs_review: 'مبلغ مسدود نیاز به بررسی دارد',
   unresolved_cash_drivers: 'جریان‌های نقدی تعیین‌تکلیف‌نشده', payroll_tax_and_insurance_remittances: 'زمان پرداخت مالیات حقوق و بیمه در پوشش پیش‌بینی نیست', production_cash_schedule: 'برنامه نقدی تولید در دسترس نیست', manufacturing_cash_drivers_unavailable: 'جریان نقدی تولید در دسترس نیست',
-  recorded_lines_matched: 'گردش ثبت‌شده تطبیق یافته', open_items: 'اقلام باز', explained_items: 'اقلام توضیح‌داده‌شده', no_statement_lines: 'بدون ردیف صورتحساب',
+  recorded_lines_matched: 'گردش ثبت‌شده تطبیق یافته', open_items: 'اقلام باز', explained_items: 'اقلام توضیح‌داده‌شده', no_statement_lines: 'بدون ردیف صورت‌حساب',
   no_cash_accounts: 'حساب نقدی تعریف نشده', branch_scope: 'پوشش محدود به شعب مجاز', confidential_scope: 'پوشش محدود به دسترسی اطلاعات محرمانه',
   missing_due_date: 'فاقد سررسید', insufficient_receipt_history: 'سابقه دریافت ناکافی', expected_date_elapsed: 'تاریخ مورد انتظار گذشته',
   foreign_currency_cash_amount_unavailable: 'مبلغ ریالی نامشخص', purchase_payment_schedule_unavailable: 'زمان پرداخت خرید نامشخص',

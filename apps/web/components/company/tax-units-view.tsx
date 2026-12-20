@@ -51,11 +51,11 @@ export function TaxUnitsView() {
     <>
       <PageHeader
         icon={<ReceiptIcon size={24} weight="duotone" />}
-        title="واحدهای مالیاتی شعبه"
-        description="کد شعبهٔ مالیاتی و نشانی شعبههایی که جداگانه در سامانهٔ مالیاتی ثبت شدهاند"
+        title="واحد‌های مالیاتی شعبه"
+        description="کد شعبهٔ مالیاتی و نشانی شعبه‌هایی که جداگانه در سامانهٔ مالیاتی ثبت شده‌اند"
         actions={addButton}
       />
-      <TableToolbarScope><Panel aria-label="واحدهای مالیاتی شعبه" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="واحد‌های مالیاتی شعبه" className="flex flex-col gap-4">
         {can('company_settings', 'export') ? (
           <TableExchange><WorkbookExportLink companyId={companyId} kind="tax-units" /></TableExchange>
         ) : null}
@@ -70,10 +70,10 @@ export function TaxUnitsView() {
           />
         ) : units.data === undefined ? (
           <SkeletonRows rows={3} />
-        ) : <Table stickyFirstColumn searchScope="all" caption="واحدهای مالیاتی شعبه با کد و نشانی" emptyContent={<EmptyState
+        ) : <Table stickyFirstColumn searchScope="all" caption="واحد‌های مالیاتی شعبه با کد و نشانی" emptyContent={<EmptyState
             icon={<ReceiptIcon size={40} weight="duotone" />}
-            title="هنوز واحد مالیاتی شعبهای ثبت نشده است"
-            description="اگر شعبهها کد مالیاتی جداگانه ندارند، اسناد با هویت مالیاتی خود شرکت صادر میشوند."
+            title="هنوز واحد مالیاتی شعبه‌ای ثبت نشده است"
+            description="اگر شعبه‌ها کد مالیاتی جداگانه ندارند، اسناد با هویت مالیاتی خود شرکت صادر می‌شوند."
             action={addButton}
           />}>
             <THead>
@@ -130,7 +130,7 @@ export function TaxUnitsView() {
               )) : null}
             </tbody>
           </Table>}
-        {!canEdit ? <p className="text-sm text-muted">مجوز ویرایش واحدهای مالیاتی را ندارید.</p> : null}
+        {!canEdit ? <p className="text-sm text-muted">مجوز ویرایش واحد‌های مالیاتی را ندارید.</p> : null}
       </Panel></TableToolbarScope>
       <DialogPresence>{editing ? (
         <TaxUnitDialog
@@ -234,7 +234,7 @@ function TaxUnitDialog({
             <SkeletonRows rows={1} />
           ) : available.length === 0 ? (
             <p className="rounded-control bg-canvas px-3 py-2 text-sm leading-6 text-muted">
-              همهٔ شعبههای فعال واحد مالیاتی دارند. برای شعبهٔ تازه، اول آن را در «شعبهها» بسازید.
+              همهٔ شعبه‌های فعال واحد مالیاتی دارند. برای شعبهٔ تازه، اول آن را در «شعبه‌ها» بسازید.
             </p>
           ) : (
             <SelectField
@@ -270,7 +270,7 @@ function TaxUnitDialog({
           inputMode="numeric"
           maxLength={20}
           data-initial-focus={creating ? undefined : true}
-          hint="حداکثر ۱۰ رقم، همانطور که در سامانهٔ مالیاتی ثبت شده است."
+          hint="حداکثر ۱۰ رقم، همان‌طور که در سامانهٔ مالیاتی ثبت شده است."
           value={code}
           onChange={(event) => setCode(event.target.value)}
           error={fieldErrors.tax_branch_code}

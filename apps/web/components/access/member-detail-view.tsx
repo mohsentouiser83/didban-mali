@@ -112,7 +112,7 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
         actions={<BackLink href={backHref} />}
       />
       {isSelf ? (
-        <FormMessage tone="warning">دسترسی خودتان را نمیتوانید تغییر دهید. این کار باید توسط عضو مجاز دیگری انجام شود.</FormMessage>
+        <FormMessage tone="warning">دسترسی خودتان را نمی‌توانید تغییر دهید. این کار باید توسط عضو مجاز دیگری انجام شود.</FormMessage>
       ) : null}
 
       <Panel aria-labelledby="membership-title">
@@ -135,7 +135,7 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
           اختیارات مالی مستقل
         </PanelTitle>
         <p className="mt-1 text-xs text-muted">
-          ثبت قطعی، تأیید گزارش، تأیید مغایرت و مشاهدهٔ حقوق جدا از یکدیگر تعیین میشوند. مالکیت بهتنهایی هیچکدام را نمیدهد.
+          ثبت قطعی، تأیید گزارش، تأیید مغایرت و مشاهدهٔ حقوق جدا از یکدیگر تعیین می‌شوند. مالکیت به‌تنهایی هیچ‌کدام را نمی‌دهد.
         </p>
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {authorities.map((entry) => (
@@ -155,12 +155,12 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
       <Panel aria-labelledby="permissions-title">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <PanelTitle id="permissions-title" icon={<LockKeyIcon aria-hidden size={18} className="text-primary" />}>
-            مجوزهای ماژولها
+            مجوز‌های ماژول‌ها
           </PanelTitle>
           <Badge tone="primary">نقش: {roleLabels[data.member.role]}</Badge>
         </div>
         {!data.member.is_active ? (
-          <p className="mb-3 text-xs text-muted">عضویت غیرفعال است؛ برای تغییر مجوزها ابتدا آن را فعال کنید.</p>
+          <p className="mb-3 text-xs text-muted">عضویت غیرفعال است؛ برای تغییر مجوز‌ها ابتدا آن را فعال کنید.</p>
         ) : null}
         {can('members', 'export') ? (
           <div className="mb-3 flex flex-wrap gap-2">
@@ -288,8 +288,8 @@ function MembershipForm({
         label="عضویت فعال"
         description={
           active
-            ? 'عضو میتواند با دسترسیهای تعیینشده در این شرکت کار کند.'
-            : 'عضو به این شرکت دسترسی ندارد؛ کارهای در صف او هنگام اجرا رد میشوند.'
+            ? 'عضو می‌تواند با دسترسی‌های تعیین‌شده در این شرکت کار کند.'
+            : 'عضو به این شرکت دسترسی ندارد؛ کار‌های در صف او هنگام اجرا رد می‌شوند.'
         }
         checked={active}
         disabled={disabled || (detail.member.is_active && !canDeactivate)}

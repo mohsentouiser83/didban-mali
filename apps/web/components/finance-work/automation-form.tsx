@@ -48,6 +48,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
   const members = useFinanceWorkMembers();
   const options = automationChoices(context, can);
   const [kind, setKind] = useState<ActionKind>(options[0] ?? 'case_reminder');
+  const [chosen,setChosen]=useState(options.length===1);
   const [date, setDate] = useState(journalDateInput);
   const [time, setTime] = useState('09:00');
   const [repeat, setRepeat] = useState('once');
@@ -114,7 +115,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       const due = journalDateToIso(reviewDue);
       if (!due) errors.review_due = 'مهلت بررسی معتبر وارد کنید.';
       const valid = tiers.every(row => members.members.some(member => member.id === row.member && member.active && member.role) && /^\d{1,38}$/.test(row.minimum));
-      if (!valid || new Set(tiers.map(row => BigInt(/^\d+$/.test(row.minimum) ? row.minimum : '0').toString())).size !== tiers.length) errors.tiers = 'برای هر سطح مبلغ متمایز و تأییدکننده انتخاب کنید.';
+      if (!valid || new Set(tiers.map(row => BigInt(/^\d+$/.test(row.minimum) ? row.minimum : '0').toString())).size !== tiers.length) errors.tiers = 'برای هر سطح مبلغ متمایز و تأیید‌کننده انتخاب کنید.';
       if (valid && due) action = { action: kind, journal_id: journal.id, version: journal.version, digest: journal.digest, review_due_on: due,
         tiers: tiers.map(row => ({ minimum_debit_irr: BigInt(row.minimum).toString(), approver_membership_id: row.member, approver_role: members.members.find(member => member.id === row.member)!.role! })) };
     }
@@ -130,10 +131,10 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
     if (saved) { toast.success('قاعدهٔ خودکار ثبت شد.'); onSaved(saved); }
   }
 
-  return <Dialog open title="برنامهٔ خودکارسازی" size="lg" onClose={() => { if (!form.busy) onClose(); }}
-    footer={review ? <><Button variant="secondary" disabled={form.busy} onClick={() => { setReview(undefined); form.clearErrors(); }}>ویرایش برنامه</Button><Button busy={form.busy} onClick={() => void save()}>تأیید و ثبت برنامه</Button></> :
+  return <Dialog open title={chosen?automationLabels[kind]:"برنامهٔ خودکارسازی"} size="lg" onClose={() => { if (!form.busy) onClose(); }}
+    footer={!chosen ? undefined : review ? <><Button variant="secondary" disabled={form.busy} onClick={() => { setReview(undefined); form.clearErrors(); }}>ویرایش برنامه</Button><Button busy={form.busy} onClick={() => void save()}>تأیید و ثبت برنامه</Button></> :
       <Button disabled={!options.length || loading || !!loadError} onClick={prepare}>بازبینی برنامه</Button>}>
-    {review ? <div className="space-y-4">
+    {!chosen ? <div className="grid gap-2 sm:grid-cols-2">{options.map(value=><Button key={value} variant="secondary" onClick={()=>{changeKind(value);setChosen(true);}}>{automationLabels[value]}</Button>)}</div> : review ? <div className="space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted">اقدام</dt><dd>{automationLabels[review.action.action]}</dd></div><div><dt className="text-muted">منبع</dt><dd>{sourceLabel}</dd></div><div><dt className="text-muted">نخستین اجرا</dt><dd>{formatDateTime(review.first_run_at)}</dd></div><div><dt className="text-muted">تکرار</dt><dd>{review.interval_days ? `هر ${review.interval_days.toLocaleString('fa-IR')} روز` : 'یک‌بار'}</dd></div></dl>
       {review.action.action === 'journal_approval_routing' && <><p className="text-sm">نسخهٔ {review.action.version.toLocaleString('fa-IR')} · مهلت {formatDate(review.action.review_due_on)}</p><p className="text-xs wrap-anywhere"><bdi>{review.action.digest}</bdi></p>
         <ul className="space-y-1 text-sm">{review.action.tiers.map(row => <li key={row.minimum_debit_irr}>{workAmount(row.minimum_debit_irr)} و بیشتر · {members.ownerName(row.approver_membership_id)} · {roleLabels[row.approver_role]}</li>)}</ul></>}
@@ -142,7 +143,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       {review.action.action === 'journal_draft' && <p className="text-sm">در هر اجرا یک پیش‌نویس سند برای بازبینی ایجاد می‌شود.</p>}
       <FormMessage>{form.formError ?? Object.values(form.fieldErrors)[0]}</FormMessage>
     </div> : <div className="space-y-4">
-      <SelectField id="automation-kind" label="نوع اقدام" value={kind} options={options.map(value => ({ value, label: automationLabels[value] }))} onChange={(e) => changeKind(e.target.value as ActionKind)}/>
+      {options.length>1&&<Button variant="ghost" onClick={()=>setChosen(false)}>تغییر اقدام</Button>}
       {!context && journalAction && <TextField id="automation-journal-search" label="جست‌وجوی سند" value={search} onChange={(e) => { setSearch(e.target.value); setSourceId(''); }}/>}
       {loading ? <SkeletonRows rows={2}/> : loadError ? <ErrorState message={errorMessage(loadError)} action={<Button onClick={() => { journals.reload(); cases.reload(); invoices.reload(); }}>تلاش مجدد</Button>}/> :
         context ? <div className="rounded-control bg-canvas p-3 text-sm"><p className="text-muted">منبع</p><p>{sourceLabel}</p></div> :
@@ -156,10 +157,10 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       {kind === 'case_assignment' && <AmountField id="automation-minimum" label="حداقل اثر مالی (ریال)" required value={minimum} onValueChange={setMinimum} error={form.fieldErrors.minimum}/>}
       {kind === 'journal_approval_routing' && <>
         <TextField id="automation-review_due" label="مهلت بررسی سند (شمسی)" calendar required ltr value={reviewDue} onChange={(e) => setReviewDue(e.target.value)} error={form.fieldErrors.review_due}/>
-        <div className="space-y-3"><h3 className="font-medium">سطوح ارجاع براساس جمع بدهکار</h3><p className="text-sm text-muted">نقش و مجوزهای تأیید و ثبت قطعی عضو در زمان اجرا بررسی می‌شود.</p>
+        <div className="space-y-3"><h3 className="font-medium">سطوح ارجاع بر اساس جمع بدهکار</h3><p className="text-sm text-muted">نقش و مجوز‌های تأیید و ثبت قطعی عضو در زمان اجرا بررسی می‌شود.</p>
         {tiers.map((row, index) => <fieldset key={row.key} className="space-y-2 rounded-control border border-border p-3"><legend className="px-1 text-sm">سطح {(index + 1).toLocaleString('fa-IR')}</legend>
           <AmountField id={`automation-tier-minimum-${row.key}`} label="حداقل مبلغ (ریال)" required value={row.minimum} onValueChange={(minimum) => updateTier(row.key, { minimum })}/>
-          <SelectField id={`automation-tier-member-${row.key}`} label="تأییدکننده و نقش" required placeholder="انتخاب عضو" value={row.member} options={members.options} onChange={(e) => updateTier(row.key, { member: e.target.value })}/>
+          <SelectField id={`automation-tier-member-${row.key}`} label="تأیید‌کننده و نقش" required placeholder="انتخاب عضو" value={row.member} options={members.options} onChange={(e) => updateTier(row.key, { member: e.target.value })}/>
           {tiers.length > 1 && <Button variant="secondary" onClick={() => setTiers(previous => previous.filter(item => item.key !== row.key))}>حذف سطح</Button>}
         </fieldset>)}
         <Button variant="secondary" disabled={tiers.length >= 20} onClick={() => setTiers(previous => [...previous, { key: crypto.randomUUID(), member: '', minimum: '' }])}>افزودن سطح</Button>

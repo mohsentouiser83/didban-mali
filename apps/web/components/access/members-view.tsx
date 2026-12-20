@@ -49,8 +49,8 @@ export function MembersView() {
     <>
       <PageHeader
         icon={<UsersThreeIcon size={24} weight="duotone" />}
-        title="اعضا و دسترسیها"
-        description="نقش، دامنهٔ شعبه و مجوزهای اعضای این شرکت"
+        title="اعضا و دسترسی‌ها"
+        description="نقش، دامنهٔ شعبه و مجوز‌های اعضای این شرکت"
         actions={addButton}
       />
       <TableToolbarScope><Panel aria-label="اعضای شرکت" className="flex flex-col gap-4">
@@ -106,7 +106,7 @@ export function MembersView() {
                       href={`/companies/${companyId}/settings/members/${member.membership_id}`}
                       className="inline-flex min-h-11 items-center gap-1 rounded-control px-3 text-sm font-medium text-primary transition-colors motion-control hover:bg-primary-soft"
                     >
-                      جزئیات و مجوزها
+                      جزئیات و مجوز‌ها
                       <span className="sr-only"> {member.display_name}</span>
                       <CaretLeftIcon aria-hidden size={14} />
                     </Link>
@@ -175,7 +175,7 @@ function AddMemberDialog({ open, onClose }: { open: boolean; onClose: () => void
           required
           ltr
           data-initial-focus
-          hint="کاربر باید پیشتر توسط مدیر نصب ساخته شده باشد."
+          hint="کاربر باید پیش‌تر توسط مدیر نصب ساخته شده باشد."
           value={email}
           onChange={(event) => setEmail(event.target.value)}
           error={fieldErrors.email}

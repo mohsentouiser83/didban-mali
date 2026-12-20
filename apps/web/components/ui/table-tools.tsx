@@ -72,5 +72,5 @@ export function TableToolButton({ label, className, onPointerEnter, onPointerLea
 }
 
 export function TableToolGroup({ children }: { children: ReactNode }) {
-  return <div role="group" aria-label="ابزارهای جدول" className="inline-flex shrink-0 flex-wrap items-center rounded-control border border-border bg-surface empty:hidden">{children}</div>;
+  return <div role="group" aria-label="ابزار‌های جدول" className="inline-flex shrink-0 flex-wrap items-center rounded-control border border-border bg-surface empty:hidden">{children}</div>;
 }

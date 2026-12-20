@@ -3,14 +3,16 @@
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
 import { StandardReportPanel } from '@/components/reports/standard-report-panel';
-import { Button } from '@/components/ui/button';
-import { FormMessage } from '@/components/ui/field';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { CompactSelect } from '@/components/ui/selection';
+import { WorkflowLinks } from '@/components/ui/workflow-links';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -37,21 +39,25 @@ const dimensionLabels: Record<LedgerDimension, string> = {
 };
 const PAGE_SIZE = 50;
 
-export function LedgerReportsView() {
+export function LedgerReportsView({report}: {report?: string}) {
   const { period } = useCompanyPeriod();
-  return <LedgerReports key={period?.fiscal_year ?? "unselected"} />;
+  return <LedgerReports key={period?.fiscal_year ?? "unselected"} report={report} />;
 }
 
-function LedgerReports() {
+function LedgerReports({report}: {report?: string}) {
   const { company, access, can } = useCompany();
   const { period } = useCompanyPeriod();
   const id = company.company_id;
   const { explicit } = useReportRange();
-  const [view, setView] = useState('trial-balance');
+  const view = report ?? 'trial-balance';
+  const router = useRouter();
+  const params = useSearchParams();
+  const [search,setSearch] = useState('');
   const isLedgerView = Object.hasOwn(reportLabels, view);
   const catalog = useResource(`standard-report-catalog:${id}`, (signal) => standardReportsApi.catalog(id, signal));
-  const [account, setAccount] = useState<Account>();
-  const [branch, setBranch] = useState('');
+  const linkedAccount = params.get('account_id');
+  const [account, setAccount] = useState<Account|undefined>(linkedAccount ? {id:linkedAccount,label:''} : undefined);
+  const [branch, setBranch] = useState(params.get('branch_id') ?? '');
   const [dimension, setDimension] = useState<LedgerDimension>('branch');
   const [page, setPage] = useState(0);
   const rangeKey = JSON.stringify(explicit);
@@ -69,7 +75,7 @@ function LedgerReports() {
   );
   const options = branches.data?.filter((item) => access?.branch_scope !== 'selected' || access.branch_ids.includes(item.id));
 
-  const trial = useResource(view === 'trial-balance' && requestKey ? `trial:${id}:${requestKey}` : null, (signal) =>
+  const trial = useResource(report && view === 'trial-balance' && requestKey ? `trial:${id}:${requestKey}` : null, (signal) =>
     journalsApi.trialBalance(id, filters!, branchFilters, signal),
   );
   const activity = useResource(view === 'journal-ledger' && requestKey
@@ -91,19 +97,27 @@ function LedgerReports() {
     data?.coverage_reasons.includes('missing_period') ? 'بخشی از بازه، دورهٔ مالی تعریف‌شده ندارد.' : null,
   ].filter(Boolean);
 
-  function selectView(next: string) {
-    setView(next);
-    setAccount(undefined);
-    setPage(0);
-  }
+  const reportOptions = Object.entries({...reportLabels, ...catalog.data});
+  const base = `/companies/${id}/reports`;
+  if (!report) return <>
+    <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها" actions={<><ButtonLink href={`${base}/financial-review`}>تحلیل مالی</ButtonLink><ButtonLink href={`${base}/studio`}>گزارش‌های سفارشی</ButtonLink></>}/>
+    {catalog.loading ? <SkeletonRows /> : catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button onClick={catalog.reload}>تلاش مجدد</Button>}/> : null}
+    <Panel className="space-y-4">
+      <TextField id="report-search" label="جست‌وجوی گزارش" value={search} onChange={event=>setSearch(event.target.value)} />
+      {reportOptions.some(([,label])=>label.includes(search.trim())) ? <>
+        {[[true,'گزارش‌های دفتر کل'],[false,'گزارش‌های استاندارد']].map(([ledger,label])=>{
+          const links=reportOptions.filter(([value,name])=>Object.hasOwn(reportLabels,value)===ledger&&name.includes(search.trim())).map(([value,label])=>({href:`${base}/standard/${value}${explicit ? '?' + new URLSearchParams(explicit) : ''}`,label}));
+          return links.length ? <section key={String(label)} className="space-y-2"><h2 className="font-medium">{label}</h2><WorkflowLinks label={String(label)} links={links}/></section> : null;
+        })}
+      </> : <EmptyState title="گزارشی مطابق جست‌وجو یافت نشد."/>}
+    </Panel>
+  </>;
 
   return (
     <>
-      <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"
+      <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title={reportOptions.find(([value])=>value===view)?.[1] ?? "گزارش"}
         actions={<>
-        <CompactSelect className="w-full sm:w-48" id="report-view" label="گزارش" value={view}
-          options={Object.entries({ ...reportLabels, ...catalog.data }).map(([value, label]) => ({ value, label }))}
-          onChange={(event) => selectView(event.target.value)} />
+        <ButtonLink href={explicit ? `${base}?${new URLSearchParams(explicit)}` : base}>فهرست گزارش‌ها</ButtonLink>
         {view === 'dimension-balances' ? <CompactSelect className="w-full sm:w-48" id="report-dimension" label="بُعد تحلیلی" value={dimension}
           options={Object.entries(dimensionLabels).map(([value, label]) => ({ value, label }))}
           onChange={(event) => setDimension(event.target.value as LedgerDimension)} /> : null}
@@ -130,11 +144,11 @@ function LedgerReports() {
         </>} />
         {catalog.loading ? <p role="status" className="text-xs text-muted">در حال دریافت فهرست گزارش‌ها</p> : null}
         {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
-      {!isLedgerView ? <StandardReportPanel kind={view} query={requestKey} /> : (
+      {!isLedgerView ? (catalog.data && Object.hasOwn(catalog.data, view) ? <StandardReportPanel kind={view} query={requestKey} /> : !catalog.loading && !catalog.error ? <ErrorState message="گزارش قابل دسترسی نیست."/> : null) : (
       <Panel className="flex flex-col gap-3" aria-label={reportLabels[view as View]} aria-busy={active.loading}>
         {account && view === 'journal-ledger' ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-medium">{account.label}</h2>
+            <h2 className="text-sm font-medium">{account.label || accounts.data?.find(row=>row.id===account.id)?.title}</h2>
             <Button variant="secondary" onClick={() => { setAccount(undefined); setPage(0); }}>همهٔ حساب‌ها</Button>
           </div>
         ) : null}
@@ -151,7 +165,7 @@ function LedgerReports() {
         ) : (
           <>
             {view === 'trial-balance' && trial.data ? <TrialTable rows={trial.data.rows} unit={trial.data.display_unit}
-              onAccount={(next) => { setAccount(next); setView('journal-ledger'); setPage(0); }} /> : null}
+              onAccount={(next) => { const query=new URLSearchParams(params.toString());query.set('account_id',next.id);if(branch)query.set('branch_id',branch);else query.delete('branch_id');router.push(`${base}/standard/journal-ledger?${query}`); }} /> : null}
             {view === 'journal-ledger' && activity.data ? <ActivityTable rows={activity.data.rows.slice(0, PAGE_SIZE)}
               unit={activity.data.display_unit} companyPath={can('journals', 'view') ? `/companies/${id}/journals` : undefined} /> : null}
             {view === 'dimension-balances' && dimensions.data ? <DimensionsTable rows={dimensions.data.rows}

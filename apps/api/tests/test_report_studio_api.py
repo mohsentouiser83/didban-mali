@@ -23,6 +23,7 @@ def test_persian_proposal_v1_keeps_the_period_and_needs_an_explicit_save(books):
         ("لطفاً گزارش سود و زیان را نشان بده؟", "profit-and-loss", "report", None),
         ("داشبورد فروش شناسایی‌شده بر اساس تاریخ", "sales", "dashboard", "document_date"),
         ("گزارش صورتحساب‌های ثبت‌شدهٔ خرید بر اساس شعبه", "purchase-invoices", "report", "branch_id"),
+        ("گزارش صورت‌حساب‌های ثبت‌شدهٔ خرید بر اساس شعبه", "purchase-invoices", "report", "branch_id"),
     )
     for prompt, source, presentation, grouping in cases:
         body = {"text": prompt, "period": period}

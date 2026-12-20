@@ -46,11 +46,11 @@ export function BranchesView() {
     <>
       <PageHeader
         icon={<GitBranchIcon size={24} weight="duotone" />}
-        title="شعبهها"
-        description="شعبههای شرکت برای دامنهٔ دسترسی اعضا و گزارشها"
+        title="شعبه‌ها"
+        description="شعبه‌های شرکت برای دامنهٔ دسترسی اعضا و گزارش‌ها"
         actions={addButton}
       />
-      <TableToolbarScope><Panel aria-label="شعبههای شرکت" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="شعبه‌های شرکت" className="flex flex-col gap-4">
         {can('branches', 'export') ? (
           <TableExchange><WorkbookExportLink companyId={companyId} kind="branches" /></TableExchange>
         ) : null}
@@ -65,10 +65,10 @@ export function BranchesView() {
               </Button>
             }
           />
-        ) : <Table stickyFirstColumn searchScope="all" caption="شعبههای شرکت با کد و وضعیت" emptyContent={<EmptyState
+        ) : <Table stickyFirstColumn searchScope="all" caption="شعبه‌های شرکت با کد و وضعیت" emptyContent={<EmptyState
             icon={<GitBranchIcon size={40} weight="duotone" />}
-            title="هنوز شعبهای تعریف نشده است"
-            description="اگر شرکت فقط یک محل فعالیت دارد، به شعبه نیازی نیست و همهٔ اعضا دامنهٔ «همهٔ شعبهها» دارند."
+            title="هنوز شعبه‌ای تعریف نشده است"
+            description="اگر شرکت فقط یک محل فعالیت دارد، به شعبه نیازی نیست و همهٔ اعضا دامنهٔ «همهٔ شعبه‌ها» دارند."
             action={addButton}
           />}>
             <THead>
@@ -182,7 +182,7 @@ function CreateBranchDialog({
           ltr
           data-initial-focus
           maxLength={20}
-          hint="کد پس از ساخت تغییر نمیکند."
+          hint="کد پس از ساخت تغییر نمی‌کند."
           value={code}
           onChange={(event) => setCode(event.target.value)}
           error={fieldErrors.code}
@@ -280,8 +280,8 @@ function EditBranchDialog({
           label="شعبهٔ فعال"
           description={
             branch.is_active && !canDeactivate
-              ? 'برای غیرفعالکردن شعبه به مجوز حذف شعبه نیاز دارید.'
-              : 'شعبهٔ غیرفعال برای عضویتها و سندهای تازه انتخاب نمیشود؛ سابقهٔ آن حفظ میشود.'
+              ? 'برای غیرفعال کردن شعبه به مجوز حذف شعبه نیاز دارید.'
+              : 'شعبهٔ غیرفعال برای عضویت‌ها و سند‌های تازه انتخاب نمی‌شود؛ سابقهٔ آن حفظ می‌شود.'
           }
           checked={active}
           disabled={branch.is_active && !canDeactivate}

@@ -5,6 +5,11 @@ import { masterDataKind, type MasterKind } from './api/master-data';
 // authorized route; entries appear only when the caller holds the permission
 // the server enforces for that route. Categories follow AGENTS.md.
 
+// Accept the same navigation query with a space, half-space, or joined spelling.
+export function normalizeNavigationSearch(value: string): string {
+  return value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').toLowerCase();
+}
+
 export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company_users' | 'files_sources' | 'automation_ai' | 'connections';
 
 export type SettingsEntry = {
@@ -42,7 +47,7 @@ export const settingsEntries: SettingsEntry[] = [
   },
   {
     id: 'finance-automation', category: 'automation_ai', label: 'خودکارسازی مالی',
-    description: 'برنامه‌های تکرارشونده، ارجاع کار، یادآوری و تاریخچهٔ اجرا', keywords: ['اتوماسیون', 'قاعده', 'یادآوری', 'تأیید', 'زمان‌بندی'],
+    description: 'برنامه‌های تکرار‌شونده، ارجاع کار، یادآوری و تاریخچهٔ اجرا', keywords: ['اتوماسیون', 'قاعده', 'یادآوری', 'تأیید', 'زمان‌بندی'],
     permission: ['reports', 'view'], path: 'settings/finance-automation',
   },
   {
@@ -62,8 +67,8 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'chart-of-accounts',
     category: 'accounting',
-    label: 'سرفصل حسابها',
-    description: 'گروه، کل و معین حسابها با ماهیت و تفصیلیهای هر معین',
+    label: 'سرفصل حساب‌ها',
+    description: 'گروه، کل و معین حساب‌ها با ماهیت و تفصیلی‌های هر معین',
     keywords: ['تنظیمات سرفصل‌ها', 'سرفصل', 'کدینگ', 'حساب', 'معین', 'کل', 'گروه', 'تفصیلی', 'ماهیت'],
     permission: ['chart_of_accounts', 'view'],
     path: 'settings/chart-of-accounts',
@@ -71,9 +76,9 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'account-roles',
     category: 'accounting',
-    label: 'حسابهای پیشفرض عملیات',
-    description: 'حساب معینی که هر عملیات، مثل فروش، خرید یا دریافت، بهطور پیشفرض به کار میبرد',
-    keywords: ['نقش', 'حساب پیشفرض', 'معین', 'فروش', 'خرید', 'مالیات', 'صندوق', 'بانک'],
+    label: 'حساب‌های پیش‌فرض عملیات',
+    description: 'حساب معینی که هر عملیات، مثل فروش، خرید یا دریافت، به‌طور پیش‌فرض به کار می‌برد',
+    keywords: ['نقش', 'حساب پیش‌فرض', 'معین', 'فروش', 'خرید', 'مالیات', 'صندوق', 'بانک'],
     permission: ['chart_of_accounts', 'view'],
     path: 'settings/account-roles',
   },
@@ -89,8 +94,8 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'currencies',
     category: 'accounting',
-    label: 'ارزها و منابع نرخ',
-    description: 'ارزهای شرکت و منبع پیش‌فرض نرخ هر ارز',
+    label: 'ارز‌ها و منابع نرخ',
+    description: 'ارز‌های شرکت و منبع پیش‌فرض نرخ هر ارز',
     keywords: ['ارز', 'نرخ تسعیر', 'منبع نرخ'],
     permission: ['company_settings', 'view'],
     path: 'settings/currencies',
@@ -125,8 +130,8 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'tax-units',
     category: 'company_users',
-    label: 'واحدهای مالیاتی شعبه',
-    description: 'کد شعبهٔ مالیاتی و نشانی شعبههایی که جداگانه ثبت شدهاند',
+    label: 'واحد‌های مالیاتی شعبه',
+    description: 'کد شعبهٔ مالیاتی و نشانی شعبه‌هایی که جداگانه ثبت شده‌اند',
     keywords: ['مالیات', 'کد شعبه', 'شعبه مالیاتی', 'سامانه مودیان', 'نشانی'],
     permission: ['company_settings', 'view'],
     path: 'settings/tax-units',
@@ -134,8 +139,8 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'members',
     category: 'company_users',
-    label: 'اعضا و دسترسیها',
-    description: 'نقش، دامنهٔ شعبه و مجوزهای هر عضو',
+    label: 'اعضا و دسترسی‌ها',
+    description: 'نقش، دامنهٔ شعبه و مجوز‌های هر عضو',
     keywords: ['کاربر', 'نقش', 'مجوز', 'دسترسی', 'عضو'],
     permission: ['members', 'view'],
     path: 'settings/members',
@@ -143,8 +148,8 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'branches',
     category: 'company_users',
-    label: 'شعبهها',
-    description: 'شعبههای شرکت و وضعیت فعالبودن آنها',
+    label: 'شعبه‌ها',
+    description: 'شعبه‌های شرکت و وضعیت فعال بودن آن‌ها',
     keywords: ['شعبه', 'نمایندگی', 'فروشگاه'],
     permission: ['branches', 'view'],
     path: 'settings/branches',

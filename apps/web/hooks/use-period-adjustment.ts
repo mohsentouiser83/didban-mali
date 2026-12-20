@@ -7,9 +7,9 @@ import { journalsApi,type PeriodAdjustmentInput,type PeriodAdjustmentKind,type P
 import { chartApi } from '@/lib/api/chart';
 import { journalDateInput,journalDateToIso } from '@/lib/journal-format';
 
-export function usePeriodAdjustment(enabled:boolean,initial:PeriodAdjustment|null|undefined,branch:string){
+export function usePeriodAdjustment(enabled:boolean,initial:PeriodAdjustment|null|undefined,branch:string,kindForCreate?:PeriodAdjustmentKind){
   const {company:{company_id:id},can}=useCompany();
-  const [kind,setKind]=useState<PeriodAdjustmentKind>(initial?.kind??'expense_accrual');
+  const kind:PeriodAdjustmentKind=initial?.kind??kindForCreate??'expense_accrual';
   const [reference,setReference]=useState(initial?.source_reference??''),[basis,setBasis]=useState(initial?.basis??''),[reason,setReason]=useState(initial?.reason??'');
   const [from,setFrom]=useState(initial?journalDateInput(initial.covered_from):journalDateInput()),[through,setThrough]=useState(initial?journalDateInput(initial.covered_through):journalDateInput());
   const [source,setSource]=useState(initial?.source_journal_id??''),[position,setPosition]=useState(initial?.source_position?String(initial.source_position):'');
@@ -40,6 +40,6 @@ export function usePeriodAdjustment(enabled:boolean,initial:PeriodAdjustment|nul
     if(!start||!end||Object.keys(errors).length)return {value:null,errors};
     return {value:{kind,source_reference:reference.trim(),basis:basis.trim(),reason:reason.trim(),covered_from:start,covered_through:end,source_journal_id:source||null,source_version:source?selected.data!.version:null,source_position:kind==='prepayment_recognition'?Number(position):null},errors};
   }
-  return {kind,setKind,reference,setReference,basis,setBasis,reason,setReason,from,setFrom,through,setThrough,source,chooseSource,position,setPosition,search,setSearch,searchSources:()=>setQuery(search.trim()),sources,selected,sourceOptions,debitLines,validate};
+  return {kind,reference,setReference,basis,setBasis,reason,setReason,from,setFrom,through,setThrough,source,chooseSource,position,setPosition,search,setSearch,searchSources:()=>setQuery(search.trim()),sources,selected,sourceOptions,debitLines,validate};
 }
 export type AdjustmentEditor=ReturnType<typeof usePeriodAdjustment>;

@@ -21,13 +21,13 @@ import { DialogPresence } from '@/components/ui/dialog';
 
 export function StaffLoansPanel({person,active}:{person:string;active:boolean}){
   const {company:{company_id:id},can}=useCompany(),router=useRouter();
-  const [creating,setCreating]=useState(false),[page,setPage]=useState(0);
+  const [creating,setCreating]=useState<"loan"|"advance"|null>(null),[page,setPage]=useState(0);
   const loans=useResource(`staff-loans:${id}:${person}:${page}`,signal=>staffLoanApi.list(id,person,signal,page*100));
   const base=`/companies/${id}/payroll/${person}/loans`;
-  return <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>وام و مساعده</PanelTitle>{active&&can('payroll','create')&&<Button onClick={()=>setCreating(true)}>ثبت وام یا مساعده</Button>}</div>
+  return <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>وام و مساعده</PanelTitle>{active&&can('payroll','create')&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating("advance")}>ثبت مساعده</Button><Button onClick={()=>setCreating("loan")}>ثبت وام</Button></div>}</div>
   {loans.loading?<SkeletonRows/>:loans.error?<ErrorState message={errorMessage(loans.error)} action={<Button onClick={loans.reload}>تلاش مجدد</Button>}/>:<Table caption="وام و مساعده کارکنان" emptyContent={<EmptyState icon={<WalletIcon size={40} weight="duotone"/>} title="وام یا مساعده‌ای ثبت نشده است"/>}><THead><tr><TH>مرجع و نوع</TH><TH>اصل تعهد</TH><TH>مانده</TH><TH>وضعیت</TH></tr></THead><tbody>{loans.data?.length ? loans.data.map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`${base}/${row.id}`}>{row.reference}</ButtonLink><p className="text-xs text-muted">{row.kind==='advance'?'مساعده':'وام'}</p></TD><TD>{formatOrderAmount(row.principal_irr)}</TD><TD>{formatOrderAmount(row.outstanding_irr)}</TD><TD><Badge>{row.disbursed?'پرداخت‌شده':'در انتظار پرداخت'}</Badge></TD></TR>) : null}</tbody></Table>}
   {(page>0||loans.data?.length===100)&&<div className="flex gap-2"><Button variant="secondary" disabled={!page} onClick={()=>setPage(value=>value-1)}>قبلی</Button><Button variant="secondary" disabled={loans.data?.length!==100} onClick={()=>setPage(value=>value+1)}>بعدی</Button></div>}
-  <DialogPresence>{creating&&<LoanCreateDialog person={person} onClose={()=>setCreating(false)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></Panel>;
+  <DialogPresence>{creating&&<LoanCreateDialog kind={creating} person={person} onClose={()=>setCreating(null)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></Panel>;
 }
 export function StaffLoanView({person,loanId}:{person:string;loanId:string}){
   const {company:{company_id:id},can}=useCompany(),router=useRouter();

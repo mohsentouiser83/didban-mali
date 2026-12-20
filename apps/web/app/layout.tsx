@@ -8,7 +8,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: { default: 'دیدبان مالی', template: '%s | دیدبان مالی' },
-  description: 'نرمافزار جامع حسابداری',
+  description: 'نرم‌افزار جامع حسابداری',
 };
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };

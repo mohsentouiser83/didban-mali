@@ -1,3 +1,6 @@
-import { DeductionView } from '@/components/payroll/deduction-view';
-import { RequirePermission } from '@/components/workspace/require-permission';
-export default function Page(){return <RequirePermission module="payroll" action="view"><DeductionView/></RequirePermission>;}
+import { redirect } from 'next/navigation';
+
+export default async function Page({params}: {params: Promise<{companyId: string}>}) {
+  const {companyId} = await params;
+  redirect(`/companies/${companyId}/payroll/deductions/insurance`);
+}

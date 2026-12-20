@@ -54,7 +54,7 @@ export function usePurchaseInvoicePreparation(scope: TradePostingScope, invoiceI
     if(!confirmed&&(!vat||vat==='0'))errors.expected_vat_irr='مبلغ مالیات مثبت را وارد کنید.';
     if(!confirmed&&vatTreatment==='mixed'&&!nonrecoverableLines.length)errors.nonrecoverable_vat_line_ids='ردیف‌های مالیات غیرقابل بازیافت را انتخاب کنید.';
     if (!vatEvidence || vatEvidence.length > 240) errors.vat_basis = 'مبنای مستند را تا ۲۴۰ نویسه وارد کنید.';
-    if (hasDueDate && !due) errors.due_date = 'تاریخ سررسید شمسی را به صورت سال/ماه/روز وارد کنید.';
+    if (hasDueDate && !due) errors.due_date = 'تاریخ سررسید شمسی را به‌صورت سال/ماه/روز وارد کنید.';
     if (Object.keys(errors).length) {
       reject(errors);
       return;

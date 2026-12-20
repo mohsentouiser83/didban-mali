@@ -1,4 +1,5 @@
 'use client';
+import { ChoiceField } from '@/components/ui/choice-field';
 import { useState,useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
@@ -25,7 +26,7 @@ export function RemittanceDialog({snapshot,onClose,onSaved}:{snapshot:DeductionS
     const result=await form.submit(()=>remittanceApi.create(id,{year:snapshot.fiscal_year,month:snapshot.fiscal_month,branch_id:snapshot.branch_id,kind:snapshot.kind,paid_on:iso,instrument_kind:kind,instrument_id:instrument,amount_irr:amount,reference,evidence},key.current??=crypto.randomUUID()));if(result)onSaved(result);
   }
   return <Dialog open title={snapshot.kind==='insurance'?'پرداخت بدهی بیمه':'پرداخت مالیات حقوق'} onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>آماده‌سازی سند پرداخت</Button>}><div className="grid gap-3">
-    <SelectField id="remittance-kind" label="روش پرداخت" value={kind} options={[{value:'bank_account',label:'بانک'},{value:'cash_box',label:'صندوق'}]} onChange={event=>{setKind(event.target.value as typeof kind);setInstrument('');}}/>
+    <ChoiceField label="روش پرداخت" value={kind} options={[{value:"bank_account",label:"بانک"},{value:"cash_box",label:"صندوق"}]} onChange={value=>{setKind(value);setInstrument("");}}/>
     <SelectField id="remittance-instrument_id" label="حساب ریالی" placeholder="انتخاب حساب" value={instrument} options={(accounts.data??[]).filter(row=>row.is_active&&row.currency_code==='IRR'&&(row.branch_id===snapshot.branch_id||!row.branch_id)).map(row=>({value:row.id,label:row.name}))} onChange={event=>setInstrument(event.target.value)} error={form.fieldErrors.instrument_id}/>
     <TextField id="remittance-paid_on" label="تاریخ پرداخت (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.paid_on}/>
     <AmountField id="remittance-amount_irr" label="مبلغ پرداخت (ریال)" required value={amount} onValueChange={setAmount} error={form.fieldErrors.amount_irr}/>

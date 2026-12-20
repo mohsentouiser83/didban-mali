@@ -13,7 +13,7 @@ type EditorKind = 'manual' | 'opening' | 'closing' | 'template';
 const blankLine = (key: number, side: JournalSide, unit: Line['unit']): Line =>
   ({ key, account_id: '', side, amount: '', unit });
 
-export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean) {
+export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual") {
   const editingCorrection = journal?.kind === 'reversal';
   const fallbackUnit = unit === 'IRT' ? 'toman' : 'rial';
   const initialLines = editingCorrection ? journal.replacement?.lines : journal?.lines;
@@ -21,7 +21,7 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     ? initialLines.map((line, index) => ({ ...line, key: index }))
     : [blankLine(0, 'debit', fallbackUnit), blankLine(1, 'credit', fallbackUnit)]);
   const [nextKey, setNextKey] = useState(lines.length);
-  const [kind, setKind] = useState<EditorKind>(journal?.kind === 'opening' || journal?.kind === 'closing' || journal?.kind === 'template' ? journal.kind : 'manual');
+  const kind: EditorKind = journal?.kind === 'opening' || journal?.kind === 'closing' || journal?.kind === 'template' ? journal.kind : initialKind;
   const [date, setDate] = useState(() => journalDateInput(!correction || editingCorrection ? journal?.document_date : undefined));
   const [description, setDescription] = useState(editingCorrection ? journal.replacement?.description ?? '' : journal?.description ?? '');
   const [reason, setReason] = useState(editingCorrection ? journal.correction_reason ?? journal.description : '');
@@ -111,7 +111,7 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
   }
 
   return {
-    ...form, editingCorrection, lines, totals, kind, setKind, date, setDate, description, setDescription,
+    ...form, editingCorrection, lines, totals, kind, date, setDate, description, setDescription,
     reason, setReason, treatment, setTreatment, treatmentReason, setTreatmentReason, branch, setBranch, withReplacement, setWithReplacement, addLine, removeLine, changeLine, validate,
   };
 }

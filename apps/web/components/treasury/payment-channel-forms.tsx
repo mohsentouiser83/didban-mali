@@ -125,7 +125,7 @@ export function ChannelOperationDialog({channel,kind,receipts,onClose,onCreated}
       <AmountField id="channel-operation-amount_irr" label={payout?'واریز خالص (ریال)':'مبلغ اختلاف (ریال)'} required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
       {payout&&<AmountField id="channel-operation-fee_irr" label="کارمزد (ریال)" required value={fee} onValueChange={setFee} error={fieldErrors.fee_irr}/>}
       {!overage&&<section className="grid gap-2">
-        <h3 className="font-medium">رسیدهای قابل تخصیص</h3>
+        <h3 className="font-medium">رسید‌های قابل تخصیص</h3>
         <p className="text-sm">جمع تخصیص {total===null?'—':formatOrderAmount(total.toString())}{payout&&positiveRial(amount)&&wholeRial(fee)?` · ناخالص ${formatOrderAmount((BigInt(amount)+BigInt(fee)).toString())}`:''}</p>
         {!open.length&&<p className="text-sm text-muted">رسید تسویه‌نشده‌ای در دسترس نیست.</p>}
         {open.map((row,index)=><AmountField key={row.id} id={index===0?'channel-operation-allocations':`channel-allocation-${row.id}`} label={`${row.reference} · مانده ${formatOrderAmount(row.unsettled_irr)}`} value={allocations[row.id]??''} onValueChange={value=>setAllocations(current=>({...current,[row.id]:value}))} error={index===0?fieldErrors.allocations:undefined}/>)}

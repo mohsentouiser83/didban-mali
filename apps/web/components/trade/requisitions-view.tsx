@@ -22,7 +22,7 @@ import { formatDate } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
 
-const labels={pending:'در انتظار بررسی',converted:'تبدیل به سفارش',dismissed:'رد شده'};
+const labels={pending:'در انتظار بررسی',converted:'تبدیل به سفارش',dismissed:'رد‌شده'};
 
 export function RequisitionsView(){
   const {company:{company_id:id},can}=useCompany();
@@ -45,7 +45,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
   const {company:{company_id:id},can}=useCompany();
   const [addingQuote,setAddingQuote]=useState(false);
   const [choice,setChoice]=useState<SupplierQuote|null>(null);
-  const [action,setAction]=useState<'convert'|'dismiss'|'convert_quote'>('convert');
+  const [action,setAction]=useState<'convert'|'dismiss'|'convert_quote'|null>(null);
   const [party,setParty]=useState('');
   const [price,setPrice]=useState('');
   const [reason,setReason]=useState('');
@@ -54,6 +54,7 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
   const parties=useResource(can('counterparties','view')?`requisition-parties:${id}`:null,(signal)=>masterApi.list(id,'counterparty',signal));
   const canReview=can('purchasing','approve') && record.status==='pending';
   async function review(){
+    if(!action)return;
     if(action==='dismiss'&&!reason.trim())return reject({reason:'دلیل رد را وارد کنید.'});
     if(action==='convert'&&(!party||parseOrderDecimal(price)===null))return reject({counterparty_id:'تأمین‌کننده و قیمت را بررسی کنید.'});
     if(action==='convert_quote'&&(!choice||!quotes.data||!reason.trim()))return reject({reason:'پیشنهاد و دلیل انتخاب را بررسی کنید.'});
@@ -68,13 +69,19 @@ function RequisitionReview({record,onClose,onUpdated}:{record:Requisition;onClos
       {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="مقایسه پیشنهاد تأمین‌کنندگان" emptyContent={<EmptyState title="پیشنهاد تأمین‌کننده ثبت نشده است." />}><THead><tr><TH>تأمین‌کننده</TH><TH>مرجع</TH><TH>قیمت واحد</TH><TH>جمع</TH><TH>اعتبار تا</TH><TH>انتخاب</TH></tr></THead><tbody>{quotes.data?.quotes.length ? quotes.data.quotes.map((quote)=><TR key={quote.id}><TD>{quote.supplier_name}</TD><TD>{quote.reference}</TD><TD>{formatOrderAmount(quote.unit_price_irr)}</TD><TD>{formatOrderAmount(quote.total_irr)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{canReview&&quote.date_status==='valid'?<Button variant={choice?.id===quote.id?'primary':'secondary'} onClick={()=>{setChoice(quote);setAction('convert_quote');}}>انتخاب</Button>:'—'}</TD></TR>) : null}</tbody></Table>}
       {record.status==='pending'&&can('purchasing','create')&&can('counterparties','view')?<Button variant="secondary" onClick={()=>setAddingQuote(true)}>ثبت پیشنهاد تأمین‌کننده</Button>:null}
       {canReview?<div className="flex flex-col gap-3">
-        <SelectField id="requisition-action" label="تصمیم" value={action} options={[{value:'convert',label:'تبدیل مستقیم به سفارش'},{value:'dismiss',label:'رد درخواست'},...(choice?[{value:'convert_quote',label:'تبدیل پیشنهاد منتخب'}]:[])]} onChange={(e)=>setAction(e.target.value as typeof action)}/>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="تصمیم درباره درخواست خرید">
+          <Button variant={action==='convert'?'soft':'secondary'} aria-pressed={action==='convert'} disabled={busy} onClick={()=>setAction('convert')}>تبدیل مستقیم به سفارش</Button>
+          {choice&&<Button variant={action==='convert_quote'?'soft':'secondary'} aria-pressed={action==='convert_quote'} disabled={busy} onClick={()=>setAction('convert_quote')}>تبدیل پیشنهاد منتخب</Button>}
+          <Button variant={action==='dismiss'?'soft':'destructive'} aria-pressed={action==='dismiss'} disabled={busy} onClick={()=>setAction('dismiss')}>رد درخواست</Button>
+        </div>
+        {action&&<>
         {action==='convert'?<>
           <SelectField id="requisition-counterparty_id" label="تأمین‌کننده" required value={party} placeholder="انتخاب" options={(parties.data??[]).filter((x)=>x.is_active).map((x)=>({value:x.id,label:x.name}))} onChange={(e)=>setParty(e.target.value)} error={fieldErrors.counterparty_id}/>
           <AmountField id="requisition-unit_price_irr" label="قیمت واحد (ریال)" required value={price} onValueChange={setPrice}/>
         </>:<TextField id="requisition-reason" label="دلیل تصمیم" required value={reason} onChange={(e)=>setReason(e.target.value)} error={fieldErrors.reason}/>}
         <FormMessage>{formError}</FormMessage>
-        <Button busy={busy} onClick={()=>void review()}>تأیید تصمیم</Button>
+        <Button busy={busy} onClick={()=>void review()}>{action==='dismiss'?'تأیید رد درخواست':'تأیید تبدیل به سفارش'}</Button>
+        </>}
       </div>:null}
     </div>
     <DialogPresence>{addingQuote?<SupplierQuoteForm record={record} onClose={()=>setAddingQuote(false)} onSaved={()=>{setAddingQuote(false);quotes.reload();}}/>:null}</DialogPresence>

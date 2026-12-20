@@ -63,7 +63,7 @@ export function AssistedBankReview({ record, accountName, onMatch }: { record: B
       {result.channel_evidence.map(({ channel_id, payout, date_distance_days }) => <div key={payout.payout_id} className="space-y-2 rounded-control border border-border p-3 text-sm">
         <div className="flex flex-wrap justify-between gap-2"><strong>{payout.reference}</strong><Badge>{payoutStatuses[payout.status] ?? payout.status}</Badge></div>
         <p className="text-xs text-muted">{formatDate(payout.payout_date)} · فاصلهٔ تاریخ {toPersianDigits(String(date_distance_days))} روز</p>
-        <dl className="grid gap-2 sm:grid-cols-2">{[['ناخالص',payout.gross_irr],['کارمزد',payout.fee_irr],['واریز خالص',payout.net_irr],['رسیدهای تخصیص‌یافته',payout.allocated_receipts_irr],['ماندهٔ تطبیق',payout.unmatched_irr]].map(([label, amount]) => <div key={label}><dt className="text-muted">{label}</dt><dd>{formatOrderAmount(amount)}</dd></div>)}</dl>
+        <dl className="grid gap-2 sm:grid-cols-2">{[['ناخالص',payout.gross_irr],['کارمزد',payout.fee_irr],['واریز خالص',payout.net_irr],['رسید‌های تخصیص‌یافته',payout.allocated_receipts_irr],['ماندهٔ تطبیق',payout.unmatched_irr]].map(([label, amount]) => <div key={label}><dt className="text-muted">{label}</dt><dd>{formatOrderAmount(amount)}</dd></div>)}</dl>
         <div className="flex flex-wrap gap-2">
           {can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/operations/${payout.payout_id}`}>مدرک واریز</ButtonLink>}
           {can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/channels/${channel_id}`}>تسویه‌های کانال</ButtonLink>}
@@ -73,7 +73,7 @@ export function AssistedBankReview({ record, accountName, onMatch }: { record: B
       <CandidateList companyId={id} suggestions={result.candidates} matchInput={result.match_input} editable={can('reconciliation','edit')} onMatch={onMatch}/>
       {result.proposal && result.proposal_digest && <div className="space-y-3 rounded-control border border-border p-3">
         <h4 className="font-medium">پیش‌نویس پیشنهادی کارمزد</h4><ProposalLines proposal={result.proposal} accountName={accountName}/>
-        {draft ? <><Badge tone="success">پیش‌نویس ایجاد شد</Badge><ButtonLink href={`/companies/${id}/journals/${draft.id}`}>بازبینی سند ایجادشده</ButtonLink></> : can('reconciliation','edit')&&can('journals','create')?<Button onClick={() => setReview(result)}>بازبینی و تهیهٔ پیش‌نویس</Button>:null}
+        {draft ? <><Badge tone="success">پیش‌نویس ایجاد شد</Badge><ButtonLink href={`/companies/${id}/journals/${draft.id}`}>بازبینی سند ایجاد‌شده</ButtonLink></> : can('reconciliation','edit')&&can('journals','create')?<Button onClick={() => setReview(result)}>بازبینی و تهیهٔ پیش‌نویس</Button>:null}
       </div>}
     </>}
     {!!analysis.error&&<>{fallback.loading?<SkeletonRows rows={2}/>:fallback.error?<ErrorState message={errorMessage(fallback.error)} action={<Button onClick={fallback.reload}>تلاش مجدد</Button>}/>:fallback.data&&<CandidateList companyId={id} suggestions={fallback.data} editable={can('reconciliation','edit')} onMatch={onMatch}/>}</>}
@@ -97,7 +97,7 @@ function CandidateList({companyId,suggestions,matchInput,editable,onMatch}:{comp
             {editable && <Button onClick={() => onMatch(candidate, suggested ? matchInput?.note ?? undefined : undefined)}>{suggested ? 'بررسی تطبیق واریز پیشنهادی' : 'بررسی تطبیق'}</Button>}</div>
         </div>;
       })}
-      {suggestions.truncated && <FormMessage tone="warning">تعداد پیشنهادها محدود شده است.</FormMessage>}
+      {suggestions.truncated && <FormMessage tone="warning">تعداد پیشنهاد‌ها محدود شده است.</FormMessage>}
     </div>;
 }
 

@@ -86,9 +86,9 @@ export function pointPlot(ctx: ChartContext): ChartModel {
     const x = ctx.values(point, 0), y = ctx.values(point, 1), size = bubble ? ctx.values(point, 2) : 1;
     return x == null || y == null || size == null || size < 0 ? [] : [{ name: ctx.pointName(point), value: [x, y, size], pointIndex: index }];
   });
-  if (!data.length) return { limitation: 'مقادیر لازم برای محورهای نمودار وجود ندارد.' };
+  if (!data.length) return { limitation: 'مقادیر لازم برای محور‌های نمودار وجود ندارد.' };
   const max = data.reduce((largest, item) => Math.max(largest, item.value[2]), 1);
-  return { limitation: data.length !== ctx.dataset.points.length ? 'ردیف‌های فاقد مقادیر محورها یا اندازهٔ نامعتبر نمایش داده نشده‌اند.' : undefined, option: {
+  return { limitation: data.length !== ctx.dataset.points.length ? 'ردیف‌های فاقد مقادیر محور‌ها یا اندازهٔ نامعتبر نمایش داده نشده‌اند.' : undefined, option: {
     xAxis: valueAxis(ctx, ctx.measures[0]), yAxis: valueAxis(ctx, ctx.measures[1]),
     series: [{ type: 'scatter', name: ctx.dataset.title, data, symbolSize: bubble ? (value) => Math.max(5, 42 * Math.sqrt(Number((value as number[])[2]) / max)) : 10, itemStyle: { opacity: 0.75 } }],
   } };

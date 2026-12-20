@@ -1,4 +1,5 @@
 'use client';
+import { ChoiceField } from '@/components/ui/choice-field';
 
 import { useState, type FormEvent } from 'react';
 import { CreateSettlement } from '@/components/trade/settlement-workspace';
@@ -93,13 +94,13 @@ function ClarificationForm({ request, onClose, onAnswer }: AnswerProps) {
       {loading ? <SkeletonRows rows={2} /> : loadError ? <ErrorState message={errorMessage(loadError)} /> :
         field === 'order_id' ? <>
           <SelectField id="assistant-order" label="سفارش" required placeholder="انتخاب سفارش" value={value} onChange={(e) => setValue(e.target.value)}
-            options={(orders.data ?? []).map((row) => ({ value: row.id, label: `${row.counterparty_name} · ${formatDate(row.order_date)} · ${row.status === 'approved' ? 'تأییدشده' : 'پیش‌نویس'}` }))} />
+            options={(orders.data ?? []).map((row) => ({ value: row.id, label: `${row.counterparty_name} · ${formatDate(row.order_date)} · ${row.status === 'approved' ? 'تأیید‌شده' : 'پیش‌نویس'}` }))} />
           {!orders.data?.length && <div className="space-y-2"><p className="text-sm text-muted">سفارشی در دسترس نیست.</p><ButtonLink onClick={onClose} href={`/companies/${id}/${kind === 'purchase' ? 'purchases' : 'sales'}`}>باز کردن سفارش‌ها</ButtonLink></div>}
         </> :
         field === 'warehouse_id' ? <SelectField id="assistant-warehouse" label="انبار" required placeholder="انتخاب انبار" value={value} onChange={(e) => setValue(e.target.value)}
           options={(warehouses.data ?? []).filter((row) => row.is_active).map((row) => ({ value: row.id, label: row.name }))} /> :
         field === 'period' ? <>
-          <SelectField id="assistant-period-mode" label="نوع دوره" value={periodMode} onChange={(e) => { setPeriodMode(e.target.value); setValue(''); }} options={[{ value: 'year', label: 'سال مالی' }, { value: 'range', label: 'بازهٔ تاریخ' }]} />
+          <ChoiceField label="نوع دوره" value={periodMode} options={[{value:"year",label:"سال مالی"},{value:"range",label:"بازه تاریخ"}]} onChange={value=>{setPeriodMode(value);setValue("");}}/>
           {periodMode === 'year' ? <SelectField id="assistant-period" label="سال مالی" required placeholder="انتخاب دوره" value={value} onChange={(e) => setValue(e.target.value)}
             options={(periods.data?.periods ?? []).map((row) => ({ value: String(row.fiscal_year), label: row.fiscal_year.toLocaleString('fa-IR', { useGrouping: false }) }))} /> : <>
             <TextField id="assistant-start" label="از تاریخ (شمسی)" calendar ltr required placeholder="۱۴۰۳/۰۱/۰۱" value={value} onChange={(e) => setValue(e.target.value)} />
@@ -107,7 +108,7 @@ function ClarificationForm({ request, onClose, onAnswer }: AnswerProps) {
           </>}
         </> : field === 'lines' ? (order.data?.lines ?? []).map((line) => <fieldset key={line.id} className="space-y-2 rounded-control border border-border p-3">
           <legend className="px-1 text-sm font-medium">{line.item_name} · ردیف {line.position.toLocaleString('fa-IR')} · {line.unit}</legend>
-          <div className="grid gap-3 sm:grid-cols-2"><TextField id={`qty-${line.id}`} label="مقدار صورتحساب" inputMode="decimal" value={quantities[line.id] ?? ''} onChange={(e) => setQuantities((current) => ({ ...current, [line.id]: e.target.value }))} />
+          <div className="grid gap-3 sm:grid-cols-2"><TextField id={`qty-${line.id}`} label="مقدار صورت‌حساب" inputMode="decimal" value={quantities[line.id] ?? ''} onChange={(e) => setQuantities((current) => ({ ...current, [line.id]: e.target.value }))} />
           <TextField id={`price-${line.id}`} label="بهای واحد (ریال)" placeholder={line.unit_price_irr} inputMode="decimal" value={prices[line.id] ?? ''} onChange={(e) => setPrices((current) => ({ ...current, [line.id]: e.target.value }))} /></div>
           {(movements.data ?? []).filter((doc) => doc.status !== 'withdrawn').flatMap((doc) => doc.lines.filter((row) => row.order_line_id === line.id).map((row) =>
             <TextField key={row.id} id={`match-${row.id}`} label={`مقدار تطبیق با گردش ${formatDate(doc.document_date)} · ${doc.warehouse_name} · ${doc.status === 'posted' ? 'ثبت‌شده' : 'پیش‌نویس'}`} inputMode="decimal" value={matches[row.id] ?? ''} onChange={(e) => setMatches((current) => ({ ...current, [row.id]: e.target.value }))} />))}

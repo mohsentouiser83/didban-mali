@@ -76,7 +76,7 @@ export function CollectionsAnalysis({asOf,initialVersion}:{asOf:string;initialVe
   return <Panel className="space-y-3">
     {resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={()=>{setPage(0);setVersion(null);resource.reload();}}>بازخوانی تحلیل</Button>}/>:review&&<>
       <div className="flex flex-wrap justify-between gap-2"><PanelTitle>اولویت پیگیری وصول</PanelTitle><ReviewExport path={review.export_path} version={review.source_version}/></div>
-      <p className="font-medium">ماندهٔ باز {amount(review.total_open_irr)} · {review.total.toLocaleString('fa-IR')} صورتحساب</p>
+      <p className="font-medium">ماندهٔ باز {amount(review.total_open_irr)} · {review.total.toLocaleString('fa-IR')} صورت‌حساب</p>
       {<Table stickyFirstColumn caption="اولویت‌های پیگیری مطالبات" emptyContent={<EmptyState icon={<ReceiptIcon size={40} weight="duotone"/>} title="مطالبهٔ بازی برای پیگیری وجود ندارد"/>}><THead><tr><TH>مشتری و مرجع</TH><TH>اولویت</TH><TH>ماندهٔ باز</TH><TH>زمان مصوب / مورد انتظار</TH><TH>قول پرداخت</TH><TH>پیگیری</TH></tr></THead><tbody>{review.rows.length ? review.rows.map(row=><TR key={row.item.invoice_id}>
         <TD className="min-w-36"><p>{row.item.counterparty_name}</p>{row.item.order_id?<ButtonLink variant="ghost" href={`/companies/${id}/sales/${row.item.order_id}/documents/invoice/${row.item.invoice_id}`}>{row.item.invoice_reference}</ButtonLink>:<p className="text-xs">{row.item.invoice_reference}</p>}</TD>
         <TD><Badge tone={row.priority==='overdue'||row.priority==='verify_elapsed_promise'?'warning':'neutral'}>{priorityLabels[row.priority]??reviewLabel(row.priority)}</Badge></TD>

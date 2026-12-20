@@ -5,7 +5,7 @@ import { WorkspaceSectionLinks } from '@/components/workspace/workspace-section-
 import { companyConfiguration } from '@/lib/settings-catalog';
 import { RequirePermission } from '@/components/workspace/require-permission';
 
-export const metadata: Metadata = { title: 'واحدهای مالیاتی شعبه' };
+export const metadata: Metadata = { title: 'واحد‌های مالیاتی شعبه' };
 
 export default function TaxUnitsPage() {
   return (

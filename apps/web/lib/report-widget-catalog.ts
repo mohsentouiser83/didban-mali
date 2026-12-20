@@ -12,7 +12,7 @@ export const widgetLabels = {
   waterfall: 'آبشاری',
   pareto: 'پارتو',
   bump: 'تغییر رتبه',
-  'small-multiples': 'نمودارهای کوچک',
+  'small-multiples': 'نمودار‌های کوچک',
   matrix: 'ماتریس حرارتی',
   calendar: 'تقویم حرارتی',
   scatter: 'پراکندگی',

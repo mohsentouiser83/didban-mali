@@ -94,7 +94,7 @@ export function SetupForm() {
         required
         ltr
         autoComplete="new-password"
-        hint="دستکم ۱۲ نویسه؛ یک جملهٔ کوتاه و بهیادماندنی مناسب است."
+        hint="دستکم ۱۲ نویسه؛ یک جملهٔ کوتاه و به‌یادماندنی مناسب است."
         value={values.passphrase}
         onChange={set('passphrase')}
         error={fieldErrors.passphrase}
@@ -112,8 +112,8 @@ export function SetupForm() {
         error={fieldErrors.confirm}
       />
       <FormMessage>{formError}</FormMessage>
-      <Button type="submit" busy={busy} busyLabel="در حال راهاندازی" icon={<CheckIcon size={18} aria-hidden />} className="w-full">
-        راهاندازی
+      <Button type="submit" busy={busy} busyLabel="در حال راه‌اندازی" icon={<CheckIcon size={18} aria-hidden />} className="w-full">
+        راه‌اندازی
       </Button>
     </form>
   );

@@ -55,10 +55,10 @@ export function NumberSeriesView() {
     <>
       <PageHeader
         icon={<ListNumbersIcon size={24} weight="duotone" />}
-        title="شمارهگذاری اسناد"
+        title="شماره‌گذاری اسناد"
         description="پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی"
       />
-      <TableToolbarScope><Panel aria-label="سریهای شمارهٔ اسناد" className="flex flex-col gap-4">
+      <TableToolbarScope><Panel aria-label="سری‌های شمارهٔ اسناد" className="flex flex-col gap-4">
         {shownYear && can('company_settings', 'export') ? (
           <TableExchange>
             <WorkbookExportLink companyId={companyId} kind="number-series" filters={{ fiscal_year: shownYear }} />
@@ -77,12 +77,12 @@ export function NumberSeriesView() {
           <SkeletonRows rows={2} />
         ) : (
           <>
-            <Table stickyFirstColumn searchScope="all" caption="سریهای شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
+            <Table stickyFirstColumn searchScope="all" caption="سری‌های شمارهٔ اسناد با نمونهٔ شمارهٔ بعدی و وضعیت">
               <THead>
                 <tr>
                   <TH>نوع سند</TH>
                   <TH>شمارهٔ بعدی</TH>
-                  <TH>آخرین شمارهٔ صادرشده</TH>
+                  <TH>آخرین شمارهٔ صادر‌شده</TH>
                   <TH>وضعیت</TH>
                   {canEdit ? (
                     <TH>
@@ -112,7 +112,7 @@ export function NumberSeriesView() {
                       <TD className="text-end">
                         {row.locked ? null : (
                           <Button variant="secondary" icon={<PencilSimpleIcon size={16} aria-hidden />} onClick={() => setEditing(row)}>
-                            ویرایش<span className="sr-only"> شمارهگذاری {row.label}</span>
+                            ویرایش<span className="sr-only"> شماره‌گذاری {row.label}</span>
                           </Button>
                         )}
                       </TD>
@@ -122,8 +122,8 @@ export function NumberSeriesView() {
               </tbody>
             </Table>
             <p className="text-xs leading-6 text-muted">
-              شمارهٔ هر سال مالی از ۱ شروع میشود و بیفاصله ادامه مییابد. پس از صدور نخستین شماره در یک سال، تنظیمات آن سال قفل
-              میشود. سال تازه تنظیمات آخرین سال را به ارث میبرد.
+              شمارهٔ هر سال مالی از ۱ شروع می‌شود و بی‌فاصله ادامه می‌یابد. پس از صدور نخستین شماره در یک سال، تنظیمات آن سال قفل
+              می‌شود. سال تازه تنظیمات آخرین سال را به ارث می‌برد.
             </p>
           </>
         )}
@@ -187,10 +187,10 @@ function EditSeriesDialog({
       }
     });
     if (saved) {
-      toast.success(`شمارهگذاری «${saved.label}» ذخیره شد.`);
+      toast.success(`شماره‌گذاری «${saved.label}» ذخیره شد.`);
       onSaved(saved);
     } else if (conflicted) {
-      toast.error('شمارهگذاری در این فاصله تغییر کرده است. فهرست تازه بارگذاری شد؛ دوباره بررسی کنید.');
+      toast.error('شماره‌گذاری در این فاصله تغییر کرده است. فهرست تازه بارگذاری شد؛ دوباره بررسی کنید.');
       onConflict();
     }
   }
@@ -199,7 +199,7 @@ function EditSeriesDialog({
     <Dialog
       open
       onClose={busy ? () => undefined : onClose}
-      title={`شمارهگذاری ${series.label}`}
+      title={`شماره‌گذاری ${series.label}`}
       description={`سال مالی ${toPersianDigits(String(series.fiscal_year))}`}
       icon={<HashIcon size={22} weight="duotone" />}
     >

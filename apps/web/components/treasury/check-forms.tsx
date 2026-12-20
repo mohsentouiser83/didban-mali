@@ -56,9 +56,9 @@ export function CheckbookCreateDialog({ onClose, onCreated }: { onClose: () => v
   </Dialog>;
 }
 
-export function CheckCreateDialog({ original, onClose, onCreated }: { original?: TreasuryCheck; onClose: () => void; onCreated: (record: TreasuryCheck) => void }) {
+export function CheckCreateDialog({ original, initialDirection, onClose, onCreated }: { original?: TreasuryCheck; initialDirection?:Direction; onClose: () => void; onCreated: (record: TreasuryCheck) => void }) {
   const { company: { company_id: id } } = useCompany();
-  const [direction, setDirection] = useState<Direction>(original?.direction ?? 'receipt');
+  const direction = original?.direction ?? initialDirection ?? 'receipt';
   const [branch, setBranch] = useState(original?.branch_id ?? '');
   const [party, setParty] = useState(original?.counterparty_id ?? '');
   const [book, setBook] = useState('');
@@ -95,10 +95,10 @@ export function CheckCreateDialog({ original, onClose, onCreated }: { original?:
     const result = await submit(() => creditInstrumentsApi.registerCheck(id, body, key(body)));
     if (result) { toast.success('چک ثبت شد.'); onCreated(result); }
   }
-  return <Dialog open title={original ? 'ثبت چک جایگزین' : 'ثبت چک'} placement="end" onClose={() => { if (!busy) onClose(); }}
+  return <Dialog open title={original ? 'ثبت چک جایگزین' : direction==='receipt'?'ثبت چک دریافتی':'ثبت چک پرداختی'} placement="end" onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} onClick={save}>ثبت چک</Button>}>
     <div className="grid gap-4">
-      <SelectField id="check-create-direction" label="نوع چک" disabled={Boolean(original)} value={direction} options={[{value:'receipt',label:'دریافتی'},{value:'payment',label:'پرداختی'}]} onChange={(event) => { setDirection(event.target.value as Direction); setBook(''); setLeaf(''); }} />
+
       <SelectField id="check-create-branch_id" label="شعبه" required={refs.branchRequired} disabled={Boolean(original)} value={branch} options={refs.branchOptions}
         onChange={(event) => { setBranch(event.target.value); setParty(''); setBook(''); setLeaf(''); }} error={fieldErrors.branch_id} />
       <SelectField id="check-create-counterparty_id" label="طرف حساب" required disabled={Boolean(original)} value={party} placeholder="انتخاب" options={refs.partyOptions} onChange={(event) => setParty(event.target.value)} error={fieldErrors.counterparty_id} />

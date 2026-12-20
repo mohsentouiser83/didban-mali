@@ -12,7 +12,7 @@ import { useResource } from '@/hooks/use-resource';
 import { journalsApi } from '@/lib/api/journals';
 import { cn } from '@/lib/cn';
 import { formatDate } from '@/lib/format';
-import { settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
+import { normalizeNavigationSearch, settingsEntries, settingsHref, settingsEntryAllowed } from '@/lib/settings-catalog';
 
 import { useCompany } from './company-access-provider';
 import { workspaceLinks } from './workspace-navigation';
@@ -41,9 +41,10 @@ export function GlobalSearch() {
     recordTerm ? `search-journals:${company.company_id}:${recordTerm}` : null,
     (signal) => journalsApi.list(company.company_id, { search: recordTerm!, offset: 0, limit: 6 }, signal),
   );
-  const pages = term
+  const navigationTerm = normalizeNavigationSearch(query);
+  const pages = navigationTerm
     ? [
-      ...workspaceLinks(company.company_id, can).filter(entry => entry.allowed).flatMap(entry => [
+      ...workspaceLinks(company.company_id, can, access?.branch_scope==='all').filter(entry => entry.allowed).flatMap(entry => [
         { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
         ...(entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
           href: section.href, label: section.label, description: entry.label, keywords: [section.label],
@@ -53,7 +54,7 @@ export function GlobalSearch() {
         href: settingsHref(company.company_id, entry), label: entry.label,
         description: entry.description, keywords: [entry.label, entry.description, ...entry.keywords],
       })),
-    ].filter((entry) => entry.keywords.some((keyword) => normalize(keyword).includes(term))).slice(0, 8)
+    ].filter((entry) => entry.keywords.some((keyword) => normalizeNavigationSearch(keyword).includes(navigationTerm))).slice(0, 8)
     : [];
   const journalResults = (records.data ?? []).map((journal) => ({
     href: `/companies/${company.company_id}/journals/${journal.id}`,

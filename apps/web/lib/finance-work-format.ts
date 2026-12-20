@@ -4,14 +4,14 @@ import { formatJournalAmount } from '@/lib/journal-format';
 export const workKindLabels: Record<WorkKind, string> = {
   cash_floor: 'کسری حداقل نقدینگی', negative_cash: 'کمبود وجه نقد', inventory_difference: 'مغایرت موجودی',
   bank_difference: 'مغایرت بانکی', journal_draft: 'پیش‌نویس سند حسابداری', close_blocker: 'مانع بستن دوره',
-  collection_due: 'مطالبات سررسیدشده', collection_followup: 'پیگیری وصول', payment_due: 'بدهی سررسیدشده',
+  collection_due: 'مطالبات سررسید‌شده', collection_followup: 'پیگیری وصول', payment_due: 'بدهی سررسید‌شده',
 };
 export const workStatusLabels: Record<WorkStatus, string> = { open: 'باز', in_progress: 'در حال رسیدگی', resolved: 'رسیدگی‌شده' };
 export const workBasisLabels: Record<string, string> = {
   cash_floor: 'کسری حداقل نقدینگی در پیش‌بینی مبنا', negative_cash: 'کسری وجه نقد در پیش‌بینی مبنا',
   stock_less_ledger: 'ارزش موجودی منهای ماندهٔ دفتر کل', bank_statement_unmatched_amount: 'ماندهٔ تطبیق‌نیافتهٔ تراکنش بانکی',
   draft_debits: 'جمع بدهکار پیش‌نویس', close_case: 'پروندهٔ کنترل پایان دوره',
-  receipt_invoice_open_balance: 'ماندهٔ باز صورتحساب فروش', payment_invoice_open_balance: 'ماندهٔ باز صورتحساب خرید',
+  receipt_invoice_open_balance: 'ماندهٔ باز صورت‌حساب فروش', payment_invoice_open_balance: 'ماندهٔ باز صورت‌حساب خرید',
 };
 export const automationLabels: Record<FinanceAction['action'], string> = {
   journal_draft: 'پیش‌نویس از روی سند الگو', case_reminder: 'یادآوری رسیدگی', case_assignment: 'ارجاع خودکار کار',
@@ -20,8 +20,8 @@ export const automationLabels: Record<FinanceAction['action'], string> = {
 };
 export const outcomeLabels: Record<string, string> = {
   approval_routed: 'پروندهٔ تأیید ایجاد شد', draft_created: 'پیش‌نویس ایجاد شد', delivery_queued: 'در صف تحویل گزارش',
-  invoice_reminder_created: 'کار پیگیری صورتحساب ایجاد شد', invoice_due_date_unknown: 'سررسید صورتحساب نامشخص است',
-  invoice_not_due: 'سررسید نرسیده است', invoice_balance_cleared: 'ماندهٔ صورتحساب تسویه شده است', case_resolved: 'کار قبلاً رسیدگی شده است',
+  invoice_reminder_created: 'کار پیگیری صورت‌حساب ایجاد شد', invoice_due_date_unknown: 'سررسید صورت‌حساب نامشخص است',
+  invoice_not_due: 'سررسید نرسیده است', invoice_balance_cleared: 'ماندهٔ صورت‌حساب تسویه شده است', case_resolved: 'کار قبلاً رسیدگی شده است',
   case_assigned: 'کار ارجاع شد', case_reminder_due: 'موعد یادآوری رسیدگی فرا رسید', impact_condition_unmet: 'شرط مبلغ برقرار نیست',
   approval_amount_condition_unmet: 'شرط مبلغ تأیید برقرار نیست', PermissionDeniedError: 'مجوز لازم در زمان اجرا وجود نداشت',
   NotFoundError: 'منبع یا عضو در دسترس نبود', InvalidInputError: 'اطلاعات یا شرایط اجرای قاعده معتبر نبود',

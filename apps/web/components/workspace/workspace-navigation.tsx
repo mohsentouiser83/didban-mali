@@ -31,7 +31,7 @@ type WorkspaceItem = WorkspaceSection & {
   direct?: boolean;
 };
 
-export function workspaceLinks(companyId: string, can: (module: string, action: string) => boolean): WorkspaceItem[] {
+export function workspaceLinks(companyId: string, can: (module: string, action: string) => boolean, allBranches = false): WorkspaceItem[] {
   const base = `/companies/${companyId}`;
   const view = (...modules: string[]) => modules.every(module => can(module, 'view'));
   const section = (path: string, label: string, allowed = true): WorkspaceSection => ({ href: `${base}/${path}`, label, allowed });
@@ -47,18 +47,34 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('purchases/settlements', 'پرداخت‌ها', view('settlements')),
     ] },
     { ...section('sales', 'فروش', view('sales')), icon: orderIcons.sale, sections: [
-      section('sales', 'سفارش‌های فروش'), section('sales/quotes', 'پیشنهادهای فروش'),
-      section('sales/commercial', 'شرایط تجاری'),
+      section('sales', 'سفارش‌های فروش'), section('sales/quotes', 'پیشنهاد‌های فروش'),
+      section('sales/commercial/contract', 'قرارداد‌ها', view('counterparties')),
+      section('sales/commercial/price', 'قیمت‌گذاری', view('items')),
+      section('sales/commercial/credit', 'سقف اعتبار', view('counterparties')),
+      section('sales/commercial/credit-group', 'سقف گروه اعتباری', allBranches),
       section('sales/open-items', 'مطالبات باز', view('settlements')),
       section('sales/settlements', 'دریافت‌ها', view('settlements')),
     ] },
     { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon, sections: [
-      section('inventory', 'موجودی و گردش انبار'), section('inventory/operations', 'عملیات انبار'),
+      section('inventory', 'موجودی انبار'),
+      section('inventory/cardex', 'کاردکس کالا'),
+      section('inventory/planning', 'پیشنهاد تأمین'),
+      section('inventory/watch', 'پایش موجودی'),
+      section('inventory/operations/counts', 'انبارگردانی'),
+      section('inventory/operations/valuation', 'کاهش ارزش و برگشت'),
+      section('inventory/operations/consignment', 'کالای امانی'),
+      section('inventory/operations/costs', 'هزینه‌های خرید و حمل'),
+      section('inventory/operations/branch-transfer', 'انتقال بین شعب'),
+      section('inventory/operations/promotion', 'کالای تبلیغاتی'),
     ] },
     { ...section('treasury', 'خزانه‌داری', view('treasury')), icon: WalletIcon, sections: [
       section('treasury', 'انتقال وجوه'), section('treasury/liquidity', 'نقدینگی', view('reports')),
       section('treasury/activity', 'گردش حساب‌ها', view('reports')),
-      section('treasury/operations', 'صندوق و تنخواه'), section('treasury/checks', 'چک‌ها'),
+      section('treasury/operations/cash-count', 'شمارش صندوق', view('cashboxes')),
+      section('treasury/operations/bank-fee', 'کارمزد بانکی', view('bank_accounts')),
+      section('treasury/operations/petty-funding', 'تأمین تنخواه', view('payroll')),
+      section('treasury/operations/petty-expense', 'هزینه از تنخواه', view('payroll')),
+      section('treasury/operations/petty-return', 'برگشت مانده تنخواه', view('payroll')), section('treasury/checks', 'چک‌ها'),
       section('treasury/channels', 'کانال‌های پرداخت'), section('treasury/exchange', 'ارز و تسعیر'),
       section('treasury/commitments', 'تسهیلات و ضمانت‌نامه‌ها'),
     ] },
@@ -71,7 +87,8 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     ] },
     { ...section('payroll', 'حقوق و دستمزد', view('payroll')), icon: UsersThreeIcon,
       keywords: ['پرسنل', 'کارمندان', 'کارمند'], sections: [
-        section('payroll', 'پرسنل و حقوق'), section('payroll/deductions', 'فهرست بیمه و مالیات حقوق'),
+        section('payroll', 'پرسنل و حقوق'), section('payroll/deductions/insurance', 'فهرست بیمه حقوق'),
+      section('payroll/deductions/tax', 'فهرست مالیات حقوق'),
       ] },
     { ...section('fixed-assets', 'دارایی‌های ثابت', view('fixed_assets')), icon: BuildingsIcon, sections: [
       section('fixed-assets', 'دفتر دارایی‌ها'), section('fixed-assets/categories', 'گروه‌های دارایی'),
@@ -84,16 +101,16 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('tax/vat-reconciliation', 'تطبیق ارزش افزوده', view('journals', 'reports', 'reconciliation')),
     ] },
     { ...section('reports', 'گزارش‌ها', view('reports')), icon: ChartBarIcon, direct: true, sections: [
-      section('reports/financial-review', 'تحلیل مالی'), section('reports/studio', 'گزارش‌ها و داشبوردهای سفارشی'),
+      section('reports/financial-review', 'تحلیل مالی'), section('reports/studio', 'گزارش‌ها و داشبورد‌های سفارشی'),
     ] },
   ];
 }
 
 export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
-  const { company, can } = useCompany();
+  const { company, can, access } = useCompany();
   const pathname = usePathname();
   const base = `/companies/${company.company_id}`;
-  const items = workspaceLinks(company.company_id, can);
+  const items = workspaceLinks(company.company_id, can, access?.branch_scope==='all');
 
   const [open, setOpen] = useState(false);
   const [compact, setCompact] = useState(false);

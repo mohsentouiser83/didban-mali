@@ -12,16 +12,15 @@ import { formatDateTime, toPersianDigits } from '@/lib/format';
 import { journalDateToIso, latinDigits } from '@/lib/journal-format';
 import { channelLabels, recipientLabel, tehranScheduleIso } from '@/lib/report-delivery-format';
 
-type DeliveryMode = 'now' | 'scheduled' | 'recurring';
+export type DeliveryMode = 'now' | 'scheduled' | 'recurring';
 type Review = { intent: DeliveryIntent; interval: number | null; recipient: DeliveryRecipient };
 
-export function ReportDeliveryDialog({ companyId, saved, recipients, canSchedule, initialRecurring = false, onClose, onCreated }: {
-  companyId: string; saved: StudioSaved; recipients: DeliveryRecipient[]; canSchedule: boolean; initialRecurring?: boolean;
+export function ReportDeliveryDialog({ companyId, saved, recipients, mode, onClose, onCreated }: {
+  companyId: string; saved: StudioSaved; recipients: DeliveryRecipient[]; mode: DeliveryMode;
   onClose: () => void; onCreated: (scheduled: boolean) => void;
 }) {
   const [recipientId, setRecipientId] = useState('');
   const [channel, setChannel] = useState<DeliveryChannel>('email');
-  const [mode, setMode] = useState<DeliveryMode>(initialRecurring && canSchedule ? 'recurring' : 'now');
   const [date, setDate] = useState('');
   const [time, setTime] = useState('09:00');
   const [interval, setInterval] = useState('7');
@@ -51,14 +50,14 @@ export function ReportDeliveryDialog({ companyId, saved, recipients, canSchedule
     const result = await form.submit<Delivery | DeliverySchedule>(() => review.interval !== null ? reportDeliveryApi.createSchedule(companyId, saved, review.intent, review.interval) : reportDeliveryApi.create(companyId, saved, review.intent));
     if (result) onCreated(review.interval !== null);
   }
-  return <Dialog open title={review ? 'بررسی و تأیید تحویل' : 'ارسال گزارش'} onClose={() => { if (!form.busy) onClose(); }} footer={review ? <div className="grid w-full gap-2 sm:grid-cols-2">
+  return <Dialog open title={review ? 'بررسی و تأیید تحویل' : mode==='recurring'?'برنامه‌ریزی ارسال تکرارشونده':mode==='scheduled'?'زمان‌بندی ارسال گزارش':'ارسال فوری گزارش'} onClose={() => { if (!form.busy) onClose(); }} footer={review ? <div className="grid w-full gap-2 sm:grid-cols-2">
     <Button variant="secondary" disabled={form.busy} onClick={() => { setReview(undefined); form.clearErrors(); }}>بازگشت به تنظیمات</Button>
-    <Button id="delivery-confirm" busy={form.busy} onClick={confirm}>{review.interval !== null ? 'تأیید برنامهٔ تکرارشونده' : 'تأیید درخواست ارسال'}</Button>
+    <Button id="delivery-confirm" busy={form.busy} onClick={confirm}>{review.interval !== null ? 'تأیید برنامهٔ تکرار‌شونده' : 'تأیید درخواست ارسال'}</Button>
   </div> : <Button className="w-full" onClick={prepareReview} disabled={!recipients.length}>بررسی درخواست</Button>}>
     <div className="grid gap-3">
       <div className="rounded-panel bg-canvas p-3 space-y-1">
         <p className="font-medium wrap-anywhere">{saved.definition.title}</p>
-        <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأییدشده' : 'تأییدنشده'}</Badge></div>
+        <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأیید‌شده' : 'تأیید‌نشده'}</Badge></div>
       </div>
       {review ? <>
         <dl className="grid gap-3 text-sm">
@@ -74,7 +73,7 @@ export function ReportDeliveryDialog({ companyId, saved, recipients, canSchedule
         <SelectField id="delivery-recipient" label="گیرنده" required data-initial-focus value={recipientId} placeholder="انتخاب گیرنده" error={form.fieldErrors.recipient} options={recipients.map((item) => ({ value: item.membership_id, label: `${recipientLabel(item)}${item.email ? ` · ${item.email}` : ''}` }))} onChange={(event) => { setRecipientId(event.target.value); setChannel('email'); }} />
         <SelectField id="delivery-channel" label="کانال" required value={channel} disabled={!recipient} error={form.fieldErrors.channel} options={(recipient?.channels ?? ['email'] as DeliveryChannel[]).map((value) => ({ value, label: channelLabels[value] }))} onChange={(event) => setChannel(event.target.value as DeliveryChannel)} />
         {recipient && recipient.channels.length < 3 ? <p className="text-sm text-muted">کانال‌های پیام‌رسان متصل به گیرنده در فهرست نمایش داده می‌شوند. <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/connections`}>مدیریت اتصال شخصی</ButtonLink></p> : null}
-        <SelectField id="delivery-mode" label="زمان تحویل" value={mode} options={[{ value: 'now', label: 'اکنون' }, { value: 'scheduled', label: 'زمان مشخص' }, ...(canSchedule ? [{ value: 'recurring', label: 'تکرارشونده' }] : [])]} onChange={(event) => setMode(event.target.value as DeliveryMode)} />
+
         {mode !== 'now' ? <div className="grid gap-3 sm:grid-cols-2">
           <TextField id="delivery-date" label="تاریخ اجرا (شمسی)" calendar ltr required value={date} placeholder="۱۴۰۵/۱۰/۰۱" error={form.fieldErrors.date} onChange={(event) => setDate(event.target.value)} />
           <TextField id="delivery-time" label="ساعت تهران" ltr required value={time} placeholder="09:00" error={form.fieldErrors.time} onChange={(event) => setTime(event.target.value)} />

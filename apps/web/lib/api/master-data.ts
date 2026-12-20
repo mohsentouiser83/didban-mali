@@ -2,8 +2,8 @@ import { apiRequest } from './client';
 
 export const masterDataKind = {
   counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties', description: 'تعریف مشتریان و تأمین‌کنندگان و مشخصات تجاری آن‌ها' },
-  item: { label: 'کالا', plural: 'کالاها', module: 'items', description: 'تعریف کالا، واحد اندازه‌گیری و مشخصات انبارداری' },
-  warehouse: { label: 'انبار', plural: 'انبارها', module: 'warehouses', description: 'تعریف انبارهای اصلی و فرعی و شعبهٔ هر انبار' },
+  item: { label: 'کالا', plural: 'کالا‌ها', module: 'items', description: 'تعریف کالا، واحد اندازه‌گیری و مشخصات انبارداری' },
+  warehouse: { label: 'انبار', plural: 'انبار‌ها', module: 'warehouses', description: 'تعریف انبار‌های اصلی و فرعی و شعبهٔ هر انبار' },
   bank_account: { label: 'حساب بانکی', plural: 'حساب‌های بانکی', module: 'bank_accounts', description: 'تعریف حساب‌های بانکی، ارز و شعبهٔ مرتبط' },
   cash_box: { label: 'صندوق', plural: 'صندوق‌ها', module: 'cashboxes', description: 'تعریف صندوق‌های نقدی، ارز و شعبهٔ مرتبط' },
   employee: { label: 'کارمند', plural: 'کارمندان', module: 'payroll', description: 'تعریف کارکنان شرکت' },

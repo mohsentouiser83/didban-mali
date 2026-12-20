@@ -1,4 +1,5 @@
 'use client';
+import { ViewTabs } from '@/components/ui/choice-field';
 
 import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { useState } from 'react';
@@ -35,7 +36,7 @@ const instrumentViewModules=['treasury','journals','bank_accounts','cashboxes'];
 
 export function ExchangeView(){
   const {company:{company_id:id},can}=useCompany();
-  const options=[...(invoiceViewModules.every(module=>can(module,'view'))?[{value:'invoices',label:'مانده فاکتورهای ارزی'}]:[]),...(instrumentViewModules.every(module=>can(module,'view'))?[{value:'instruments',label:'بانک و صندوق ارزی'}]:[])];
+  const options=[...(invoiceViewModules.every(module=>can(module,'view'))?[{value:'invoices',label:'مانده فاکتور‌های ارزی'}]:[]),...(instrumentViewModules.every(module=>can(module,'view'))?[{value:'instruments',label:'بانک و صندوق ارزی'}]:[])];
   const [kind,setKind]=useState<RevaluationKind>((options[0]?.value??'invoices') as RevaluationKind),[date,setDate]=useState(journalDateInput),[branch,setBranch]=useState(''),[draft,setDraft]=useState<Journal|null>(null);
   const iso=journalDateToIso(date);
   const branches=useResource(can('branches','view')?`treasury-branches:${id}`:null,(signal)=>accessApi.listBranches(id,{signal}));
@@ -59,7 +60,7 @@ export function ExchangeView(){
     {options.length>0&&<Panel className="grid gap-4">
       <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
       <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField id="fx-revaluation-kind" label="نوع مانده" value={kind} options={options} onChange={event=>{setKind(event.target.value as RevaluationKind);change();}}/>
+        <ViewTabs className="sm:col-span-full" label="نوع مانده" value={kind} options={options} onChange={value=>{setKind(value as RevaluationKind);change();}}/>
         <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
         {branches.data?.length?<SelectField id="fx-revaluation-branch" label="شعبه" value={branch} options={[{value:'',label:'سطح شرکت'},...branches.data.map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setBranch(event.target.value);change();}}/>:null}
       </div>

@@ -67,7 +67,7 @@ function lineValues(
       const scaled = scaledTradeDecimal(matchQuantity);
       matched += scaled;
       if (reference && (!available || scaled > scaledTradeDecimal(available))) {
-        errors[`${matchField}.quantity`] = 'مقدار واردشده از مقدار قابل‌تطبیق ردیف بیشتر است.';
+        errors[`${matchField}.quantity`] = 'مقدار وارد‌شده از مقدار قابل‌تطبیق ردیف بیشتر است.';
       }
       if (quantity && matched > scaledTradeDecimal(quantity)) {
         errors[`${matchField}.quantity`] = 'جمع تطبیق از مقدار ردیف بیشتر است.';

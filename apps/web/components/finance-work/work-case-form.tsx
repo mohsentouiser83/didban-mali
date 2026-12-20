@@ -74,7 +74,7 @@ export function WorkCaseForm({ source, record, onClose, onSaved, onRefresh }: { 
       <SelectField id="finance-case-owner_membership_id" required placeholder="انتخاب مسئول" label="مسئول رسیدگی" options={options} value={owner} onChange={(e) => setOwner(e.target.value)} error={form.fieldErrors.owner_membership_id}/>
       <TextField id="finance-case-due_on" label="مهلت رسیدگی (شمسی)" calendar ltr required value={date} onChange={(e) => setDate(e.target.value)} error={form.fieldErrors.due_on}/>
       {record && <SelectField id="finance-case-status" label="وضعیت" options={Object.entries(workStatusLabels).map(([value,label]) => ({ value, label }))} value={status} onChange={(e) => setStatus(e.target.value as WorkStatus)}/>}
-      <TextAreaField id="finance-case-note" label={record ? 'شرح رسیدگی و نتیجه' : 'شرح اقدام موردنیاز'} required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} error={form.fieldErrors.note}/>
+      <TextAreaField id="finance-case-note" label={record ? 'شرح رسیدگی و نتیجه' : 'شرح اقدام مورد نیاز'} required maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} error={form.fieldErrors.note}/>
       {record && status === 'resolved' && manualAmount && <AmountField id="finance-case-observed_irr" label="اثر مشاهده‌شده (ریال)" hint="فقط مبلغ اندازه‌گیری‌شده بر مبنای مالی همین کار را وارد کنید." value={observed} onValueChange={setObserved} error={form.fieldErrors.observed_irr}/>}
       {record && status === 'resolved' && evidence?.source.kind === 'bank_difference' && <p className="text-sm text-muted">ماندهٔ مشاهده‌شده از وضعیت تراکنش بانکی خوانده می‌شود.</p>}
       <FormMessage>{form.formError ?? form.fieldErrors.version ?? form.fieldErrors.reviewed_source_version}</FormMessage>
