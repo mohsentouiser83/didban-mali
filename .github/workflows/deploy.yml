@@ -54,8 +54,8 @@ jobs:
       - name: Build deployment images
         run: |
           docker compose build api web
-          docker tag didban-day0-api:local "didban-day0-api:${GITHUB_SHA}"
-          docker tag didban-day0-web:local "didban-day0-web:${GITHUB_SHA}"
+          docker tag didban-mali-api:local "didban-day0-api:${GITHUB_SHA}"
+          docker tag didban-mali-web:local "didban-day0-web:${GITHUB_SHA}"
       - name: Deploy exact commit
         env:
           DEPLOY_KEY: ${{ secrets.DIDBAN_DEPLOY_KEY }}

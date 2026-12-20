@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import IO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SOURCE_PROJECT = "didban-day0"
+SOURCE_PROJECT = "didban-mali"
 OWNER_ROLE = "didban_owner"
 DATABASE = "didban"
 PRIVATE_DIR = "/data/private"

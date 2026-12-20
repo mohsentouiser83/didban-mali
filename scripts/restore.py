@@ -1,7 +1,7 @@
 """Restore a Compose backup into a separate environment and verify it.
 
 Usage: .venv/bin/python scripts/restore.py --mode compose --input /path/to/didban-backup \
-         --project didban-day0-restore --db-port 55441
+         --project didban-mali-restore --db-port 55441
 
 The target must be a different Compose project with its own volumes; the
 source installation is never written. Verification compares artifact

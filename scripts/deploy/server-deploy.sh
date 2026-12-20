@@ -72,7 +72,7 @@ if [[ -L "$base/current" ]]; then
   # Stop all application writers before saving a coordinated database and files snapshot.
   compose "$previous" stop web api worker
   if ! COMPOSE_FILE="$previous/docker-compose.yml:$previous/images.yml" \
-    python3.11 "$previous/scripts/backup.py" --mode compose --output "$backup" --no-pause; then
+    python3.11 "$previous/scripts/backup.py" --mode compose --project "$project" --output "$backup" --no-pause; then
     compose "$previous" up -d --no-build web api worker
     exit 1
   fi
