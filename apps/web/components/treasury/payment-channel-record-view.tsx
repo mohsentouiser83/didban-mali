@@ -6,12 +6,13 @@ import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
+import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useToast } from '@/components/ui/toast';
@@ -20,7 +21,6 @@ import { paymentChannelsApi, type PaymentChannel, type ChannelReceipt, type Payo
 import type { ChannelEventKind } from '@/lib/api/treasury-documents';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
-import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { ChannelOperationDialog, ChannelReceiptDialog } from './payment-channel-forms';
 import { CreditEventPanel } from './credit-event-panel';
@@ -77,12 +77,14 @@ export function PaymentChannelRecordView({channelId}:{channelId:string}){
 
 function PayoutReconciliationPanel({channel}:{channel:PaymentChannel}){
   const {company:{company_id:id}}=useCompany();
-  const [date,setDate]=useState(journalDateInput),[page,setPage]=useState(0);
-  const iso=journalDateToIso(date);
+  const iso = useReportDate('through');
+  const [page,setPage]=useState(0);
+  const [pageDate,setPageDate]=useState(iso);
+  if (pageDate !== iso) { setPageDate(iso); setPage(0); }
   const query=new URLSearchParams({through_date:iso??'',offset:String(page*50),limit:'51'});
   const data=useResource(iso?`payout-reconciliation:${id}:${channel.id}:${query}`:null,(signal)=>paymentChannelsApi.reconciliation(id,channel.id,query,signal));
   return <Panel className="grid gap-3">
-    <div className="flex flex-wrap items-end justify-between gap-2"><PanelTitle>مغایرت‌گیری واریزهای کانال</PanelTitle><TextField id="payout-through" label="تا تاریخ (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);setPage(0);}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/></div>
+    <div className="flex flex-wrap items-end justify-between gap-2"><PanelTitle>مغایرت‌گیری واریزهای کانال</PanelTitle><p className="text-sm text-muted">تا {formatDate(iso)}</p></div>
     {data.loading?<SkeletonRows/>:data.error?<ErrorState message={errorMessage(data.error)} action={<Button onClick={data.reload}>تلاش مجدد</Button>}/>:iso&&!data.data?.payouts.length?<p className="text-sm text-muted">واریز ثبت قطعی در این تاریخ وجود ندارد.</p>:data.data&&<Table stickyFirstColumn caption="مغایرت‌گیری واریز" className="[&_table]:min-w-[720px]"><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>ناخالص</TH><TH>کارمزد</TH><TH>خالص</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH></tr></THead><tbody>{data.data.payouts.slice(0,50).map(row=><TR key={row.payout_id}>
       <TD><ButtonLink variant="ghost" href={`/companies/${id}/treasury/operations/${row.payout_id}`}>{row.reference}</ButtonLink></TD><TD>{formatDate(row.payout_date)}</TD>
       {[row.gross_irr,row.fee_irr,row.net_irr,row.matched_irr,row.unmatched_irr].map((amount,index)=><TD key={index}>{formatOrderAmount(amount)}</TD>)}

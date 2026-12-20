@@ -37,35 +37,57 @@
   --shadow-overlay: 0 12px 32px -12px rgb(23 43 69 / 0.18);
 
   --ease-reveal: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --duration-control: 150ms;
+  --duration-content: 180ms;
+  --duration-menu: 150ms;
+  --duration-menu-exit: 120ms;
   --duration-navigation: 200ms;
   --duration-page: 220ms;
   --duration-dialog: 210ms;
   --duration-drawer: 220ms;
   --duration-overlay-exit: 180ms;
+  --distance-drawer: 1rem;
+  --scale-overlay: 0.98;
 
   /* `backwards`, not `both`: a retained end-state transform would make the element the
      containing block for `position: fixed` descendants and offset row-action menus. */
+  --animate-content-reveal: content-reveal var(--duration-content) var(--ease-reveal) backwards;
+  --animate-content-close: content-close var(--duration-content) var(--ease-exit) forwards;
   --animate-page-reveal: page-reveal var(--duration-page) var(--ease-reveal) backwards;
   --animate-dialog-reveal: dialog-reveal var(--duration-dialog) var(--ease-reveal) backwards;
 
   --animate-drawer-end: drawer-end var(--duration-drawer) var(--ease-reveal) backwards;
   --animate-drawer-start: drawer-start var(--duration-drawer) var(--ease-reveal) backwards;
-  --animate-dialog-close: dialog-close var(--duration-overlay-exit) ease-in forwards;
-  --animate-drawer-end-close: drawer-end-close var(--duration-overlay-exit) ease-in forwards;
-  --animate-drawer-start-close: drawer-start-close var(--duration-overlay-exit) ease-in forwards;
-  --animate-backdrop-close: backdrop-close var(--duration-overlay-exit) ease-in forwards;
+  --animate-dialog-close: dialog-close var(--duration-overlay-exit) var(--ease-exit) forwards;
+  --animate-drawer-end-close: drawer-end-close var(--duration-overlay-exit) var(--ease-exit) forwards;
+  --animate-drawer-start-close: drawer-start-close var(--duration-overlay-exit) var(--ease-exit) forwards;
+  --animate-backdrop-reveal: backdrop-reveal var(--duration-content) var(--ease-reveal) backwards;
+  --animate-backdrop-close: backdrop-close var(--duration-overlay-exit) var(--ease-exit) forwards;
+
+  @keyframes content-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes content-close {
+    to { opacity: 0; }
+  }
 
   @keyframes dialog-close {
-    to { opacity: 0; scale: 0.98; }
+    to { opacity: 0; scale: var(--scale-overlay); }
   }
 
   @keyframes drawer-end-close {
-    to { opacity: 0; transform: translateX(-1rem); }
+    to { opacity: 0; transform: translateX(calc(-1 * var(--distance-drawer))); }
   }
 
   @keyframes drawer-start-close {
-    to { opacity: 0; transform: translateX(100%); }
+    to { opacity: 0; transform: translateX(var(--distance-drawer)); }
+  }
+
+  @keyframes backdrop-reveal {
+    from { background-color: transparent; }
   }
 
   @keyframes backdrop-close {
@@ -73,19 +95,19 @@
   }
 
   @keyframes drawer-end {
-    from { opacity: 0; transform: translateX(-1rem); }
+    from { opacity: 0; transform: translateX(calc(-1 * var(--distance-drawer))); }
     to { opacity: 1; transform: none; }
   }
 
   @keyframes drawer-start {
-    from { opacity: 0; transform: translateX(100%); }
+    from { opacity: 0; transform: translateX(var(--distance-drawer)); }
     to { opacity: 1; transform: none; }
   }
 
   @keyframes dialog-reveal {
     from {
       opacity: 0;
-      scale: 0.98;
+      scale: var(--scale-overlay);
     }
     to {
       opacity: 1;
@@ -103,6 +125,33 @@
       transform: none;
     }
   }
+}
+
+/* Shared Tailwind motion utilities keep interaction timings and easing consistent. */
+@utility motion-control {
+  @apply duration-(--duration-control) ease-(--ease-reveal) motion-reduce:transition-none;
+}
+
+@utility motion-navigation {
+  @apply duration-(--duration-navigation) ease-(--ease-reveal) motion-reduce:transition-none;
+}
+
+/* Native popovers remain in the top layer through the discrete exit transition. */
+@utility motion-menu {
+  @apply pointer-events-none opacity-0 open:pointer-events-auto open:opacity-100 starting:open:opacity-0;
+  @apply motion-safe:scale-(--scale-overlay) motion-safe:open:scale-100 motion-safe:starting:open:scale-(--scale-overlay);
+  @apply motion-safe:transition-[opacity,scale,display,overlay] motion-safe:transition-discrete;
+  @apply motion-safe:duration-(--duration-menu-exit) motion-safe:open:duration-(--duration-menu);
+  @apply motion-safe:ease-(--ease-exit) motion-safe:open:ease-(--ease-reveal);
+}
+
+/* Nonmodal panels use the same fade and scale as centered dialogs. */
+@utility motion-panel {
+  @apply pointer-events-none opacity-0 data-[open=true]:pointer-events-auto data-[open=true]:opacity-100 starting:data-[open=true]:opacity-0;
+  @apply motion-safe:scale-(--scale-overlay) motion-safe:data-[open=true]:scale-100 motion-safe:starting:data-[open=true]:scale-(--scale-overlay);
+  @apply motion-safe:transition-[opacity,scale,display] motion-safe:transition-discrete;
+  @apply motion-safe:duration-(--duration-overlay-exit) motion-safe:data-[open=true]:duration-(--duration-dialog);
+  @apply motion-safe:ease-(--ease-exit) motion-safe:data-[open=true]:ease-(--ease-reveal);
 }
 
 @layer base {

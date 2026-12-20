@@ -5,7 +5,7 @@ import { masterDataKind, type MasterKind } from './api/master-data';
 // authorized route; entries appear only when the caller holds the permission
 // the server enforces for that route. Categories follow AGENTS.md.
 
-export type SettingsCategoryId = 'accounting' | 'files_sources' | 'automation_ai' | 'company_users' | 'connections';
+export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company_users' | 'files_sources' | 'automation_ai' | 'connections';
 
 export type SettingsEntry = {
   id: string;
@@ -21,9 +21,11 @@ export type SettingsEntry = {
 
 export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
   { id: 'accounting', label: 'حسابداری' },
-  { id: 'files_sources', label: 'فایلها و منابع' },
-  { id: 'automation_ai', label: 'خودکارسازی و هوش مصنوعی' },
+  { id: 'master_data', label: 'اطلاعات پایه' },
+  { id: 'analytical_dimensions', label: 'ابعاد تحلیلی' },
   { id: 'company_users', label: 'شرکت و کاربران' },
+  { id: 'files_sources', label: 'فایل‌ها و منابع' },
+  { id: 'automation_ai', label: 'خودکارسازی و هوش مصنوعی' },
   { id: 'connections', label: 'اتصالات' },
 ];
 
@@ -50,31 +52,13 @@ export const settingsEntries: SettingsEntry[] = [
   },
   ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').map((kind): SettingsEntry => ({
     id: kind,
-    category: 'accounting',
+    category: masterDataKind[kind].module === 'dimensions' ? 'analytical_dimensions' : 'master_data',
     label: masterDataKind[kind].plural,
     description: masterDataKind[kind].description,
     keywords: [masterDataKind[kind].label],
     permission: [masterDataKind[kind].module, 'view'],
     path: `settings/master-data/${kind}`,
   })),
-  {
-    id: 'currencies',
-    category: 'accounting',
-    label: 'ارزها و منابع نرخ',
-    description: 'ارزهای شرکت و منبع پیش‌فرض نرخ هر ارز',
-    keywords: ['ارز', 'نرخ تسعیر', 'منبع نرخ'],
-    permission: ['company_settings', 'view'],
-    path: 'settings/currencies',
-  },
-  {
-    id: 'periods',
-    category: 'accounting',
-    label: 'دوره‌های مالی',
-    description: 'تعریف سال مالی، بستن و بازگشایی دوره',
-    keywords: ['سال مالی', 'دوره مالی', 'قفل', 'بستن', 'بازگشایی'],
-    permission: ['periods', 'view'],
-    path: 'settings/periods',
-  },
   {
     id: 'chart-of-accounts',
     category: 'accounting',
@@ -92,6 +76,24 @@ export const settingsEntries: SettingsEntry[] = [
     keywords: ['نقش', 'حساب پیشفرض', 'معین', 'فروش', 'خرید', 'مالیات', 'صندوق', 'بانک'],
     permission: ['chart_of_accounts', 'view'],
     path: 'settings/account-roles',
+  },
+  {
+    id: 'periods',
+    category: 'accounting',
+    label: 'دوره‌های مالی',
+    description: 'تعریف سال مالی، بستن و بازگشایی دوره',
+    keywords: ['سال مالی', 'دوره مالی', 'قفل', 'بستن', 'بازگشایی'],
+    permission: ['periods', 'view'],
+    path: 'settings/periods',
+  },
+  {
+    id: 'currencies',
+    category: 'accounting',
+    label: 'ارزها و منابع نرخ',
+    description: 'ارزهای شرکت و منبع پیش‌فرض نرخ هر ارز',
+    keywords: ['ارز', 'نرخ تسعیر', 'منبع نرخ'],
+    permission: ['company_settings', 'view'],
+    path: 'settings/currencies',
   },
   {
     id: 'company-profile',

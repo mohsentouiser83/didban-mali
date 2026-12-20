@@ -23,7 +23,7 @@ export function FinancialCashChart({ forecast }: { forecast: Forecast }) {
     if (!series.some(row => row.data.some(value => value != null))) return { limitation: 'ماندهٔ پایان روز در این مبنا قابل احراز نیست. جریان‌های معلوم در جدول آمده‌اند.' };
     if (forecast.floor.floor_irr !== null) series.push({ name: 'حداقل عملیاتی', type: 'line', data: days.map(() => Number(forecast.floor.floor_irr)), connectNulls: false, showSymbol: false, lineStyle: { color: theme.warning }, itemStyle: { color: theme.warning } });
     return { option: {
-      animation: !theme.reducedMotion, textStyle: { fontFamily: theme.font, color: theme.foreground }, legend: { top: 0, textStyle: { color: theme.muted } },
+      textStyle: { fontFamily: theme.font, color: theme.foreground }, legend: { top: 0, textStyle: { color: theme.muted } },
       grid: { left: 12, right: 12, top: 40, bottom: 24, containLabel: true },
       xAxis: { type: 'category', data: days.map(day => formatDate(day.day)), axisLabel: { color: theme.muted, hideOverlap: true }, axisLine: { lineStyle: { color: theme.border } } },
       yAxis: { type: 'value', name: 'ریال', axisLabel: { formatter: (value: number) => value.toLocaleString('fa-IR', { notation: 'compact' }), color: theme.muted }, splitLine: { lineStyle: { color: theme.border } } },

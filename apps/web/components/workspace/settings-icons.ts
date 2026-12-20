@@ -20,12 +20,16 @@ import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { WarehouseIcon } from '@phosphor-icons/react/dist/csr/Warehouse';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { CalculatorIcon } from '@phosphor-icons/react/dist/csr/Calculator';
+import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
+import { DatabaseIcon } from '@phosphor-icons/react/dist/csr/Database';
 import { FolderOpenIcon } from '@phosphor-icons/react/dist/csr/FolderOpen';
 import { PlugsConnectedIcon } from '@phosphor-icons/react/dist/csr/PlugsConnected';
 import { SparkleIcon } from '@phosphor-icons/react/dist/csr/Sparkle';
 
 export const settingsCategoryIcons = {
   accounting: CalculatorIcon,
+  master_data: DatabaseIcon,
+  analytical_dimensions: ChartBarIcon,
   files_sources: FolderOpenIcon,
   automation_ai: SparkleIcon,
   company_users: BuildingsIcon,

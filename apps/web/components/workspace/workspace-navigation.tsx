@@ -116,7 +116,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
           if (compact && !mobile) setCompact(false);
           setDisclosures(previous => ({ ...previous, [href]: { path: pathname, expanded: !expanded } }));
         };
-        const rowStyles = cn('relative flex min-h-11 items-center rounded-control text-sm transition-colors duration-(--duration-control) motion-reduce:transition-none',
+        const rowStyles = cn('relative flex min-h-11 items-center rounded-control text-sm transition-colors motion-control',
           active ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground',
           !mobile && compact ? 'mx-auto size-11 justify-center' : 'gap-3 px-3');
         const rowContent = <>
@@ -127,7 +127,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
           aria-label={label} title={!mobile && compact ? label : undefined}
           onClick={mobile ? () => setOpen(false) : undefined} className={rowStyles}>{rowContent}</Link>;
         if (!grouped) return <div key={href}>{link}</div>;
-        const caret = <CaretDownIcon aria-hidden size={14} className={cn('shrink-0 motion-safe:transition-transform motion-safe:duration-(--duration-navigation) motion-safe:ease-(--ease-reveal)', expanded && 'rotate-180')} />;
+        const caret = <CaretDownIcon aria-hidden size={14} className={cn('shrink-0 motion-safe:transition-transform motion-navigation', expanded && 'rotate-180')} />;
         return <div key={href}>
           {direct && (!compact || mobile) ? <div className="flex items-center gap-1">
             <div className="min-w-0 flex-1">{link}</div>
@@ -138,7 +138,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
             {rowContent}{(!compact || mobile) && caret}
           </Button>}
           <div id={id} inert={!expanded} aria-hidden={!expanded}
-            className={cn('grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-(--duration-navigation) motion-safe:ease-(--ease-reveal)',
+            className={cn('grid motion-safe:transition-[grid-template-rows,opacity] motion-navigation',
               expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
             <div className="min-h-0 overflow-hidden">
               <div className="ms-5 mt-1 flex flex-col gap-1 border-s border-border ps-2">
@@ -146,7 +146,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
                   const selected = current === section.href;
                   return <Link key={section.href} href={section.href} aria-current={selected ? 'page' : undefined}
                     onClick={mobile ? () => setOpen(false) : undefined}
-                    className={cn('flex min-h-11 items-center rounded-control px-3 py-1.5 text-sm leading-6 motion-safe:transition-colors', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
+                    className={cn('flex min-h-11 items-center rounded-control px-3 py-1.5 text-sm leading-6 transition-colors motion-control', selected ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground')}>
                     {section.label}
                   </Link>;
                 })}
@@ -172,7 +172,7 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
   }
 
   return (
-    <aside className={cn('hidden h-[calc(100dvh-4rem)] shrink-0 flex-col overflow-hidden border-e border-border bg-surface md:sticky md:top-16 md:z-[1] md:flex motion-safe:transition-[width] motion-safe:duration-(--duration-navigation) motion-safe:ease-(--ease-reveal)', compact ? 'w-16' : 'w-[256px] lg:w-[280px]')}>
+    <aside className={cn('hidden h-[calc(100dvh-4rem)] shrink-0 flex-col overflow-hidden border-e border-border bg-surface md:sticky md:top-16 md:z-[1] md:flex motion-safe:transition-[width] motion-navigation', compact ? 'w-16' : 'w-[256px] lg:w-[280px]')}>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 py-4">
         {links}
       </div>

@@ -10,8 +10,8 @@ export type ButtonVariant = 'primary' | 'secondary' | 'soft' | 'destructive' | '
 // Render labels directly so hidden labels do not create an extra flex item and gap.
 const base =
   'inline-flex min-h-11 min-w-11 select-none items-center justify-center gap-2 rounded-control px-4 text-sm font-medium ' +
-  'transition-[background-color,border-color,color,transform] duration-(--duration-control) ease-(--ease-reveal) ' +
-  'active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 ' +
+  'transition-[background-color,border-color,color,scale] motion-control ' +
+  'motion-safe:active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 ' +
   'aria-busy:cursor-progress';
 
 const variants: Record<ButtonVariant, string> = {

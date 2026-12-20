@@ -22,7 +22,7 @@ export function SystemStatusPanel({ status }: { status: SystemStatus }) {
   const view = copy[status.kind];
   const schema = status.kind === 'ready' || status.kind === 'schema_incompatible' ? status.schemaVersion : null;
   return (
-    <Panel aria-labelledby="system-status-title" className="animate-page-reveal">
+    <Panel aria-labelledby="system-status-title" className="animate-content-reveal">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PanelTitle id="system-status-title" icon={<PlugsIcon aria-hidden size={20} className="text-primary" />}>
           سرویس برنامه

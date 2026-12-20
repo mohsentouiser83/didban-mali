@@ -28,14 +28,14 @@ const EDGE = 8;
 
 export function RowActions({ label, actions }: { label: string; actions: RowAction[] }) {
   const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
 
   const close = useCallback((restoreFocus: boolean) => {
     setOpen(false);
-    setPosition(null);
+    const menu = menuRef.current;
+    if (menu?.matches(':popover-open')) menu.hidePopover();
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
 
@@ -44,26 +44,25 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
     const menu = menuRef.current;
     if (!trigger || !menu) return;
     const anchor = trigger.getBoundingClientRect();
-    const size = menu.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
     const rtl = getComputedStyle(trigger).direction === 'rtl';
-    const preferredLeft = rtl ? anchor.left : anchor.right - size.width;
-    const left = Math.min(Math.max(preferredLeft, EDGE), window.innerWidth - size.width - EDGE);
+    const preferredLeft = rtl ? anchor.left : anchor.right - width;
+    const left = Math.min(Math.max(preferredLeft, EDGE), window.innerWidth - width - EDGE);
     const below = anchor.bottom + GAP;
-    const top =
-      below + size.height > window.innerHeight - EDGE ? Math.max(anchor.top - GAP - size.height, EDGE) : below;
-    setPosition({ top, left });
+    const upward = below + height > window.innerHeight - EDGE;
+    const top = upward ? Math.max(anchor.top - GAP - height, EDGE) : below;
+    const origin = Math.min(Math.max(0, anchor.left + anchor.width / 2 - left), width);
+    Object.assign(menu.style, { top: `${top}px`, left: `${left}px`, right: 'auto', bottom: 'auto', transformOrigin: `${origin}px ${upward ? 'bottom' : 'top'}` });
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    const menu = menuRef.current;
+    if (!open || !menu) return;
+    menu.showPopover();
     place();
+    menu.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
   }, [open, place]);
-
-  const menuVisible = position !== null;
-  useLayoutEffect(() => {
-    if (!menuVisible) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
-  }, [menuVisible]);
 
   useEffect(() => {
     if (!open) return;
@@ -123,52 +122,51 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
       >
         <DotsThreeIcon size={20} weight="bold" aria-hidden />
       </button>
-      {open ? (
-        <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-label={label}
-          onKeyDown={onMenuKeyDown}
-          // Inline style is required: the menu is positioned from the trigger's measured
-          // viewport coordinates, which Tailwind classes cannot express at build time.
-          style={{ top: position?.top ?? 0, left: position?.left ?? 0, visibility: position ? 'visible' : 'hidden' }}
-          className="fixed z-50 flex min-w-48 flex-col gap-0.5 rounded-panel border border-border bg-surface p-1.5 text-foreground shadow-overlay animate-dialog-reveal"
-        >
-          {actions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              disabled={action.disabled}
-              onClick={() => {
-                close(true);
-                action.onSelect();
-              }}
-              className={cn(
-                'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm',
-                'transition-colors duration-(--duration-control) ease-(--ease-reveal)',
-                'hover:bg-primary-soft focus-visible:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55',
-                action.destructive ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : null,
-              )}
-            >
-              {action.icon ? (
-                <span
-                  aria-hidden
-                  className={cn(
-                    'flex size-7 shrink-0 items-center justify-center rounded-control',
-                    action.destructive ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary',
-                  )}
-                >
-                  {action.icon}
-                </span>
-              ) : null}
-              <span>{action.label}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <div
+        ref={menuRef}
+        id={menuId}
+        popover="manual"
+        inert={!open}
+        role="menu"
+        aria-label={label}
+        onKeyDown={onMenuKeyDown}
+        // Inline style is required: the menu is positioned from the trigger's measured
+        // viewport coordinates, which Tailwind classes cannot express at build time.
+        className="motion-menu fixed m-0 min-w-48 max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] flex-col overflow-y-auto gap-0.5 rounded-panel border border-border bg-surface p-1.5 text-foreground shadow-overlay open:flex"
+      >
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            disabled={action.disabled}
+            onClick={() => {
+              close(true);
+              action.onSelect();
+            }}
+            className={cn(
+              'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm',
+              'transition-colors motion-control',
+              'hover:bg-primary-soft focus-visible:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55',
+              action.destructive ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : null,
+            )}
+          >
+            {action.icon ? (
+              <span
+                aria-hidden
+                className={cn(
+                  'flex size-7 shrink-0 items-center justify-center rounded-control',
+                  action.destructive ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary',
+                )}
+              >
+                {action.icon}
+              </span>
+            ) : null}
+            <span>{action.label}</span>
+          </button>
+        ))}
+      </div>
     </>
   );
 }

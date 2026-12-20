@@ -82,7 +82,7 @@ export function WorkspacePeriod() {
   const { year, options, data, error, loading, select } = useCompanyPeriod();
   if (!can('periods', 'view') && !options.length) return null;
   return (
-    <div className="min-w-0 flex-1 md:w-auto md:max-w-56 md:flex-none" aria-live="polite">
+    <div className="min-w-36 flex-1 md:w-auto md:max-w-56 md:flex-none" aria-live="polite">
       {options.length ? (
         <CompactSelect
           id="workspace-fiscal-period"

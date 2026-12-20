@@ -9,12 +9,17 @@ import { cn } from '@/lib/cn';
 import { FormMessage } from './field';
 import { SkeletonRows } from './states';
 
-function readTheme(element: HTMLElement, reducedMotion: boolean): ChartTheme {
+function readTheme(element: HTMLElement): ChartTheme {
   const styles = getComputedStyle(element);
   const token = (name: string) => styles.getPropertyValue(`--color-${name}`).trim();
   return {
-    primary: token('primary'), analytical: token('analytical'), accent: token('accent'), foreground: token('foreground'), muted: token('muted'), border: token('border'), surface: token('surface'), canvas: token('canvas'), danger: token('danger'), warning: token('warning'), success: token('success'), font: styles.fontFamily, reducedMotion,
+    primary: token('primary'), analytical: token('analytical'), accent: token('accent'), foreground: token('foreground'), muted: token('muted'), border: token('border'), surface: token('surface'), canvas: token('canvas'), danger: token('danger'), warning: token('warning'), success: token('success'), font: styles.fontFamily,
   };
+}
+
+function durationInMilliseconds(styles: CSSStyleDeclaration, token: string): number {
+  const value = styles.getPropertyValue(token).trim();
+  return Number.parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
 }
 
 export function ChartSurface({ title, createModel, map = false, tall = false, onPoint }: {
@@ -34,8 +39,18 @@ export function ChartSurface({ title, createModel, map = false, tall = false, on
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
     const redraw = () => {
       if (disposed || !chart) return;
-      const model = createModel(readTheme(node, preference.matches));
-      if (model.option) chart.setOption(model.option as EChartsOption, { notMerge: true });
+      const model = createModel(readTheme(node));
+      if (model.option) {
+        const styles = getComputedStyle(node);
+        chart.setOption({
+          ...model.option,
+          animation: !preference.matches,
+          animationDuration: durationInMilliseconds(styles, '--duration-page'),
+          animationDurationUpdate: durationInMilliseconds(styles, '--duration-content'),
+          animationEasing: 'cubicOut',
+          animationEasingUpdate: 'cubicOut',
+        } as EChartsOption, { notMerge: true });
+      }
       setState({ ready: true, hasChart: Boolean(model.option), limitation: model.limitation });
     };
     const controller = new AbortController();
@@ -72,7 +87,7 @@ export function ChartSurface({ title, createModel, map = false, tall = false, on
   return <div className="relative min-w-0 space-y-2">
     {!state.ready ? <div className="absolute inset-x-0 top-0"><SkeletonRows rows={3} label="در حال ترسیم نمودار" /></div> : null}
     <div ref={ref} role={state.hasChart ? 'img' : undefined} aria-label={state.hasChart ? title : undefined} aria-hidden={!state.hasChart} dir="ltr"
-      className={cn('w-full min-w-0', tall ? 'h-[440px]' : 'h-[300px]', !state.ready && 'opacity-0 pointer-events-none', state.ready && !state.hasChart && 'hidden')} />
+      className={cn('w-full min-w-0 motion-safe:transition-opacity motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)', tall ? 'h-[440px]' : 'h-[300px]', !state.ready && 'opacity-0 pointer-events-none', state.ready && !state.hasChart && 'hidden')} />
     {state.limitation ? <FormMessage tone="warning">{state.limitation}</FormMessage> : null}
   </div>;
 }

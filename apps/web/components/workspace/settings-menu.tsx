@@ -34,7 +34,6 @@ export function SettingsMenu() {
 
   function close() {
     setAnchor(null);
-    setQuery('');
   }
 
   return (
@@ -45,11 +44,18 @@ export function SettingsMenu() {
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
         disabled={loading && categories.length === 0}
-        onClick={(event) => anchor ? close() : setAnchor(event.currentTarget)}
+        onClick={(event) => {
+          if (anchor) close();
+          else {
+            setQuery('');
+            setAnchor(event.currentTarget);
+          }
+        }}
         icon={<GearSixIcon size={20} aria-hidden />}
         className="rounded-full px-0 text-muted hover:text-foreground"
       />
-      {anchor && <Popover anchor={anchor} title="تنظیمات" description="مدیریت تنظیمات شرکت" onClose={close} width={520}
+      {/* Keep the native popover mounted so its exit transition can finish. */}
+      <Popover anchor={anchor} align="end" title="تنظیمات" description="مدیریت تنظیمات شرکت" onClose={close} width={520}
         className="rounded-2xl shadow-2xl" bodyClassName="py-0"
         icon={<span className="grid size-8 shrink-0 place-items-center rounded-xl bg-primary text-surface"><GearSixIcon size={16} aria-hidden /></span>}
         footer={<span className="block truncate px-1 text-xs text-muted">{company.name}</span>}>
@@ -67,8 +73,8 @@ export function SettingsMenu() {
               const active = activeCategory?.id === category.id;
               return <Link key={category.id} href={settingsCategoryHref(company.company_id, category.id)} onClick={close}
                 aria-current={active ? 'page' : undefined}
-                className={cn('group/card flex min-h-[72px] min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-start transition-[background-color,border-color,transform] hover:-translate-y-0.5 motion-reduce:transform-none motion-reduce:transition-none', active ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-foreground hover:bg-canvas')}>
-                <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary transition-colors group-hover/card:bg-primary group-hover/card:text-surface', active && 'bg-primary text-surface')}><Icon size={18} aria-hidden /></span>
+                className={cn('group/card flex min-h-[72px] min-w-0 items-start gap-2.5 rounded-xl border p-2.5 text-start transition-colors motion-control', active ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-foreground hover:bg-canvas')}>
+                <span className={cn('grid size-9 shrink-0 place-items-center rounded-xl bg-primary-soft text-primary transition-colors motion-control group-hover/card:bg-primary group-hover/card:text-surface', active && 'bg-primary text-surface')}><Icon size={18} aria-hidden /></span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-1 text-xs font-medium"><span>{category.label}</span><CaretLeftIcon size={13} aria-hidden className="shrink-0 text-muted" /></span>
                   <span className="mt-1 block text-xs font-normal leading-relaxed text-muted">{category.entries.slice(0, 3).map(entry => entry.label).join('، ')}</span>
@@ -88,7 +94,7 @@ export function SettingsMenu() {
               const href = settingsHref(company.company_id, entry);
               return <li key={entry.id}>
                 <Link href={href} onClick={close} aria-current={pathname === href ? 'page' : undefined}
-                  className="group flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-start transition-colors hover:border-accent hover:bg-canvas">
+                  className="group flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-surface p-2.5 text-start transition-colors motion-control hover:border-accent hover:bg-canvas">
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary"><Icon size={16} aria-hidden /></span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5 text-xs font-medium">
@@ -97,13 +103,13 @@ export function SettingsMenu() {
                     </span>
                     <span className="mt-0.5 block text-xs leading-relaxed text-muted">{entry.description}</span>
                   </span>
-                  <CaretLeftIcon size={14} aria-hidden className="shrink-0 text-muted group-hover:text-primary" />
+                  <CaretLeftIcon size={14} aria-hidden className="shrink-0 text-muted transition-colors motion-control group-hover:text-primary" />
                 </Link>
               </li>;
             })}
           </ul>
         )}
-      </Popover>}
+      </Popover>
     </>
   );
 }

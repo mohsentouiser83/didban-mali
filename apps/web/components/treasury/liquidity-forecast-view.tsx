@@ -1,7 +1,7 @@
 'use client';
 import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { useState, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -12,6 +12,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { liquidityApi, type Driver, type Forecast, type ForecastDay, type Projection } from '@/lib/api/liquidity';
@@ -21,13 +22,16 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { CashSummary, Coverage, liquidityLabel, liquidityModules, money } from './liquidity-shared';
 
 export function LiquidityForecastView(){
+  const iso = useReportDate('as_of');
+  return <LiquidityForecast key={iso} iso={iso} />;
+}
+
+function LiquidityForecast({ iso }: { iso: string }) {
   const {company:{company_id:id},can}=useCompany();
-  const params=useSearchParams();
-  const [date,setDate]=useState(()=>journalDateInput(params.get('as_of')??undefined));
   const router=useRouter();
   const saveKey=useRef<{date:string;key:string}|null>(null);
-  const {busy: saving,formError: saveError,submit: saveSubmit,clearErrors: clearSaveError}=useFormSubmit('forecast-save');
-  const iso=journalDateToIso(date), permitted=liquidityModules.every(module=>can(module,'view'));
+  const {busy: saving,formError: saveError,submit: saveSubmit}=useFormSubmit('forecast-save');
+  const permitted=liquidityModules.every(module=>can(module,'view'));
   const forecast=useResource(permitted&&iso?`forecast:${id}:${iso}`:null,signal=>liquidityApi.forecast(id,iso!,signal));
   const [comparison,setComparison]=useState<Forecast|null>(null),[creating,setCreating]=useState(false);
   const [selected,setSelected]=useState<ForecastDay|null>(null),[unknown,setUnknown]=useState<Driver[]|null>(null);
@@ -41,8 +45,8 @@ export function LiquidityForecastView(){
     if(result)router.push(`${base}/forecast/snapshots/${result.id}?as_of=${result.as_of}`);
   }
   return <>
-    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<><ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}</>}/>
-    <Panel className="flex flex-wrap items-end justify-between gap-3"><TextField id="forecast-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} error={!iso?'تاریخ معتبر وارد کنید.':undefined} onChange={event=>{setDate(event.target.value);setComparison(null);clearSaveError();}}/>{forecast.data&&<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</div>}<FormMessage>{saveError}</FormMessage></Panel>
+    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<><ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}{forecast.data&&<><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</>}</>}/>
+    <FormMessage>{saveError}</FormMessage>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>
       <ProjectionPanel title="پیش‌بینی مبنا" projection={forecast.data.baseline} onDay={setSelected} onUnknown={setUnknown} action={<div className="flex flex-wrap gap-2">

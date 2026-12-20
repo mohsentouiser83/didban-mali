@@ -6,12 +6,12 @@ import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { TextField } from '@/components/ui/field';
 import { EmptyState,ErrorState,SkeletonRows } from '@/components/ui/states';
 import { Table,TD,TH,THead,TR } from '@/components/ui/table';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useReportRange } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { useToast } from '@/components/ui/toast';
 import { masterApi } from '@/lib/api/master-data';
@@ -19,7 +19,6 @@ import { payrollApi,type Agreement,type Attendance } from '@/lib/api/payroll';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate,toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { journalDateInput,journalDateToIso } from '@/lib/journal-format';
 import { AgreementDialog,AttendanceDialog } from './personnel-forms';
 import { attendanceLabels,wageLabels } from './payroll-shared';
 import { PayslipPanel } from './payslip-panel';
@@ -32,8 +31,8 @@ export function EmployeeView({employeeId}:{employeeId:string}){
   const agreements=useResource(person?`payroll-agreements:${id}:${employeeId}`:null,signal=>payrollApi.agreements(id,employeeId,signal));
   const [agreementEditor,setAgreementEditor]=useState(false),[selected,setSelected]=useState<Agreement|null>(null);
   const [attendanceEditor,setAttendanceEditor]=useState<{row?:Attendance}|null>(null);
-  const [start,setStart]=useState(()=>journalDateInput().replace(/\d{2}$|[۰-۹]{2}$/,'۰۱')),[end,setEnd]=useState(journalDateInput);
-  const from=journalDateToIso(start),through=journalDateToIso(end);
+  const { range } = useReportRange();
+  const from = range?.start_date, through = range?.end_date;
   const attendance=useResource(person&&from&&through&&from<=through?`payroll-attendance:${id}:${employeeId}:${from}:${through}`:null,signal=>payrollApi.attendance(id,employeeId,from!,through!,signal));
   const toast=useToast();
   const latest=agreements.data?.[0];
@@ -45,7 +44,7 @@ export function EmployeeView({employeeId}:{employeeId:string}){
     {agreements.loading?<SkeletonRows/>:agreements.error?<ErrorState message={errorMessage(agreements.error)} action={<Button onClick={agreements.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="نسخه‌های قرارداد" className="[&_table]:min-w-[580px]" emptyContent={<EmptyState icon={<UserIcon size={40} weight="duotone"/>} title="قراردادی ثبت نشده است"/>}><THead><tr><TH>مرجع و نسخه</TH><TH>عنوان شغل</TH><TH>اعتبار</TH><TH>مزد پایه</TH></tr></THead><tbody>{agreements.data?.length ? agreements.data.map(row=><TR key={row.version}><TD><Button variant="ghost" onClick={()=>setSelected(row)}>{row.reference} · {toPersianDigits(String(row.version))}</Button></TD><TD>{row.job_title}</TD><TD>{formatDate(row.effective_from)} – {row.effective_through?formatDate(row.effective_through):'باز'}</TD><TD>{formatOrderAmount(row.base_wage_irr)} · {wageLabels[row.wage_basis]}</TD></TR>) : null}</tbody></Table>}
     </Panel></TableToolbarScope>
     <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>کارکرد روزانه</PanelTitle>{person.is_active&&can('payroll','create')&&<Button onClick={()=>setAttendanceEditor({})}>ثبت کارکرد</Button>}</div>
-    <div className="grid gap-3 sm:grid-cols-2"><TextField id="attendance-from" label="از تاریخ (شمسی)" calendar value={start} ltr onChange={event=>setStart(event.target.value)} error={!from?'تاریخ معتبر وارد کنید.':undefined}/><TextField id="attendance-through" label="تا تاریخ (شمسی)" calendar value={end} ltr onChange={event=>setEnd(event.target.value)} error={!through||(from&&through<from)?'تاریخ معتبر وارد کنید.':undefined}/></div>
+    {from && through && <p className="text-sm text-muted">{formatDate(from)} تا {formatDate(through)}</p>}
     {can('payroll','export') && from && through && from<=through && !attendance.loading && !attendance.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/attendance`} query={new URLSearchParams({start_date:from,end_date:through})}/></TableExchange>}
     {attendance.loading?<SkeletonRows/>:attendance.error?<ErrorState message={errorMessage(attendance.error)} action={<Button onClick={attendance.reload}>تلاش مجدد</Button>}/>:<Table caption="کارکرد روزانه" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState title="کارکردی در بازه انتخابی یافت نشد." />}><THead><tr><TH>تاریخ</TH>{Object.values(attendanceLabels).map(label=><TH key={label}>{label}</TH>)}<TH>مدرک</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead><tbody>{attendance.data?.length ? attendance.data.map(row=><TR key={row.work_date}><TD>{formatDate(row.work_date)}</TD>{Object.keys(attendanceLabels).map(key=><TD key={key}>{toPersianDigits(String(row[key as keyof typeof attendanceLabels]))}</TD>)}<TD>{row.evidence}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{person.is_active&&can('payroll','edit')&&<Button variant="secondary" onClick={()=>setAttendanceEditor({row})}>اصلاح</Button>}</TD></TR>) : null}</tbody></Table>}
     </Panel></TableToolbarScope>

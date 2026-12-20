@@ -32,7 +32,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn('flex min-w-0 flex-col items-center gap-3 px-4 py-10 text-center', className)}>
+    <div className={cn('flex min-w-0 animate-content-reveal flex-col items-center gap-3 px-4 py-10 text-center', className)}>
       <span aria-hidden className="text-primary [&_svg]:size-10">
         {icon}
       </span>

@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
 // only after server confirmation. Errors stay visible until dismissed.
 
 type ToastTone = 'success' | 'error' | 'info';
-type ToastItem = { id: number; tone: ToastTone; message: string };
+type ToastItem = { id: number; tone: ToastTone; message: string; closing?: boolean };
 
 const ToastContext = createContext<((tone: ToastTone, message: string) => void) | null>(null);
 
@@ -27,7 +27,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const next = useRef(1);
 
-  const dismiss = useCallback((id: number) => setItems((current) => current.filter((item) => item.id !== id)), []);
+  const dismiss = useCallback((id: number) => setItems(current => current.map(item => item.id === id ? { ...item, closing: true } : item)), []);
+  const remove = useCallback((id: number) => setItems(current => current.filter(item => item.id !== id)), []);
 
   const notify = useCallback(
     (tone: ToastTone, message: string) => {
@@ -48,14 +49,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           {items
             .filter((item) => item.tone !== 'error')
             .map((item) => (
-              <ToastCard key={item.id} item={item} onDismiss={dismiss} />
+              <ToastCard key={item.id} item={item} onDismiss={dismiss} onExited={remove} />
             ))}
         </div>
         <div role="alert" className="contents">
           {items
             .filter((item) => item.tone === 'error')
             .map((item) => (
-              <ToastCard key={item.id} item={item} onDismiss={dismiss} />
+              <ToastCard key={item.id} item={item} onDismiss={dismiss} onExited={remove} />
             ))}
         </div>
       </div>
@@ -63,17 +64,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: number) => void }) {
+function ToastCard({ item, onDismiss, onExited }: { item: ToastItem; onDismiss: (id: number) => void; onExited: (id: number) => void }) {
   const Icon = icons[item.tone];
   return (
-    <div className="pointer-events-auto flex w-full max-w-md animate-page-reveal items-center gap-3 rounded-control border border-border bg-surface py-2 ps-4 pe-2 shadow-overlay">
+    <div inert={item.closing} onAnimationEnd={event => {
+      if (event.target === event.currentTarget && item.closing) onExited(item.id);
+    }} className={cn('flex w-full max-w-md items-center gap-3 rounded-control border border-border bg-surface py-2 ps-4 pe-2 shadow-overlay', item.closing ? 'pointer-events-none animate-content-close' : 'pointer-events-auto animate-content-reveal')}>
       <Icon aria-hidden size={20} weight="duotone" className={cn('shrink-0', tones[item.tone])} />
       <p className="min-w-0 flex-1 text-sm leading-6">{item.message}</p>
       <button
         type="button"
         aria-label="بستن اعلان"
         onClick={() => onDismiss(item.id)}
-        className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted transition-colors duration-(--duration-control) hover:bg-canvas hover:text-foreground"
+        className="inline-flex size-11 shrink-0 items-center justify-center rounded-control text-muted transition-colors motion-control hover:bg-canvas hover:text-foreground"
       >
         <XIcon aria-hidden size={16} />
       </button>

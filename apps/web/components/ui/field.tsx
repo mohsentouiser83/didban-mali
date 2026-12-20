@@ -12,7 +12,7 @@ import { JalaliDatePicker } from './jalali-date-picker';
 
 export const controlClasses =
   'block min-h-11 w-full rounded-control border border-transparent bg-field px-3 text-sm text-foreground ' +
-  'transition-[background-color,border-color,box-shadow] duration-(--duration-control) ease-(--ease-reveal) ' +
+  'transition-[background-color,border-color,box-shadow] motion-control ' +
   'placeholder:text-muted hover:bg-field-hover focus:bg-field-focus focus-visible:border-primary ' +
   'disabled:cursor-not-allowed disabled:bg-canvas disabled:text-muted ' +
   'aria-invalid:bg-danger-soft aria-invalid:border-danger aria-invalid:focus-visible:outline-danger';

@@ -3,7 +3,6 @@
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -17,6 +16,7 @@ import { accessApi } from '@/lib/api/access';
 import { errorMessage } from '@/lib/api/messages';
 import { treasuryDocumentsApi, type ActivityInstrument } from '@/lib/api/treasury-documents';
 import { formatDate } from '@/lib/format';
+import { useReportRange } from '@/components/workspace/workspace-report-date';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 
@@ -29,18 +29,17 @@ export function TreasuryActivityView() {
 
 function TreasuryActivity() {
   const { company: { company_id: id }, can } = useCompany();
-  const { period } = useCompanyPeriod();
+  const { range } = useReportRange();
   const [kind, setKind] = useState<ActivityInstrument>(() => can('cashboxes','view') ? 'cash_box' : can('bank_accounts','view') ? 'bank_account' : 'employee');
   const [instrument, setInstrument] = useState('');
   const [branch, setBranch] = useState('');
-  const [start, setStart] = useState<string>();
-  const [end, setEnd] = useState<string>();
   const [page, setPage] = useState(0);
-  const startText = start ?? (period ? journalDateInput(period.start_date) : journalDateInput());
-  const today = journalDateToIso(journalDateInput());
-  const endText = end ?? (period && today && (period.end_date < today || period.start_date > today) ? journalDateInput(period.end_date) : journalDateInput());
-  const startIso = journalDateToIso(startText);
-  const endIso = journalDateToIso(endText);
+  const rangeKey = JSON.stringify(range);
+  const [pageRange, setPageRange] = useState(rangeKey);
+  if (pageRange !== rangeKey) { setPageRange(rangeKey); setPage(0); }
+  const today = journalDateToIso(journalDateInput())!;
+  const startIso = range?.start_date ?? today;
+  const endIso = range?.end_date ?? today;
   const valid = startIso && endIso && startIso <= endIso;
   const permissionModule = kind === 'cash_box' ? 'cashboxes' : kind === 'bank_account' ? 'bank_accounts' : 'payroll';
   const instruments = useResource(can(permissionModule,'view') ? `treasury-scope:${id}:${kind}` : null, (signal) => masterApi.list(id, kind, signal));
@@ -66,8 +65,6 @@ function TreasuryActivity() {
         {branches.data?.length ? <SelectField id="treasury-activity-branch" label="شعبه" value={branch}
           options={[{ value: '', label: 'تمام شعب مجاز' }, ...branches.data.map((row) => ({ value: row.id, label: row.name }))]}
           onChange={(event) => { setBranch(event.target.value); setInstrument(''); setPage(0); }} /> : null}
-        <TextField id="treasury-activity-start" label="از تاریخ (شمسی)" calendar ltr value={startText} onChange={(event) => { setStart(event.target.value); setPage(0); }} error={!startIso ? 'تاریخ معتبر وارد کنید.' : undefined} />
-        <TextField id="treasury-activity-end" label="تا تاریخ (شمسی)" calendar ltr value={endText} onChange={(event) => { setEnd(event.target.value); setPage(0); }} error={!endIso || Boolean(startIso && endIso < startIso) ? 'تاریخ پایان معتبر وارد کنید.' : undefined} />
       </div>
       {!instrument && <EmptyState icon={<BankIcon size={40} weight="duotone" />} title="برای مشاهدهٔ گردش، حساب را انتخاب کنید" />}
       {instruments.error ? <ErrorState message={errorMessage(instruments.error)} action={<Button onClick={instruments.reload}>تلاش مجدد</Button>} /> : null}

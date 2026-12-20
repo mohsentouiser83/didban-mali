@@ -38,7 +38,7 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
     <div ref={board} className="grid min-w-0 grid-cols-1 sm:auto-rows-[minmax(96px,auto)] sm:[grid-template-columns:repeat(120,minmax(0,1fr))]" dir="rtl">
       {display.map((widget, index) => <div key={index} style={{ '--widget-column': widgetGridStyle(widget, layoutColumns).gridColumn, '--widget-row': widgetGridStyle(widget, layoutColumns).gridRow } as React.CSSProperties}
         className="min-w-0 p-1 sm:[grid-column:var(--widget-column)] sm:[grid-row:var(--widget-row)]" data-studio-widget-index={index}>
-        <div className={cn('relative flex h-full min-h-24 flex-col gap-1 rounded-panel border bg-canvas p-2 transition-colors duration-(--duration-control)', active === index ? 'border-primary bg-primary-soft' : 'border-border', target === index && dragged !== index && 'ring-2 ring-primary')}>
+        <div className={cn('relative flex h-full min-h-24 flex-col gap-1 rounded-panel border bg-canvas p-2 transition-colors motion-control', active === index ? 'border-primary bg-primary-soft' : 'border-border', target === index && dragged !== index && 'ring-2 ring-primary')}>
           <div className="flex min-w-0 items-center gap-1">
             <Button id={`studio-layout-move-${index}`} className="shrink-0 !px-1 touch-none cursor-grab active:cursor-grabbing" variant="ghost" aria-label={`جابجایی ${widget.title}`}
               onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); dragRef.current = { index, x: event.clientX, y: event.clientY, target: index, moving: false }; }}

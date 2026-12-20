@@ -6,6 +6,7 @@ import { AppHeader } from '@/components/workspace/app-header';
 import { CompanyAccessProvider } from '@/components/workspace/company-access-provider';
 import { GlobalSearch } from '@/components/workspace/global-search';
 import { SettingsMenu } from '@/components/workspace/settings-menu';
+import { WorkspaceReportDate } from '@/components/workspace/workspace-report-date';
 import { CompanyPeriodProvider, WorkspacePeriod } from '@/components/workspace/company-period-provider';
 import { SettingsWorkspace } from '@/components/workspace/settings-workspace';
 import { WorkspaceNavigation } from '@/components/workspace/workspace-navigation';
@@ -43,7 +44,7 @@ export default async function CompanyLayout({
           companyHref={`/companies/${company.company_id}`}
           company={<CompanySwitcher companies={state.me.companies} active={company}
             canCreate={state.me.user.is_installation_admin} allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />}
-          period={<WorkspacePeriod />}
+          period={<><WorkspacePeriod /><WorkspaceReportDate /></>}
           actions={<><GlobalSearch /><SettingsMenu /></>}
         />
         <div className="grid items-start md:grid-cols-[auto_minmax(0,1fr)]">

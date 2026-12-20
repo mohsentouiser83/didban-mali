@@ -46,7 +46,7 @@ Use the [project documentation index](README.md#project-documentation). The five
 
 ## Navigation and verification
 
-- Keep reports as the direct sidebar link «گزارش‌ها». Keep settings in the existing gear menu, with dedicated authorized routes and a shared navigation catalog. Use the existing gear categories for accounting, files and sources, automation and AI, and company and users. Keep connection management separate within the gear menu. Avoid adding top-level navigation for auxiliary actions.
+- Keep reports as the direct sidebar link «گزارش‌ها». Keep settings in the existing gear menu, with dedicated authorized routes and a shared navigation catalog. Use the gear categories for accounting, master data, analytical dimensions, company and users, files and sources, and automation and AI. Keep connection management separate within the gear menu. Avoid adding top-level navigation for auxiliary actions.
 - Keep the cashflow period report and 30-day forecast separately addressable. Lead with the cash overview and open daily detail on demand. Keep receipt-history management contextual until a relocation is approved.
 - Retain assistant conversations across routes in the same company and clear them on company or session change.
 - Use the built-in Codex Browser for all project UI checks. Exercise affected and dependent views at desktop and mobile widths, relevant populated, empty, loading and error states, keyboard and focus behavior, and reduced motion. Check rendered charts and real transitions. Record the cases actually exercised. Source inspection and unit tests cannot establish live delivery, production financial acceptance, or browser verification.

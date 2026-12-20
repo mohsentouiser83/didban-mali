@@ -3,19 +3,19 @@
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 
 import { StandardReportPanel } from '@/components/reports/standard-report-panel';
 import { Button } from '@/components/ui/button';
-import { FormMessage, TextField } from '@/components/ui/field';
+import { FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
+import { CompactSelect } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
-import { useFormSubmit } from '@/hooks/use-form-submit';
+import { useReportRange } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import { chartApi } from '@/lib/api/chart';
@@ -27,7 +27,7 @@ import {
 import { errorMessage } from '@/lib/api/messages';
 import { standardReportsApi } from '@/lib/api/standard-reports';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { formatJournalAmount, journalDateInput, journalDateToIso, kindLabel, unitLabel } from '@/lib/journal-format';
+import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
 
 type View = 'trial-balance' | 'journal-ledger' | 'dimension-balances';
 type Account = { id: string; label: string };
@@ -46,7 +46,7 @@ function LedgerReports() {
   const { company, access, can } = useCompany();
   const { period } = useCompanyPeriod();
   const id = company.company_id;
-  const [basis, setBasis] = useState<LedgerBasis>();
+  const { explicit } = useReportRange();
   const [view, setView] = useState('trial-balance');
   const isLedgerView = Object.hasOwn(reportLabels, view);
   const catalog = useResource(`standard-report-catalog:${id}`, (signal) => standardReportsApi.catalog(id, signal));
@@ -54,7 +54,10 @@ function LedgerReports() {
   const [branch, setBranch] = useState('');
   const [dimension, setDimension] = useState<LedgerDimension>('branch');
   const [page, setPage] = useState(0);
-  const filters = basis ?? (period ? { fiscal_year: String(period.fiscal_year) } : undefined);
+  const rangeKey = JSON.stringify(explicit);
+  const [pageRange, setPageRange] = useState(rangeKey);
+  if (pageRange !== rangeKey) { setPageRange(rangeKey); setPage(0); }
+  const filters: LedgerBasis | undefined = explicit ?? (period ? { fiscal_year: String(period.fiscal_year) } : undefined);
   const branchFilters: Record<string, string> = branch ? { branch_id: branch } : {};
   const activityFilters: Record<string, string> = { ...branchFilters, ...(account ? { account_id: account.id } : {}) };
   const requestKey = filters ? ledgerQuery(filters, branchFilters) : null;
@@ -98,21 +101,14 @@ function LedgerReports() {
     <>
       <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"
         actions={<>
-          {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
-            <TableDownloadLinks path={`/api/companies/${id}/exports/${view}`} query={new URLSearchParams(exportFilters)} label="گزارش"/>
-          </> : null}
-        </>} />
-      <Panel className="flex flex-col gap-4" aria-label="تنظیمات گزارش">
-        <SelectField id="report-view" label="گزارش" value={view}
+        <CompactSelect className="w-full sm:w-48" id="report-view" label="گزارش" value={view}
           options={Object.entries({ ...reportLabels, ...catalog.data }).map(([value, label]) => ({ value, label }))}
           onChange={(event) => selectView(event.target.value)} />
-        {catalog.loading ? <p role="status" className="text-xs text-muted">در حال دریافت فهرست گزارش‌ها</p> : null}
-        {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
-        {view === 'dimension-balances' ? <SelectField id="report-dimension" label="بُعد تحلیلی" value={dimension}
+        {view === 'dimension-balances' ? <CompactSelect className="w-full sm:w-48" id="report-dimension" label="بُعد تحلیلی" value={dimension}
           options={Object.entries(dimensionLabels).map(([value, label]) => ({ value, label }))}
           onChange={(event) => setDimension(event.target.value as LedgerDimension)} /> : null}
         {view === 'journal-ledger' && accounts.data?.length ? (
-          <SelectField id="report-account" label="حساب دفتر" value={account?.id ?? ''}
+          <CompactSelect className="w-full sm:w-48" id="report-account" label="حساب دفتر" value={account?.id ?? ''}
             options={[{ value: '', label: 'همهٔ حساب‌ها' }, ...accounts.data.map((item) => ({
               value: item.id, label: `${item.code} · ${item.title}`,
             }))]}
@@ -123,18 +119,17 @@ function LedgerReports() {
             }} />
         ) : null}
         {options?.length ? (
-          <SelectField id="report-branch" label="شعبه" value={branch}
+          <CompactSelect className="w-full sm:w-48" id="report-branch" label="شعبه" value={branch}
             options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...options.map(({ id: value, name: label }) => ({ value, label }))]}
             onChange={(event) => { setBranch(event.target.value); setPage(0); }} />
         ) : null}
-        <DateRangeForm key={filters && 'fiscal_year' in filters ? filters.fiscal_year : 'custom'}
-          start={filters && 'start_date' in filters ? filters.start_date : period?.start_date}
-          end={filters && 'end_date' in filters ? filters.end_date : period?.end_date}
-          onRange={(range) => {
-            setBasis(range);
-            setPage(0);
-          }} />
-      </Panel>
+
+          {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
+            <TableDownloadLinks path={`/api/companies/${id}/exports/${view}`} query={new URLSearchParams(exportFilters)} label="گزارش"/>
+          </> : null}
+        </>} />
+        {catalog.loading ? <p role="status" className="text-xs text-muted">در حال دریافت فهرست گزارش‌ها</p> : null}
+        {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
       {!isLedgerView ? <StandardReportPanel kind={view} query={requestKey} /> : (
       <Panel className="flex flex-col gap-3" aria-label={reportLabels[view as View]} aria-busy={active.loading}>
         {account && view === 'journal-ledger' ? (
@@ -173,32 +168,6 @@ function LedgerReports() {
       </Panel>
       )}
     </>
-  );
-}
-
-function DateRangeForm({ start, end, onRange }: { start?: string; end?: string; onRange: (basis: LedgerBasis) => void }) {
-  const [from, setFrom] = useState(() => start ? journalDateInput(start) : '');
-  const [to, setTo] = useState(() => end ? journalDateInput(end) : '');
-  const { fieldErrors, reject, clearErrors } = useFormSubmit('report');
-
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const startDate = journalDateToIso(from);
-    const endDate = journalDateToIso(to);
-    if (!startDate) return reject({ start: 'تاریخ شروع شمسی را وارد کنید.' });
-    if (!endDate || endDate < startDate) return reject({ end: 'تاریخ پایان معتبر و برابر یا بعد از تاریخ شروع باشد.' });
-    clearErrors();
-    onRange({ start_date: startDate, end_date: endDate });
-  }
-
-  return (
-    <form noValidate onSubmit={apply} className="grid items-start gap-3 sm:grid-cols-[1fr_1fr_auto]">
-      <TextField id="report-start" label="از تاریخ (شمسی)" calendar ltr required value={from}
-        onChange={(event) => setFrom(event.target.value)} error={fieldErrors.start} placeholder="۱۴۰۵/۰۱/۰۱" />
-      <TextField id="report-end" label="تا تاریخ (شمسی)" calendar ltr required value={to}
-        onChange={(event) => setTo(event.target.value)} error={fieldErrors.end} placeholder="۱۴۰۵/۱۲/۲۹" />
-      <Button type="submit" className="sm:mt-6" variant="secondary">اعمال بازه</Button>
-    </form>
   );
 }
 

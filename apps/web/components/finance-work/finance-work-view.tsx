@@ -8,7 +8,6 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -46,11 +45,7 @@ export function FinanceWorkView() {
       {can('reports','view') && <ButtonLink href={`/companies/${id}/settings/finance-automation`}>خودکارسازی</ButtonLink>}
     </>}/>
     <Panel className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <SelectField id="work-owner-filter" label="دامنهٔ کارها" value={mine ? 'mine' : 'all'} options={[{ value: 'all', label: 'همهٔ کارهای مجاز' }, { value: 'mine', label: 'در انتظار اقدام من' }]}
-          onChange={(e) => { setMine(e.target.value === 'mine'); setStatus(''); setPage(0); }}/>
-      </div>
-      <Table stickyFirstColumn caption="کارهای مالی"
+      <Table stickyFirstColumn caption="کارهای مالی" actions={<Button variant={mine ? "soft" : "ghost"} aria-pressed={mine} onClick={() => { setMine(!mine); setStatus(''); setPage(0); }}>در انتظار اقدام من</Button>}
         serverFilters={{
           0: { value: kind ? workKindLabels[kind] : '', options: Object.values(workKindLabels), onChange: value => { setKind((Object.entries(workKindLabels).find(([, label]) => label === value)?.[0] ?? '') as WorkKind | ''); setPage(0); } },
           4: { value: status ? workStatusLabels[status] : '', options: Object.entries(workStatusLabels).filter(([value]) => !mine || value !== 'resolved').map(([,label]) => label), onChange: value => { setStatus((Object.entries(workStatusLabels).find(([,label]) => label === value)?.[0] ?? '') as WorkStatus | ''); setPage(0); } },

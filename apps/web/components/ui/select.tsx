@@ -33,6 +33,7 @@ export function Select({ id, label, options, placeholder, className, compact = f
   const search = useRef<HTMLInputElement>(null);
   const [uncontrolled, setUncontrolled] = useState(String(defaultValue ?? (placeholder !== undefined ? '' : options[0]?.value ?? '')));
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [missing, setMissing] = useState(false);
@@ -63,9 +64,12 @@ export function Select({ id, label, options, placeholder, className, compact = f
     const above = anchor.top - edge - gap;
     const upward = below < 240 && above > below;
     const width = Math.min(Math.max(anchor.width, compact ? 0 : 200), window.innerWidth - edge * 2);
-    const left = getComputedStyle(trigger.current!).direction === 'rtl' ? anchor.right - width : anchor.left;
+    const preferredLeft = getComputedStyle(trigger.current!).direction === 'rtl' ? anchor.right - width : anchor.left;
+    const left = Math.min(Math.max(edge, preferredLeft), window.innerWidth - width - edge);
+    const origin = Math.min(Math.max(0, anchor.left + anchor.width / 2 - left), width);
     Object.assign(element.style, {
-      width: `${width}px`, right: 'auto', left: `${Math.min(Math.max(edge, left), window.innerWidth - width - edge)}px`,
+      width: `${width}px`, right: 'auto', left: `${left}px`,
+      transformOrigin: `${origin}px ${upward ? 'bottom' : 'top'}`,
       top: upward ? 'auto' : `${anchor.bottom + gap}px`,
       bottom: upward ? `${window.innerHeight - anchor.top + gap}px` : 'auto',
       maxHeight: `${Math.min(360, Math.max(0, upward ? above : below))}px`,
@@ -95,6 +99,7 @@ export function Select({ id, label, options, placeholder, className, compact = f
     setActive(Math.max(0, choices.findIndex(option => option.value === selected)));
     place();
     popup.current.showPopover();
+    setHasOpened(true);
     setOpen(true);
     requestAnimationFrame(() => {
       if (searchable) search.current?.focus();
@@ -149,7 +154,7 @@ export function Select({ id, label, options, placeholder, className, compact = f
         data-initial-focus={('data-initial-focus' in props) ? true : undefined}>
         {triggerIcon && <span aria-hidden className="shrink-0 text-muted">{triggerIcon}</span>}
         <span className={cn('min-w-0 flex-1 truncate', !current && 'text-muted')}>{current?.label ?? prompt}</span>
-        <CaretDownIcon aria-hidden size={16} className={cn('shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+        <CaretDownIcon aria-hidden size={16} className={cn('shrink-0 text-muted transition-transform motion-control', open && 'rotate-180')} />
       </button>
       <select ref={native} tabIndex={-1} aria-hidden="true" className="sr-only pointer-events-none" name={name} form={form}
         value={current ? selected : ''} disabled={disabled} required={required} onChange={event => { setUncontrolled(event.target.value); setMissing(false); onChange?.(event); }} onBlur={onBlur}
@@ -162,19 +167,19 @@ export function Select({ id, label, options, placeholder, className, compact = f
         {choices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
       <div ref={popup} popover="auto" onToggle={event => {
-        if (event.newState === 'closed') setOpen(false);
-      }} className="fixed m-0 overflow-hidden rounded-control border border-border bg-surface p-1 text-foreground shadow-overlay open:flex open:flex-col"
+        if (event.newState === 'closed' && !event.currentTarget.matches(':popover-open')) setOpen(false);
+      }} inert={!open} className="motion-menu fixed m-0 overflow-hidden rounded-control border border-border bg-surface p-1 text-foreground shadow-overlay open:flex open:flex-col"
         onKeyDown={handleKey}>
-        {open && searchable ? <div className="shrink-0 p-1"><SearchInput ref={search} label="جست‌وجوی گزینه‌ها" value={query} onChange={event => { setQuery(event.target.value); setActive(0); }}
+        {hasOpened && searchable ? <div className="shrink-0 p-1"><SearchInput ref={search} label="جست‌وجوی گزینه‌ها" value={query} onChange={event => { setQuery(event.target.value); setActive(0); }}
           role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeId} placeholder="جست‌وجو" /></div> : null}
         <div id={listId} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain">
-          {open && filtered.map((option, position) => <div key={option.value} id={`${listId}-${position}`} role="option" aria-selected={option.value === selected}
+          {hasOpened && filtered.map((option, position) => <div key={option.value} id={`${listId}-${position}`} role="option" aria-selected={option.value === selected}
             onPointerMove={() => setActive(position)} onMouseDown={event => event.preventDefault()} onClick={() => choose(option)}
-            className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-control py-2 leading-6', compact ? 'px-2 text-xs' : 'px-3 text-sm', position === index && 'bg-field-hover', option.value === selected && 'bg-primary-soft font-medium text-primary')}>
+            className={cn('flex min-h-11 cursor-pointer items-center gap-2 rounded-control py-2 leading-6 transition-colors motion-control', compact ? 'px-2 text-xs' : 'px-3 text-sm', position === index && 'bg-field-hover', option.value === selected && 'bg-primary-soft font-medium text-primary')}>
             <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
             {option.value === selected ? <CheckIcon size={16} weight="bold" aria-hidden className="shrink-0" /> : null}
           </div>)}
-          {open && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
+          {hasOpened && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
         </div>
       </div>
       {showMissing && !invalid ? <p id={`${controlId}-required`} role="alert" className="mt-1 text-sm text-danger">یک گزینه انتخاب کنید.</p> : null}

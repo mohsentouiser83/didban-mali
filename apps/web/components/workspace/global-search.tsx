@@ -99,7 +99,7 @@ export function GlobalSearch() {
           <div id={listId} role="listbox" aria-label="نتایج جست‌وجو" className="flex flex-col gap-1">
             {results.map((result, index) => (
               <div key={result.href} id={`${listId}-${index}`} role="option" aria-selected={index === active}
-                className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2', index === active ? 'bg-primary-soft' : 'hover:bg-canvas')}
+                className={cn('flex min-h-11 cursor-pointer items-center gap-3 rounded-control px-3 py-2 transition-colors motion-control', index === active ? 'bg-primary-soft' : 'hover:bg-canvas')}
                 onMouseDown={(event) => event.preventDefault()} onClick={() => go(result.href)}>
                 {index >= pages.length ? <NotebookIcon size={18} className="shrink-0 text-primary" aria-hidden /> : null}
                 <span className="min-w-0">

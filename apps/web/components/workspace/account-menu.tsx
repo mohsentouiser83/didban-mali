@@ -7,6 +7,7 @@ import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
 import { useState } from 'react';
 
 import { Button, ButtonLink } from '@/components/ui/button';
+import { OverlayPresence } from '@/components/ui/overlay-presence';
 import { Popover } from '@/components/ui/popover';
 import { Badge } from '@/components/ui/badge';
 import type { Company, User } from '@/lib/api/types';
@@ -32,9 +33,9 @@ export function AccountMenu({ user, company }: { user: User; company?: Company }
       onClick={event => anchor ? close() : setAnchor(event.currentTarget)}>
       {avatar}
       <span className="hidden max-w-32 truncate text-sm font-medium lg:block">{name}</span>
-      <CaretDownIcon size={14} aria-hidden className={cn('me-1 shrink-0 text-muted transition-transform motion-reduce:transition-none', anchor && 'rotate-180')} />
+      <CaretDownIcon size={14} aria-hidden className={cn('me-1 shrink-0 text-muted transition-transform motion-control', anchor && 'rotate-180')} />
     </Button>
-    {anchor && <Popover anchor={anchor} title={name} onClose={close} width={288} icon={avatar} className="rounded-2xl shadow-2xl"
+    <OverlayPresence>{anchor && <Popover anchor={anchor} title={name} onClose={close} width={288} icon={avatar} className="rounded-2xl shadow-2xl"
       footer={<SignOutButton />}>
       <p dir="ltr" className="break-all text-start text-xs text-muted">{user.email}</p>
       {company && <div className="mt-3"><Badge tone="primary" icon={<BuildingsIcon size={13} aria-hidden />}><span className="max-w-48 truncate">{company.name}</span></Badge></div>}
@@ -44,6 +45,6 @@ export function AccountMenu({ user, company }: { user: User; company?: Company }
         {user.is_installation_admin && <ButtonLink href="/settings/users" variant="ghost" onClick={close}
           className="justify-start px-2 text-foreground" icon={<UsersIcon size={18} aria-hidden />}>مدیریت نصب</ButtonLink>}
       </nav>}
-    </Popover>}
+    </Popover>}</OverlayPresence>
   </>;
 }

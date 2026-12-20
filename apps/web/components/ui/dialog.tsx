@@ -1,11 +1,14 @@
 'use client';
 
 import { XIcon } from '@phosphor-icons/react/dist/csr/X';
-import { createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
 
 import { Button } from './button';
+import { afterOverlayMotion, OverlayPresence, useOverlayPresence } from './overlay-presence';
+
+export { OverlayPresence as DialogPresence } from './overlay-presence';
 
 // design.md Overlays. The native modal dialog traps focus and closes on Escape.
 // Focus returns to the element that opened it. Only the topmost dialog closes.
@@ -19,34 +22,6 @@ function isBackdropEvent(event: MouseEvent<HTMLDialogElement>) {
   return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
 }
 
-const noop = () => {};
-const DialogPresenceContext = createContext({ exiting: false, onExited: noop });
-
-// Keep a conditionally rendered dialog (including its form and record props)
-// mounted through its exit. A parent route unmount still removes it immediately.
-export function DialogPresence({ children }: { children: ReactNode }) {
-  const parent = useContext(DialogPresenceContext);
-  const child = isValidElement(children) ? children : null;
-  const [retained, setRetained] = useState(child);
-  if (child && child !== retained) setRetained(child);
-
-  const exiting = !child && retained !== null;
-  const onExited = useCallback(() => setRetained(null), []);
-  const context = useMemo(() => ({
-    exiting: parent.exiting || exiting,
-    onExited: exiting ? onExited : parent.onExited,
-  }), [parent, exiting, onExited]);
-
-  // A wrapper that stops rendering a Dialog internally may have no animation
-  // to report. Release its retained props even in that case.
-  useEffect(() => {
-    if (!exiting) return;
-    const timer = window.setTimeout(onExited, 1000);
-    return () => window.clearTimeout(timer);
-  }, [exiting, onExited]);
-
-  return <DialogPresenceContext.Provider value={context}>{child ?? retained}</DialogPresenceContext.Provider>;
-}
 
 type DialogProps = {
   open: boolean;
@@ -61,7 +36,7 @@ type DialogProps = {
 };
 
 export function Dialog({ open, ...props }: DialogProps) {
-  return <DialogPresence>{open && <DialogPanel {...props} />}</DialogPresence>;
+  return <OverlayPresence>{open && <DialogPanel {...props} />}</OverlayPresence>;
 }
 
 function DialogPanel({
@@ -75,7 +50,7 @@ function DialogPanel({
   placement = 'center',
 }: Omit<DialogProps, 'open'>) {
   const isDrawer = placement !== 'center';
-  const presence = useContext(DialogPresenceContext);
+  const presence = useOverlayPresence();
   const visible = !presence.exiting;
   const ref = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -96,19 +71,10 @@ function DialogPanel({
         dialog.querySelector<HTMLElement>(FOCUSABLE);
       target?.focus();
     } else if (!visible && dialog.open) {
-      let cancelled = false;
-      const finish = () => {
-        if (cancelled) return;
+      return afterOverlayMotion(dialog, () => {
         dialog.close();
         presence.onExited();
-      };
-      const animations = dialog.getAnimations();
-      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !animations.length) {
-        finish();
-      } else {
-        void Promise.allSettled(animations.map(animation => animation.finished)).then(finish);
-      }
-      return () => { cancelled = true; };
+      });
     }
   }, [visible, presence]);
 
@@ -169,7 +135,7 @@ function DialogPanel({
       className={cn(
         'overflow-hidden border border-border bg-surface p-0 text-foreground shadow-overlay',
         'backdrop:bg-foreground/30',
-        !visible && 'open:backdrop:animate-backdrop-close',
+        visible ? 'open:backdrop:animate-backdrop-reveal' : 'open:backdrop:animate-backdrop-close',
         placement === 'center' && (visible ? 'open:animate-dialog-reveal' : 'open:animate-dialog-close'),
         placement === 'end' && (visible ? 'open:animate-drawer-end' : 'open:animate-drawer-end-close'),
         placement === 'start' && (visible ? 'open:animate-drawer-start' : 'open:animate-drawer-start-close'),

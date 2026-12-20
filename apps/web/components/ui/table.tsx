@@ -22,6 +22,7 @@ import { AmountField } from './amount-field';
 import { journalDateToIso } from '@/lib/journal-format';
 import { toPersianDigits } from '@/lib/format';
 import { Dialog } from './dialog';
+import { OverlayPresence } from './overlay-presence';
 import { Popover } from './popover';
 import { SearchInput, TextField } from './field';
 import { CheckboxField, SelectField } from './selection';
@@ -219,7 +220,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
                 <TableToolButton label={`فیلتر ${column.label}`} aria-pressed={Boolean(activeFilters[index])} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={<FunnelSimpleIcon size={14}/>} aria-haspopup="dialog" aria-expanded={filterIndex === index} onClick={event => { setFilterAnchor(event.currentTarget); setFilterIndex(index); }} />
               </div>}
             </div>
-            {column.canFilter && <button type="button" role="separator" aria-label={`تغییر عرض ${column.label}`} aria-orientation="vertical" aria-valuemin={130} aria-valuemax={720} aria-valuenow={Math.round(widths[index] ?? view.widths?.[index] ?? 130)} className="absolute inset-y-1 end-0 z-[4] w-2 cursor-col-resize touch-none rounded hover:bg-primary-soft focus-visible:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary" onPointerDown={event => startResize(event, index)} onPointerMove={dragResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize} onKeyDown={event => {
+            {column.canFilter && <button type="button" role="separator" aria-label={`تغییر عرض ${column.label}`} aria-orientation="vertical" aria-valuemin={130} aria-valuemax={720} aria-valuenow={Math.round(widths[index] ?? view.widths?.[index] ?? 130)} className="absolute inset-y-1 end-0 z-[4] w-2 cursor-col-resize touch-none rounded transition-colors motion-control hover:bg-primary-soft focus-visible:bg-primary-soft focus-visible:outline-2 focus-visible:outline-primary" onPointerDown={event => startResize(event, index)} onPointerMove={dragResize} onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize} onKeyDown={event => {
               if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
               event.preventDefault();
               const direction = getComputedStyle(event.currentTarget).direction === 'rtl' ? -1 : 1;
@@ -229,7 +230,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
         })}</tr>)}
         {cloneElement(body, {}, displayedRows.map(({ row, cells }) => cloneElement(row, {}, order.map(index => {
           const offset = pinOffset(index);
-          return cloneElement(cells[index], { key: index, className: cn(cells[index].props.className, offset !== undefined && 'sticky z-[1] bg-surface group-hover:bg-canvas'), ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}) } as typeof cells[number]['props']);
+          return cloneElement(cells[index], { key: index, className: cn(cells[index].props.className, offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover:bg-canvas'), ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}) } as typeof cells[number]['props']);
         }))))}
       </table>
     </div>
@@ -239,17 +240,17 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       <div className="flex items-center gap-2"><TableToolButton label="صفحه قبل" disabled={currentPage === 0} icon={<CaretRightIcon size={18}/>} onClick={() => setPage(currentPage - 1)}/><span>صفحه {toPersianDigits(String(currentPage+1))} از {toPersianDigits(String(pageCount))}</span><TableToolButton label="صفحه بعد" disabled={currentPage >= pageCount - 1} icon={<CaretLeftIcon size={18}/>} onClick={() => setPage(currentPage + 1)}/></div>
       <div className="min-w-32"><SelectField id={pageSizeId} label="ردیف در صفحه" value={String(pageSize)} options={[25,50,100].map(size=>({value:String(size),label:toPersianDigits(String(size))}))} onChange={event => { setPageSize(Number(event.target.value)); setPage(0); }}/></div>
     </nav>}
-    {dialog === 'columns'  && columnAnchor && <Popover anchor={columnAnchor} title="ستون‌های قابل مشاهده" onClose={() => setDialog(null)}><div className="grid gap-1">
+    <OverlayPresence>{dialog === 'columns'  && columnAnchor && <Popover anchor={columnAnchor} title="ستون‌های قابل مشاهده" onClose={() => setDialog(null)}><div className="grid gap-1">
       {columnOrder.map(index => columns[index]).filter(column => column.canFilter).map(column => <div key={column.index} className="flex items-center justify-between gap-2"><CheckboxField key={column.index} id={`table-column-${column.index}`} label={column.label} checked={!view.hidden.includes(column.index)} disabled={stickyFirstColumn && column.index === 0 || !view.hidden.includes(column.index) && order.length <= 1} onChange={() => setView(previous => ({ ...previous, hidden: previous.hidden.includes(column.index) ? previous.hidden.filter(index => index !== column.index) : [...previous.hidden, column.index] }))}/><div className="flex"><TableToolButton label={`انتقال ${column.label} به راست`} disabled={columnOrder.indexOf(column.index) === 0 || pins.includes(column.index)} icon={<CaretRightIcon size={16}/>} onClick={() => moveColumn(column.index, -1)}/><TableToolButton label={`انتقال ${column.label} به چپ`} disabled={columnOrder.indexOf(column.index) === columnOrder.length - 1 || pins.includes(column.index)} icon={<CaretLeftIcon size={16}/>} onClick={() => moveColumn(column.index, 1)}/></div></div>)}
       <Button variant="secondary" onClick={() => setView(initialView)}>بازگردانی ستون‌ها</Button>
-    </div></Popover>}
-    {dialog === 'views' && <Dialog open title="نماهای جدول" onClose={() => setDialog(null)}><div className="grid gap-3">
+    </div></Popover>}</OverlayPresence>
+    <OverlayPresence>{dialog === 'views' && <Dialog open title="نماهای جدول" onClose={() => setDialog(null)}><div className="grid gap-3">
       {Object.entries(saved).map(([name, savedView]) => <div key={name} className="flex gap-2"><Button variant="secondary" className="flex-1" onClick={() => { setView(savedView); setDialog(null); }}>{name}</Button><TableToolButton label={`حذف ${name}`} icon={<XIcon size={18}/>} onClick={() => saveViews(Object.fromEntries(Object.entries(saved).filter(([key]) => key !== name)))}/></div>)}
       {storageError && <p role="alert" className="text-sm text-danger">ذخیرهٔ نما در مرورگر امکان‌پذیر نیست.</p>}
       <TextField id="table-view-name" label="نام نما" value={viewName} maxLength={100} onChange={event => setViewName(event.target.value)}/>
       <Button disabled={!viewName.trim()} onClick={() => { saveViews({ ...saved, [viewName.trim()]: view }); setViewName(''); setDialog(null); }}>ذخیره نمای جاری</Button>
-    </div></Dialog>}
-    {selectedColumn && filterAnchor && <ColumnFilterDialog anchor={filterAnchor} key={selectedColumn.index} column={selectedColumn} singleOption={Boolean(serverControl && 'options' in serverControl)} validate={serverControl && 'condition' in serverControl ? serverControl.validate : undefined} maximumOnly={Boolean(serverControl && 'condition' in serverControl && serverControl.maximumOnly)} exact={Boolean(serverControl && 'condition' in serverControl && serverControl.exact)} value={activeFilters[selectedColumn.index]} options={(serverControl && 'options' in serverControl ? serverControl.options : undefined) ?? [...new Set(data.map(({ cells }) => values(cells, selectedColumn.index)).filter(Boolean))]} onClose={() => setFilterIndex(null)} onClear={() => { clearFilter(selectedColumn.index); setFilterIndex(null); }} onApply={filter => { if (serverControl) applyServerFilter(selectedColumn.index, filter); else setFilters(previous => ({ ...previous, [selectedColumn.index]: filter })); setPage(0); setFilterIndex(null); }} />}
+    </div></Dialog>}</OverlayPresence>
+    <OverlayPresence>{selectedColumn && filterAnchor && <ColumnFilterDialog anchor={filterAnchor} key={selectedColumn.index} column={selectedColumn} singleOption={Boolean(serverControl && 'options' in serverControl)} validate={serverControl && 'condition' in serverControl ? serverControl.validate : undefined} maximumOnly={Boolean(serverControl && 'condition' in serverControl && serverControl.maximumOnly)} exact={Boolean(serverControl && 'condition' in serverControl && serverControl.exact)} value={activeFilters[selectedColumn.index]} options={(serverControl && 'options' in serverControl ? serverControl.options : undefined) ?? [...new Set(data.map(({ cells }) => values(cells, selectedColumn.index)).filter(Boolean))]} onClose={() => setFilterIndex(null)} onClear={() => { clearFilter(selectedColumn.index); setFilterIndex(null); }} onApply={filter => { if (serverControl) applyServerFilter(selectedColumn.index, filter); else setFilters(previous => ({ ...previous, [selectedColumn.index]: filter })); setPage(0); setFilterIndex(null); }} />}</OverlayPresence>
   </div>;
 }
 
@@ -282,5 +283,5 @@ function ColumnFilterDialog({ anchor, column, value, options, singleOption, vali
 
 export function THead({ children }: { children: ReactNode }) { return <thead className="sticky top-0 z-[3] bg-canvas text-xs text-muted">{children}</thead>; }
 export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { type?: ColumnType }) { return <th data-column-type={type} scope="col" className={cn('whitespace-nowrap border-b border-border px-3 py-2.5 text-start font-medium', className)} {...props} />; }
-export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) { return <tr className={cn('group hover:bg-canvas focus-within:bg-canvas transition-colors duration-(--duration-control)', className)} {...props} />; }
+export function TR({ className, ...props }: HTMLAttributes<HTMLTableRowElement>) { return <tr className={cn('group hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', className)} {...props} />; }
 export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string }) { return <td data-table-value={value} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />; }

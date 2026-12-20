@@ -5,12 +5,12 @@ import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { TextField } from '@/components/ui/field';
 import { EmptyState,ErrorState,SkeletonRows } from '@/components/ui/states';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { Table,TD,TH,THead,TR } from '@/components/ui/table';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { useToast } from '@/components/ui/toast';
 import { fixedAssetsApi } from '@/lib/api/fixed-assets';
@@ -18,7 +18,6 @@ import { chartApi } from '@/lib/api/chart';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate,toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
-import { journalDateInput,journalDateToIso } from '@/lib/journal-format';
 import { CategoryDialog,AssetRegisterDialog } from './asset-register-forms';
 import { basisLabels } from './asset-shared';
 import { DialogPresence } from '@/components/ui/dialog';
@@ -53,9 +52,9 @@ export function CategoriesView(){
 const controls={cost:'بهای دارایی',accumulated_depreciation:'استهلاک انباشته',impairment:'کاهش ارزش'};
 export function AssetReconciliationView(){
   const {company:{company_id:id}}=useCompany();
-  const [date,setDate]=useState(journalDateInput),iso=journalDateToIso(date);
+  const iso = useReportDate('through');
   const report=useResource(iso?`asset-reconciliation:${id}:${iso}`:null,signal=>fixedAssetsApi.reconcile(id,iso!,signal));
-  return <><PageHeader icon={<BuildingsIcon size={24}/>} title="تطبیق دفتر دارایی با دفتر کل"/><Panel><TextField id="asset-reconcile-date" label="تا تاریخ (شمسی)" calendar ltr value={date} onChange={event=>setDate(event.target.value)} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/></Panel><Panel className="grid gap-3">
+  return <><PageHeader icon={<BuildingsIcon size={24}/>} title="تطبیق دفتر دارایی با دفتر کل"/><Panel className="grid gap-3">
     {report.loading?<SkeletonRows/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data&&<>
     <div className="flex flex-wrap justify-between gap-2"><p className="text-sm text-muted">از {formatDate(report.data.fiscal_start_date)} تا {formatDate(report.data.through_date)}</p><p className={report.data.differences?'text-warning':'text-success'}>{toPersianDigits(String(report.data.differences))} حساب دارای اختلاف</p></div>
     {report.data.coverage_limits.map(limit=><p key={limit} className="rounded-control bg-warning-soft p-3 text-warning text-sm">{limit==='branch_scope'?'پوشش محدود به شعب مجاز':limit==='confidential_scope'?'پوشش محدود به دسترسی اطلاعات محرمانه':limit}</p>)}

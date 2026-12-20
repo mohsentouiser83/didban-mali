@@ -5,13 +5,13 @@ import { ChartLineUpIcon } from '@phosphor-icons/react/dist/csr/ChartLineUp';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { TextField } from '@/components/ui/field';
-import { SelectField } from '@/components/ui/selection';
+import { CompactSelect, SelectField } from '@/components/ui/selection';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SkeletonRows, ErrorState } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
 import { financialReviewApi, type Cadence, type Topic, type ComparisonQuery } from '@/lib/api/financial-review';
 import { amount, explanationLabels, reviewLabel, topicLabels } from '@/lib/financial-review-format';
@@ -33,11 +33,8 @@ function validIso(value: string | null) {
 export function FinancialReviewView() {
   const {company,can}=useCompany(),id=company.company_id;
   const router=useRouter(),params=useSearchParams();
-  const actualToday=journalDateToIso(journalDateInput())!;
-  const asOf=validIso(params.get('as_of'))??actualToday;
-  const [dateInput,setDateInput]=useState({asOf,value:journalDateInput(asOf)});
-  const date=dateInput.asOf===asOf?dateInput.value:journalDateInput(asOf);
-  const [error,setError]=useState('');
+
+  const asOf = useReportDate('as_of');
   const commercial=company.profile==='commercial';
   const delivery=commercial&&['sales','inventory','journals','reports'].every(module=>can(module,'view'));
   const collections=['sales','settlements','counterparties','reports'].every(module=>can(module,'view'));
@@ -60,13 +57,8 @@ export function FinancialReviewView() {
   const version=params.get('source_version')??undefined;
   const idleDays=params.get('idle_days')??undefined;
   const initialBranch=params.get('branch_id')??undefined;
-  const showDate=!['margin','margin-variance','profitability','replenishment','discount'].includes(view);
   return <>
-    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title="تحلیل مالی" actions={<><ButtonLink href={`/companies/${id}/finance-work`}>صف کارهای مالی</ButtonLink></>}/>
-    <Panel><form className="flex flex-wrap gap-3 items-end" onSubmit={event=>{event.preventDefault();const iso=journalDateToIso(date);if(!iso||iso>actualToday){setError('تاریخ مبنا باید معتبر و حداکثر امروز باشد.');return;}setError('');navigate(view,iso);}}>
-      <SelectField id="financial-review-view" label="نوع تحلیل" value={view} options={options} onChange={event=>{setError('');navigate(event.target.value as View,asOf);}}/>
-      {showDate&&<><TextField id="financial-review-date" label="تاریخ مبنا (شمسی)" calendar ltr required value={date} onChange={event=>setDateInput({asOf,value:event.target.value})} error={error}/><Button type="submit">اعمال تاریخ</Button></>}
-    </form></Panel>
+    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title="تحلیل مالی" actions={<><CompactSelect className="w-full sm:w-56" id="financial-review-view" label="نوع تحلیل" value={view} options={options} onChange={event=>navigate(event.target.value as View,asOf)}/><ButtonLink href={`/companies/${id}/finance-work`}>صف کارهای مالی</ButtonLink></>}/>
     {(view==='daily'||view==='weekly'||view==='monthly')&&<FinancialOverview cadence={view} asOf={asOf}/>}
     {view==='readiness'&&<ReadinessOnly asOf={asOf}/>}
     {view==='explanations'&&<ExplanationsView asOf={asOf}/>}

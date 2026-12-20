@@ -183,7 +183,7 @@ function BackLink({ href }: { href: string }) {
   return (
     <Link
       href={href}
-      className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium hover:border-accent hover:bg-accent-soft"
+      className="inline-flex min-h-11 items-center gap-2 rounded-control border border-border bg-surface px-4 text-sm font-medium transition-colors motion-control hover:border-accent hover:bg-accent-soft"
     >
       <ArrowRightIcon aria-hidden size={16} />
       بازگشت به اعضا

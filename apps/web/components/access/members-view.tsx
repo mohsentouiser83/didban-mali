@@ -104,7 +104,7 @@ export function MembersView() {
                   <TD className="text-end">
                     <Link
                       href={`/companies/${companyId}/settings/members/${member.membership_id}`}
-                      className="inline-flex min-h-11 items-center gap-1 rounded-control px-3 text-sm font-medium text-primary hover:bg-primary-soft"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-control px-3 text-sm font-medium text-primary transition-colors motion-control hover:bg-primary-soft"
                     >
                       جزئیات و مجوزها
                       <span className="sr-only"> {member.display_name}</span>
