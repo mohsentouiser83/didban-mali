@@ -1,5 +1,10 @@
 'use client';
 
+import {useSearchParams} from 'next/navigation';
+import {useResource} from '@/hooks/use-resource';
+import {useCompany} from '@/components/workspace/company-access-provider';
+import {InvoiceCostFields} from './invoice-cost-fields';
+
 import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { CalendarBlankIcon } from '@phosphor-icons/react/dist/csr/CalendarBlank';
@@ -17,11 +22,11 @@ import { useOppositeTradeDocuments, useTradeDocumentAccess, useTradeDocumentWare
 import { useTradeOrder } from '@/hooks/use-trade-orders';
 import { warehouseLabel, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
-import type { TradeDocumentScope } from '@/lib/api/trade-documents';
+import {tradeDocumentsApi,type TradeDocumentScope,type TradeDocument} from '@/lib/api/trade-documents';
 import type { Order } from '@/lib/api/trade-orders';
 import { FxRateFields } from './fx-rate-fields';
 import { journalDateToIso } from '@/lib/journal-format';
-import { matchReferences, tradeDocumentLabel, tradeDocumentLimits } from '@/lib/trade-documents';
+import { matchReferences, oppositeDocumentType, tradeDocumentLabel, tradeDocumentLimits } from '@/lib/trade-documents';
 import { formatOrderAmount, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
 import { DocumentLineFields } from './document-line-fields';
@@ -30,6 +35,8 @@ export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentSc
   const { companyId, kind, orderId, documentType } = scope;
   const { canViewOpposite } = useTradeDocumentAccess(kind, documentType);
   const source = useTradeOrder(kind, orderId);
+  const sourceId=useSearchParams().get("source_document_id");
+  const linked=useResource(sourceId&&canViewOpposite?`document-editor-source:${companyId}:${kind}:${orderId}:${sourceId}`:null,signal=>tradeDocumentsApi.get({...scope,documentType:oppositeDocumentType(documentType)},sourceId!,signal));
   const warehouses = useTradeDocumentWarehouses(companyId);
   const label = tradeDocumentLabel(kind, documentType);
   const Icon = documentType === 'invoice' ? ReceiptIcon : ArchiveBoxIcon;
@@ -39,12 +46,12 @@ export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentSc
     <>
       <PageHeader icon={<Icon size={24} weight="duotone" />} title={`پیش‌نویس ${label} جدید`}
         actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
-      {source.loading || warehouses.loading ? <Panel><SkeletonRows rows={6} /></Panel> : source.error || warehouses.error || !source.data || !warehouses.data ? (
-        <Panel><ErrorState message={errorMessage(source.error ?? warehouses.error)} action={
-          <Button variant="secondary" onClick={source.error ? source.reload : warehouses.reload}>تلاش دوباره</Button>
+      {source.loading || warehouses.loading || linked.loading ? <Panel><SkeletonRows rows={6} /></Panel> : source.error || warehouses.error || linked.error || (sourceId&&!linked.data) || !source.data || !warehouses.data ? (
+        <Panel><ErrorState message={errorMessage(source.error ?? warehouses.error ?? linked.error)} action={
+          <Button variant="secondary" onClick={source.error ? source.reload : linked.error ? linked.reload : warehouses.reload}>تلاش دوباره</Button>
         } /></Panel>
       ) : warehouses.data.length ? (
-        <DocumentForm scope={scope} listPage={listPage} order={source.data} warehouses={warehouses.data} matchingAllowed={canViewOpposite} />
+        <DocumentForm key={sourceId??"new"} initialSource={linked.data} scope={scope} listPage={listPage} order={source.data} warehouses={warehouses.data} matchingAllowed={canViewOpposite} />
       ) : (
         <Panel className="space-y-3" aria-label="انبار">
           <p className="text-sm text-muted">انبار فعالی در محدودهٔ دسترسی شما نیست.</p>
@@ -55,14 +62,16 @@ export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentSc
   );
 }
 
-function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
+function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed,initialSource }: {
   scope: TradeDocumentScope;
   listPage: number;
   order: Order;
   warehouses: MasterRecord[];
   matchingAllowed: boolean;
+  initialSource?:TradeDocument|null;
 }) {
-  const editor = useTradeDocumentEditor(scope, order, listPage);
+  const {can}=useCompany();
+  const editor = useTradeDocumentEditor(scope, order, listPage,initialSource);
   const invoice = scope.documentType === 'invoice';
   const matching = matchingAllowed && Boolean(editor.warehouse);
   const opposite = useOppositeTradeDocuments(scope, matching ? editor.warehouse : null);
@@ -107,6 +116,7 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed }: {
           ) : null}
         </div>
       </Panel>
+      {invoice&&scope.kind==="purchase"&&can("inventory","create")?<InvoiceCostFields rows={editor.costs} onChange={editor.setCosts} documentDate={editor.date} errors={editor.fieldErrors} prefix="trade-document" disabled={editor.busy}/>:null}
       <FormMessage>{editor.formError}</FormMessage>
       <div className="flex justify-end">
         <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>

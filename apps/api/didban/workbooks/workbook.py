@@ -241,8 +241,9 @@ def propose(sheets: list[Sheet], fields: tuple[Field, ...]) -> Mapping | None:
 def standard_mapping(sheets: list[Sheet], fields: tuple[Field, ...]) -> Mapping:
     expected = [field.key for field in fields]
     sheet = next((sheet for sheet in sheets if sheet.name == "Import"), None)
-    if sheet is not None and "parent_warehouse_code" in expected:
-        previous = [key for key in expected if key != "parent_warehouse_code"]
+    legacy_fields = ("parent_warehouse_code", "is_service")
+    if sheet is not None and any(key in expected for key in legacy_fields):
+        previous = [key for key in expected if key not in legacy_fields]
         if sheet.headers == previous:
             return Mapping(sheet.name, {key: column for column, key in enumerate(previous, 1)})
     if sheet is None or sheet.headers != expected:

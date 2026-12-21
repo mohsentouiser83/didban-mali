@@ -29,13 +29,13 @@ export function SalesQuotesView() {
   const active=selected??initial.data;
   const quotes=useResource(`quotes:${id}:${page}`,(signal)=>salesQuotesApi.list(id,page*25,signal));
   const parties=useResource(can('counterparties','view')?`quote-customers:${id}`:null,(signal)=>masterApi.list(id,'counterparty',signal));
-  const items=useResource(can('items','view')?`quote-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
+  const items=useResource(can('items','view')?`quote-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   const path=`/companies/${id}/sales`;
   return <>
-    <PageHeader icon={<TagIcon size={24}/>} title="پیشنهاد‌های فروش" actions={<>{can('sales','create')?<ButtonLink variant="primary" href={`${path}/quotes/new`}>پیشنهاد جدید</ButtonLink>:null}</>}/>
+    <PageHeader icon={<TagIcon size={24}/>} title="پیش‌فاکتورهای فروش" actions={<>{can('sales','create')?<ButtonLink variant="primary" href={`${path}/quotes/new`}>پیش‌فاکتور جدید</ButtonLink>:null}</>}/>
     <Panel className="flex flex-col gap-3">
-      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیشنهاد‌های فروش" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone"/>} title="پیشنهاد فروشی ثبت نشده است"/>}><THead><tr><TH>مشتری</TH><TH>تاریخ پیشنهاد</TH><TH>اعتبار تا</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{quotes.data?.length ? quotes.data.slice(0,25).map((quote)=><TR key={quote.id}><TD>{parties.data?.find((party)=>party.id===quote.customer_id)?.name ?? quote.customer_id}</TD><TD>{formatDate(quote.quoted_on)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{quote.order_id?'تبدیل به سفارش':'پیشنهاد'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(quote)}>جزئیات</Button></TD></TR>) : null}</tbody></Table>}
-      {page>0||(quotes.data?.length??0)>25?<nav aria-label="صفحه‌های پیشنهاد" className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(quotes.data?.length??0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
+      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیش‌فاکتورهای فروش" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone"/>} title="پیش‌فاکتوری ثبت نشده است"/>}><THead><tr><TH>مشتری</TH><TH>تاریخ پیش‌فاکتور</TH><TH>اعتبار تا</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{quotes.data?.length ? quotes.data.slice(0,25).map((quote)=><TR key={quote.id}><TD>{parties.data?.find((party)=>party.id===quote.customer_id)?.name ?? quote.customer_id}</TD><TD>{formatDate(quote.quoted_on)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{quote.order_id?'تبدیل به سفارش':'پیش‌فاکتور'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(quote)}>جزئیات</Button></TD></TR>) : null}</tbody></Table>}
+      {page>0||(quotes.data?.length??0)>25?<nav aria-label="صفحه‌های پیش‌فاکتور" className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(quotes.data?.length??0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
     </Panel>
     {initialQuote&&!active&&initial.loading?<SkeletonRows rows={2}/>:initialQuote&&!active&&initial.error?<ErrorState message={errorMessage(initial.error)}/>:null}
     <DialogPresence>{active?<QuoteReview quote={active} names={new Map((items.data??[]).map((item)=>[item.id,item.name]))} onClose={()=>{setSelected(null);setInitialQuote(null);}} onUpdated={(quote)=>{setSelected(quote);quotes.reload();}}/>:null}</DialogPresence>
@@ -53,10 +53,10 @@ function QuoteReview({quote,names,onClose,onUpdated}:{quote:SalesQuote;names:Map
     const result=await submit(()=>salesQuotesApi.convert(id,quote,orderDate,evidence.trim()));
     if(result)onUpdated(result);
   }
-  return <Dialog open title="بازبینی پیشنهاد فروش" placement="end" onClose={()=>{if(!busy)onClose();}}>
+  return <Dialog open title="بازبینی پیش‌فاکتور" placement="end" onClose={()=>{if(!busy)onClose();}}>
     <div className="flex flex-col gap-4">
       <p>{formatDate(quote.quoted_on)} · اعتبار تا {formatDate(quote.valid_until)}</p>
-      <Table caption="اقلام پیشنهاد"><THead><tr><TH>کالا</TH><TH>مقدار</TH><TH>قیمت واحد</TH></tr></THead><tbody>{quote.lines.map((line,index)=><TR key={index}><TD>{names.get(line.item_id)??line.item_id}</TD><TD>{formatOrderQuantity(line.quantity)}</TD><TD>{formatOrderAmount(line.unit_price_irr)}</TD></TR>)}</tbody></Table>
+      <Table caption="اقلام پیش‌فاکتور"><THead><tr><TH>کالا</TH><TH>مقدار</TH><TH>قیمت واحد</TH></tr></THead><tbody>{quote.lines.map((line,index)=><TR key={index}><TD>{names.get(line.item_id)??line.item_id}</TD><TD>{formatOrderQuantity(line.quantity)}</TD><TD>{formatOrderAmount(line.unit_price_irr)}</TD></TR>)}</tbody></Table>
       {quote.order_id?<><p>{quote.acceptance_evidence}</p><ButtonLink href={`/companies/${id}/sales/${quote.order_id}`}>مشاهدهٔ سفارش فروش</ButtonLink></>:can('sales','create')&&can('sales','approve')?<>
         <TextField id="quote-review-order_date" label="تاریخ سفارش (شمسی)" calendar required ltr value={date} onChange={(event)=>setDate(event.target.value)} error={fieldErrors.order_date}/>
         <TextField id="quote-review-acceptance_evidence" label="مدرک پذیرش مشتری" required value={evidence} onChange={(event)=>setEvidence(event.target.value)} error={fieldErrors.acceptance_evidence}/>

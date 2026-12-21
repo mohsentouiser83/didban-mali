@@ -1,9 +1,7 @@
 'use client';
 import { useState } from 'react';
-import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
-import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
-import { Button,ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
@@ -19,18 +17,6 @@ import { taxApi } from '@/lib/api/tax';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate } from '@/lib/format';
 import { money } from './tax-shared';
-
-export function TaxView(){
-  const {company:{company_id:id},can}=useCompany(),base=`/companies/${id}/tax`;
-  return <><PageHeader icon={<PercentIcon size={24}/>} title="مالیات و صورت‌حساب الکترونیکی"/>
-    <div className="grid gap-3 md:grid-cols-3">
-      <Panel className="grid gap-3"><PanelTitle icon={<PercentIcon size={20}/>}>نرخ‌ها و معافیت‌ها</PanelTitle><p className="text-sm text-muted">قواعد مؤثر ارزش افزوده برای کالا‌های خرید و فروش و نسخه‌های تأیید‌شده.</p><ButtonLink className="justify-self-start" href={`${base}/rates`}>قواعد ارزش افزوده</ButtonLink></Panel>
-      {can('journals','view')&&(can('sales','view')||can('purchasing','view'))&&<Panel className="grid gap-3"><PanelTitle icon={<FileTextIcon size={20}/>}>صورت‌حساب‌های مالیاتی</PanelTitle><p className="text-sm text-muted">ثبت شواهد دریافتی، تطبیق فاکتور، وضعیت مشاهده‌شده و اختلاف اقلام.</p><ButtonLink className="justify-self-start" href={`${base}/fiscal-comparisons`}>تطبیق سامانه مؤدیان</ButtonLink></Panel>}
-      {can('journals','view')&&can('reports','view')&&can('reconciliation','view')&&<Panel className="grid gap-3"><PanelTitle icon={<ArrowsLeftRightIcon size={20}/>}>تطبیق ارزش افزوده</PanelTitle><p className="text-sm text-muted">مقایسه مالیات مستند فاکتور‌ها و برگشت‌ها با حساب‌های دفتر کل.</p><ButtonLink className="justify-self-start" href={`${base}/vat-reconciliation`}>مغایرت‌گیری ارزش افزوده</ButtonLink></Panel>}
-    </div>
-    <Panel className="flex flex-wrap gap-2 items-center">{can('periods', 'view')&&can('reports', 'view')&&can('tax', 'export')&&<ButtonLink href={`/companies/${id}/settings/periods`}>دفاتر تجاری و بسته پایان دوره</ButtonLink>}<span className="text-sm text-muted">تعاریف شرکت</span>{can('company_settings','view')&&<ButtonLink href={`/companies/${id}/settings/company`}>هویت مالیاتی شرکت</ButtonLink>}{can('company_settings','view')&&<ButtonLink href={`/companies/${id}/settings/tax-units`}>واحد‌های مالیاتی</ButtonLink>}</Panel>
-  </>;
-}
 
 const statuses={matched:'تطبیق‌شده',differences:'دارای اختلاف',no_activity:'فاقد گردش',incomplete:'پوشش ناقص'};
 const controlLabels={input_vat:'مالیات خرید قابل بازیافت',output_vat:'مالیات فروش'};

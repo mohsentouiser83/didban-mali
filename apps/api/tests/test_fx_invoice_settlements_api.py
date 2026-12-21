@@ -986,3 +986,376 @@ def test_differing_purchase_advance_rate_reclassifies_stock_in_other_branch(
             == amount
         )
     assert _trial(books).get("10599", ("0", "0")) == ("0", "0")
+
+
+@pytest.mark.parametrize("kind", ["refund", "offset"])
+@pytest.mark.parametrize("vat_treatment", ["none", "recoverable", "nonrecoverable"])
+def test_foreign_service_purchase_return_and_refund(  # noqa: PLR0915
+    books: TradeDrafts,
+    kind: str,
+    vat_treatment: str,
+) -> None:
+    from didban.ledger.journal_inputs import money
+
+    factor = Decimal("1.1") if vat_treatment != "none" else Decimal(1)
+
+    def amount(value: str) -> str:
+        return money(Decimal(value) * factor)
+
+    client, base = books.manager, books.base
+    _ok(
+        client.put(
+            f"{base}/master-data/currencies/USD",
+            json={
+                "name": "US dollar",
+                "default_rate_source": _RATE_SOURCE,
+                "version": 0,
+            },
+        )
+    )
+    supplier = _ok(client.get(books.documents.removesuffix("/documents")))[
+        "counterparty_id"
+    ]
+    accounts = _ok(client.get(f"{base}/chart-of-accounts/accounts"))
+    expense = next(row["id"] for row in accounts if row["code"] == "80207")
+    claim = next(row["id"] for row in accounts if row["code"] == "10404")
+    service = _created(
+        client.post(
+            f"{base}/master-data/item",
+            json={
+                "code": "FX-SVC",
+                "name": "Professional service",
+                "unit": "hour",
+                "is_service": True,
+            },
+        )
+    )
+    _rate(books, "2026-12-14", "400")
+    body = {
+        "document_date": "2026-12-14",
+        "branch_id": books.north,
+        "supplier_id": supplier,
+        "currency_code": "USD",
+        "rate_effective_date": "2026-12-14",
+        "rate_irr": "400",
+        "rate_version": 1,
+        "rate_source": _RATE_SOURCE,
+        "lines": [
+            {
+                "item_id": service["id"],
+                "account_id": expense,
+                "quantity": "2",
+                "unit_price_currency": "1",
+            }
+        ],
+        "review": _invoice_evidence("FX-SERVICE"),
+    }
+    if vat_treatment != "none":
+        rule = _created(
+            client.post(
+                f"{base}/tax/vat/items/{service['id']}/purchase/rules",
+                json={
+                    "previous_version": 0,
+                    "effective_from": "2026-12-01",
+                    "effective_through": "2026-12-31",
+                    "treatment": "taxable",
+                    "rate_percent": "10",
+                    "source_authority": "Synthetic",
+                    "source_reference": "QA-FX-VAT",
+                    "source_issued_on": "2026-11-30",
+                    "scope_evidence": "Synthetic service VAT rate",
+                },
+            )
+        )
+        _ok(
+            client.post(
+                f"{base}/tax/vat/rules/{rule['id']}/approve",
+                json={"digest": rule["digest"]},
+            )
+        )
+        body["review"].update(
+            no_vat_confirmed=False,
+            expected_vat_original="0.2",
+            recoverable_vat_confirmed=vat_treatment == "recoverable",
+            nonrecoverable_vat_confirmed=vat_treatment == "nonrecoverable",
+        )
+    root = f"{base}/trade/purchase/service-invoices"
+    created = _created(_submit(client, root, body, "fx-service"))
+    assert _created(_submit(client, root, body, "fx-service")) == created
+    order, draft = created["order_id"], created["posting"]
+    invoice = draft["invoice_id"]
+    path = f"{base}/trade/purchase/orders/{order}/documents/invoice/{invoice}/posting"
+    _ok(client.post(f"{path}/post", json=_approval(draft)))
+    payments = f"{base}/settlements/payment"
+    [item] = _ok(client.get(f"{payments}/open-items", params={"as_of": _TARGET_DATE}))
+    assert (item["open_original_amount"], item["open_irr"]) == (
+        amount("2"),
+        amount("800"),
+    )
+    assert draft["original_amount"] == amount("2")
+    assert draft["vat_original_amount"] == ("0.2" if vat_treatment != "none" else None)
+    box = _created(
+        client.post(
+            f"{base}/master-data/cash_box",
+            json={
+                "code": "FX-SVC",
+                "name": "USD cash",
+                "currency_code": "USD",
+            },
+        )
+    )
+    _rate(books, _PRIOR_DATE, "500")
+    payment = _created(
+        _submit(
+            client,
+            payments,
+            {
+                "settlement_date": _PRIOR_DATE,
+                "branch_id": books.north,
+                "counterparty_id": supplier,
+                "instrument_kind": "cash_box",
+                "instrument_id": box["id"],
+                "amount_irr": amount("750"),
+                "currency_code": "USD",
+                "original_amount": amount("1.5"),
+                "reference": "Service payment",
+                "settlement_rate_effective_date": _PRIOR_DATE,
+                "settlement_rate_irr": "500",
+                "settlement_rate_version": 1,
+                "settlement_rate_source": _RATE_SOURCE,
+            },
+            "fx-service-payment",
+        )
+    )
+    posting = f"{payments}/{payment['id']}/posting"
+    prepared = _ok(
+        client.put(
+            posting,
+            json={
+                "version": None,
+                "evidence": "Actual USD payment",
+                "allocations": [
+                    {
+                        "invoice_id": invoice,
+                        "amount_irr": amount("600"),
+                        "original_amount": amount("1.5"),
+                    }
+                ],
+            },
+        )
+    )
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+    return_rate = None
+    if vat_treatment == "nonrecoverable":
+        return_rate = _ok(client.post(f"{base}/fx-rates/USD/confirm", json={
+            "target_date": _TARGET_DATE, "source": _RATE_SOURCE, "rate_irr": "600",
+            "evidence": "Synthetic return rate", "reason": "No default rate on return date",
+        }))
+    else:
+        _rate(books, _TARGET_DATE, "600")
+    returns = f"{base}/stage2/purchase-returns"
+    returned = _created(
+        _submit(
+            client,
+            returns,
+            {
+                "invoice_id": invoice,
+                "invoice_line_id": draft["lines"][0]["invoice_line_id"],
+                "document_date": _TARGET_DATE,
+                "quantity": "1",
+                "reference": "Foreign service return",
+                "return_evidence": "Matched to service invoice",
+            },
+            "fx-service-return",
+        )
+    )
+    posting = f"{returns}/{returned['id']}/posting"
+    return_review = {"supplier_claim_account_id": claim}
+    if return_rate:
+        return_review.update(
+            credit_rate_date=return_rate["effective_date"],
+            credit_rate_version=return_rate["version"],
+            credit_rate_irr=return_rate["rate_irr"],
+            credit_rate_source=return_rate["source"],
+        )
+    review = _ok(client.put(posting, json=return_review))
+    assert (review["payable_reduction_irr"], review["supplier_claim_irr"]) == (
+        amount("200"),
+        amount("300"),
+    )
+    assert (review["original_amount"], review["credit_original_amount"]) == (
+        amount("1"),
+        amount("0.5"),
+    )
+    assert review["exchange_difference_irr"] == amount("100")
+    assert review["vat_original_amount"] == ("0" if vat_treatment == "none" else "0.1")
+    assert review["service_cost_irr"] == (
+        "440" if vat_treatment == "nonrecoverable" else "400"
+    )
+    _ok(client.post(f"{posting}/post", json=_approval(review)))
+    assert not _ok(client.get(f"{payments}/open-items", params={"as_of": _TARGET_DATE}))
+    credit = f"{returns}/{returned['id']}/foreign-credit"
+    assert _ok(client.get(credit, params={"as_of": _TARGET_DATE}))[
+        "open_irr"
+    ] == amount("300")
+    closing, paid = "2026-12-21", "2026-12-22"
+    _rate(books, closing, "700")
+    revaluation = f"{base}/fx-rates/revaluation/invoices"
+    filters = {"as_of": closing, "branch_id": books.north}
+    preview = _ok(client.get(revaluation, params=filters))
+    [position] = preview["lines"]
+    assert position["supplier_credit"]
+    assert (position["before_irr"], position["after_irr"]) == (
+        amount("300"),
+        amount("350"),
+    )
+    journal = _created(
+        client.post(revaluation, json={**filters, "digest": preview["digest"]})
+    )["journal"]
+    _ok(client.post(f"{base}/journals/{journal['id']}/post", json=_approval(journal)))
+    if kind == "refund":
+        refund_rate = _ok(client.post(f"{base}/fx-rates/USD/confirm", json={
+            "target_date": paid, "source": _RATE_SOURCE, "rate_irr": "800",
+            "evidence": "Synthetic manual rate", "reason": "No default rate on refund date",
+        }))
+    else:
+        _rate(books, paid, "800")
+        refund_rate = None
+    adjustments = f"{base}/stage2/settlement-adjustments"
+    action = _ok(
+        client.post(
+            adjustments,
+            json={
+                "direction": kind,
+                "counterparty_id": supplier,
+                "source_invoice_id": invoice,
+                "amount_irr": amount("400"),
+                "original_amount": amount("0.5"),
+                "reference": "Recover USD claim",
+            },
+        )
+    )
+    posting = f"{adjustments}/{action['id']}/posting"
+    review_body = {
+        "version": 1,
+        "document_date": paid,
+        "evidence": "Reviewed source credit",
+        "source_return_id": returned["id"],
+    }
+    if kind == "offset":
+        target_body = {
+            **body,
+            "document_date": paid,
+            "rate_effective_date": paid,
+            "rate_irr": "800",
+            "lines": [{**body["lines"][0], "quantity": "0.5"}],
+            "review": _invoice_evidence("FX-OFFSET-TARGET"),
+        }
+        if vat_treatment != "none":
+            target_body["review"].update(
+                no_vat_confirmed=False,
+                expected_vat_original="0.05",
+                recoverable_vat_confirmed=vat_treatment == "recoverable",
+                nonrecoverable_vat_confirmed=vat_treatment == "nonrecoverable",
+            )
+        target = _created(
+            _submit(client, root, target_body, "fx-service-offset-target")
+        )
+        target_id = target["posting"]["invoice_id"]
+        target_path = (
+            f"{base}/trade/purchase/orders/{target['order_id']}"
+            f"/documents/invoice/{target_id}/posting"
+        )
+        _ok(client.post(f"{target_path}/post", json=_approval(target["posting"])))
+        review_body["target_invoice_id"] = target_id
+    else:
+        review_body.update(
+            instrument_kind="cash_box", instrument_id=box["id"],
+            refund_rate_date=refund_rate["effective_date"],
+            refund_rate_version=refund_rate["version"],
+            refund_rate_irr=refund_rate["rate_irr"], refund_rate_source=refund_rate["source"],
+        )
+    review = _ok(client.put(posting, json=review_body))
+    assert review["adjustment_basis"]["foreign_credit"][
+        "carrying_reduction_irr"
+    ] == amount("350")
+    _ok(client.post(f"{posting}/post", json=_approval(review["journal"])))
+    assert _ok(client.get(credit, params={"as_of": paid}))["open_irr"] == "0"
+    assert not _ok(client.get(f"{payments}/open-items", params={"as_of": paid}))
+    vat_report = _ok(
+        client.get(
+            f"{base}/tax/vat/reconciliation",
+            params={"through_date": paid},
+        )
+    )
+    assert all(row["difference_irr"] == "0" for row in vat_report["controls"])
+
+
+def test_foreign_service_partial_return_after_payable_revaluation(books: TradeDrafts) -> None:
+    client, base = books.manager, books.base
+    _ok(client.put(f"{base}/master-data/currencies/USD", json={
+        "name": "US dollar", "default_rate_source": _RATE_SOURCE, "version": 0,
+    }))
+    supplier = _ok(client.get(books.documents.removesuffix("/documents")))["counterparty_id"]
+    accounts = _ok(client.get(f"{base}/chart-of-accounts/accounts"))
+    expense = next(row["id"] for row in accounts if row["code"] == "80207")
+    service = _created(client.post(f"{base}/master-data/item", json={
+        "code": "FX-SVC-CARRY", "name": "Service", "unit": "hour", "is_service": True,
+    }))
+    _rate(books, "2026-12-14", "400")
+    created = _created(_submit(client, f"{base}/trade/purchase/service-invoices", {
+        "document_date": "2026-12-14", "branch_id": books.north, "supplier_id": supplier,
+        "currency_code": "USD", "rate_effective_date": "2026-12-14", "rate_irr": "400",
+        "rate_version": 1, "rate_source": _RATE_SOURCE,
+        "lines": [{"item_id": service["id"], "account_id": expense,
+                   "quantity": "2", "unit_price_currency": "1"}],
+        "review": _invoice_evidence("FX-SERVICE-CARRY"),
+    }, "fx-service-carry"))
+    draft = created["posting"]
+    invoice = draft["invoice_id"]
+    path = (
+        f"{base}/trade/purchase/orders/{created['order_id']}"
+        f"/documents/invoice/{invoice}/posting"
+    )
+    _ok(client.post(f"{path}/post", json=_approval(draft)))
+    _rate(books, _PRIOR_DATE, "500")
+    revaluation = f"{base}/fx-rates/revaluation/invoices"
+    filters = {"as_of": _PRIOR_DATE, "branch_id": books.north}
+    preview = _ok(client.get(revaluation, params=filters))
+    journal = _created(client.post(revaluation, json={**filters, "digest": preview["digest"]}))[
+        "journal"
+    ]
+    _ok(client.post(f"{base}/journals/{journal['id']}/post", json=_approval(journal)))
+    returns = f"{base}/stage2/purchase-returns"
+    returned = _created(_submit(client, returns, {
+        "invoice_id": invoice, "invoice_line_id": draft["lines"][0]["invoice_line_id"],
+        "document_date": _TARGET_DATE, "quantity": "0.5", "reference": "Partial service return",
+        "return_evidence": "Matched to service invoice",
+    }, "fx-service-carry-return"))
+    posting = f"{returns}/{returned['id']}/posting"
+    reviewed = _ok(client.put(posting, json={}))
+    assert (reviewed["payable_reduction_irr"], reviewed["service_cost_irr"]) == ("250", "200")
+    assert (reviewed["exchange_difference_irr"], reviewed["original_amount"]) == ("50", "0.5")
+    _ok(client.post(f"{posting}/post", json=_approval(reviewed)))
+    balance = _ok(client.get(path))
+    assert (balance["open_original_amount"], balance["outstanding_irr"]) == ("1.5", "750")
+    _rate(books, "2026-12-21", "600")
+    box = _created(client.post(f"{base}/master-data/cash_box", json={
+        "code": "CARRY-CASH", "name": "USD cash", "currency_code": "USD",
+    }))
+    payments = f"{base}/settlements/payment"
+    payment = _created(_submit(client, payments, {
+        "settlement_date": "2026-12-21", "branch_id": books.north, "counterparty_id": supplier,
+        "instrument_kind": "cash_box", "instrument_id": box["id"], "amount_irr": "900",
+        "currency_code": "USD", "original_amount": "1.5", "reference": "Service payment",
+        "settlement_rate_effective_date": "2026-12-21", "settlement_rate_irr": "600",
+        "settlement_rate_version": 1, "settlement_rate_source": _RATE_SOURCE,
+    }, "fx-service-carry-payment"))
+    posting = f"{payments}/{payment['id']}/posting"
+    prepared = _ok(client.put(posting, json={
+        "version": None, "evidence": "USD payment after credit",
+        "allocations": [{"invoice_id": invoice, "amount_irr": "750", "original_amount": "1.5"}],
+    }))
+    _ok(client.post(f"{posting}/post", json=_approval(prepared)))
+    balance = _ok(client.get(path))
+    assert (balance["open_original_amount"], balance["outstanding_irr"]) == ("0", "0")

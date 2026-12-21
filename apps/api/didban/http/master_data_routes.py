@@ -45,6 +45,7 @@ class RecordOut(BaseModel):
     code: str
     name: str
     is_active: bool
+    is_service: bool
     version: int
     branch_id: uuid.UUID | None
     parent_warehouse_id: uuid.UUID | None
@@ -102,6 +103,7 @@ class RecordRequest(BaseModel):
 
 
 class RecordCreateRequest(RecordRequest):
+    is_service: bool = Field(default=False, strict=True)
     tracks_lots: bool = Field(default=False, strict=True)
     tracks_serials: bool = Field(default=False, strict=True)
 

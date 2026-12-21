@@ -503,7 +503,8 @@ def unmatched_invoices(
             posting.company_id == access.company_id,
             Journal.posted_at.is_not(None),
             invoice.document_date.between(period.start_date, period.end_date),
-            or_(invoice.currency_code.is_(None), invoice.currency_code == "IRR"),
+            or_(invoice.currency_code.is_(None), invoice.currency_code == "IRR",
+                invoice.warehouse_id.is_(None) if direction == "purchase" else False),
             ~select(comparison.id)
             .where(
                 comparison.company_id == invoice.company_id,

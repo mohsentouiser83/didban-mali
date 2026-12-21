@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Final, Literal, NotRequired, TypedDict, cast
 
 from sqlalchemy import and_, func, select, text, tuple_
@@ -24,6 +24,7 @@ from didban.ledger.journal_inputs import (
     MAX_LINES,
     DraftInput,
     LineInput,
+    digest,
     money,
     required_text,
 )
@@ -44,7 +45,7 @@ from didban.persistence.trade_document_models import (
     TradeDocumentMatch,
 )
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
-from didban.settlement.invoice_balances import outstanding
+from didban.settlement.invoice_balances import credited_amounts, outstanding, settled_amounts
 from didban.tax import invoice_vat
 from didban.trade import documents, orders
 from didban.trade.invoice_matching import (
@@ -72,6 +73,7 @@ class PreparationInput:
     recoverable_vat_confirmed: bool = False
     nonrecoverable_vat_confirmed: bool = False
     nonrecoverable_vat_line_ids: tuple[uuid.UUID, ...] = ()
+    expected_vat_original: Decimal | None = field(default=None, repr=False)
 
 
 class _MatchEvidence(TypedDict):
@@ -103,6 +105,7 @@ class _Operation(TypedDict):
     payable_irr: str
     lines: list[_LineEvidence]
     vat: NotRequired[dict]
+    payable_original_amount: NotRequired[str]
     purchase_costs: NotRequired[list[dict]]
     linked_cost_journals: NotRequired[list[dict]]
 
@@ -133,9 +136,17 @@ class PostingRecord:
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
     vat_irr: str | None = None
+    vat_original_amount: str | None = None
     nonrecoverable_vat_irr: str | None = None
     linked_cost_journals: tuple[dict, ...] = ()
     nonrecoverable_vat_line_ids: tuple[uuid.UUID, ...] = ()
+    currency_code: str | None = None
+    original_amount: str | None = None
+    open_original_amount: str | None = None
+    rate_irr: str | None = None
+    rate_source: str | None = None
+    rate_version: str | None = None
+    rate_effective_date: str | None = None
 
 
 @dataclass(frozen=True)
@@ -204,14 +215,13 @@ def _invoice_source(
     *,
     write: bool = False,
 ) -> tuple[TradeOrder, TradeDocument]:
-    access.require("inventory", "view")
     access.require("journals", "view")
     query = select(Company.profile).where(
         Company.id == access.company_id, Company.status == "active"
     )
     if session.scalar(query.with_for_update(read=True) if write else query) != "commercial":
         raise NotFoundError("commercial purchase invoice not found")
-    return documents.get_document(
+    order, invoice = documents.get_document(
         session,
         access,
         kind="purchase",
@@ -219,13 +229,22 @@ def _invoice_source(
         document_type="invoice",
         document_id=invoice_id,
     )
+    if not order.is_service:
+        access.require("inventory", "view")
+    return order, invoice
 
 
 def _validated_source(
     session: Session, access: CompanyAccess, order: TradeOrder, invoice: TradeDocument
 ) -> dict[str, str | None]:
-    warehouse = documents.get_active_warehouse(session, access, invoice.warehouse_id)
-    effective_branch = warehouse.branch_id if warehouse.branch_id is not None else order.branch_id
+    warehouse = (
+        documents.get_active_warehouse(session, access, invoice.warehouse_id)
+        if invoice.warehouse_id is not None
+        else None
+    )
+    effective_branch = (
+        warehouse.branch_id if warehouse and warehouse.branch_id is not None else order.branch_id
+    )
     if effective_branch != invoice.branch_id:
         raise ConflictError("invoice warehouse branch changed", field_name="version")
     require_branch(session, access, order.branch_id, lock=True)
@@ -247,9 +266,9 @@ def _validated_source(
         "supplier_id": str(order.counterparty_id),
         "supplier_name": order.counterparty_name,
         "document_date": invoice.document_date.isoformat(),
-        "warehouse_id": str(warehouse.id),
+        "warehouse_id": str(warehouse.id) if warehouse else None,
         "warehouse_branch_id": str(warehouse.branch_id)
-        if warehouse.branch_id is not None
+        if warehouse and warehouse.branch_id is not None
         else None,
         "branch_id": str(invoice.branch_id) if invoice.branch_id is not None else None,
     }
@@ -513,7 +532,10 @@ def _account_mappings(
 
 
 def _journal_lines(
-    order: TradeOrder, lines: Sequence[_InvoiceLine], accounts: _Accounts, vat: invoice_vat.Vat,
+    order: TradeOrder,
+    lines: Sequence[_InvoiceLine],
+    accounts: _Accounts,
+    vat: invoice_vat.Vat,
     purchase_costs: tuple[receipt_costs.LayerCost, ...],
 ) -> tuple[LineInput, ...]:
     debit_values: dict[LedgerLeg, int] = defaultdict(int)
@@ -531,8 +553,10 @@ def _journal_lines(
         for key, value in debit_values.items()
         for entry in key.whole_rial_lines(value, "debit")
     ]
-    if any(line.account_id in {key.account_id for key in (*debit_values, supplier_key)}
-           for line in vat.lines):
+    if any(
+        line.account_id in {key.account_id for key in (*debit_values, supplier_key)}
+        for line in vat.lines
+    ):
         raise InvalidInputError("use a separate input VAT account", field_name="account_mapping")
     costs = receipt_costs.journal_lines(purchase_costs)
     other_accounts = {key.account_id for key in (*debit_values, supplier_key, *vat.lines)}
@@ -567,6 +591,20 @@ def _posting_record(
     due_date = evidence["due_date"]
     vat = evidence.get("vat", {})
     capitalized = invoice_vat.capitalized_amount(vat)
+    source = evidence["source"]
+    open_original = None
+    if payable and payable.original_amount is not None:
+        ids = [invoice_id]
+        settled = settled_amounts(
+            session, payable.company_id, ids, direction="payment", original_currency=True
+        )
+        credited = credited_amounts(
+            session, payable.company_id, ids, direction="payment", original_currency=True
+        )
+        with localcontext(prec=65):
+            open_original = money(
+                payable.original_amount - settled.get(invoice_id, 0) - credited.get(invoice_id, 0)
+            )
     return PostingRecord(
         invoice_id=invoice_id,
         journal_id=record.id,
@@ -579,10 +617,21 @@ def _posting_record(
         vat_basis=evidence["vat_basis"],
         due_date=date.fromisoformat(due_date) if due_date is not None else None,
         payable_irr=evidence["payable_irr"],
+        currency_code=source.get("currency_code"),
+        original_amount=evidence.get(
+            "payable_original_amount", source.get("original_currency_amount")
+        ),
+        open_original_amount=open_original,
+        rate_irr=source.get("rate_irr"),
+        rate_source=source.get("rate_source"),
+        rate_version=source.get("rate_version"),
+        rate_effective_date=source.get("rate_effective_date"),
         vat_irr=evidence.get("vat", {}).get("total_irr"),
+        vat_original_amount=vat.get("total_original"),
         nonrecoverable_vat_irr=str(capitalized) if capitalized else None,
         nonrecoverable_vat_line_ids=tuple(
-            uuid.UUID(line["invoice_line_id"]) for line in vat.get("lines", ())
+            uuid.UUID(line["invoice_line_id"])
+            for line in vat.get("lines", ())
             if int(line["amount_irr"])
             and invoice_vat.is_capitalized_line(vat, line["invoice_line_id"])
         ),
@@ -760,7 +809,8 @@ def _capitalized_vat_costs(
     access.require("inventory", "approve" if approving else "create")
     access.require("tax", "approve" if approving else "view")
     taxes = {
-        row["invoice_line_id"]: int(row["amount_irr"]) for row in vat["lines"]
+        row["invoice_line_id"]: int(row["amount_irr"])
+        for row in vat["lines"]
         if invoice_vat.is_capitalized_line(vat, row["invoice_line_id"])
     }
     shares: dict[uuid.UUID, int] = defaultdict(int)
@@ -769,7 +819,8 @@ def _capitalized_vat_costs(
         if tax:
             matches = sorted(line["matches"], key=lambda match: match["receipt_line_id"])
             allocated = receipt_costs.apportioned(
-                tax, [Decimal(match["cleared_irr"]) for match in matches],
+                tax,
+                [Decimal(match["cleared_irr"]) for match in matches],
             )
             for match, amount in zip(matches, allocated, strict=True):
                 shares[uuid.UUID(match["receipt_line_id"])] += amount
@@ -781,6 +832,360 @@ def _capitalized_vat_costs(
         shares=shares,
         linked=True,
     )
+
+
+@dataclass(frozen=True)
+class ServiceLineInput:
+    item_id: uuid.UUID
+    quantity: str
+    unit_price_irr: str | None
+    account_id: uuid.UUID
+    unit_price_currency: str | None = field(default=None, repr=False)
+
+
+def create_service_invoice(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    request_key: str,
+    day: date,
+    branch_id: uuid.UUID | None,
+    supplier_id: uuid.UUID,
+    lines: tuple[ServiceLineInput, ...],
+    review: PreparationInput,
+    currency: documents.DraftInput | None = None,
+) -> tuple[uuid.UUID, PostingRecord]:
+    access = orders.lock_current_membership(session, access)
+    access.require("purchasing", "create")
+    access.require("journals", "create")
+    access.require("journals", "view")
+    access.require("chart_of_accounts", "view")
+    if review.version is not None:
+        raise InvalidInputError(
+            "new service invoice requires an initial review", field_name="version"
+        )
+    currency = currency or documents.DraftInput(day, None, ())
+    if currency.currency_code is None and review.expected_vat_original is not None:
+        raise InvalidInputError(
+            "original VAT requires a foreign invoice", field_name="expected_vat_original"
+        )
+    for index, line in enumerate(lines):
+        if currency.currency_code is None and line.unit_price_currency is not None:
+            raise InvalidInputError(
+                "foreign price requires a currency", field_name=f"lines.{index}.unit_price_currency"
+            )
+        if currency.currency_code is not None and line.unit_price_irr is not None:
+            raise InvalidInputError(
+                "foreign price must be entered in its currency",
+                field_name=f"lines.{index}.unit_price_irr",
+            )
+    prepared = documents._prepare_lines(
+        documents.DraftInput(
+            day,
+            None,
+            tuple(
+                documents.LineInput(
+                    line.item_id,
+                    line.quantity,
+                    line.unit_price_irr,
+                    unit_price_currency=line.unit_price_currency,
+                )
+                for line in lines
+            ),
+            currency.currency_code,
+            currency.rate_effective_date,
+            currency.rate_version,
+            currency.rate_irr,
+            currency.rate_source,
+        ),
+        "invoice",
+    )
+    rate, original_total = documents._validate_currency_rate(
+        session, access, currency, "invoice", prepared
+    )
+    request_material = (
+        (lines, review)
+        if rate is None
+        else (lines, review, currency, tuple(line.unit_price_currency for line in lines),
+              review.expected_vat_original)
+    )
+    request_hash = digest(request_material)
+    order_record = orders.create_draft(
+        session,
+        access,
+        kind="purchase",
+        request_key="service:" + required_text(request_key, "idempotency_key", maximum=100),
+        draft=orders.OrderDraftInput(
+            day,
+            branch_id,
+            supplier_id,
+            tuple(
+                orders.OrderLineInput(
+                    line.item_id, money(value.quantity), money(value.unit_price_irr)
+                )
+                for line, value in zip(lines, prepared, strict=True)
+            ),
+        ),
+        service_invoice_digest=request_hash,
+    )
+    order = orders.get_order(session, access, kind="purchase", order_id=order_record.summary.id)
+    existing = session.scalar(
+        select(TradeDocument).where(
+            TradeDocument.company_id == access.company_id,
+            TradeDocument.order_id == order.id,
+        )
+    )
+    if existing is not None:
+        record = get_posting(session, access, order_id=order.id, invoice_id=existing.id)
+        if record is None:
+            raise ConflictError("service invoice evidence is incomplete")
+        return order.id, record
+    invoice = TradeDocument(
+        company_id=access.company_id,
+        id=uuid.uuid4(),
+        order_id=order.id,
+        document_type="invoice",
+        document_date=day,
+        warehouse_id=None,
+        warehouse_name="خدمات",
+        branch_id=branch_id,
+        version=1,
+        status="draft",
+        request_key="service-invoice",
+        request_digest=request_hash,
+        created_by=access.actor.user_id,
+        currency_code=rate.currency_code if rate else None,
+        rate_effective_date=rate.effective_date if rate else None,
+        rate_version=rate.version if rate else None,
+        rate_irr=rate.rate_irr if rate else None,
+        rate_source=rate.source if rate else None,
+        original_currency_amount=original_total,
+    )
+    documents._save_document(
+        session,
+        invoice,
+        "invoice",
+        tuple(
+            documents._PreparedLine(
+                line.id, value.quantity, value.unit_price_irr, value.unit_price_currency, (), None
+            )
+            for line, value in zip(order_record.lines, prepared, strict=True)
+        ),
+        service_accounts=tuple(line.account_id for line in lines),
+    )
+    return order.id, prepare(
+        session, access, order_id=order.id, invoice_id=invoice.id, review=review
+    )
+
+
+def _service_lines(
+    session: Session,
+    access: CompanyAccess,
+    order: TradeOrder,
+    invoice: TradeDocument,
+    vat: invoice_vat.Vat | None = None,
+) -> tuple[list[_LineEvidence], dict[str, object], tuple[LineInput, ...]]:
+    payable = _account_mappings(session, access, ())
+    rows = documents.document_lines(session, invoice)
+    selected = {line.service_account_id for line, _ in rows}
+    accounts = get_accounts(session, access, selected - {None})
+    roles = set(
+        session.scalars(
+            select(ChartAccountRole.account_id).where(
+                ChartAccountRole.company_id == access.company_id,
+                ChartAccountRole.account_id.in_(selected),
+                ChartAccountRole.role.not_in(("prepaid_expense", "asset_under_construction")),
+            )
+        )
+    )
+    amounts: dict[LedgerLeg, int] = defaultdict(int)
+    evidence: list[_LineEvidence] = []
+    mappings = payable.evidence()
+    mappings["services"] = {}
+    for line, ordered in rows:
+        account = accounts.get(line.service_account_id)
+        if (
+            account is None
+            or account.id in roles
+            or not account.is_active
+            or account.level != "subsidiary"
+            or account.normal_balance != "debit"
+            or account.code[0] not in "1278"
+            or account.id == payable.payable.id
+            or (account.detail1_required and account.detail1_type != "counterparty")
+            or (account.detail2_required and account.detail2_type != "counterparty")
+        ):
+            raise InvalidInputError(
+                "select an applicable expense or asset account for services",
+                field_name="service_account_id",
+            )
+        with localcontext(prec=65):
+            net = line.quantity * line.unit_price_irr
+        if net <= 0 or net != net.to_integral_value():
+            raise InvalidInputError(
+                "service line requires a positive whole rial amount", field_name="lines"
+            )
+        evidence.append(
+            {
+                "invoice_line_id": str(line.id),
+                "item_name": ordered.item_name,
+                "unit": ordered.unit,
+                "quantity": money(line.quantity),
+                "net_irr": money(net),
+                "matches": [],
+            }
+        )
+        mappings["services"][str(line.id)] = {
+            "account_id": str(account.id),
+            "version": account.version,
+        }
+        key = LedgerLeg(
+            account.id,
+            order.counterparty_id if account.detail1_type == "counterparty" else None,
+            order.counterparty_id if account.detail2_type == "counterparty" else None,
+        )
+        nonrecoverable = 0
+        if vat and invoice_vat.is_capitalized_line(vat.evidence, str(line.id)):
+            nonrecoverable = next(
+                int(row["amount_irr"])
+                for row in vat.evidence["lines"]
+                if row["invoice_line_id"] == str(line.id)
+            )
+        amounts[key] += int(net) + nonrecoverable
+    debit = tuple(
+        entry for key, amount in amounts.items() for entry in key.whole_rial_lines(amount, "debit")
+    )
+    credit = LedgerLeg(
+        payable.payable.id,
+        order.counterparty_id if payable.payable.detail1_type == "counterparty" else None,
+        order.counterparty_id if payable.payable.detail2_type == "counterparty" else None,
+    )
+    total = sum(int(line["net_irr"]) for line in evidence) + (vat.total if vat else 0)
+    if total > _MAX_PAYABLE_RIAL:
+        raise InvalidInputError("invoice exceeds the payable amount limit", field_name="lines")
+    return (
+        evidence,
+        mappings,
+        debit + (vat.lines if vat else ()) + tuple(credit.whole_rial_lines(total, "credit")),
+    )
+
+
+def _prepare_service(
+    session: Session,
+    access: CompanyAccess,
+    order: TradeOrder,
+    invoice: TradeDocument,
+    review: PreparationInput,
+) -> PostingRecord:
+    reference = required_text(review.invoice_reference, "invoice_reference", maximum=MAX_REFERENCE)
+    basis = required_text(review.vat_basis, "vat_basis", maximum=MAX_VAT_BASIS)
+    reference_key = invoice_reference_key(reference)
+    _require_unique_reference(session, order, invoice.id, reference_key)
+    source = _validated_source(session, access, order, invoice)
+    lines, _, _ = _service_lines(session, access, order, invoice)
+    net = {line["invoice_line_id"]: int(line["net_irr"]) for line in lines}
+    expected_vat = review.expected_vat_irr
+    if review.expected_vat_original is not None:
+        if invoice.currency_code is None:
+            raise InvalidInputError(
+                "original VAT requires a foreign invoice", field_name="expected_vat_original"
+            )
+        with localcontext(prec=65):
+            converted = review.expected_vat_original * invoice.rate_irr
+        if converted != converted.to_integral_value() or (
+            expected_vat is not None and expected_vat != converted
+        ):
+            raise InvalidInputError(
+                "VAT must match the exact rial conversion", field_name="expected_vat_original"
+            )
+        expected_vat = converted
+    vat = invoice_vat.plan(
+        session,
+        access,
+        invoice,
+        "purchase",
+        net,
+        expected=expected_vat,
+        no_vat_confirmed=review.no_vat_confirmed,
+        recoverable=review.recoverable_vat_confirmed,
+        nonrecoverable=review.nonrecoverable_vat_confirmed,
+        nonrecoverable_line_ids=review.nonrecoverable_vat_line_ids,
+    )
+    lines, mapping, entries = _service_lines(session, access, order, invoice, vat)
+    foreign_evidence = {}
+    if invoice.currency_code is not None:
+        with localcontext(prec=65):
+            gross = invoice.original_currency_amount + Decimal(
+                vat.evidence.get("total_original", "0")
+            )
+        if gross >= Decimal("1e20"):
+            raise InvalidInputError("original payable exceeds the amount limit", field_name="lines")
+        foreign_evidence = {"payable_original_amount": money(gross)}
+    record = journals.prepare_purchase_invoice(
+        session,
+        access,
+        invoice_id=invoice.id,
+        expected_version=review.version,
+        draft=DraftInput(
+            invoice.document_date, invoice.branch_id, f"فاکتور خرید خدمات {reference}", entries
+        ),
+        operation={
+            "policy": {"scope": "service_purchase"},
+            **foreign_evidence,
+            "source": source,
+            "invoice_reference": reference,
+            "reference_key": reference_key,
+            "vat_basis": basis,
+            "no_vat_confirmed": review.no_vat_confirmed,
+            **({"vat": vat.evidence} if vat.evidence else {}),
+            "due_date": review.due_date.isoformat() if review.due_date else None,
+            "account_mappings": mapping,
+            "payable_irr": str(sum(net.values()) + vat.total),
+            "lines": lines,
+        },
+    )
+    return _posting_record(session, invoice.id, record)
+
+
+def _post_service(
+    session: Session,
+    access: CompanyAccess,
+    order: TradeOrder,
+    invoice: TradeDocument,
+    record: journals.JournalRecord,
+    approved_digest: str,
+    version: int,
+) -> PostingRecord:
+    evidence = _evidence(record)
+    _require_unique_reference(session, order, invoice.id, evidence["reference_key"])
+    source = _validated_source(session, access, order, invoice)
+    if invoice.currency_code is not None:
+        lock_invoices_book(session, access.company_id)
+    posted = journals.post(
+        session,
+        access,
+        journal_id=record.id,
+        version=version,
+        approved_digest=approved_digest,
+        purchase_invoice_id=invoice.id,
+    )
+    lines, mappings, _ = _service_lines(session, access, order, invoice)
+    if (
+        source != evidence["source"]
+        or lines != evidence["lines"]
+        or mappings != evidence["account_mappings"]
+    ):
+        raise ConflictError("invoice review evidence changed", field_name="version")
+    invoice_vat.verify(
+        session,
+        access,
+        invoice,
+        "purchase",
+        evidence.get("vat"),
+        {row["invoice_line_id"]: int(row["net_irr"]) for row in lines},
+    )
+    _record_payable(session, order, invoice, posted.id, evidence)
+    return _posting_record(session, invoice.id, posted)
 
 
 def prepare(
@@ -800,6 +1205,13 @@ def prepare(
     current = journals.purchase_invoice_detail(session, access, invoice.id)
     if current is not None and current.journal.posted_at is not None:
         raise ConflictError("purchase invoice is already posted", field_name="version")
+    if order.is_service:
+        return _prepare_service(session, access, order, invoice, review)
+    if review.expected_vat_original is not None:
+        raise InvalidInputError(
+            "original VAT is supported for foreign service invoices",
+            field_name="expected_vat_original"
+        )
     reference = required_text(review.invoice_reference, "invoice_reference", maximum=MAX_REFERENCE)
     basis = required_text(review.vat_basis, "vat_basis", maximum=MAX_VAT_BASIS)
     reference_key = invoice_reference_key(reference)
@@ -899,7 +1311,8 @@ def _record_payable(
             due_date=date.fromisoformat(due_date) if due_date is not None else None,
             amount_irr=Decimal(evidence["payable_irr"]),
             currency_code=invoice.currency_code,
-            original_amount=invoice.original_currency_amount,
+            original_amount=Decimal(evidence["payable_original_amount"])
+            if "payable_original_amount" in evidence else invoice.original_currency_amount,
             carrying_rate_irr=invoice.rate_irr,
             rate_effective_date=invoice.rate_effective_date,
             rate_version=invoice.rate_version,
@@ -945,6 +1358,8 @@ def post(
         raise ConflictError("journal version changed", field_name="version")
     if record.journal.posted_at is not None:
         return _posting_record(session, invoice.id, record)
+    if order.is_service:
+        return _post_service(session, access, order, invoice, record, approved_digest, version)
 
     if invoice.currency_code is not None and invoice.currency_code != "IRR":
         lock_invoices_book(session, access.company_id)
@@ -956,7 +1371,12 @@ def post(
     if evidence["source"] != source or evidence["lines"] != line_evidence:
         raise ConflictError("invoice review evidence changed", field_name="version")
     costs = _capitalized_vat_costs(
-        session, access, invoice, line_evidence, evidence.get("vat", {}), approving=True,
+        session,
+        access,
+        invoice,
+        line_evidence,
+        evidence.get("vat", {}),
+        approving=True,
     )
     if evidence.get("purchase_costs", []) != [cost.evidence() for cost in costs]:
         raise ConflictError("the reviewed purchase cost has changed", field_name="version")
@@ -989,14 +1409,23 @@ def post(
     if evidence["account_mappings"] != accounts.evidence():
         raise ConflictError("invoice posting account mapping changed", field_name="version")
     invoice_vat.verify(
-        session, access, invoice, "purchase", evidence.get("vat"),
+        session,
+        access,
+        invoice,
+        "purchase",
+        evidence.get("vat"),
         {line["invoice_line_id"]: int(line["net_irr"]) for line in line_evidence},
     )
     _record_payable(session, order, invoice, posted.id, evidence)
     purchase_cost_reclassification.post(session, access, invoice.id, related)
     if costs:
         receipt_costs.apply(
-            session, access, PURCHASE_VAT_SOURCE, invoice.id, posted.journal,
-            invoice.document_date, costs,
+            session,
+            access,
+            PURCHASE_VAT_SOURCE,
+            invoice.id,
+            posted.journal,
+            invoice.document_date,
+            costs,
         )
     return _posting_record(session, invoice.id, posted)

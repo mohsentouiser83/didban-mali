@@ -20,7 +20,7 @@ class TradeReturn(Base):
     company_id: Mapped[uuid.UUID] = _uuid()
     direction: Mapped[str] = mapped_column(String(8))
     document_date: Mapped[date] = mapped_column(Date)
-    warehouse_id: Mapped[uuid.UUID] = _uuid()
+    warehouse_id: Mapped[uuid.UUID | None] = _uuid()
     counterparty_id: Mapped[uuid.UUID] = _uuid()
     source_invoice_id: Mapped[uuid.UUID | None] = _uuid()
     source_purchase_invoice_id: Mapped[uuid.UUID | None] = _uuid()

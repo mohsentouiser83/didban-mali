@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, localcontext
 
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.orm import Session
@@ -14,6 +14,8 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.budgets import purchases
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.fx_rates import carrying
+from didban.fx_rates import service as fx_rates
 from didban.inventory import purchase_cost_reclassification, receipt_costs
 from didban.inventory.costing import PURCHASE_RETURN_VAT_SOURCE, PURCHASE_VAT_SOURCE
 from didban.inventory.ledger import (
@@ -33,7 +35,7 @@ from didban.ledger.receipt_evidence import layer_inventory_debits
 from didban.persistence.inventory_ledger_models import InventoryCostLayer, InventoryLayerAdjustment
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import JournalLine
-from didban.persistence.models import ChartAccount
+from didban.persistence.models import ChartAccount, ChartAccountRole
 from didban.persistence.purchase_invoice_models import (
     PurchaseInvoiceAllocation,
     PurchaseInvoicePayable,
@@ -41,8 +43,9 @@ from didban.persistence.purchase_invoice_models import (
 )
 from didban.persistence.stage2_models import TradeReturn, TradeReturnLine
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
+from didban.settlement import foreign_credits
 from didban.settlement.invoice_balances import has_later_settlement_effect, outstanding
-from didban.settlement.service import lock_invoice
+from didban.settlement.service import invoice_balance, lock_invoice
 from didban.tax import invoice_vat
 from didban.trade import documents, orders
 from didban.trade.return_evidence import (
@@ -57,7 +60,7 @@ from didban.trade.return_evidence import (
 class ReturnInput:
     invoice_id: uuid.UUID
     invoice_line_id: uuid.UUID
-    receipt_line_id: uuid.UUID
+    receipt_line_id: uuid.UUID | None
     document_date: date
     quantity: str
     reference: str
@@ -100,7 +103,6 @@ class _Plan:
 
 def _require_view(access: CompanyAccess) -> None:
     access.require("purchasing", "view")
-    access.require("inventory", "view")
     access.require("journals", "view")
 
 
@@ -120,7 +122,9 @@ def _invoice(
         document_type="invoice",
         document_id=invoice_id,
     )
-    if payable.currency_code not in (None, "IRR"):
+    if invoice.warehouse_id is not None:
+        access.require("inventory", "view")
+    if invoice.warehouse_id is not None and payable.currency_code not in (None, "IRR"):
         raise InvalidInputError("select a posted rial purchase invoice", field_name="invoice_id")
     return payable, invoice
 
@@ -180,6 +184,21 @@ def _scoped(
     return row, line
 
 
+def foreign_credit_balance(
+    session: Session,
+    access: CompanyAccess,
+    return_id: uuid.UUID,
+    day: date,
+) -> foreign_credits.CreditBalance:
+    _require_view(access)
+    access.require("settlements", "view")
+    row, _ = _scoped(session, access, return_id)
+    posting = session.get(PurchaseReturnPosting, (access.company_id, row.id))
+    if posting is None or posting.credit_original_amount is None or row.document_date > day:
+        raise NotFoundError("foreign supplier claim not found for this date")
+    return foreign_credits.balance(session, posting, day)
+
+
 def get(session: Session, access: CompanyAccess, return_id: uuid.UUID) -> ReturnRecord:
     _require_view(access)
     row, line = _scoped(session, access, return_id)
@@ -215,8 +234,9 @@ def create(
     access = orders.lock_current_membership(session, access)
     _require_view(access)
     access.require("purchasing", "create")
-    access.require("inventory", "create")
     payable, invoice = _invoice(session, access, value.invoice_id)
+    if invoice.warehouse_id is not None:
+        access.require("inventory", "create")
     require_branch(session, access, invoice.branch_id, lock=True)
     quantity = orders.parse_decimal(value.quantity, "quantity", positive=True)
     reference = required_text(value.reference, "reference", maximum=120)
@@ -251,14 +271,43 @@ def create(
                 "purchase return request is already in use", field_name="idempotency_key"
             )
         return get(session, access, previous.id)
-    billed, receipt = _allocation(session, invoice, value.invoice_line_id, value.receipt_line_id)
-    if value.document_date < max(invoice.document_date, receipt.document_date):
+    if invoice.warehouse_id is None:
+        if value.receipt_line_id is not None:
+            raise InvalidInputError("service return has no receipt", field_name="receipt_line_id")
+        matched = next(
+            (
+                pair
+                for pair in documents.document_lines(session, invoice)
+                if pair[0].id == value.invoice_line_id
+            ),
+            None,
+        )
+        if matched is None:
+            raise InvalidInputError(
+                "select a line of this service invoice", field_name="invoice_line_id"
+            )
+        invoice_line, ordered = matched
+        item_id = ordered.item_id
+        billed_quantity = invoice_line.quantity
+        earliest = invoice.document_date
+    else:
+        if value.receipt_line_id is None:
+            raise InvalidInputError(
+                "select a receipt matched to the invoice line", field_name="receipt_line_id"
+            )
+        billed, receipt = _allocation(
+            session, invoice, value.invoice_line_id, value.receipt_line_id
+        )
+        invoice_line = session.get(TradeDocumentLine, billed.invoice_line_id)
+        item_id = receipt.item_id
+        billed_quantity = billed.quantity
+        earliest = max(invoice.document_date, receipt.document_date)
+    if value.document_date < earliest:
         raise InvalidInputError(
             "return cannot precede its receipt or invoice", field_name="document_date"
         )
-    if quantity > billed.quantity:
+    if quantity > billed_quantity:
         raise InvalidInputError("return exceeds the billed receipt quantity", field_name="quantity")
-    invoice_line = session.get(TradeDocumentLine, billed.invoice_line_id)
     if invoice_line is None or invoice_line.unit_price_irr is None:
         raise ConflictError("original invoice price evidence is unavailable")
     row = TradeReturn(
@@ -283,10 +332,10 @@ def create(
         company_id=access.company_id,
         return_id=row.id,
         position=1,
-        item_id=receipt.item_id,
+        item_id=item_id,
         source_line_id=value.invoice_line_id,
         receipt_line_id=value.receipt_line_id,
-        stock_state="available",
+        stock_state="available" if invoice.warehouse_id is not None else None,
         inspection_evidence=evidence,
         quantity=quantity,
         unit_price_irr=invoice_line.unit_price_irr,
@@ -927,6 +976,295 @@ def _plan(
     return _Plan(posting, position, consumed, operation, entries, costs)
 
 
+@dataclass(frozen=True)
+class ServiceCreditRate:
+    effective_date: date
+    version: int
+    rate_irr: Decimal
+    source: str
+
+
+def _foreign_service_credit(
+    session: Session,
+    access: CompanyAccess,
+    payable: PurchaseInvoicePayable,
+    source: TradeDocumentLine,
+    row: TradeReturn,
+    quantity: Decimal,
+    historical: Decimal,
+    original_tax: Decimal,
+    selected_rate: ServiceCreditRate | None,
+) -> tuple[Decimal, Decimal, dict, dict]:
+    latest = carrying.changes(session, access.company_id, {payable.invoice_id}, None).get(
+        payable.invoice_id
+    )
+    if latest and latest.day >= row.document_date:
+        raise ConflictError(
+            "the return must follow the latest revaluation", field_name="document_date"
+        )
+    balance = invoice_balance(
+        session, access, "payment", payable.invoice_id, as_of=row.document_date
+    )
+    if source.unit_price_currency is None or balance.open_original_amount is None:
+        raise ConflictError("original foreign service invoice evidence is unavailable")
+    with localcontext(prec=65):
+        original = (source.unit_price_currency * quantity + original_tax).normalize()
+        if (
+            original <= 0
+            or original != original.quantize(Decimal("1e-10"))
+            or original * payable.carrying_rate_irr != historical
+        ):
+            raise InvalidInputError(
+                "return does not convert exactly to invoice currency", field_name="quantity"
+            )
+        applied_original = min(original, Decimal(balance.open_original_amount))
+        excess = original - applied_original
+        carried_rate = latest.rate_irr if latest else payable.carrying_rate_irr
+        reduction = applied_original * carried_rate
+    rate, confirmation = None, None
+    if excess:
+        if selected_rate:
+            rate = fx_rates.require_stored_rate(
+                session,
+                access.company_id,
+                payable.currency_code,
+                selected_rate.effective_date,
+                selected_rate.version,
+                rate_irr=selected_rate.rate_irr,
+                source=selected_rate.source,
+                target_date=row.document_date,
+                field_name="credit_rate_version",
+            )
+            confirmation = fx_rates.rate_confirmation(
+                session, rate, row.document_date, field_name="credit_rate_version"
+            )
+        else:
+            rate = fx_rates.default_rate_on(
+                session, access, payable.currency_code, row.document_date
+            )
+    with localcontext(prec=65):
+        claim = excess * rate.rate_irr if rate else Decimal(0)
+        difference = reduction + claim - historical
+    if any(value != value.to_integral_value() for value in (reduction, claim, difference)):
+        raise InvalidInputError(
+            "return must convert the invoice reduction and credit to whole rials",
+            field_name="quantity",
+        )
+    reduction, claim, difference = (
+        value.to_integral_value() for value in (reduction, claim, difference)
+    )
+    columns = {
+        "original_amount": original,
+        "exchange_difference_irr": difference,
+        **(
+            {
+                "credit_original_amount": excess,
+                "credit_currency_code": rate.currency_code,
+                "credit_rate_irr": rate.rate_irr,
+                "credit_rate_date": rate.effective_date,
+                "credit_rate_version": rate.version,
+            }
+            if rate
+            else {}
+        ),
+    }
+    evidence = {
+        "currency_code": payable.currency_code,
+        "original_amount": money(original),
+        "vat_original_amount": money(original_tax),
+        "carrying_rate_irr": money(carried_rate),
+        "exchange_difference_irr": money(difference),
+        **(
+            {
+                "credit_original_amount": money(excess),
+                "credit_rate_irr": money(rate.rate_irr),
+                "credit_rate_date": rate.effective_date.isoformat(),
+                "credit_rate_version": rate.version,
+                "credit_rate_source": rate.source,
+                **fx_rates.confirmation_evidence(confirmation),
+            }
+            if rate
+            else {}
+        ),
+    }
+    return reduction, claim, columns, evidence
+
+
+def _service_plan(  # noqa: PLR0912, PLR0915
+    session: Session,
+    access: CompanyAccess,
+    row: TradeReturn,
+    line: TradeReturnLine,
+    supplier_claim_account_id: uuid.UUID | None,
+    credit_rate: ServiceCreditRate | None = None,
+) -> tuple[PurchaseReturnPosting, dict[str, object], tuple[LineInput, ...]]:
+    payable, invoice = _invoice(session, access, row.source_purchase_invoice_id)
+    documents.lock_order_documents(session, access.company_id, payable.order_id)
+    session.refresh(row)
+    if row.status != "draft":
+        raise ConflictError("purchase return is already posted")
+    if payable.currency_code is not None:
+        carrying.lock_invoices_book(session, access.company_id)
+    lock_invoice(session, access.company_id, invoice.id)
+    require_branch(session, access, row.branch_id, lock=True)
+    _reject_later_invoice_effect(session, row, invoice.id)
+    source = session.get(TradeDocumentLine, line.source_line_id)
+    if source is None or source.document_id != invoice.id or source.service_account_id is None:
+        raise ConflictError("original service line evidence is unavailable")
+    prior = session.scalar(
+        select(func.coalesce(func.sum(PurchaseReturnPosting.quantity), 0)).where(
+            PurchaseReturnPosting.company_id == access.company_id,
+            PurchaseReturnPosting.invoice_line_id == source.id,
+        )
+    )
+    if prior + line.quantity > source.quantity:
+        raise InvalidInputError(
+            "return exceeds the remaining invoiced service quantity", field_name="quantity"
+        )
+    with localcontext(prec=65):
+        net = rounded_share(
+            source.quantity * source.unit_price_irr, source.quantity, prior, line.quantity
+        )
+    if net <= 0:
+        raise InvalidInputError("the supplier credit must have a value", field_name="quantity")
+    original = posted_revision(session, access.company_id, payable.journal_id)
+    op = original.operation or {}
+    vat = op.get("vat", {})
+    tax = invoice_vat.returned_amount(session, original, source.id, line.quantity, purchase=True)
+    capitalized = invoice_vat.is_capitalized_line(vat, str(source.id))
+    service_credit = net + (tax if capitalized else 0)
+    tax_credit = 0 if capitalized else tax
+    gross = Decimal(service_credit + tax_credit)
+    applied = min(gross, max(Decimal(0), outstanding(session, payable)))
+    claim_amount = gross - applied
+    fx_columns, fx_evidence = {}, {}
+    if payable.currency_code is not None:
+        with localcontext(prec=65):
+            line_tax = next(
+                (Decimal(entry["amount_original"]) for entry in vat.get("lines", ())
+                 if entry["invoice_line_id"] == str(source.id)), Decimal(0)
+            )
+            original_tax = line_tax * line.quantity / source.quantity
+        applied, claim_amount, fx_columns, fx_evidence = _foreign_service_credit(
+            session,
+            access,
+            payable,
+            source,
+            row,
+            line.quantity,
+            gross,
+            original_tax,
+            credit_rate,
+        )
+    chart.lock_chart(session, access.company_id, for_posting=True)
+    service_leg = original_leg(session, original, str(source.service_account_id), "debit")
+    payable_leg = original_leg(
+        session,
+        original,
+        op.get("account_mappings", {}).get("payable", {}).get("account_id"),
+        "credit",
+    )
+    account_ids = {service_leg.account_id, payable_leg.account_id}
+    if claim_amount:
+        if supplier_claim_account_id is None:
+            raise InvalidInputError(
+                "select the supplier claim account", field_name="supplier_claim_account_id"
+            )
+        account_ids.add(supplier_claim_account_id)
+    accounts = get_accounts(session, access, account_ids)
+    if accounts.keys() != account_ids or not all(
+        account.is_active for account in accounts.values()
+    ):
+        raise InvalidInputError(
+            "a purchase return account is unavailable", field_name="account_mapping"
+        )
+    entries = payable_leg.whole_rial_lines(int(applied), "debit")
+    if claim_amount:
+        claim = accounts[supplier_claim_account_id]
+        if (
+            claim.level != "subsidiary"
+            or claim.normal_balance != "debit"
+            or not claim.code.startswith("1")
+            or claim.id in {service_leg.account_id, payable_leg.account_id}
+            or "counterparty" not in (claim.detail1_type, claim.detail2_type)
+        ):
+            raise InvalidInputError(
+                "select an asset account with a supplier detail",
+                field_name="supplier_claim_account_id",
+            )
+        entries.extend(
+            counterparty_leg(claim, payable.supplier_id).whole_rial_lines(
+                int(claim_amount), "debit"
+            )
+        )
+    entries.extend(service_leg.whole_rial_lines(service_credit, "credit"))
+    entries.extend(
+        invoice_vat.reversal_lines(
+            session, original, Decimal(tax_credit), purchase=True, other_accounts=account_ids
+        )
+    )
+    difference = fx_columns.get("exchange_difference_irr", Decimal(0))
+    if difference:
+        role = "fx_gain" if difference > 0 else "fx_loss"
+        mapping = session.get(ChartAccountRole, (access.company_id, role), populate_existing=True)
+        exchange = session.get(ChartAccount, mapping.account_id) if mapping else None
+        if not exchange or not exchange.is_active or exchange.id in account_ids:
+            raise InvalidInputError(
+                "select an active separate exchange account", field_name="account_mapping"
+            )
+        entries.extend(
+            LedgerLeg(exchange.id, None, None).whole_rial_lines(
+                abs(int(difference)), "credit" if difference > 0 else "debit"
+            )
+        )
+        fx_evidence.update(
+            exchange_account_id=str(exchange.id), exchange_role_version=mapping.version
+        )
+    posting = PurchaseReturnPosting(
+        company_id=access.company_id,
+        return_id=row.id,
+        invoice_id=invoice.id,
+        invoice_line_id=source.id,
+        receipt_line_id=None,
+        original_layer_id=None,
+        quantity=line.quantity,
+        payable_reduction_irr=applied,
+        supplier_claim_irr=claim_amount,
+        inventory_cost_irr=Decimal(0),
+        service_cost_irr=Decimal(service_credit),
+        vat_irr=Decimal(tax_credit),
+        **fx_columns,
+    )
+    operation = {
+        "return_id": str(row.id),
+        "return_version": row.version,
+        "invoice_id": str(invoice.id),
+        "invoice_line_id": str(source.id),
+        "quantity": money(line.quantity),
+        "return_evidence": line.inspection_evidence,
+        "payable_reduction_irr": money(applied),
+        "supplier_claim_irr": money(claim_amount),
+        "service_cost_irr": str(service_credit),
+        **fx_evidence,
+        "service_account_id": str(service_leg.account_id),
+        "supplier_claim_account_id": str(supplier_claim_account_id) if claim_amount else None,
+        **(
+            {"vat_irr": str(tax), "nonrecoverable_vat_irr": str(tax)} if tax and capitalized else {}
+        ),
+        **(
+            {"vat_irr": str(tax), "vat_account_id": vat.get("account_id")}
+            if tax and not capitalized
+            else {}
+        ),
+        "original_entries": {
+            "invoice_journal_id": str(original.journal_id),
+            "invoice_version": original.version,
+            "accounts": {str(account.id): account.version for account in accounts.values()},
+        },
+    }
+    return posting, operation, tuple(entries)
+
+
 def prepare(
     session: Session,
     access: CompanyAccess,
@@ -935,12 +1273,30 @@ def prepare(
     version: int | None,
     supplier_claim_account_id: uuid.UUID | None,
     disposition: LandedDisposition = _NO_LANDED_DISPOSITION,
+    credit_rate: ServiceCreditRate | None = None,
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
     access.require("purchasing", "create")
-    access.require("inventory", "create")
     row, line = _scoped(session, access, return_id)
+    if row.warehouse_id is None:
+        if disposition != _NO_LANDED_DISPOSITION:
+            raise InvalidInputError("service returns have no stock cost disposition")
+        _, operation, entries = _service_plan(
+            session, access, row, line, supplier_claim_account_id, credit_rate
+        )
+        journal = journals.prepare_purchase_return(
+            session,
+            access,
+            return_id=return_id,
+            expected_version=version,
+            draft=DraftInput(
+                row.document_date, row.branch_id, f"برگشت خرید خدمات {row.reference}", entries
+            ),
+            operation=operation,
+        )
+        return ReturnRecord(row, line, journal)
+    access.require("inventory", "create")
     plan = _plan(session, access, row, line, supplier_claim_account_id, disposition)
     related = purchase_cost_reclassification.prepare(
         session,
@@ -966,6 +1322,50 @@ def prepare(
     return ReturnRecord(row, line, journal)
 
 
+def _post_service_return(
+    session: Session,
+    access: CompanyAccess,
+    row: TradeReturn,
+    line: TradeReturnLine,
+    draft: journals.JournalRecord,
+    approved_digest: str,
+    version: int,
+) -> ReturnRecord:
+    approved = draft.revision.operation or {}
+    claim_id = approved.get("supplier_claim_account_id")
+    credit_rate = (
+        ServiceCreditRate(
+            date.fromisoformat(approved["credit_rate_date"]),
+            int(approved["credit_rate_version"]),
+            Decimal(approved["credit_rate_irr"]),
+            approved["credit_rate_source"],
+        )
+        if approved.get("credit_rate_version")
+        else None
+    )
+    posting, operation, _ = _service_plan(
+        session, access, row, line, uuid.UUID(claim_id) if claim_id else None, credit_rate
+    )
+    if approved != operation:
+        raise ConflictError("purchase return review evidence changed", field_name="version")
+    journal = journals.post(
+        session,
+        access,
+        journal_id=draft.id,
+        version=version,
+        approved_digest=approved_digest,
+        purchase_return_id=row.id,
+    )
+    posting.journal_id = journal.id
+    session.add(posting)
+    row.status = "posted"
+    row.version += 1
+    row.posted_at = journal.journal.posted_at
+    row.posted_by = access.actor.user_id
+    session.flush()
+    return ReturnRecord(row, line, journal)
+
+
 def post(
     session: Session,
     access: CompanyAccess,
@@ -977,10 +1377,11 @@ def post(
     access = orders.lock_current_membership(session, access)
     _require_view(access)
     access.require("purchasing", "approve")
-    access.require("inventory", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     row, line = _scoped(session, access, return_id)
+    if row.warehouse_id is not None:
+        access.require("inventory", "approve")
     payable, _ = _invoice(session, access, row.source_purchase_invoice_id)
     documents.lock_order_documents(session, access.company_id, payable.order_id)
     session.refresh(row)
@@ -991,6 +1392,8 @@ def post(
         raise ConflictError("journal version changed", field_name="version")
     if draft.journal.posted_at is not None:
         return ReturnRecord(row, line, draft)
+    if row.warehouse_id is None:
+        return _post_service_return(session, access, row, line, draft, approved_digest, version)
     order = orders.get_order(session, access, kind="purchase", order_id=payable.order_id)
     purchases.lock_order_scope(session, order)
     approved = draft.revision.operation or {}

@@ -11,7 +11,7 @@ export function useInventoryDocuments(direction: InventoryDirection, type: strin
   const query = new URLSearchParams({direction,limit:'26',offset:String(page*25)});
   if (type) query.set('document_type',type);
   const records = useResource(`stock-documents:${id}:${query}`, signal => stageTwoApi.stockDocuments(id,query,signal));
-  const items = useResource(can('items','view') ? `inventory-items:${id}` : null, signal => masterApi.list(id,'item',signal));
+  const items = useResource(can('items','view') ? `inventory-items:${id}` : null, signal => masterApi.stockItems(id, signal));
   const warehouses = useResource(can('warehouses','view') ? `inventory-warehouses:${id}` : null, signal => masterApi.list(id,'warehouse',signal));
   return {records, items, warehouses,
     itemLabel: (key:string) => items.data?.find(row => row.id === key)?.name ?? key,

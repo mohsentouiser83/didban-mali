@@ -235,7 +235,9 @@ TARGETS: dict[Kind, Target] = {
         ),
     ),
     "counterparties": Target("counterparties", (_CODE, _NAME, _ACTIVE), "counterparty"),
-    "items": Target("items", (_CODE, _NAME, Field("unit", "واحد کالا"), _ACTIVE), "item"),
+    "items": Target("items", (_CODE, _NAME, Field("unit", "واحد کالا"),
+                             Field("is_service", "خدمت", required=False, cell_type="boolean"),
+                             _ACTIVE), "item"),
     "warehouses": Target(
         "warehouses", (_CODE, _NAME, _BRANCH, _PARENT_WAREHOUSE, _ACTIVE), "warehouse"
     ),
@@ -505,6 +507,7 @@ def _record_writer(
                 parent_warehouse_id=parent_id,
                 currency_code=values.get("currency_code"),
                 unit=values.get("unit"),
+                is_service=_boolean(values, "is_service", default=False),
                 is_active=_boolean(values, "is_active", default=True),
             ),
             action="import",

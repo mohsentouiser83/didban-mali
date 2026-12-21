@@ -84,7 +84,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
 
   function actions(record: MasterRecord): RowAction[] {
     const profileActions:RowAction[]=kind==='counterparty'?[{id:'commercial-profile',label:'مشخصات تجاری',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
-    if (itemProfileAllowed) profileActions.push({id:'profile',label:'پرونده کالا',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)});
+    if (itemProfileAllowed && !record.is_service) profileActions.push({id:'profile',label:'پرونده کالا',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)});
     if (!fullScope && !record.branch_id) return profileActions;
     const canChangeActivity = record.is_active ? canDelete : canEdit;
     return [
@@ -155,7 +155,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
                   {branched ? <TD>{record.branch_id ? names.get(record.branch_id) ?? '—' : 'سطح شرکت'}</TD> : null}
                   {kind==='warehouse'?<TD>{record.parent_warehouse_id?records.data?.find(row=>row.id===record.parent_warehouse_id)?.name??'—':'—'}</TD>:null}
                   {monetary ? <TD><bdi dir="ltr" className="font-mono">{record.currency_code}</bdi></TD> : null}
-                  {kind === 'item' ? <TD>{record.unit}</TD> : null}
+                  {kind === 'item' ? <TD>{record.unit} · {record.is_service ? 'خدمت' : 'کالا'}</TD> : null}
                   <TD>{record.is_active ? <Badge tone="success">فعال</Badge> : <Badge>بایگانی</Badge>}</TD>
                   {showActions ? (
                     <TD className="text-end">
@@ -225,6 +225,7 @@ function MasterRecordDialog({
   const [currency, setCurrency] = useState(record?.currency_code ?? 'IRR');
   const [unit, setUnit] = useState(record?.unit ?? '');
   const [tracksLots,setTracksLots]=useState(false);const [tracksSerials,setTracksSerials]=useState(false);
+  const [service,setService]=useState(record?.is_service??false);
   const hasNewVersion = current && current.version > version;
   const branchOptions = [
     ...(fullScope ? [{ value: '', label: 'سطح شرکت' }] : []),
@@ -254,7 +255,7 @@ function MasterRecordDialog({
     };
     const saved = await submit(async () => {
       try {
-        return await (record ? masterApi.update(companyId, { ...record, version }, body) : masterApi.create(companyId, kind, {...body,...(kind==='item'?{tracks_lots:tracksLots||tracksSerials,tracks_serials:tracksSerials}:{})}));
+        return await (record ? masterApi.update(companyId, { ...record, version }, body) : masterApi.create(companyId, kind, {...body,...(kind==='item'?{is_service:service,tracks_lots:!service&&(tracksLots||tracksSerials),tracks_serials:!service&&tracksSerials}:{})}));
       } catch (error) {
         if (isApiError(error) && error.status === 409 && error.field === 'version') onConflict();
         throw error;
@@ -293,7 +294,8 @@ function MasterRecordDialog({
           <TextField id="master-unit" label="واحد پایه" icon={<RulerIcon size={16} />} required maxLength={40}
             value={unit} error={fieldErrors.unit} onChange={(event) => setUnit(event.target.value)} />
         ) : null}
-        {kind==='item'&&!record&&can('inventory','create')?<div className="space-y-2"><CheckboxField id="master-tracks_lots" checked={tracksLots||tracksSerials} disabled={tracksSerials} label="ردیابی بچ / سری ساخت" onChange={(e)=>setTracksLots(e.target.checked)}/><CheckboxField id="master-tracks_serials" checked={tracksSerials} label="ردیابی شماره سریال تکی" onChange={(e)=>setTracksSerials(e.target.checked)}/></div>:null}
+        {kind==='item'&&!record&&<CheckboxField id="master-is_service" label="خدمت (بدون گردش انبار)" checked={service} onChange={event=>setService(event.target.checked)}/>}
+        {kind==='item'&&!record&&!service&&can('inventory','create')?<div className="space-y-2"><CheckboxField id="master-tracks_lots" checked={tracksLots||tracksSerials} disabled={tracksSerials} label="ردیابی بچ / سری ساخت" onChange={(e)=>setTracksLots(e.target.checked)}/><CheckboxField id="master-tracks_serials" checked={tracksSerials} label="ردیابی شماره سریال تکی" onChange={(e)=>setTracksSerials(e.target.checked)}/></div>:null}
         {hasNewVersion ? (
           <VersionReview onAccept={() => { setVersion(current.version); clearErrors(); }}>
             <p>

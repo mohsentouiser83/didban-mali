@@ -1,6 +1,7 @@
 import { apiRequest } from './client';
 import type { Journal } from './journals';
 import type { OrderKind } from './trade-orders';
+import type { CostBasis } from './purchase-operations';
 
 export type TradeDocumentType = 'movement' | 'invoice';
 export type TradeDocumentStatus = 'draft' | 'posted' | 'withdrawn';
@@ -16,6 +17,8 @@ export type TradeDocumentLineInput = {
   matches: TradeDocumentMatch[];
 };
 
+export type InvoiceCostInput = {cost_date:string;counterparty_id:string|null;basis:CostBasis;amount_irr:string;reference:string};
+
 export type TradeDocumentInput = {
   document_date: string;
   warehouse_id: string;
@@ -25,6 +28,7 @@ export type TradeDocumentInput = {
   rate_irr?: string | null;
   rate_source?: string | null;
   lines: TradeDocumentLineInput[];
+  costs?:InvoiceCostInput[];
 };
 
 export type TradeDocumentLine = Omit<TradeDocumentLineInput, 'unit_price_irr' | 'matches'> & {
@@ -42,7 +46,7 @@ export type TradeDocument = {
   id: string;
   document_type: TradeDocumentType;
   document_date: string;
-  warehouse_id: string;
+  warehouse_id: string | null;
   warehouse_name: string;
   branch_id: string | null;
   version: number;
@@ -99,6 +103,7 @@ export type PurchaseInvoicePostingInput = {
   invoice_reference: string;
   no_vat_confirmed: boolean;
   expected_vat_irr?: string | null;
+  expected_vat_original?: string | null;
   recoverable_vat_confirmed?: boolean;
   nonrecoverable_vat_confirmed?: boolean;
   nonrecoverable_vat_line_ids?: string[];
@@ -117,8 +122,10 @@ export type PurchaseInvoicePosting = TradePostingJournal & {
   due_date: string | null;
   payable_irr: string;
   vat_irr?: string | null;
+  vat_original_amount?:string|null;
   nonrecoverable_vat_irr?: string | null;
   outstanding_irr: string | null;
+  currency_code?:string|null; original_amount?:string|null; open_original_amount?:string|null; rate_irr?:string|null; rate_source?:string|null; rate_version?:string|null; rate_effective_date?:string|null;
   lines: {
     invoice_line_id: string;
     item_name: string;
@@ -279,3 +286,42 @@ export const saleInvoicePostingApi = {
   post: (scope: TradePostingScope, invoiceId: string, body: Pick<TradePostingJournal, 'version' | 'digest'>) =>
     apiRequest<SaleInvoicePosting>(`${documentPosting(scope, 'sale', 'invoice', invoiceId)}/post`, { method: 'POST', body }),
 };
+
+export type InvoiceRegisterRow = {
+  id: string;
+  invoice_id: string;
+  order_id: string;
+  counterparty_name: string;
+  reference: string | null;
+  document_date: string;
+  status: TradeDocumentStatus;
+  is_service: boolean;
+  amount_irr: string | null;
+  currency_code?:string|null; original_amount?:string|null;
+};
+
+export function listInvoiceRegister(id: string, kind: OrderKind, returns: boolean, limit: number, offset: number, signal?: AbortSignal, services = false) {
+  const query = new URLSearchParams({ returns: String(returns), services: String(services), limit: String(limit), offset: String(offset) });
+  return apiRequest<InvoiceRegisterRow[]>(`/api/companies/${id}/trade/${kind}/invoice-register?${query}`, { signal });
+}
+
+export type ServiceInvoiceInput = {
+  document_date: string;
+  branch_id: string | null;
+  supplier_id: string;
+  lines: {item_id: string; quantity: string; unit_price_irr?: string; unit_price_currency?: string; account_id: string}[];
+  currency_code?: string; rate_effective_date?: string; rate_version?: number; rate_irr?: string; rate_source?: string;
+  review: PurchaseInvoicePostingInput;
+};
+export function createServiceInvoice(id: string, body: ServiceInvoiceInput, key: string) {
+  return apiRequest<{ order_id: string; posting: PurchaseInvoicePosting }>(`/api/companies/${id}/trade/purchase/service-invoices`, {method: 'POST', body, headers: {'Idempotency-Key': key}});
+}
+
+
+export type DirectInvoiceInput = Omit<TradeDocumentInput,'lines'> & {
+  branch_id:string|null; counterparty_id:string;
+  lines: {item_id:string;quantity:string;unit_price_irr?:string|null;unit_price_currency?:string|null}[];
+};
+export function createDirectInvoice(id:string,kind:OrderKind,body:DirectInvoiceInput,key:string) {
+  return apiRequest<{order_id:string;invoice:TradeDocument}>(`/api/companies/${id}/trade/${kind}/direct-invoices`,{method:'POST',body,headers:{'Idempotency-Key':key}});
+}

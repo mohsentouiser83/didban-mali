@@ -94,11 +94,11 @@ export function FiscalPeriodsView() {
       <PageHeader
         icon={<CalendarBlankIcon size={24} weight="duotone" />}
         title="دوره‌های مالی"
-        actions={can('periods', 'create') && data ? (
+        actions={<><ButtonLink href={`/companies/${companyId}/journals/locks`}>بستن بازه اسناد</ButtonLink>{can('periods', 'create') && data ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setDialog({ kind: 'create' })}>
             دورهٔ جدید
           </Button>
-        ) : null}
+        ) : null}</>}
       />
       <TableToolbarScope><Panel aria-label="دوره‌های مالی شرکت" aria-busy={resource.loading} className="flex flex-col gap-4">
         {can('periods', 'export') ? (

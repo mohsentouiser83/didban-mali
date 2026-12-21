@@ -45,6 +45,7 @@ class CreateRequest(BaseModel):
     cost_date: date
     branch_id: uuid.UUID | None = None
     counterparty_id: uuid.UUID | None = None
+    source_document_id: uuid.UUID | None = None
     basis: Basis = "value"
     amount_irr: WholeRial
     reference: Reference
@@ -58,6 +59,7 @@ class CreateRequest(BaseModel):
             amount_irr=self.amount_irr,
             reference=self.reference,
             request_key=request_key,
+            source_document_id=self.source_document_id,
         )
 
 
@@ -117,6 +119,7 @@ class CostOut(BaseModel):
     lines: list[dict[str, str]]
     posted_at: datetime | None
     created_at: datetime
+    source_document_id: uuid.UUID | None = None
 
 
 @router.get("", response_model=list[CostOut])
@@ -124,9 +127,10 @@ def list_costs(
     company_id: uuid.UUID, actor: CurrentActor,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    source_document_id: uuid.UUID | None = None,
 ) -> list[CostOut]:
     with company_scope(actor, company_id) as (session, access):
-        rows = purchase_costs.list_costs(session, access, limit, offset)
+        rows = purchase_costs.list_costs(session, access, limit, offset, source_document_id)
         return [CostOut.model_validate(row) for row in rows]
 
 

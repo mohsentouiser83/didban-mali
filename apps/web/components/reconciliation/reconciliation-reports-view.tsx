@@ -33,7 +33,7 @@ const coverageLabels: Record<string, string> = { missing_trade_account: statuses
 export function FiscalComparisonLink() {
   const { company: { company_id: id }, can } = useCompany();
   if (!can('tax', 'view') || !can('journals', 'view')) return null;
-  return <div><ButtonLink href={`/companies/${id}/tax/fiscal-comparisons`}>تطبیق سامانه مؤدیان</ButtonLink></div>;
+  return <div><ButtonLink href={`/companies/${id}/reconciliation/fiscal-comparisons`}>تطبیق سامانه مؤدیان</ButtonLink></div>;
 }
 
 export function LedgerReconciliationView({ kind }: { kind: ReconciliationKind }) {

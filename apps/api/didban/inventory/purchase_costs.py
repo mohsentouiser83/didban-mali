@@ -10,7 +10,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Final, Literal, TypedDict, cast
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -31,8 +31,15 @@ from didban.persistence.inventory_ledger_models import (
     InventoryCostLayer,
     InventoryMovement,
     PurchaseCostDocument,
+    PurchaseCostLine,
 )
 from didban.persistence.models import ChartAccount, ChartAccountRole
+from didban.persistence.trade_document_models import (
+    TradeDocument,
+    TradeDocumentLine,
+    TradeDocumentMatch,
+)
+from didban.trade import documents
 from didban.trade.orders import lock_current_membership
 
 MAX_REFERENCE: Final = 120
@@ -58,6 +65,7 @@ class CostInput:
     amount_irr: str
     reference: str
     request_key: str
+    source_document_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +108,7 @@ class CostRecord:
     lines: list[dict[str, str]]
     posted_at: datetime | None
     created_at: datetime
+    source_document_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +144,7 @@ def _source(cost: PurchaseCostDocument) -> dict[str, str | None]:
         "basis": cost.basis,
         "amount_irr": money(cost.amount_irr),
         "reference": cost.reference,
+        **({"source_document_id": str(cost.source_document_id)} if cost.source_document_id else {}),
     }
 
 
@@ -233,10 +243,39 @@ def _draft(
     return DraftInput(cost.cost_date, cost.branch_id, f"هزینه خرید {cost.reference}", tuple(lines))
 
 
+def _source_document(
+    session: Session, access: CompanyAccess, document_id: uuid.UUID
+) -> TradeDocument:
+    access.require("purchasing", "view")
+    document = session.scalar(
+        select(TradeDocument).where(
+            TradeDocument.company_id == access.company_id,
+            TradeDocument.id == document_id,
+        )
+    )
+    if document is None or document.warehouse_id is None:
+        raise NotFoundError("purchase cost source document not found")
+    _, scoped = documents.get_document(
+        session,
+        access,
+        kind="purchase",
+        order_id=document.order_id,
+        document_type=cast(documents.DocumentType, document.document_type),
+        document_id=document.id,
+    )
+    return scoped
+
+
 def create(session: Session, access: CompanyAccess, *, values: CostInput) -> CostRecord:
     access = lock_current_membership(session, access)
     access.require("inventory", "create")
     require_branch(session, access, values.branch_id, lock=True)
+    if values.source_document_id:
+        document = _source_document(session, access, values.source_document_id)
+        if document.branch_id != values.branch_id:
+            raise InvalidInputError(
+                "purchase cost branch must match the source document", field_name="branch_id"
+            )
     if values.basis not in ("value", "quantity", "weight"):
         raise InvalidInputError("unsupported purchase cost basis", field_name="basis")
     amount = Decimal(values.amount_irr)
@@ -257,6 +296,7 @@ def create(session: Session, access: CompanyAccess, *, values: CostInput) -> Cos
         "basis": values.basis,
         "amount_irr": amount,
         "reference": reference,
+        **({"source_document_id": values.source_document_id} if values.source_document_id else {}),
     }
     row = session.scalar(
         insert(PurchaseCostDocument)
@@ -282,6 +322,7 @@ def create(session: Session, access: CompanyAccess, *, values: CostInput) -> Cos
     if (
         saved is None
         or saved.created_by != access.actor.user_id
+        or saved.source_document_id != values.source_document_id
         or any(getattr(saved, field) != value for field, value in source.items())
     ):
         raise ConflictError("purchase cost request is already in use", field_name="idempotency_key")
@@ -435,9 +476,26 @@ def post(
 
 def list_costs(
     session: Session, access: CompanyAccess, limit: int, offset: int,
+    source_document_id: uuid.UUID | None = None,
 ) -> list[CostRecord]:
     access.require("inventory", "view")
     query = select(PurchaseCostDocument).where(PurchaseCostDocument.company_id == access.company_id)
+    if source_document_id:
+        source = _source_document(session, access, source_document_id)
+        lines = select(TradeDocumentLine.id).where(
+            TradeDocumentLine.company_id == access.company_id,
+            TradeDocumentLine.document_id == source.id,
+        )
+        receipt_lines = lines if source.document_type == "movement" else select(
+            TradeDocumentMatch.movement_line_id
+        ).where(TradeDocumentMatch.company_id == access.company_id,
+                TradeDocumentMatch.invoice_line_id.in_(lines))
+        allocated = select(PurchaseCostLine.cost_id).where(
+            PurchaseCostLine.company_id == access.company_id,
+            PurchaseCostLine.receipt_line_id.in_(receipt_lines),
+        )
+        query = query.where(or_(PurchaseCostDocument.source_document_id == source.id,
+                                PurchaseCostDocument.id.in_(allocated)))
     if access.branch_scope != "all":
         query = query.where(PurchaseCostDocument.branch_id.in_(access.branch_ids))
     query = query.order_by(PurchaseCostDocument.created_at.desc(), PurchaseCostDocument.id)
@@ -470,6 +528,7 @@ def record(session: Session, access: CompanyAccess, cost: PurchaseCostDocument) 
             [],
             None,
             cost.created_at,
+            cost.source_document_id if access.can("purchasing", "view") else None,
         )
     operation = journal.revision.operation or {}
     lines = operation.get("lines", [])
@@ -499,4 +558,5 @@ def record(session: Session, access: CompanyAccess, cost: PurchaseCostDocument) 
         lines,
         journal.journal.posted_at,
         cost.created_at,
+        cost.source_document_id if access.can("purchasing", "view") else None,
     )

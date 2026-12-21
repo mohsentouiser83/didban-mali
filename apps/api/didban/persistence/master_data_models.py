@@ -40,6 +40,7 @@ class MasterDataRecord(Base):
         String(3), Computed("nullif(currency_code, 'IRR')", persisted=True)
     )
     unit: Mapped[str | None] = mapped_column(String(40))
+    is_service: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean)
     version: Mapped[int] = mapped_column(Integer)
     updated_by: Mapped[uuid.UUID] = _uuid()

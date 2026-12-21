@@ -49,6 +49,16 @@ def _sold(books: TradeDrafts) -> tuple[str, dict, str]:
     )
 
 
+def _assert_registered_sale_return(
+    books: TradeDrafts, posted: dict, duplicate: dict, invoice_id: str,
+) -> None:
+    assert posted == duplicate
+    register = f"{books.base}/trade/sale/invoice-register"
+    [registered] = _ok(books.manager.get(register, params={"returns": True}))
+    assert registered["id"] == posted["id"] and registered["amount_irr"] == "200"
+    assert _ok(books.manager.get(register))[0]["invoice_id"] == invoice_id
+
+
 def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
     sales_books: TradeDrafts,
 ) -> None:
@@ -86,7 +96,7 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
             for _ in range(2)
         ]
         first_posted, duplicate = [_ok(request.result()) for request in posts]
-    assert first_posted == duplicate
+    _assert_registered_sale_return(books, first_posted, duplicate, references["invoice_id"])
 
     assert _ok(manager.get(invoice_path))["outstanding_irr"] == "100"
     aging = f"{books.base}/settlements/receipt/open-items"

@@ -60,7 +60,7 @@ export function useInventoryAdjustments() {
     const rows:Adjustment[]=[...valuations.map(record=>({kind:'valuation' as const,record})),...costs.map(record=>({kind:'purchase' as const,record})),...Array.from(groups.values(),records=>({kind:'linked' as const,records}))];
     return rows.sort((a,b)=>adjustmentDate(b).localeCompare(adjustmentDate(a))||adjustmentId(a).localeCompare(adjustmentId(b)));
   });
-  const items=useResource(can('items','view')?`inventory-items:${id}`:null,signal=>masterApi.list(id,'item',signal));
+  const items=useResource(can('items','view')?`inventory-items:${id}`:null,signal=>masterApi.stockItems(id, signal));
   const warehouses=useResource(can('warehouses','view')?`inventory-warehouses:${id}`:null,signal=>masterApi.list(id,'warehouse',signal));
   return {records,items,warehouses,costAllowed,linkedAllowed};
 }

@@ -98,6 +98,7 @@ def list_workflow(
         )
     order_rows = (
         orders._scope_orders(access, "purchase")
+        .where(order.is_service.is_(False))
         .with_only_columns(
             order.id.label("id"),
             order.id.label("order_id"),

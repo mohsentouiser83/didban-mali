@@ -71,7 +71,9 @@ def source(
         document_type="invoice",
         document_id=invoice_id,
     )
-    if invoice.currency_code not in (None, "IRR"):
+    if invoice.currency_code not in (None, "IRR") and not (
+        direction == "purchase" and invoice.warehouse_id is None
+    ):
         raise InvalidInputError(
             "the fiscal review supports domestic rial invoices", field_name="invoice_id"
         )

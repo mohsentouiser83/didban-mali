@@ -1,6 +1,9 @@
 'use client';
 
+import { FxRateFields } from './fx-rate-fields';
+import type { FxRate } from '@/lib/api/fx-rates';
 import { useState } from 'react';
+import {usePathname,useRouter,useSearchParams} from 'next/navigation';
 import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -29,12 +32,21 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
   const { can } = useCompany();
   const { companyId: id, kind } = scope;
   const orderModule = tradeOrderKind[kind].module;
-  const allowed = can(orderModule,'view') && can('inventory','view') && can('journals','view');
+  const services = kind==='purchase' && invoice.warehouse_id===null;
+  const allowed = can(orderModule,'view') && (services||can('inventory','view')) && can('journals','view');
   const resource = useResource(allowed && invoice.status === 'posted' ? `returns:${id}:${kind}:${invoice.id}` : null, (signal) => tradeReturnsApi.list(id,kind,invoice.id,signal));
   const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<ReturnRecord | null>(null);
+  const [localSelected, setSelected] = useState<ReturnRecord | null>(null);
+  const params=useSearchParams(),router=useRouter(),pathname=usePathname();
+  const requested=params.get('return_id');
+  const [dismissed,setDismissed]=useState<string|null>(null);
+  const selected=localSelected??(requested&&requested!==dismissed?resource.data?.find(row=>row.id===requested):null);
+  function closeReview(){
+    setSelected(null);setDismissed(requested);
+    if(requested){const next=new URLSearchParams(params);next.delete('return_id');router.replace(next.size?`${pathname}?${next}`:pathname,{scroll:false});}
+  }
   if (!allowed || invoice.status !== 'posted') return null;
-  const canCreate = can(orderModule,'create') && can('inventory','create');
+  const canCreate = can(orderModule,'create') && (services||can('inventory','create'));
   const update = (item: ReturnRecord) => { setSelected(item); resource.reload(); if (item.status === 'posted') onPosted(); };
 
   return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
@@ -43,8 +55,9 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
     {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id}>
         <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.reference}</Button></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
       </TR>) : null}</tbody></Table>}
+    {requested&&requested!==dismissed&&!resource.loading&&!resource.error&&resource.data&&!resource.data.some(row=>row.id===requested)?<FormMessage>برگشت درخواستی در این فاکتور یافت نشد.</FormMessage>:null}
     <DialogPresence>{creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}</DialogPresence>
-    <DialogPresence>{selected ? <ReturnReview scope={scope} record={selected} onClose={() => setSelected(null)} onUpdated={update} /> : null}</DialogPresence>
+    <DialogPresence>{selected ? <ReturnReview scope={scope} services={services} currency={invoice.currency_code??null} record={selected} onClose={closeReview} onUpdated={update} /> : null}</DialogPresence>
   </Panel>;
 }
 
@@ -59,18 +72,19 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
   const requestKey = useTradeDraftRequestKey();
   const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('return');
   const line = invoice.lines.find((item) => item.id === lineId);
+  const services = scope.kind==='purchase' && invoice.warehouse_id===null;
   async function save() {
     const iso = journalDateToIso(date);
     const qty = parseOrderDecimal(quantity);
-    if (!line || !match || !iso || !qty || qty === '0' || !reference.trim() || !evidence.trim()) return reject({ ...(!line ? { invoice_line_id:'ردیف فاکتور را انتخاب کنید.' } : {}), ...(!match ? { source: 'ردیف گردش را انتخاب کنید.' } : {}), ...(!iso ? { document_date:'تاریخ معتبر وارد کنید.' } : {}), ...(!qty || qty === '0' ? { quantity: 'مقدار مثبت وارد کنید.' } : {}), ...(!reference.trim() ? { reference:'مرجع را وارد کنید.' } : {}), ...(!evidence.trim() ? { evidence:'شواهد برگشت را وارد کنید.' } : {}) });
-    const body = { invoice_id: invoice.id, invoice_line_id: line.id, document_date: iso, quantity: qty, reference: reference.trim(), ...(scope.kind === 'purchase' ? { receipt_line_id: match, return_evidence: evidence.trim() } : { dispatch_line_id: match, stock_state: state, inspection_evidence: evidence.trim() }) };
+    if (!line || (!services && !match) || !iso || !qty || qty === '0' || !reference.trim() || !evidence.trim()) return reject({ ...(!line ? { invoice_line_id:'ردیف فاکتور را انتخاب کنید.' } : {}), ...(!services && !match ? { source: 'ردیف گردش را انتخاب کنید.' } : {}), ...(!iso ? { document_date:'تاریخ معتبر وارد کنید.' } : {}), ...(!qty || qty === '0' ? { quantity: 'مقدار مثبت وارد کنید.' } : {}), ...(!reference.trim() ? { reference:'مرجع را وارد کنید.' } : {}), ...(!evidence.trim() ? { evidence:'شواهد برگشت را وارد کنید.' } : {}) });
+    const body = { invoice_id: invoice.id, invoice_line_id: line.id, document_date: iso, quantity: qty, reference: reference.trim(), ...(scope.kind === 'purchase' ? { receipt_line_id: services ? null : match, return_evidence: evidence.trim() } : { dispatch_line_id: match, stock_state: state, inspection_evidence: evidence.trim() }) };
     const result = await submit(() => tradeReturnsApi.create(scope.companyId,scope.kind,body,requestKey(body)));
     if (result) onCreated(result);
   }
   return <Dialog open placement="end" title="پیش‌نویس برگشت" onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} onClick={() => void save()}>ایجاد برگشت</Button>}>
     <div className="flex flex-col gap-3">
       <SelectField id="return-invoice_line_id" label="ردیف فاکتور" required value={lineId} placeholder="انتخاب" options={invoice.lines.map((item) => ({ value:item.id,label:`${item.item_name} · ${toPersianDigits(String(item.position))}` }))} onChange={(e) => {setLineId(e.target.value); setMatch('');}} error={fieldErrors.invoice_line_id} />
-      <SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />
+      {!services&&<SelectField id="return-source" label={scope.kind === 'purchase' ? 'ردیف رسید تطبیق‌یافته' : 'ردیف حواله تطبیق‌یافته'} required value={match} placeholder="انتخاب" options={(line?.matches ?? []).map((item) => ({value:item.document_line_id,label:`${item.document_id.slice(0,8)} · ${formatOrderQuantity(item.quantity)}`}))} onChange={(e) => setMatch(e.target.value)} error={fieldErrors.source} />}
       <TextField id="return-document_date" label="تاریخ شمسی" calendar required value={date} onChange={(e) => setDate(e.target.value)} error={fieldErrors.document_date} />
       <TextField id="return-quantity" label="مقدار برگشت" required value={quantity} onChange={(e) => setQuantity(e.target.value)} error={fieldErrors.quantity} />
       {scope.kind === 'sale' ? <SelectField id="return-stock_state" label="وضعیت کالا" value={state} options={[{value:'available',label:'قابل فروش'},{value:'quarantined',label:'قرنطینه'}]} onChange={(e) => setState(e.target.value as typeof state)} /> : null}
@@ -81,7 +95,7 @@ function ReturnForm({ scope, invoice, onClose, onCreated }: { scope: TradeDocume
   </Dialog>;
 }
 
-function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentScope; record: ReturnRecord; onClose: () => void; onUpdated: (item: ReturnRecord) => void}) {
+function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {currency:string|null;scope: TradeDocumentScope; services:boolean; record: ReturnRecord; onClose: () => void; onUpdated: (item: ReturnRecord) => void}) {
   const { can } = useCompany();
   const orderModule = tradeOrderKind[scope.kind].module;
   const [excessAccount,setExcessAccount]=useState('');
@@ -94,19 +108,21 @@ function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentSco
   const [landedExpense,setLandedExpense]=useState(''), [landedClaim,setLandedClaim]=useState('');
   const [landedParty,setLandedParty]=useState(''), [landedAmount,setLandedAmount]=useState('0'), [landedEvidence,setLandedEvidence]=useState('');
   const parties=useResource((landed||linked)&&can('counterparties','view')?`return-landed-parties:${scope.companyId}`:null,(signal)=>masterApi.list(scope.companyId,'counterparty',signal));
+  const [creditRate,setCreditRate]=useState<FxRate|null>(null);
   const accountField=scope.kind==='purchase'?'supplier_claim_account_id':'customer_credit_account_id';
   const accounts=useResource(can('chart_of_accounts','view')?`return-accounts:${scope.companyId}`:null,(signal)=>chartApi.accounts(scope.companyId,{signal}));
   const candidates=(accounts.data??[]).filter((row)=>row.is_active&&row.level==='subsidiary'&&row.normal_balance===(scope.kind==='purchase'?'debit':'credit')&&row.code.startsWith(scope.kind==='purchase'?'1':'3')&&[row.detail1?.type,row.detail2?.type].includes('counterparty')); 
   const expenses=(accounts.data??[]).filter(row=>row.is_active&&row.level==='subsidiary'&&row.normal_balance==='debit'&&/^[78]/.test(row.code)&&!row.detail1?.required&&!row.detail2?.required);
   const journal = useResource(record.journal_id ? `return-journal:${scope.companyId}:${record.journal_id}:${record.version}:${record.status}` : null, (signal) => journalsApi.get(scope.companyId,record.journal_id!,signal));
   const review = journal.data;
-  const canPost = can(orderModule,'approve') && can('inventory','approve') && can('journals','approve') && can('journals','post');
+  const canPost = can(orderModule,'approve') && (services||can('inventory','approve')) && can('journals','approve') && can('journals','post');
   return <Dialog open placement="end" title={record.reference} onClose={() => { if (!busy) onClose(); }}>
     <div className="flex flex-col gap-3">
       <p>مقدار برگشت: {formatOrderQuantity(record.quantity)} · {formatDate(record.document_date)}</p>
-      {record.status !== 'posted' && can(orderModule,'create') && can('inventory','create') ? <>
+      {record.status !== 'posted' && can(orderModule,'create') && (services||can('inventory','create')) ? <>
         {accounts.loading?<SkeletonRows rows={1}/>:accounts.error?<ErrorState message={errorMessage(accounts.error)}/>:can('chart_of_accounts','view')?<SelectField id={`return-review-${accountField}`} label={scope.kind==='purchase'?'حساب مطالبه از تأمین‌کننده (در صورت مازاد برگشت)':'حساب اعتبار مشتری (در صورت مازاد برگشت)'} value={excessAccount} options={[{value:'',label:'انتخاب حساب در صورت نیاز'},...candidates.map((row)=>({value:row.id,label:`${row.code} · ${row.title}`}))]} onChange={(e)=>{setExcessAccount(e.target.value);setReviewDirty(true);}} error={fieldErrors[accountField]}/>:null}
-        {scope.kind==='purchase'?<>
+        {services&&currency&&currency!=="IRR"?<FxRateFields prefix="return-review" fixedCurrency optionalRate rateField="credit_rate_version" rateLabel="نرخ مطالبه مازاد (در صورت نیاز)" rateError={fieldErrors.credit_rate_version} currency={currency} rate={creditRate} setCurrency={()=>{}} setRate={value=>{setCreditRate(value);setReviewDirty(true);}} date={record.document_date}/>:null}
+        {scope.kind==='purchase'&&!services?<>
           <CheckboxField id="return-review-landed" label="کالای برگشتی دارای هزینه جانبی سرمایه‌ای است" checked={landed} onChange={event=>{setLanded(event.target.checked);setReviewDirty(true);}}/>
           <CheckboxField id="return-review-linked" label="بهای خرید قبلاً اصلاح شده است" aria-invalid={Boolean(fieldErrors.linked)} aria-describedby={fieldErrors.linked?"return-review-linked-error":undefined} checked={linked} onChange={event=>{setLinked(event.target.checked);setReviewDirty(true);}}/>
           {fieldErrors.linked&&!linked?<div id="return-review-linked-error"><FormMessage>{fieldErrors.linked}</FormMessage></div>:null}
@@ -127,13 +143,15 @@ function ReturnReview({scope,record,onClose,onUpdated}: {scope: TradeDocumentSco
             </div>:null}
           </div>:fieldErrors.landed_evidence?<FormMessage>{fieldErrors.landed_evidence}</FormMessage>:null}
         </>:null}
-        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
+        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined,creditRate?{credit_rate_date:creditRate.effective_date,credit_rate_version:creditRate.version,credit_rate_irr:creditRate.rate_irr,credit_rate_source:creditRate.source}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
       {review ? <>
+        {record.original_amount&&<p>مبلغ برگشت {formatOrderQuantity(record.original_amount)} <bdi>{record.currency_code}</bdi> · طلب ارزی {formatOrderQuantity(record.credit_original_amount??"0")} <bdi>{record.currency_code}</bdi>{record.credit_rate_irr?<> · نرخ طلب {formatOrderQuantity(record.credit_rate_irr)} ریال · {record.credit_rate_source} · نسخه {record.credit_rate_version}</>:null}</p>}
+        {record.vat_original_amount!=null?<p>مالیات برگشت {formatOrderQuantity(record.vat_original_amount)} <bdi>{record.currency_code}</bdi></p>:null}
         <p>نسخهٔ {toPersianDigits(String(review.version))} · جمع {formatOrderAmount(review.total_debit_irr)}</p>
         <dl className="grid gap-2 sm:grid-cols-2">{[
-          ['کاهش بدهی', record.payable_reduction_irr], ['مطالبه از تأمین‌کننده', record.supplier_claim_irr],
+          ['اصلاح مالیات ارزش افزوده',record.vat_irr], ['مالیات غیرقابل بازیافت برگشتی',record.nonrecoverable_vat_irr], ['اختلاف تسعیر',record.exchange_difference_irr], ['کاهش بدهی', record.payable_reduction_irr], ['مطالبه از تأمین‌کننده', record.supplier_claim_irr],
           ['کاهش مطالبات', record.receivable_reduction_irr], ['اعتبار مشتری', record.customer_credit_irr],
-          ['بهای خروج موجودی', record.inventory_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr], ['هزینه جانبی اصلاح‌شده', record.linked_freight_expense_irr], ['مطالبه هزینه جانبی اصلاح‌شده', record.linked_freight_claim_irr], ['اختلاف بهای برگشت', record.price_difference_irr],
+          ['بهای خروج موجودی', record.inventory_cost_irr], ['بهای برگشت خدمت', record.service_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr], ['هزینه جانبی اصلاح‌شده', record.linked_freight_expense_irr], ['مطالبه هزینه جانبی اصلاح‌شده', record.linked_freight_claim_irr], ['اختلاف بهای برگشت', record.price_difference_irr],
         ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <div key={label} className="rounded-control bg-canvas p-3"><dt>{label}</dt><dd>{formatOrderAmount(amount!)}</dd></div>)}</dl>
         <Table caption="آرتیکل‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
         {record.linked_cost_journals?.length?<LinkedCostJournalReviews rows={record.linked_cost_journals}/>:null}

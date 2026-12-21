@@ -1,3 +1,7 @@
+import type { InvoiceCostInput } from './api/trade-documents';
+import type { CostBasis } from './api/purchase-operations';
+import type { FieldErrors } from '@/hooks/use-form-submit';
+import { journalDateToIso } from './journal-format';
 import type { OrderKind } from '@/lib/api/trade-orders';
 import type { SaleInvoiceBillingTiming, TradeDocument, TradeDocumentLine, TradeDocumentScope, TradeDocumentType } from '@/lib/api/trade-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -53,4 +57,17 @@ export type MatchReference = { document: TradeDocument; line: TradeDocumentLine 
 
 export function matchReferences(documents: TradeDocument[]) {
   return documents.filter(document=>document.status!=='withdrawn').flatMap((document) => document.lines.map((line) => ({ document, line })));
+}
+
+export type InvoiceCostDraft = {key:string;date:string;party:string;basis:CostBasis;amount:string;reference:string};
+
+export function invoiceCosts(rows:InvoiceCostDraft[],errors:FieldErrors):InvoiceCostInput[] {
+  return rows.map((row,index)=>{
+    const date=journalDateToIso(row.date);
+    const path=`costs.${index}`;
+    if(!date) errors[`${path}.cost_date`]='تاریخ معتبر وارد کنید.';
+    if(!/^\d{1,24}$/.test(row.amount)||BigInt(row.amount)===0n) errors[`${path}.amount_irr`]='مبلغ مثبت ریالی وارد کنید.';
+    if(!row.reference.trim()) errors[`${path}.reference`]='مرجع هزینه را وارد کنید.';
+    return {cost_date:date??'',counterparty_id:row.party||null,basis:row.basis,amount_irr:row.amount,reference:row.reference.trim()};
+  });
 }

@@ -25,7 +25,7 @@ export function ConsignmentsPanel({intendedDirection}:{intendedDirection:'in'|'o
   const {company:{company_id:id},can}=useCompany();
   const [page,setPage]=useState(0),[adding,setAdding]=useState(false),[selected,setSelected]=useState<Consignment|null>(null);
   const records=useResource(`consignments:${id}:${page}`,(signal)=>inventoryReviewApi.consignments(id,page*25,signal));
-  const items=useResource(can('items','view')?`consignment-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
+  const items=useResource(can('items','view')?`consignment-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   const warehouses=useResource(can('warehouses','view')?`consignment-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
   const parties=useResource(can('counterparties','view')?`consignment-owners:${id}`:null,(signal)=>masterApi.list(id,'counterparty',signal));
   return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>کالای امانی دریافتی</PanelTitle>{intendedDirection==='in'&&can('inventory','create')&&can('items','view')&&can('warehouses','view')&&can('counterparties','view')?<Button onClick={()=>setAdding(true)}>ثبت امانت</Button>:null}</div>

@@ -1230,7 +1230,7 @@ CREATE FUNCTION public.didban_guard_foreign_credit_adjustment() RETURNS trigger
     AS $$
 DECLARE
     reviewed journal_versions%ROWTYPE;
-    credit sales_return_postings%ROWTYPE;
+    credit record;
     source_return uuid;
     spent_original numeric;
     carried numeric;
@@ -1254,12 +1254,17 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || source_return::text, 0
     ));
-    SELECT posting.* INTO credit FROM sales_return_postings AS posting
+    SELECT posting.* INTO credit FROM (
+        SELECT company_id, return_id, invoice_id, credit_original_amount, credit_currency_code, credit_rate_irr, 'receipt' AS direction FROM sales_return_postings
+        UNION ALL
+        SELECT company_id, return_id, invoice_id, credit_original_amount, credit_currency_code, credit_rate_irr, 'payment' AS direction FROM purchase_return_postings
+    ) AS posting
     JOIN trade_returns AS returned ON returned.company_id = posting.company_id AND returned.id = posting.return_id
     WHERE posting.company_id = NEW.company_id AND posting.return_id = source_return
       AND posting.invoice_id = NEW.source_invoice_id AND returned.status = 'posted'
       AND returned.counterparty_id = NEW.counterparty_id AND returned.document_date <= reviewed.document_date
-      AND returned.branch_id IS NOT DISTINCT FROM NEW.branch_id;
+      AND returned.branch_id IS NOT DISTINCT FROM NEW.branch_id
+      AND posting.direction = reviewed.operation ->> 'direction';
     SELECT rate_irr, revalued_on INTO carried, revaluation_date
     FROM fx_invoice_carrying_timeline
     WHERE company_id = NEW.company_id AND invoice_id = source_return AND reversal_date IS NULL
@@ -1277,16 +1282,22 @@ BEGIN
              AND return_id = source_return
              AND (document_date > reviewed.document_date OR reversal_date > reviewed.document_date)
        ) THEN
-        RAISE EXCEPTION 'a foreign customer credit adjustment requires the current original and carrying amounts'
+        RAISE EXCEPTION 'a foreign return credit adjustment requires the current original and carrying amounts'
             USING ERRCODE = 'check_violation';
     END IF;
     IF NEW.direction = 'refund' THEN
         SELECT rate.rate_irr INTO paying_rate FROM currency_rates AS rate
         WHERE rate.company_id = NEW.company_id AND rate.currency_code = credit.credit_currency_code
-          AND rate.effective_date = reviewed.document_date
+          AND rate.effective_date = coalesce((reviewed.operation #>> '{foreign_credit,refund_rate_date}')::date, reviewed.document_date)
+          AND rate.effective_date <= reviewed.document_date
           AND rate.version::text = reviewed.operation -> 'foreign_credit' ->> 'refund_rate_version'
           AND rate.source = reviewed.operation -> 'foreign_credit' ->> 'refund_rate_source'
-          AND NOT rate.is_manual;
+          AND ((rate.effective_date = reviewed.document_date AND NOT rate.is_manual)
+            OR EXISTS (SELECT 1 FROM currency_rate_confirmations confirmation
+                WHERE confirmation.company_id = rate.company_id AND confirmation.currency_code = rate.currency_code
+                    AND confirmation.target_date = reviewed.document_date AND confirmation.rate_effective_date = rate.effective_date
+                    AND confirmation.rate_version = rate.version AND confirmation.rate_irr = rate.rate_irr
+                    AND confirmation.source = rate.source));
         IF NEW.amount_irr IS DISTINCT FROM NEW.original_amount * paying_rate THEN
             RAISE EXCEPTION 'the foreign refund amount must match its documented rate'
                 USING ERRCODE = 'check_violation';
@@ -1304,13 +1315,19 @@ BEGIN
             FROM sales_invoice_receivables AS invoice
             JOIN trade_documents AS doc ON doc.company_id = invoice.company_id AND doc.id = invoice.invoice_id
             WHERE invoice.company_id = NEW.company_id AND invoice.invoice_id = target
-              AND invoice.currency_code = credit.credit_currency_code
+              AND invoice.currency_code = credit.credit_currency_code AND credit.direction = 'receipt'
+            UNION ALL
+            SELECT invoice.original_amount, invoice.carrying_rate_irr, invoice.supplier_id, doc.branch_id, doc.document_date
+            FROM purchase_invoice_payables AS invoice
+            JOIN trade_documents AS doc ON doc.company_id = invoice.company_id AND doc.id = invoice.invoice_id
+            WHERE invoice.company_id = NEW.company_id AND invoice.invoice_id = target
+              AND invoice.currency_code = credit.credit_currency_code AND credit.direction = 'payment'
             UNION ALL
             SELECT invoice.original_amount, invoice.carrying_rate_irr, invoice.counterparty_id,
                    invoice.branch_id, invoice.recognized_on
             FROM opening_invoices AS invoice
             WHERE invoice.company_id = NEW.company_id AND invoice.id = target
-              AND invoice.currency_code = credit.credit_currency_code AND invoice.direction = 'receipt'
+              AND invoice.currency_code = credit.credit_currency_code AND invoice.direction = credit.direction
               AND NOT EXISTS (
                   SELECT 1 FROM journals AS reversal WHERE reversal.company_id = invoice.company_id
                     AND reversal.reverses_id = invoice.source_journal_id AND reversal.posted_at IS NOT NULL
@@ -1325,9 +1342,12 @@ BEGIN
         SELECT coalesce(sum(effect.original), 0) INTO target_spent
         FROM (
             SELECT original_amount AS original FROM settlement_allocation_timeline
-            WHERE company_id = NEW.company_id AND sales_invoice_id = target AND reversal_date IS NULL
+            WHERE company_id = NEW.company_id AND coalesce(sales_invoice_id, purchase_invoice_id) = target AND reversal_date IS NULL
             UNION ALL
             SELECT original_amount - coalesce(credit_original_amount, 0) FROM sales_return_postings
+            WHERE company_id = NEW.company_id AND invoice_id = target
+            UNION ALL
+            SELECT original_amount - coalesce(credit_original_amount, 0) FROM purchase_return_postings
             WHERE company_id = NEW.company_id AND invoice_id = target
             UNION ALL
             SELECT original_amount FROM foreign_return_credit_timeline
@@ -1339,10 +1359,55 @@ BEGIN
            OR revaluation_date >= reviewed.document_date
            OR didban_has_later_settlement_effect(NEW.company_id, target, reviewed.document_date)
            OR NEW.amount_irr IS DISTINCT FROM target_amount THEN
-            RAISE EXCEPTION 'a foreign customer credit offset requires eligible original receivable capacity'
+            RAISE EXCEPTION 'a foreign return credit offset requires eligible original invoice capacity'
                 USING ERRCODE = 'check_violation';
         END IF;
     END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_foreign_service_payable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_foreign_service_payable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    source trade_documents%ROWTYPE;
+    approved jsonb;
+    total_original_tax numeric;
+BEGIN
+    SELECT * INTO source FROM trade_documents WHERE company_id = NEW.company_id AND id = NEW.invoice_id;
+    IF source.warehouse_id IS NOT NULL OR source.currency_code IS NULL THEN RETURN NEW; END IF;
+    SELECT revision.operation INTO approved FROM journals entry JOIN journal_versions revision
+        ON revision.company_id = entry.company_id AND revision.journal_id = entry.id AND revision.version = entry.current_version
+        WHERE entry.company_id = NEW.company_id AND entry.id = NEW.journal_id AND entry.posted_at IS NOT NULL;
+    IF approved IS NULL OR NEW.currency_code IS DISTINCT FROM source.currency_code
+        OR NEW.carrying_rate_irr IS DISTINCT FROM source.rate_irr
+        OR NEW.rate_effective_date IS DISTINCT FROM source.rate_effective_date
+        OR NEW.rate_version IS DISTINCT FROM source.rate_version
+        OR NEW.rate_source IS DISTINCT FROM source.rate_source THEN
+        RAISE EXCEPTION 'foreign service payable requires approved invoice currency and rate' USING ERRCODE = '23514';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(approved #> '{vat,lines}') entry
+        JOIN trade_document_lines AS line ON line.company_id = NEW.company_id
+            AND line.id::text = entry ->> 'invoice_line_id' AND line.document_id = NEW.invoice_id
+        WHERE (entry ->> 'basis_original')::numeric IS DISTINCT FROM line.quantity * line.unit_price_currency
+            OR (entry ->> 'amount_original')::numeric * 100 IS DISTINCT FROM
+                line.quantity * line.unit_price_currency * (entry ->> 'rate_percent')::numeric
+            OR (entry ->> 'amount_original')::numeric * source.rate_irr IS DISTINCT FROM (entry ->> 'amount_irr')::numeric
+    ) THEN RAISE EXCEPTION 'foreign service VAT must preserve original currency basis' USING ERRCODE = '23514'; END IF;
+    SELECT coalesce(sum((entry ->> 'amount_original')::numeric), 0) INTO total_original_tax
+        FROM jsonb_array_elements(approved #> '{vat,lines}') entry;
+    IF total_original_tax IS DISTINCT FROM coalesce((approved #>> '{vat,total_original}')::numeric, 0)
+        OR NEW.original_amount IS DISTINCT FROM source.original_currency_amount + total_original_tax
+        OR NEW.original_amount IS DISTINCT FROM (approved ->> 'payable_original_amount')::numeric
+        OR NEW.amount_irr IS DISTINCT FROM NEW.original_amount * source.rate_irr
+    THEN RAISE EXCEPTION 'foreign service payable must include exact original VAT' USING ERRCODE = '23514'; END IF;
     RETURN NEW;
 END;
 $$;
@@ -1421,6 +1486,10 @@ BEGIN
     INTO returned_original, returned_irr
     FROM sales_return_postings AS posting
     WHERE posting.company_id = NEW.company_id AND posting.invoice_id = NEW.sales_invoice_id;
+    SELECT returned_original + coalesce(sum(posting.original_amount - coalesce(posting.credit_original_amount, 0)), 0),
+           returned_irr + coalesce(sum(posting.payable_reduction_irr), 0)
+    INTO returned_original, returned_irr FROM purchase_return_postings posting
+    WHERE posting.company_id = NEW.company_id AND posting.invoice_id = NEW.purchase_invoice_id;
     SELECT returned_original + coalesce(sum(original_amount), 0),
            returned_irr + coalesce(sum(target_amount_irr), 0)
     INTO returned_original, returned_irr
@@ -1546,6 +1615,39 @@ BEGIN
     THEN
         RAISE EXCEPTION 'a foreign journal requires the applicable confirmed rate version'
             USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_journal_range_lock(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_journal_range_lock() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    revision journal_versions%ROWTYPE;
+BEGIN
+    IF OLD.posted_at IS NOT NULL OR NEW.posted_at IS NULL THEN
+        RETURN NEW;
+    END IF;
+    SELECT * INTO STRICT revision FROM journal_versions
+        WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+    PERFORM 1 FROM fiscal_periods WHERE company_id = NEW.company_id
+        AND fiscal_year = revision.fiscal_year FOR SHARE;
+    IF EXISTS (
+        SELECT 1 FROM journal_range_locks locked
+        LEFT JOIN journal_range_reopens reopened ON reopened.company_id = locked.company_id
+            AND reopened.lock_id = locked.id
+        WHERE locked.company_id = NEW.company_id AND locked.fiscal_year = revision.fiscal_year
+            AND reopened.lock_id IS NULL
+            AND (revision.document_date BETWEEN locked.start_date AND locked.end_date
+                 OR NEW.sequence BETWEEN locked.start_sequence AND locked.end_sequence)
+    ) THEN
+        RAISE EXCEPTION 'journal date or number is locked' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END;
@@ -2074,6 +2176,29 @@ $$;
 
 
 --
+-- Name: didban_guard_purchase_cost_context(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_purchase_cost_context() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NEW.source_document_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM trade_documents doc JOIN trade_orders ordered
+            ON ordered.company_id = doc.company_id AND ordered.id = doc.order_id
+        WHERE doc.company_id = NEW.company_id AND doc.id = NEW.source_document_id
+            AND ordered.kind = 'purchase' AND NOT ordered.is_service AND doc.warehouse_id IS NOT NULL
+            AND doc.branch_id IS NOT DISTINCT FROM NEW.branch_id
+    ) THEN
+        RAISE EXCEPTION 'purchase cost context must have a matching purchase invoice or receipt branch'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_purchase_cost_issue(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -2375,6 +2500,10 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended(
         'didban.settlement.invoice:' || NEW.company_id::text || ':' || NEW.invoice_id::text, 0
     ));
+    IF NEW.receipt_line_id IS NULL THEN
+        PERFORM didban_verify_service_return(NEW);
+        RETURN NEW;
+    END IF;
     SELECT billed.quantity, billed.cleared_irr, invoice.amount_irr, invoice.journal_id, root.id, root.quantity, root.value_irr
     INTO billed_quantity, billed_value, payable, invoice_journal, root_id, root_quantity, root_value
     FROM purchase_invoice_allocations AS billed
@@ -2617,6 +2746,10 @@ BEGIN
     SELECT operation, document_date INTO approved, day
     FROM journal_versions
     WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
+    IF EXISTS (SELECT 1 FROM trade_documents WHERE company_id = NEW.company_id
+        AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
+        RETURN NEW;
+    END IF;
     IF approved #>> '{vat,capitalized}' = 'true' THEN
         PERFORM didban_verify_purchase_cost_lines(
             NEW.company_id, NEW.id, NEW.current_version, day, approved -> 'purchase_costs'
@@ -3345,6 +3478,71 @@ $$;
 
 
 --
+-- Name: didban_guard_service_document(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_service_document() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_orders ordered WHERE ordered.company_id = NEW.company_id
+            AND ordered.id = NEW.order_id AND ordered.is_service = (NEW.warehouse_id IS NULL)
+            AND (NOT ordered.is_service OR (NEW.document_type = 'invoice'
+                AND NEW.branch_id IS NOT DISTINCT FROM ordered.branch_id))
+    ) THEN
+        RAISE EXCEPTION 'a service purchase has an invoice without warehouse movement' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_service_document_line(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_service_document_line() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_documents doc WHERE doc.company_id = NEW.company_id
+            AND doc.id = NEW.document_id AND doc.order_id = NEW.order_id
+            AND doc.document_type = NEW.document_type
+            AND doc.warehouse_id IS NOT DISTINCT FROM NEW.warehouse_id
+            AND (NEW.service_account_id IS NOT NULL) = (doc.warehouse_id IS NULL)
+            AND (doc.warehouse_id IS NOT NULL OR NEW.lot_id IS NULL)
+    ) THEN
+        RAISE EXCEPTION 'service invoice line requires an account and no stock location' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: didban_guard_service_order_line(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_guard_service_order_line() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM trade_orders ordered JOIN master_data_records item
+            ON item.company_id = ordered.company_id AND item.id = NEW.item_id
+        WHERE ordered.company_id = NEW.company_id AND ordered.id = NEW.order_id
+            AND item.is_service = ordered.is_service
+    ) THEN
+        RAISE EXCEPTION 'service and stock order lines must be separate' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: didban_guard_settlement_allocation(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -3936,7 +4134,7 @@ CREATE FUNCTION public.didban_has_later_settlement_effect(company uuid, invoice 
           AND (sales_invoice_id = invoice OR purchase_invoice_id = invoice)
           AND (settlement_date > event_date OR reversal_date > event_date)
     ) OR EXISTS (
-        SELECT 1 FROM sales_return_postings AS posting
+        SELECT 1 FROM (SELECT company_id, invoice_id, return_id, original_amount FROM sales_return_postings UNION ALL SELECT company_id, invoice_id, return_id, original_amount FROM purchase_return_postings) AS posting
         JOIN trade_returns AS returned
           ON returned.company_id = posting.company_id AND returned.id = posting.return_id
         WHERE posting.company_id = company AND posting.invoice_id = invoice
@@ -4824,6 +5022,53 @@ BEGIN
     vat_amount := didban_require_invoice_vat(
         NEW.company_id, NEW.id, NEW.current_version, NEW.purchase_invoice_id, 'purchase'
     );
+    IF EXISTS (SELECT 1 FROM trade_documents WHERE company_id = NEW.company_id
+        AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
+        IF EXISTS (
+            WITH approved AS (
+                SELECT operation FROM journal_versions WHERE company_id = NEW.company_id
+                    AND journal_id = NEW.id AND version = NEW.current_version
+            ), expected AS (
+                SELECT source.service_account_id AS account_id,
+                    sum(source.quantity * source.unit_price_irr + coalesce((
+                        SELECT (tax ->> 'amount_irr')::numeric
+                        FROM jsonb_array_elements(approved.operation #> '{vat,lines}') tax
+                        WHERE tax ->> 'invoice_line_id' = source.id::text
+                          AND didban_purchase_vat_line_capitalized(approved.operation -> 'vat', source.id)
+                    ), 0)) AS amount
+                FROM trade_document_lines source CROSS JOIN approved
+                WHERE source.company_id = NEW.company_id AND source.document_id = NEW.purchase_invoice_id
+                GROUP BY source.service_account_id
+            )
+            SELECT 1 FROM expected WHERE amount IS DISTINCT FROM (
+                SELECT sum(ledger.amount_irr) FROM journal_lines ledger
+                WHERE ledger.company_id = NEW.company_id AND ledger.journal_id = NEW.id
+                    AND ledger.version = NEW.current_version AND ledger.side = 'debit'
+                    AND ledger.account_id = expected.account_id AND NOT ledger.is_replacement
+            )
+        ) THEN
+            RAISE EXCEPTION 'service invoice debit must equal the reviewed service cost' USING ERRCODE = '23514';
+        END IF;
+        IF payable_amount IS NULL OR payable_amount - vat_amount IS DISTINCT FROM (
+            SELECT sum(quantity * unit_price_irr) FROM trade_document_lines
+            WHERE company_id = NEW.company_id AND document_id = NEW.purchase_invoice_id
+        ) OR payable_amount IS DISTINCT FROM (
+            SELECT sum(amount_irr) FROM journal_lines WHERE company_id = NEW.company_id
+                AND journal_id = NEW.id AND version = NEW.current_version AND side = 'credit'
+                AND NOT is_replacement
+        ) OR EXISTS (SELECT 1 FROM purchase_invoice_allocations WHERE company_id = NEW.company_id
+            AND invoice_id = NEW.purchase_invoice_id) OR EXISTS (
+            SELECT 1 FROM trade_document_lines source
+            WHERE source.company_id = NEW.company_id AND source.document_id = NEW.purchase_invoice_id
+                AND NOT EXISTS (SELECT 1 FROM journal_lines ledger WHERE ledger.company_id = NEW.company_id
+                    AND ledger.journal_id = NEW.id AND ledger.version = NEW.current_version
+                    AND ledger.account_id = source.service_account_id AND ledger.side = 'debit')
+        ) THEN
+            RAISE EXCEPTION 'a service invoice requires exact payable and service expenses or assets'
+                USING ERRCODE = '23514';
+        END IF;
+        RETURN NULL;
+    END IF;
     IF payable_amount IS NULL OR payable_amount - vat_amount IS DISTINCT FROM (
         SELECT sum(cleared_irr) FROM purchase_invoice_allocations
         WHERE company_id = NEW.company_id AND invoice_id = NEW.purchase_invoice_id
@@ -4900,6 +5145,15 @@ CREATE FUNCTION public.didban_require_purchase_return_effects() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    IF EXISTS (SELECT 1 FROM trade_returns WHERE company_id = NEW.company_id AND id = NEW.purchase_return_id AND warehouse_id IS NULL) THEN
+        IF NOT EXISTS (SELECT 1 FROM purchase_return_postings posting JOIN trade_returns returned
+            ON returned.company_id = posting.company_id AND returned.id = posting.return_id
+            WHERE posting.company_id = NEW.company_id AND posting.journal_id = NEW.id
+                AND returned.status = 'posted' AND posting.service_cost_irr > 0 AND posting.return_id = NEW.purchase_return_id)
+            OR EXISTS (SELECT 1 FROM inventory_movements WHERE company_id = NEW.company_id AND journal_id = NEW.id)
+        THEN RAISE EXCEPTION 'a posted service return requires its supplier credit without stock effects' USING ERRCODE = 'check_violation'; END IF;
+        RETURN NULL;
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM purchase_return_postings AS posting
         JOIN trade_returns AS returned
@@ -5035,6 +5289,10 @@ BEGIN
     SELECT operation INTO approved FROM journal_versions
     WHERE company_id = NEW.company_id AND journal_id = NEW.id AND version = NEW.current_version;
     IF approved #>> '{vat,capitalized}' IS DISTINCT FROM 'true' THEN
+        RETURN NULL;
+    END IF;
+    IF EXISTS (SELECT 1 FROM trade_documents WHERE company_id = NEW.company_id
+        AND id = NEW.purchase_invoice_id AND warehouse_id IS NULL) THEN
         RETURN NULL;
     END IF;
     PERFORM didban_require_purchase_cost_effects(
@@ -6053,6 +6311,208 @@ $$;
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: purchase_return_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.purchase_return_postings (
+    company_id uuid NOT NULL,
+    return_id uuid NOT NULL,
+    invoice_id uuid NOT NULL,
+    invoice_line_id uuid NOT NULL,
+    receipt_line_id uuid,
+    original_layer_id uuid,
+    journal_id uuid NOT NULL,
+    quantity numeric NOT NULL,
+    payable_reduction_irr numeric NOT NULL,
+    supplier_claim_irr numeric NOT NULL,
+    inventory_cost_irr numeric NOT NULL,
+    vat_irr numeric DEFAULT 0 NOT NULL,
+    vat_cost_reallocation_irr numeric DEFAULT 0 NOT NULL,
+    landed_expense_irr numeric DEFAULT 0 NOT NULL,
+    landed_claim_irr numeric DEFAULT 0 NOT NULL,
+    linked_freight_expense_irr numeric DEFAULT 0 NOT NULL,
+    linked_freight_claim_irr numeric DEFAULT 0 NOT NULL,
+    price_difference_irr numeric DEFAULT 0 NOT NULL,
+    service_cost_irr numeric DEFAULT 0 NOT NULL,
+    original_amount numeric,
+    credit_original_amount numeric,
+    credit_currency_code character varying(3),
+    credit_rate_irr numeric,
+    credit_rate_date date,
+    credit_rate_version integer,
+    exchange_difference_irr numeric DEFAULT 0 NOT NULL,
+    CONSTRAINT purchase_return_postings_amount_matches CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND ((((((((((inventory_cost_irr + service_cost_irr) - vat_cost_reallocation_irr) - landed_expense_irr) - landed_claim_irr) - linked_freight_expense_irr) - linked_freight_claim_irr) - price_difference_irr) + vat_irr) + exchange_difference_irr) = (payable_reduction_irr + supplier_claim_irr)))),
+    CONSTRAINT purchase_return_postings_check CHECK ((((receipt_line_id IS NULL) AND (original_layer_id IS NULL) AND (service_cost_irr > (0)::numeric) AND (inventory_cost_irr = (0)::numeric) AND (vat_cost_reallocation_irr = (0)::numeric) AND (landed_expense_irr = (0)::numeric) AND (landed_claim_irr = (0)::numeric) AND (linked_freight_expense_irr = (0)::numeric) AND (linked_freight_claim_irr = (0)::numeric) AND (price_difference_irr = (0)::numeric)) OR ((receipt_line_id IS NOT NULL) AND (original_layer_id IS NOT NULL) AND (service_cost_irr = (0)::numeric) AND (inventory_cost_irr > (0)::numeric)))),
+    CONSTRAINT purchase_return_postings_check1 CHECK ((((original_amount IS NULL) AND (exchange_difference_irr = (0)::numeric) AND (num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 0)) OR ((original_amount > (0)::numeric) AND (original_amount < '100000000000000000000'::numeric) AND (scale(original_amount) <= 10) AND (receipt_line_id IS NULL) AND (scale(exchange_difference_irr) = 0) AND (((supplier_claim_irr = (0)::numeric) AND (num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 0)) OR ((num_nonnulls(credit_original_amount, credit_currency_code, credit_rate_irr, credit_rate_date, credit_rate_version) = 5) AND (credit_original_amount > (0)::numeric) AND (credit_original_amount <= original_amount) AND (scale(credit_original_amount) <= 10) AND (credit_rate_irr > (0)::numeric) AND ((credit_currency_code)::text <> 'IRR'::text) AND ((credit_original_amount * credit_rate_irr) = supplier_claim_irr)))))),
+    CONSTRAINT purchase_return_postings_landed_claim_irr_check CHECK (((landed_claim_irr >= (0)::numeric) AND (scale(landed_claim_irr) = 0))),
+    CONSTRAINT purchase_return_postings_landed_expense_irr_check CHECK (((landed_expense_irr >= (0)::numeric) AND (scale(landed_expense_irr) = 0))),
+    CONSTRAINT purchase_return_postings_linked_freight_claim_irr_check CHECK (((linked_freight_claim_irr >= (0)::numeric) AND (scale(linked_freight_claim_irr) = 0))),
+    CONSTRAINT purchase_return_postings_linked_freight_expense_irr_check CHECK (((linked_freight_expense_irr >= (0)::numeric) AND (scale(linked_freight_expense_irr) = 0))),
+    CONSTRAINT purchase_return_postings_payable_reduction_irr_check CHECK ((payable_reduction_irr >= (0)::numeric)),
+    CONSTRAINT purchase_return_postings_price_difference_irr_check CHECK ((scale(price_difference_irr) = 0)),
+    CONSTRAINT purchase_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
+    CONSTRAINT purchase_return_postings_service_cost_irr_check CHECK (((service_cost_irr >= (0)::numeric) AND (scale(service_cost_irr) = 0))),
+    CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric)),
+    CONSTRAINT purchase_return_postings_vat_cost_reallocation_irr_check CHECK (((abs(vat_cost_reallocation_irr) < '1000000000000000000000000'::numeric) AND (scale(vat_cost_reallocation_irr) = 0))),
+    CONSTRAINT purchase_return_postings_vat_irr_check CHECK (((vat_irr >= (0)::numeric) AND (scale(vat_irr) = 0)))
+);
+
+ALTER TABLE ONLY public.purchase_return_postings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: didban_verify_service_return(public.purchase_return_postings); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_verify_service_return(posting public.purchase_return_postings) RETURNS void
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    full_quantity numeric;
+    full_cost numeric;
+    original_journal uuid;
+    original_op jsonb;
+    return_op jsonb;
+    return_day date;
+    payable numeric;
+    supplier uuid;
+    earlier numeric;
+    previous_credit numeric;
+    paid numeric;
+    net numeric;
+    tax numeric;
+    capitalized boolean;
+    service_account uuid;
+    credit numeric;
+    actual numeric;
+    currency varchar(3);
+    invoice_original numeric;
+    initial_rate numeric;
+    unit_currency numeric;
+    used_original numeric;
+    prior_rate numeric;
+    prior_day date;
+    expected_original numeric;
+    expected_applied numeric;
+    expected_excess numeric;
+    quoted currency_rates%ROWTYPE;
+BEGIN
+    SELECT source.quantity, source.quantity * source.unit_price_irr, bill.amount_irr, bill.journal_id,
+        bill.supplier_id, returned.document_date, source.service_account_id
+    INTO full_quantity, full_cost, payable, original_journal, supplier, return_day, service_account
+    FROM purchase_invoice_payables bill
+    JOIN trade_documents document ON document.company_id = bill.company_id AND document.id = bill.invoice_id
+    JOIN trade_document_lines source ON source.company_id = document.company_id AND source.document_id = document.id
+    JOIN trade_returns returned ON returned.company_id = bill.company_id AND returned.source_purchase_invoice_id = bill.invoice_id
+    JOIN trade_return_lines accepted ON accepted.company_id = returned.company_id AND accepted.return_id = returned.id AND accepted.position = 1
+    JOIN trade_order_lines ordered ON ordered.company_id = source.company_id AND ordered.id = source.order_line_id
+    JOIN journals entry ON entry.company_id = returned.company_id AND entry.purchase_return_id = returned.id
+    WHERE bill.company_id = posting.company_id AND bill.invoice_id = posting.invoice_id
+        AND source.id = posting.invoice_line_id AND returned.id = posting.return_id
+        AND accepted.source_line_id = source.id AND accepted.quantity = posting.quantity AND accepted.item_id = ordered.item_id
+        AND returned.warehouse_id IS NULL AND document.warehouse_id IS NULL AND accepted.receipt_line_id IS NULL
+        AND returned.branch_id IS NOT DISTINCT FROM document.branch_id AND returned.counterparty_id = bill.supplier_id
+        AND returned.document_date >= document.document_date AND entry.id = posting.journal_id AND entry.posted_at IS NOT NULL;
+    IF full_quantity IS NULL THEN RAISE EXCEPTION 'service return must match its original service invoice' USING ERRCODE = 'check_violation'; END IF;
+    IF didban_has_later_settlement_effect(posting.company_id, posting.invoice_id, return_day)
+        OR EXISTS (SELECT 1 FROM purchase_return_postings prior JOIN trade_returns returned
+            ON returned.company_id = prior.company_id AND returned.id = prior.return_id
+            WHERE prior.company_id = posting.company_id AND prior.invoice_id = posting.invoice_id AND returned.document_date > return_day)
+    THEN RAISE EXCEPTION 'return precedes a later settlement or return' USING ERRCODE = 'check_violation'; END IF;
+    SELECT coalesce(sum(quantity),0) INTO earlier FROM purchase_return_postings
+        WHERE company_id = posting.company_id AND invoice_line_id = posting.invoice_line_id;
+    SELECT coalesce(sum(payable_reduction_irr),0) INTO previous_credit FROM purchase_return_postings
+        WHERE company_id = posting.company_id AND invoice_id = posting.invoice_id;
+    SELECT coalesce(sum(amount_irr),0) INTO paid FROM settlement_allocation_timeline
+        WHERE company_id = posting.company_id AND purchase_invoice_id = posting.invoice_id AND reversal_date IS NULL;
+    SELECT revision.operation INTO original_op FROM journal_versions revision JOIN journals entry
+        ON entry.company_id = revision.company_id AND entry.id = revision.journal_id AND entry.current_version = revision.version
+        WHERE entry.company_id = posting.company_id AND entry.id = original_journal;
+    SELECT revision.operation INTO return_op FROM journal_versions revision JOIN journals entry
+        ON entry.company_id = revision.company_id AND entry.id = revision.journal_id AND entry.current_version = revision.version
+        WHERE entry.company_id = posting.company_id AND entry.id = posting.journal_id;
+    net := div(2 * full_cost * (earlier + posting.quantity) + full_quantity, 2 * full_quantity)
+         - div(2 * full_cost * earlier + full_quantity, 2 * full_quantity);
+    tax := didban_returned_vat(posting.company_id, original_journal, posting.invoice_line_id, posting.quantity, true);
+    capitalized := coalesce(didban_purchase_vat_line_capitalized(original_op -> 'vat', posting.invoice_line_id), false);
+    credit := net + tax;
+    SELECT bill.currency_code, bill.original_amount, bill.carrying_rate_irr, source.unit_price_currency
+    INTO currency, invoice_original, initial_rate, unit_currency
+    FROM purchase_invoice_payables bill JOIN trade_document_lines source
+        ON source.company_id = bill.company_id AND source.document_id = bill.invoice_id
+    WHERE bill.company_id = posting.company_id AND bill.invoice_id = posting.invoice_id
+        AND source.id = posting.invoice_line_id;
+    IF currency IS NOT NULL THEN
+        SELECT rate_irr, revalued_on INTO prior_rate, prior_day FROM fx_invoice_carrying_timeline
+        WHERE company_id = posting.company_id AND invoice_id = posting.invoice_id AND reversal_date IS NULL
+        ORDER BY revalued_on DESC, journal_id DESC LIMIT 1;
+        IF prior_day >= return_day THEN RAISE EXCEPTION 'a foreign return must follow its latest revaluation' USING ERRCODE = '23514'; END IF;
+        SELECT coalesce(sum(original),0) INTO used_original FROM (
+            SELECT original_amount AS original FROM settlement_allocation_timeline
+            WHERE company_id = posting.company_id AND purchase_invoice_id = posting.invoice_id AND reversal_date IS NULL
+            UNION ALL SELECT original_amount - coalesce(credit_original_amount,0) FROM purchase_return_postings
+            WHERE company_id = posting.company_id AND invoice_id = posting.invoice_id
+            UNION ALL SELECT original_amount FROM foreign_return_credit_timeline
+            WHERE company_id = posting.company_id AND target_invoice_id = posting.invoice_id AND reversal_date IS NULL
+        ) used;
+        expected_original := unit_currency * posting.quantity + coalesce((
+            SELECT (entry ->> 'amount_original')::numeric * posting.quantity / full_quantity
+            FROM jsonb_array_elements(original_op #> '{vat,lines}') entry
+            WHERE entry ->> 'invoice_line_id' = posting.invoice_line_id::text
+        ), 0);
+        expected_applied := least(expected_original, greatest(0, invoice_original-used_original));
+        expected_excess := expected_original - expected_applied;
+        IF posting.original_amount IS DISTINCT FROM expected_original OR expected_original * initial_rate <> net + tax
+            OR posting.payable_reduction_irr <> expected_applied * coalesce(prior_rate, initial_rate)
+            OR coalesce(posting.credit_original_amount,0) <> expected_excess
+        THEN RAISE EXCEPTION 'foreign service return must preserve original currency and carried payable' USING ERRCODE = '23514'; END IF;
+        IF expected_excess > 0 THEN
+            SELECT * INTO quoted FROM currency_rates WHERE company_id = posting.company_id
+                AND currency_code = currency AND effective_date = posting.credit_rate_date AND version = posting.credit_rate_version;
+            IF quoted.currency_code IS NULL OR posting.credit_currency_code <> currency
+                OR quoted.rate_irr <> posting.credit_rate_irr OR quoted.effective_date > return_day
+                OR (quoted.effective_date <> return_day OR quoted.is_manual) AND NOT EXISTS (
+                    SELECT 1 FROM currency_rate_confirmations confirmation WHERE confirmation.company_id = quoted.company_id
+                        AND confirmation.currency_code = currency AND confirmation.target_date = return_day
+                        AND confirmation.rate_effective_date = quoted.effective_date AND confirmation.rate_version = quoted.version
+                        AND confirmation.rate_irr = quoted.rate_irr AND confirmation.source = quoted.source)
+            THEN RAISE EXCEPTION 'foreign supplier claim requires the confirmed original rate' USING ERRCODE = '23514'; END IF;
+        END IF;
+        IF posting.exchange_difference_irr <> posting.payable_reduction_irr + posting.supplier_claim_irr - net - tax THEN
+            RAISE EXCEPTION 'foreign return exchange difference must be exact' USING ERRCODE = '23514'; END IF;
+        SELECT coalesce(sum(CASE WHEN line.side='credit' THEN amount_irr ELSE -amount_irr END),0) INTO actual
+            FROM journal_lines line JOIN journals entry ON entry.company_id=line.company_id AND entry.id=line.journal_id AND entry.current_version=line.version
+            WHERE line.company_id=posting.company_id AND line.journal_id=posting.journal_id AND line.account_id::text=return_op->>'exchange_account_id';
+        IF actual <> posting.exchange_difference_irr THEN RAISE EXCEPTION 'foreign return must post its exchange difference' USING ERRCODE = '23514'; END IF;
+    ELSIF posting.original_amount IS NOT NULL THEN RAISE EXCEPTION 'rial return cannot carry foreign evidence' USING ERRCODE = '23514'; END IF;
+    IF earlier + posting.quantity > full_quantity OR net <= 0
+        OR posting.service_cost_irr <> net + (CASE WHEN capitalized THEN tax ELSE 0 END)
+        OR posting.vat_irr <> (CASE WHEN capitalized THEN 0 ELSE tax END)
+        OR (currency IS NULL AND (posting.payable_reduction_irr <> least(credit, greatest(0, payable-paid-previous_credit))
+        OR posting.supplier_claim_irr <> credit - posting.payable_reduction_irr))
+    THEN RAISE EXCEPTION 'service return exceeds or misstates its supplier credit' USING ERRCODE = 'check_violation'; END IF;
+    SELECT coalesce(sum(amount_irr),0) INTO actual FROM journal_lines line JOIN journals entry
+        ON entry.company_id = line.company_id AND entry.id = line.journal_id AND entry.current_version = line.version
+        WHERE line.company_id = posting.company_id AND line.journal_id = posting.journal_id AND line.side = 'credit' AND line.account_id = service_account;
+    IF actual <> posting.service_cost_irr THEN RAISE EXCEPTION 'service return must reverse the original service account' USING ERRCODE = 'check_violation'; END IF;
+    IF NOT capitalized THEN PERFORM didban_require_return_vat(posting.company_id, original_journal, posting.journal_id, posting.invoice_line_id, posting.quantity, true); END IF;
+    SELECT coalesce(sum(amount_irr),0) INTO actual FROM journal_lines line JOIN journals entry
+        ON entry.company_id = line.company_id AND entry.id = line.journal_id AND entry.current_version = line.version
+        WHERE line.company_id = posting.company_id AND line.journal_id = posting.journal_id AND line.side = 'debit'
+            AND line.account_id::text = (original_op #>> '{account_mappings,payable,account_id}')
+            AND (line.detail1_id = supplier OR line.detail2_id = supplier);
+    IF actual <> posting.payable_reduction_irr THEN RAISE EXCEPTION 'service return must reduce its original supplier payable' USING ERRCODE = 'check_violation'; END IF;
+    SELECT coalesce(sum(amount_irr),0) INTO actual FROM journal_lines line JOIN journals entry
+        ON entry.company_id = line.company_id AND entry.id = line.journal_id AND entry.current_version = line.version
+        WHERE line.company_id = posting.company_id AND line.journal_id = posting.journal_id AND line.side = 'debit'
+            AND line.account_id::text = (return_op ->> 'supplier_claim_account_id')
+            AND (line.detail1_id = supplier OR line.detail2_id = supplier);
+    IF actual <> posting.supplier_claim_irr THEN RAISE EXCEPTION 'service return must preserve the reviewed supplier claim' USING ERRCODE = 'check_violation'; END IF;
+END;
+$$;
+
 
 --
 -- Name: access_audit_events; Type: TABLE; Schema: public; Owner: -
@@ -7532,8 +7992,9 @@ CREATE TABLE public.fx_invoice_revaluations (
     after_irr numeric NOT NULL,
     opening_invoice_id uuid,
     customer_return_id uuid,
-    CONSTRAINT fx_invoice_revaluation_matching_id CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id))),
-    CONSTRAINT fx_invoice_revaluation_single_source CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id) = 1)),
+    supplier_return_id uuid,
+    CONSTRAINT fx_invoice_revaluation_matching_id CHECK ((invoice_id = COALESCE(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id, supplier_return_id))),
+    CONSTRAINT fx_invoice_revaluation_single_source CHECK ((num_nonnulls(sales_invoice_id, purchase_invoice_id, opening_invoice_id, customer_return_id, supplier_return_id) = 1)),
     CONSTRAINT fx_invoice_revaluations_after_irr_check CHECK (((after_irr > (0)::numeric) AND (scale(after_irr) = 0))),
     CONSTRAINT fx_invoice_revaluations_before_irr_check CHECK (((before_irr > (0)::numeric) AND (scale(before_irr) = 0))),
     CONSTRAINT fx_invoice_revaluations_check CHECK ((rate_effective_date = revalued_on)),
@@ -8202,6 +8663,46 @@ ALTER TABLE ONLY public.journal_lines FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: journal_range_locks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal_range_locks (
+    company_id uuid NOT NULL,
+    id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    start_date date,
+    end_date date,
+    start_sequence bigint,
+    end_sequence bigint,
+    reason character varying(500) NOT NULL,
+    actor_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT journal_range_locks_check CHECK ((((start_date IS NULL) AND (end_date IS NULL)) OR ((start_date IS NOT NULL) AND (end_date IS NOT NULL) AND (start_date <= end_date)))),
+    CONSTRAINT journal_range_locks_check1 CHECK ((((start_sequence IS NULL) AND (end_sequence IS NULL)) OR ((start_sequence IS NOT NULL) AND (end_sequence IS NOT NULL) AND (start_sequence > 0) AND (start_sequence <= end_sequence)))),
+    CONSTRAINT journal_range_locks_check2 CHECK (((start_date IS NOT NULL) OR (start_sequence IS NOT NULL))),
+    CONSTRAINT journal_range_locks_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.journal_range_locks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: journal_range_reopens; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.journal_range_reopens (
+    company_id uuid NOT NULL,
+    lock_id uuid NOT NULL,
+    reason character varying(500) NOT NULL,
+    actor_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT journal_range_reopens_reason_check CHECK ((length(btrim((reason)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.journal_range_reopens FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: master_data_records; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8221,9 +8722,11 @@ CREATE TABLE public.master_data_records (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     parent_warehouse_id uuid,
+    is_service boolean DEFAULT false NOT NULL,
     CONSTRAINT master_data_records_check CHECK (((branch_id IS NULL) OR ((kind)::text = ANY ((ARRAY['warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check1 CHECK (((currency_code IS NOT NULL) = ((kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check2 CHECK (((unit IS NOT NULL) = ((kind)::text = 'item'::text))),
+    CONSTRAINT master_data_records_check3 CHECK (((NOT is_service) OR ((kind)::text = 'item'::text))),
     CONSTRAINT master_data_records_code_check CHECK ((length(btrim((code)::text)) > 0)),
     CONSTRAINT master_data_records_currency_code_check CHECK (((currency_code)::text ~ '^[A-Z]{3}$'::text)),
     CONSTRAINT master_data_records_kind_check CHECK (((kind)::text = ANY ((ARRAY['counterparty'::character varying, 'item'::character varying, 'warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying, 'project'::character varying, 'cost_center'::character varying, 'sales_channel'::character varying])::text[]))),
@@ -8744,6 +9247,7 @@ CREATE TABLE public.purchase_cost_documents (
     request_digest character varying(64) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    source_document_id uuid,
     CONSTRAINT purchase_cost_documents_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
     CONSTRAINT purchase_cost_documents_basis_check CHECK (((basis)::text = ANY ((ARRAY['value'::character varying, 'quantity'::character varying, 'weight'::character varying])::text[]))),
     CONSTRAINT purchase_cost_documents_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
@@ -8930,46 +9434,6 @@ CREATE TABLE public.purchase_requisitions (
 );
 
 ALTER TABLE ONLY public.purchase_requisitions FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: purchase_return_postings; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.purchase_return_postings (
-    company_id uuid NOT NULL,
-    return_id uuid NOT NULL,
-    invoice_id uuid NOT NULL,
-    invoice_line_id uuid NOT NULL,
-    receipt_line_id uuid NOT NULL,
-    original_layer_id uuid NOT NULL,
-    journal_id uuid NOT NULL,
-    quantity numeric NOT NULL,
-    payable_reduction_irr numeric NOT NULL,
-    supplier_claim_irr numeric NOT NULL,
-    inventory_cost_irr numeric NOT NULL,
-    vat_irr numeric DEFAULT 0 NOT NULL,
-    vat_cost_reallocation_irr numeric DEFAULT 0 NOT NULL,
-    landed_expense_irr numeric DEFAULT 0 NOT NULL,
-    landed_claim_irr numeric DEFAULT 0 NOT NULL,
-    linked_freight_expense_irr numeric DEFAULT 0 NOT NULL,
-    linked_freight_claim_irr numeric DEFAULT 0 NOT NULL,
-    price_difference_irr numeric DEFAULT 0 NOT NULL,
-    CONSTRAINT purchase_return_postings_amount_matches CHECK (((scale(payable_reduction_irr) = 0) AND (scale(supplier_claim_irr) = 0) AND (scale(inventory_cost_irr) = 0) AND ((((((((inventory_cost_irr - vat_cost_reallocation_irr) - landed_expense_irr) - landed_claim_irr) - linked_freight_expense_irr) - linked_freight_claim_irr) - price_difference_irr) + vat_irr) = (payable_reduction_irr + supplier_claim_irr)))),
-    CONSTRAINT purchase_return_postings_inventory_cost_irr_check CHECK ((inventory_cost_irr > (0)::numeric)),
-    CONSTRAINT purchase_return_postings_landed_claim_irr_check CHECK (((landed_claim_irr >= (0)::numeric) AND (scale(landed_claim_irr) = 0))),
-    CONSTRAINT purchase_return_postings_landed_expense_irr_check CHECK (((landed_expense_irr >= (0)::numeric) AND (scale(landed_expense_irr) = 0))),
-    CONSTRAINT purchase_return_postings_linked_freight_claim_irr_check CHECK (((linked_freight_claim_irr >= (0)::numeric) AND (scale(linked_freight_claim_irr) = 0))),
-    CONSTRAINT purchase_return_postings_linked_freight_expense_irr_check CHECK (((linked_freight_expense_irr >= (0)::numeric) AND (scale(linked_freight_expense_irr) = 0))),
-    CONSTRAINT purchase_return_postings_payable_reduction_irr_check CHECK ((payable_reduction_irr >= (0)::numeric)),
-    CONSTRAINT purchase_return_postings_price_difference_irr_check CHECK ((scale(price_difference_irr) = 0)),
-    CONSTRAINT purchase_return_postings_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
-    CONSTRAINT purchase_return_postings_supplier_claim_irr_check CHECK ((supplier_claim_irr >= (0)::numeric)),
-    CONSTRAINT purchase_return_postings_vat_cost_reallocation_irr_check CHECK (((abs(vat_cost_reallocation_irr) < '1000000000000000000000000'::numeric) AND (scale(vat_cost_reallocation_irr) = 0))),
-    CONSTRAINT purchase_return_postings_vat_irr_check CHECK (((vat_irr >= (0)::numeric) AND (scale(vat_irr) = 0)))
-);
-
-ALTER TABLE ONLY public.purchase_return_postings FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -9664,13 +10128,14 @@ CREATE TABLE public.trade_document_lines (
     document_id uuid NOT NULL,
     order_id uuid NOT NULL,
     document_type character varying(10) NOT NULL,
-    warehouse_id uuid NOT NULL,
+    warehouse_id uuid,
     order_line_id uuid NOT NULL,
     "position" integer NOT NULL,
     quantity numeric NOT NULL,
     unit_price_irr numeric,
     unit_price_currency numeric(30,10),
     lot_id uuid,
+    service_account_id uuid,
     CONSTRAINT trade_document_lines_check CHECK (((unit_price_irr IS NOT NULL) = ((document_type)::text = 'invoice'::text))),
     CONSTRAINT trade_document_lines_check1 CHECK (((lot_id IS NULL) OR ((document_type)::text = 'movement'::text))),
     CONSTRAINT trade_document_lines_currency_price_check CHECK (((unit_price_currency IS NULL) OR (unit_price_currency >= (0)::numeric))),
@@ -9715,7 +10180,7 @@ CREATE TABLE public.trade_documents (
     order_id uuid NOT NULL,
     document_type character varying(10) NOT NULL,
     document_date date NOT NULL,
-    warehouse_id uuid NOT NULL,
+    warehouse_id uuid,
     warehouse_kind character varying(20) GENERATED ALWAYS AS ('warehouse'::character varying) STORED,
     warehouse_name character varying(200) NOT NULL,
     branch_id uuid,
@@ -9802,8 +10267,10 @@ CREATE TABLE public.trade_orders (
     cost_center_id uuid,
     project_kind character varying(20) GENERATED ALWAYS AS ('project'::character varying) STORED,
     cost_center_kind character varying(20) GENERATED ALWAYS AS ('cost_center'::character varying) STORED,
+    is_service boolean DEFAULT false NOT NULL,
     CONSTRAINT trade_orders_check CHECK ((num_nonnulls(contract_id, contract_version) = ANY (ARRAY[0, 2]))),
     CONSTRAINT trade_orders_check1 CHECK ((num_nonnulls(workbook_import_id, workbook_import_version, workbook_reference) = ANY (ARRAY[0, 3]))),
+    CONSTRAINT trade_orders_check2 CHECK (((NOT is_service) OR ((kind)::text = 'purchase'::text))),
     CONSTRAINT trade_orders_counterparty_name_check CHECK ((length(btrim((counterparty_name)::text)) > 0)),
     CONSTRAINT trade_orders_kind_check CHECK (((kind)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
     CONSTRAINT trade_orders_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
@@ -9849,7 +10316,7 @@ CREATE TABLE public.trade_returns (
     company_id uuid NOT NULL,
     direction character varying(8) NOT NULL,
     document_date date NOT NULL,
-    warehouse_id uuid NOT NULL,
+    warehouse_id uuid,
     counterparty_id uuid NOT NULL,
     reference character varying(120) NOT NULL,
     request_key character varying(200) NOT NULL,
@@ -9865,6 +10332,7 @@ CREATE TABLE public.trade_returns (
     source_purchase_invoice_id uuid,
     CONSTRAINT trade_returns_check CHECK (((source_invoice_id IS NULL) OR ((direction)::text = 'sale'::text))),
     CONSTRAINT trade_returns_check1 CHECK (((source_purchase_invoice_id IS NULL) OR ((direction)::text = 'purchase'::text))),
+    CONSTRAINT trade_returns_check2 CHECK (((warehouse_id IS NOT NULL) OR ((direction)::text = 'purchase'::text))),
     CONSTRAINT trade_returns_direction_check CHECK (((direction)::text = ANY ((ARRAY['purchase'::character varying, 'sale'::character varying])::text[]))),
     CONSTRAINT trade_returns_version_check CHECK ((version >= 1))
 );
@@ -11339,6 +11807,22 @@ ALTER TABLE ONLY public.invoice_intake_versions
 
 ALTER TABLE ONLY public.journal_lines
     ADD CONSTRAINT journal_lines_pkey PRIMARY KEY (company_id, journal_id, version, is_replacement, "position");
+
+
+--
+-- Name: journal_range_locks journal_range_locks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_locks
+    ADD CONSTRAINT journal_range_locks_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: journal_range_reopens journal_range_reopens_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_reopens
+    ADD CONSTRAINT journal_range_reopens_pkey PRIMARY KEY (company_id, lock_id);
 
 
 --
@@ -13403,6 +13887,13 @@ CREATE INDEX journal_lines_by_account ON public.journal_lines USING btree (compa
 
 
 --
+-- Name: journal_range_locks_year_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX journal_range_locks_year_idx ON public.journal_range_locks USING btree (company_id, fiscal_year);
+
+
+--
 -- Name: journal_versions_period; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -13505,6 +13996,13 @@ CREATE UNIQUE INDEX outbox_messages_request_identity ON public.outbox_messages U
 --
 
 CREATE INDEX provider_inference_usage_by_day ON public.provider_request_events USING btree (company_id, inference_attempt_at) WHERE (inference_attempt_at IS NOT NULL);
+
+
+--
+-- Name: purchase_cost_document_source_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX purchase_cost_document_source_idx ON public.purchase_cost_documents USING btree (company_id, source_document_id);
 
 
 --
@@ -13921,6 +14419,13 @@ CREATE TRIGGER fixed_assets_source_guard BEFORE INSERT ON public.fixed_assets FO
 
 
 --
+-- Name: purchase_invoice_payables foreign_service_payable_currency_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER foreign_service_payable_currency_guard BEFORE INSERT ON public.purchase_invoice_payables FOR EACH ROW EXECUTE FUNCTION public.didban_guard_foreign_service_payable();
+
+
+--
 -- Name: inventory_movements inventory_branch_transfer_movement_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -14114,6 +14619,13 @@ CREATE TRIGGER journals_guard_fiscal_branch_lines BEFORE UPDATE ON public.journa
 --
 
 CREATE TRIGGER journals_guard_purchase_vat_cost BEFORE UPDATE ON public.journals FOR EACH ROW WHEN (((old.posted_at IS NULL) AND (new.posted_at IS NOT NULL) AND (new.purchase_invoice_id IS NOT NULL))) EXECUTE FUNCTION public.didban_guard_purchase_vat_journal();
+
+
+--
+-- Name: journals journals_guard_range_lock; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER journals_guard_range_lock BEFORE UPDATE ON public.journals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_journal_range_lock();
 
 
 --
@@ -14331,6 +14843,13 @@ CREATE TRIGGER permission_overrides_payroll_guard BEFORE INSERT OR UPDATE ON pub
 --
 
 CREATE TRIGGER purchase_budget_order_decisions_guard BEFORE INSERT ON public.purchase_budget_order_decisions FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_budget_decision();
+
+
+--
+-- Name: purchase_cost_documents purchase_cost_context_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER purchase_cost_context_guard BEFORE INSERT ON public.purchase_cost_documents FOR EACH ROW EXECUTE FUNCTION public.didban_guard_purchase_cost_context();
 
 
 --
@@ -14572,10 +15091,31 @@ CREATE TRIGGER settlements_sales_order_guard BEFORE INSERT ON public.settlements
 
 
 --
+-- Name: trade_document_lines trade_document_lines_service_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trade_document_lines_service_guard BEFORE INSERT OR UPDATE ON public.trade_document_lines FOR EACH ROW EXECUTE FUNCTION public.didban_guard_service_document_line();
+
+
+--
+-- Name: trade_documents trade_documents_service_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trade_documents_service_guard BEFORE INSERT OR UPDATE ON public.trade_documents FOR EACH ROW EXECUTE FUNCTION public.didban_guard_service_document();
+
+
+--
 -- Name: trade_order_lines trade_order_lines_price_evidence_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER trade_order_lines_price_evidence_guard BEFORE INSERT ON public.trade_order_lines FOR EACH ROW WHEN ((new.price_rule_id IS NOT NULL)) EXECUTE FUNCTION public.didban_guard_order_price_evidence();
+
+
+--
+-- Name: trade_order_lines trade_order_lines_service_guard; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER trade_order_lines_service_guard BEFORE INSERT OR UPDATE ON public.trade_order_lines FOR EACH ROW EXECUTE FUNCTION public.didban_guard_service_order_line();
 
 
 --
@@ -15678,6 +16218,14 @@ ALTER TABLE ONLY public.fx_invoice_revaluations
 
 
 --
+-- Name: fx_invoice_revaluations fx_invoice_revaluations_company_id_supplier_return_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fx_invoice_revaluations
+    ADD CONSTRAINT fx_invoice_revaluations_company_id_supplier_return_id_fkey FOREIGN KEY (company_id, supplier_return_id) REFERENCES public.purchase_return_postings(company_id, return_id);
+
+
+--
 -- Name: inventory_adjustment_consumptions inventory_adjustment_consumptions_company_id_adjustment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -16363,6 +16911,38 @@ ALTER TABLE ONLY public.journal_lines
 
 ALTER TABLE ONLY public.journal_lines
     ADD CONSTRAINT journal_lines_company_id_sales_channel_id_fkey FOREIGN KEY (company_id, sales_channel_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: journal_range_locks journal_range_locks_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_locks
+    ADD CONSTRAINT journal_range_locks_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: journal_range_locks journal_range_locks_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_locks
+    ADD CONSTRAINT journal_range_locks_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: journal_range_reopens journal_range_reopens_actor_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_reopens
+    ADD CONSTRAINT journal_range_reopens_actor_id_fkey FOREIGN KEY (actor_id) REFERENCES public.users(id);
+
+
+--
+-- Name: journal_range_reopens journal_range_reopens_company_id_lock_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.journal_range_reopens
+    ADD CONSTRAINT journal_range_reopens_company_id_lock_id_fkey FOREIGN KEY (company_id, lock_id) REFERENCES public.journal_range_locks(company_id, id);
 
 
 --
@@ -17118,6 +17698,14 @@ ALTER TABLE ONLY public.purchase_cost_documents
 
 
 --
+-- Name: purchase_cost_documents purchase_cost_documents_company_id_source_document_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_cost_documents
+    ADD CONSTRAINT purchase_cost_documents_company_id_source_document_id_fkey FOREIGN KEY (company_id, source_document_id) REFERENCES public.trade_documents(company_id, id);
+
+
+--
 -- Name: purchase_cost_documents purchase_cost_documents_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17334,11 +17922,27 @@ ALTER TABLE ONLY public.purchase_requisitions
 
 
 --
+-- Name: purchase_return_postings purchase_return_postings_company_id_credit_currency_code_c_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_credit_currency_code_c_fkey FOREIGN KEY (company_id, credit_currency_code, credit_rate_date, credit_rate_version) REFERENCES public.currency_rates(company_id, currency_code, effective_date, version);
+
+
+--
 -- Name: purchase_return_postings purchase_return_postings_company_id_invoice_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.purchase_return_postings
     ADD CONSTRAINT purchase_return_postings_company_id_invoice_id_fkey FOREIGN KEY (company_id, invoice_id) REFERENCES public.purchase_invoice_payables(company_id, invoice_id);
+
+
+--
+-- Name: purchase_return_postings purchase_return_postings_company_id_invoice_id_invoice_lin_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.purchase_return_postings
+    ADD CONSTRAINT purchase_return_postings_company_id_invoice_id_invoice_lin_fkey FOREIGN KEY (company_id, invoice_id, invoice_line_id) REFERENCES public.trade_document_lines(company_id, document_id, id);
 
 
 --
@@ -18363,6 +18967,22 @@ ALTER TABLE ONLY public.trade_returns
 
 ALTER TABLE ONLY public.trade_returns
     ADD CONSTRAINT trade_returns_posted_by_fkey FOREIGN KEY (posted_by) REFERENCES public.users(id);
+
+
+--
+-- Name: trade_document_lines trade_service_account_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_service_account_fk FOREIGN KEY (company_id, service_account_id) REFERENCES public.chart_accounts(company_id, id);
+
+
+--
+-- Name: trade_document_lines trade_service_document_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.trade_document_lines
+    ADD CONSTRAINT trade_service_document_fk FOREIGN KEY (company_id, document_id, order_id) REFERENCES public.trade_documents(company_id, id, order_id);
 
 
 --
@@ -19760,6 +20380,32 @@ ALTER TABLE public.journal_lines ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY journal_lines_company_isolation ON public.journal_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: journal_range_locks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal_range_locks ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: journal_range_locks journal_range_locks_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY journal_range_locks_company ON public.journal_range_locks USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: journal_range_reopens; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.journal_range_reopens ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: journal_range_reopens journal_range_reopens_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY journal_range_reopens_company ON public.journal_range_reopens USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

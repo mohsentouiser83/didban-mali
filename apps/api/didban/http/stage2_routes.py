@@ -194,6 +194,10 @@ class AdjustmentPrepare(BaseModel):
     target_invoice_id: uuid.UUID | None = None
     instrument_id: uuid.UUID | None = None
     instrument_kind: Literal["cash_box", "bank_account"] | None = None
+    refund_rate_date: ISODate | None = None
+    refund_rate_version: int | None = Field(default=None, ge=1)
+    refund_rate_irr: Decimal | None = Field(default=None, gt=0)
+    refund_rate_source: str | None = None
 
 
 class AdjustmentPostingOut(BaseModel):

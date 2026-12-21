@@ -42,7 +42,7 @@ function FiscalComparisons(){
   const options=Object.entries(directionLabels).filter(([value])=>can(value==='purchase'?'purchasing':'sales','view')).map(([value,label])=>({value,label}));
   const [direction,setDirection]=useState<OrderKind>((options[0]?.value??'sale') as OrderKind),[status,setStatus]=useState<ComparisonStatus|''>(''),[query,setQuery]=useState(''),[page,setPage]=useState(0),[unmatchedPage,setUnmatchedPage]=useState(0),[creating,setCreating]=useState(false),[branch,setBranch]=useState('');
   const year=String(activeYear??latinDigits(journalDateInput()).split('/')[0]),validYear=/^\d{1,4}$/.test(latinDigits(year))&&Number(latinDigits(year))>0;
-  const permitted=can('journals','view')&&options.length>0,base=`/companies/${id}/tax/fiscal-comparisons`;
+  const permitted=can('journals','view')&&options.length>0,base=`/companies/${id}/reconciliation/fiscal-comparisons`;
   const branches=useResource(can('branches','view')?`tax-branches:${id}`:null,signal=>accessApi.listBranches(id,{signal}));
   const comparisons=useResource(permitted?`fiscal-comparisons:${id}:${direction}:${status}:${query}:${page}`:null,signal=>taxApi.comparisons(id,direction,status,query,page*50,signal));
   const invoices=useResource(permitted&&validYear?`fiscal-unmatched:${id}:${direction}:${year}:${branch}:${unmatchedPage}`:null,signal=>taxApi.unmatched(id,direction,Number(latinDigits(year)),branch,unmatchedPage*50,signal));
@@ -69,7 +69,7 @@ function FiscalComparisons(){
 
 const displayField=(field:string,value:string|null|undefined)=>value==null?'نامشخص':field==='document_date'?formatDate(value):field.endsWith('_irr')?money(value):value;
 export function FiscalComparisonDetails({comparisonId}:{comparisonId:string}){
-  const {company:{company_id:id},can}=useCompany(),router=useRouter(),base=`/companies/${id}/tax/fiscal-comparisons`;
+  const {company:{company_id:id},can}=useCompany(),router=useRouter(),base=`/companies/${id}/reconciliation/fiscal-comparisons`;
   const resource=useResource(`fiscal-comparison:${id}:${comparisonId}`,signal=>taxApi.comparison(id,comparisonId,signal));
   const row=resource.data,[linking,setLinking]=useState(false);
   return <><PageHeader icon={<FileTextIcon size={24}/>} title="جزئیات مشاهده صورت‌حساب مالیاتی" actions={<ButtonLink href={base}>فهرست صورت‌حساب‌ها</ButtonLink>}/>

@@ -471,6 +471,31 @@ class FiscalPeriodEvent(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class JournalRangeLock(Base):
+    __tablename__ = "journal_range_locks"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    start_sequence: Mapped[int | None] = mapped_column(BigInteger)
+    end_sequence: Mapped[int | None] = mapped_column(BigInteger)
+    reason: Mapped[str] = mapped_column(String(500))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
+class JournalRangeReopen(Base):
+    __tablename__ = "journal_range_reopens"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    lock_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    reason: Mapped[str] = mapped_column(String(500))
+    actor_id: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
+
+
 class FiscalMonth(Base):
     """A monthly posting lock inside a fiscal year (D30)."""
 
@@ -506,6 +531,8 @@ REGISTRY: tuple[type[Base], ...] = (
     SalesCommissionPosting,
     FiscalPeriod,
     FiscalPeriodEvent,
+    JournalRangeLock,
+    JournalRangeReopen,
     FiscalMonth,
     FiscalMonthEvent,
     OutboxMessage,

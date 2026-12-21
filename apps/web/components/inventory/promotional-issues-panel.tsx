@@ -46,7 +46,7 @@ function IssueEditor({onClose,onSaved}:{onClose:()=>void;onSaved:(record:Promoti
   const {busy,fieldErrors,formError,submit,reject}=useFormSubmit('promotion');
   const requestKey=useTradeDraftRequestKey();
   const warehouses=useResource(`promotion-warehouses:${id}`,(signal)=>masterApi.list(id,'warehouse',signal));
-  const items=useResource(`promotion-items:${id}`,(signal)=>masterApi.list(id,'item',signal));
+  const items=useResource(`promotion-items:${id}`,(signal)=>masterApi.stockItems(id, signal));
   const accounts=useResource(`promotion-accounts:${id}`,(signal)=>chartApi.accounts(id,{signal}));
   const roles=useResource(`promotion-roles:${id}`,(signal)=>chartApi.roles(id,{signal}));
   const lots=useResource(item?`promotion-lots:${id}:${item}`:null,(signal)=>inventoryOperationsApi.lots(id,item,signal));

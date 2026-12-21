@@ -957,3 +957,36 @@ def test_bundled_promotional_goods_allocate_sale_discount_and_fifo(
     assert balances.get(_OBLIGATION_ACCOUNT, ("0", "0")) == ("0", "0")
     assert balances[_RECEIVABLE_ACCOUNT] == ("400", "0")
     assert balances[_COGS_ACCOUNT] == ("240", "0")
+
+
+def test_direct_sales_invoice_then_separately_approved_dispatch(sales_books: TradeDrafts) -> None:
+    books = sales_books
+    manager, base = books.manager, books.base
+    _stock(books, "3", "600")
+    source = _ok(manager.get(books.documents.removesuffix("/documents")))
+    direct = f"{base}/trade/sale/direct-invoices"
+    body = {
+        "document_date": _INVOICE_DATE,
+        "branch_id": books.north,
+        "warehouse_id": books.warehouse,
+        "counterparty_id": source["counterparty_id"],
+        "lines": [{"item_id": source["lines"][0]["item_id"], "quantity": "1",
+                   "unit_price_irr": "400"}],
+    }
+    created = _created(_submit(manager, direct, body, "direct-sale"))
+    assert _created(_submit(manager, direct, body, "direct-sale")) == created
+    invoice = created["invoice"]
+    [line] = invoice["lines"]
+    documents = f"{base}/trade/sale/orders/{created['order_id']}/documents"
+    movement = _created(_submit(manager, f"{documents}/movement", {
+        **_document(books.warehouse, _line(line["order_line_id"], "1", (line["id"], "1"))),
+        "document_date": _DISPATCH_DATE,
+    }, "direct-sale-dispatch"))
+    dispatch_path = f"{documents}/movement/{movement['id']}/posting"
+    draft = _ok(manager.put(dispatch_path, json=_evidence()))
+    assert draft["status"] == "draft" and invoice["status"] == "draft"
+    _ok(manager.post(f"{dispatch_path}/post", json=_approval(draft)))
+    path = f"{documents}/invoice/{invoice['id']}/posting"
+    reviewed = _ok(manager.put(path, json=_review("DIRECT-SALE")))
+    posted = _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
+    assert posted["status"] == "posted" and posted["outstanding_irr"] == "400"

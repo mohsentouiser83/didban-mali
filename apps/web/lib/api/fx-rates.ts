@@ -16,7 +16,7 @@ export type RevaluationKind = 'invoices' | 'instruments';
 export type InvoiceRevaluation = {
   invoice_id: string; invoice_journal_id: string; direction: 'receipt' | 'payment'; currency_code: string;
   rate_irr: string; rate_version: number; rate_source: string; original_open: string; before_irr: string; after_irr: string;
-  delta_irr: string; opening_position?: number; customer_credit?: boolean;
+  delta_irr: string; opening_position?: number; customer_credit?: boolean; supplier_credit?: boolean;
 };
 export type InstrumentRevaluation = {
   instrument_id: string; currency_code: string; leg: {account_id:string;detail1_id:string|null;detail2_id:string|null};

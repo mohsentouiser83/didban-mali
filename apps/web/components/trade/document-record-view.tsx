@@ -1,5 +1,7 @@
 'use client';
 
+import {useSearchParams} from 'next/navigation';
+
 import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import Link from 'next/link';
@@ -17,7 +19,7 @@ import { useTradeOrder } from '@/hooks/use-trade-orders';
 import { errorMessage } from '@/lib/api/messages';
 import type { TradeDocumentScope } from '@/lib/api/trade-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
+import { availableMatchQuantity, oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
 import { DocumentReturnsPanel } from './document-returns-panel';
@@ -30,12 +32,15 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { InvoiceCommissionPanel } from './commission-panels';
 import { PaymentPromisesPanel } from './payment-promises-panel';
 import { SettlementAdjustmentsPanel } from './settlement-adjustments-panel';
+import { ServiceInvoiceDetail } from './service-invoice-view';
+import { DocumentPurchaseCost } from './document-purchase-cost';
 import { InvoiceVatPanel } from '@/components/tax/invoice-vat-panel';
 import { SaleInvoicePostingPanel } from './sale-invoice-posting-panel';
 
 export function DocumentRecordView({ scope, documentId, listPage }: { scope: TradeDocumentScope; documentId: string; listPage: number }) {
   const { companyId, kind, orderId, documentType } = scope;
   const {can}=useCompany();
+  const sourceInvoiceId=useSearchParams().get("source_invoice_id");
   const { canViewOpposite } = useTradeDocumentAccess(kind, documentType);
   const resource = useTradeDocument(scope, documentId);
   const [postingRevision, setPostingRevision] = useState(0);
@@ -52,10 +57,16 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
   const Icon = invoice ? ReceiptIcon : ArchiveBoxIcon;
   const orderLines = new Map((order?.lines ?? []).map((line) => [line.id, line]));
 
+  if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
+
   return (
     <>
       <PageHeader icon={<Icon size={24} weight="duotone" />} title={label}
-        actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
+        actions={<>
+          {invoice?<ButtonLink href={`${tradeOrderPath(companyId,kind)}/invoices`}>فهرست فاکتورها</ButtonLink>:null}
+          {!invoice&&sourceInvoiceId&&document?.lines.some(line=>line.matches.some(match=>match.document_id===sourceInvoiceId))?<ButtonLink href={`${oppositePath}/${sourceInvoiceId}`}>بازگشت به فاکتور</ButtonLink>:null}
+          <ButtonLink href={orderPath}>گردش سفارش</ButtonLink>
+        </>} />
       {(!document && resource.loading) || (!order && orderResource.loading) ? <Panel><SkeletonRows rows={5} /></Panel> : error || !document || !order ? (
         <Panel><ErrorState message={errorMessage(error)} action={
           <Button variant="secondary" onClick={resource.error ? resource.reload : orderResource.reload}>تلاش دوباره</Button>
@@ -77,6 +88,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </div>
             </dl>
           </Panel>
+          {invoice&&document.status!=='withdrawn'&&canViewOpposite&&can('inventory','create')&&can('warehouses','view')&&document.lines.some(line=>Boolean(availableMatchQuantity(line)))?<Panel className="flex flex-wrap items-center justify-between gap-3"><PanelTitle>{kind==='purchase'?'رسید مرتبط فاکتور':'حواله مرتبط فاکتور'}</PanelTitle><ButtonLink variant="primary" href={`${oppositePath}/new?source_document_id=${document.id}`}>{kind==='purchase'?'ثبت رسید مرتبط':'ثبت حواله مرتبط'}</ButtonLink></Panel>:null}
           <TableToolbarScope><Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
             <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
             {can('reports','export') && <TableExchange><TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/lines`} label="اقلام"/>{canViewOpposite && <TableDownloadLinks path={`/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${documentType}/${documentId}/matches`} label="تطبیق‌ها"/>}</TableExchange>}
@@ -134,6 +146,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
           {kind === 'purchase' && documentType === 'invoice' && document.status!=='withdrawn' ? (
             <PurchaseInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
           ) : null}
+          {kind === 'purchase' && <DocumentPurchaseCost scope={scope} document={document}/>}
           {kind === 'sale' && documentType === 'movement' ? (
             <SaleDispatchPostingPanel scope={scope} dispatch={document} listPage={listPage} onPosted={resource.reload} />
           ) : null}

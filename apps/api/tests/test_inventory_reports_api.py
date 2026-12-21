@@ -676,3 +676,39 @@ def test_landed_cost_cannot_use_receipt_from_another_branch(books: TradeDrafts, 
         ),
         "lines",
     )
+
+
+def test_purchase_cost_context_preserves_source_invoice_or_receipt(books: TradeDrafts) -> None:
+    from tests.test_purchase_invoice_posting_api import _post_receipt
+
+    receipt = _post_receipt(books, "context-receipt", "2", "400")
+    _map_cost_roles(books)
+    manager = books.manager
+    root = f"{books.base}/inventory/purchase-costs"
+    payload = {
+        "cost_date": _COST_DATE,
+        "branch_id": books.north,
+        "amount_irr": "80",
+        "reference": "Context freight",
+        "source_document_id": receipt["id"],
+    }
+    cost = _created(_submit(manager, root, payload, "context-freight"))
+    assert cost["source_document_id"] == receipt["id"]
+    assert _ok(manager.get(root, params={"source_document_id": receipt["id"]})) == [cost]
+    path = f"{root}/{cost['id']}/posting"
+    draft = _ok(
+        manager.put(
+            path,
+            json={
+                "version": None,
+                "evidence": "Synthetic carrier invoice",
+                "lines": [{"receipt_line_id": receipt["lines"][0]["id"]}],
+            },
+        )
+    )
+    posted = _ok(manager.post(f"{path}/post", json=_approval(draft)))
+    assert posted["source_document_id"] == receipt["id"] and posted["status"] == "posted"
+    from tests.test_purchase_invoice_posting_api import _invoice
+
+    _, invoice = _invoice(books, "context-invoice", "2", (receipt, "2"))
+    assert _ok(manager.get(root, params={"source_document_id": invoice["id"]})) == [posted]

@@ -174,6 +174,7 @@ def list_orders(
     )
     query = (
         _scope_orders(access, kind)
+        .where(TradeOrder.is_service.is_(False))
         .add_columns(subtotal, approved)
         .order_by(TradeOrder.order_date.desc(), TradeOrder.created_at.desc(), TradeOrder.id.desc())
         .offset(offset)
@@ -399,6 +400,9 @@ def _save_lines(
             field_name=f"lines.{index}.item_id",
             branch_id=order.branch_id,
         )
+        if item.is_service != order.is_service:
+            raise InvalidInputError("select a service or stock item for the applicable invoice",
+                                    field_name=f"lines.{index}.item_id")
         if item.unit is None:
             raise InvalidInputError("item unit is missing", field_name=f"lines.{index}.item_id")
         if price_rule_id is not None:
@@ -459,6 +463,7 @@ def create_draft(
     request_key: str,
     draft: OrderDraftInput,
     source: WorkbookSource | None = None,
+    service_invoice_digest: str | None = None,
 ) -> OrderRecord:
     access = _require_create_access(session, access, kind, importing=source is not None)
     if access.branch_scope != "all" and draft.branch_id not in access.branch_ids:
@@ -521,6 +526,10 @@ def create_draft(
             else ()
         )
     )
+    if service_invoice_digest is not None:
+        if kind != "purchase" or source is not None:
+            raise InvalidInputError("service invoices require purchase order evidence")
+        request_digest = digest((request_digest, service_invoice_digest))
     saved = _prior_request(session, access, kind=kind, key=key, request_digest=request_digest)
     if saved is not None:
         if source is not None or saved.workbook_import_id is not None:
@@ -562,6 +571,7 @@ def create_draft(
         id=uuid.uuid4(),
         company_id=access.company_id,
         kind=kind,
+        is_service=service_invoice_digest is not None,
         order_date=draft.order_date,
         branch_id=draft.branch_id,
         counterparty_id=counterparty.id,

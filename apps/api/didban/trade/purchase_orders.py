@@ -183,6 +183,8 @@ def approve(
     access.require("purchasing", "approve")
     access.require("warehouses", "view")
     order = orders.get_order(session, access, kind="purchase", order_id=order_id)
+    if order.is_service:
+        raise InvalidInputError("service invoices use their own posting review")
     documents.lock_order_documents(session, access.company_id, order.id)
     if order.version != value.version or _review_digest(order) != value.digest:
         raise ConflictError("purchase order review version changed", field_name="version")

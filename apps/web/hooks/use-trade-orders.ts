@@ -56,7 +56,7 @@ export function useTradeOrderOptions() {
   const resource = useResource(canChooseReferences ? `trade-order-options:${id}:${branchRequired}:${branchesAllowed}` : null, async (signal) => {
     const [parties, items, branches] = await Promise.all([
       masterApi.list(id, 'counterparty', signal),
-      masterApi.list(id, 'item', signal),
+      masterApi.stockItems(id, signal),
       branchesAllowed ? accessApi.listBranches(id, { signal }) : [],
     ]);
     const allowedBranches = branchRequired ? new Set(access?.branch_ids ?? []) : null;

@@ -22,7 +22,7 @@ function reportDateParameter(path: string, view: string | null): DateParameter |
   if (/\/(sales|purchases)\/open-items$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
   const analysis = path.match(/\/reports\/financial-review(?:\/([^/]+))?$/);
   if (analysis && !['margin', 'margin-variance', 'profitability', 'replenishment', 'discount'].includes(analysis[1] ?? view ?? '')) return 'as_of';
-  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/tax\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
+  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
   if (path.endsWith('/settings/model-usage')) return 'day';
 }
 

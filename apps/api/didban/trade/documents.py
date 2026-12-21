@@ -5,12 +5,12 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal, localcontext
 from typing import Final, Literal
 
-from sqlalchemy import Select, and_, func, or_, select, text
+from sqlalchemy import Numeric, Select, and_, func, or_, select, text
 from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from didban.access.permissions import TRADE_ORDER_MODULES
@@ -21,8 +21,11 @@ from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.inventory_ledger_models import InventoryLot
-from didban.persistence.journal_models import Journal
+from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
+from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
+from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
+from didban.persistence.stage2_models import TradeReturn
 from didban.persistence.trade_document_models import (
     PurchaseInvoiceWithdrawal,
     TradeDocument,
@@ -55,15 +58,25 @@ class LineInput:
 
 
 @dataclass(frozen=True)
+class InvoiceCostInput:
+    cost_date: date
+    counterparty_id: uuid.UUID | None
+    basis: Literal["value", "quantity", "weight"]
+    amount_irr: str
+    reference: str
+
+
+@dataclass(frozen=True)
 class DraftInput:
     document_date: date
-    warehouse_id: uuid.UUID
+    warehouse_id: uuid.UUID | None
     lines: tuple[LineInput, ...]
     currency_code: str | None = None
     rate_effective_date: date | None = None
     rate_version: int | None = None
     rate_irr: Decimal | None = None
     rate_source: str | None = None
+    costs: tuple[InvoiceCostInput, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -94,7 +107,7 @@ class DocumentRecord:
     id: uuid.UUID
     document_type: str
     document_date: date
-    warehouse_id: uuid.UUID
+    warehouse_id: uuid.UUID | None
     warehouse_name: str
     branch_id: uuid.UUID | None
     version: int
@@ -349,6 +362,168 @@ def list_documents(
     return _load_records(session, access, document_type, session.scalars(query).all())
 
 
+@dataclass(frozen=True)
+class RegisterRow:
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    order_id: uuid.UUID
+    counterparty_name: str
+    reference: str | None
+    document_date: date
+    status: str
+    is_service: bool
+    amount_irr: str | None
+    currency_code: str | None = None
+    original_amount: str | None = None
+
+
+def list_invoice_register(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: orders.OrderKind,
+    returns: bool,
+    services: bool,
+    limit: int,
+    offset: int,
+) -> list[RegisterRow]:
+    access.require(TRADE_ORDER_MODULES[kind], "view")
+    if returns:
+        if kind == "sale":
+            access.require("inventory", "view")
+        access.require("journals", "view")
+    invoice = PurchaseInvoicePayable if kind == "purchase" else SalesInvoiceReceivable
+    order_scope = orders._scope_orders(access, kind).subquery()
+    query = (
+        select(
+            TradeDocument,
+            order_scope.c.counterparty_name,
+            func.coalesce(
+                invoice.invoice_reference, JournalVersion.operation["invoice_reference"].astext
+            ),
+            invoice.amount_irr,
+            func.coalesce(
+                invoice.original_amount,
+                JournalVersion.operation["payable_original_amount"].astext.cast(Numeric),
+                TradeDocument.original_currency_amount,
+            ),
+        )
+        .join(
+            order_scope,
+            and_(
+                order_scope.c.company_id == TradeDocument.company_id,
+                order_scope.c.id == TradeDocument.order_id,
+            ),
+        )
+        .outerjoin(
+            invoice,
+            and_(
+                invoice.company_id == TradeDocument.company_id,
+                invoice.invoice_id == TradeDocument.id,
+            ),
+        )
+        .outerjoin(
+            Journal,
+            and_(
+                Journal.company_id == TradeDocument.company_id,
+                (Journal.purchase_invoice_id if kind == "purchase" else Journal.sales_invoice_id)
+                == TradeDocument.id,
+            ),
+        )
+        .outerjoin(
+            JournalVersion,
+            and_(
+                JournalVersion.company_id == Journal.company_id,
+                JournalVersion.journal_id == Journal.id,
+                JournalVersion.version == Journal.current_version,
+            ),
+        )
+        .where(
+            TradeDocument.company_id == access.company_id,
+            TradeDocument.document_type == "invoice",
+        )
+    )
+    if not returns or kind == "sale":
+        query = query.where(order_scope.c.is_service.is_(services))
+    elif not access.can("inventory", "view"):
+        query = query.where(order_scope.c.is_service.is_(True))
+    if access.branch_scope != "all":
+        query = query.where(TradeDocument.branch_id.in_(access.branch_ids))
+    if returns:
+        source = (
+            TradeReturn.source_purchase_invoice_id
+            if kind == "purchase"
+            else TradeReturn.source_invoice_id
+        )
+        query = query.add_columns(TradeReturn).join(
+            TradeReturn,
+            and_(
+                TradeReturn.company_id == TradeDocument.company_id,
+                source == TradeDocument.id,
+                TradeReturn.direction == kind,
+            ),
+        )
+        returned_posting = PurchaseReturnPosting if kind == "purchase" else SalesReturnPosting
+        amount = (
+            PurchaseReturnPosting.payable_reduction_irr + PurchaseReturnPosting.supplier_claim_irr
+            if kind == "purchase"
+            else SalesReturnPosting.receivable_reduction_irr
+            + SalesReturnPosting.customer_credit_irr
+        )
+        query = query.add_columns(amount, returned_posting.original_amount).outerjoin(
+            returned_posting,
+            and_(
+                returned_posting.company_id == TradeReturn.company_id,
+                returned_posting.return_id == TradeReturn.id,
+            ),
+        )
+        if access.branch_scope != "all":
+            query = query.where(TradeReturn.branch_id.in_(access.branch_ids))
+        rows = session.execute(
+            query.order_by(TradeReturn.document_date.desc(), TradeReturn.id.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+        return [
+            RegisterRow(
+                row.id,
+                doc.id,
+                doc.order_id,
+                name,
+                row.reference,
+                row.document_date,
+                row.status,
+                doc.warehouse_id is None,
+                money(return_amount) if return_amount is not None else None,
+                doc.currency_code,
+                money(return_original) if return_original is not None else None,
+            )
+            for doc, name, _, _, _, row, return_amount, return_original in rows
+        ]
+    rows = session.execute(
+        query.order_by(TradeDocument.document_date.desc(), TradeDocument.id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).all()
+    records = _load_records(session, access, "invoice", [doc for doc, _, _, _, _ in rows])
+    return [
+        RegisterRow(
+            doc.id,
+            doc.id,
+            doc.order_id,
+            name,
+            reference,
+            doc.document_date,
+            record.status,
+            doc.warehouse_id is None,
+            money(amount) if amount is not None else None,
+            doc.currency_code,
+            money(original) if original is not None else None,
+        )
+        for (doc, name, reference, amount, original), record in zip(rows, records, strict=True)
+    ]
+
+
 def get_document(
     session: Session,
     access: CompanyAccess,
@@ -584,7 +759,7 @@ def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
                 + ((line.lot_id,) if line.lot_id is not None else ())
                 for line in lines
             ],
-        )
+        ) + ((draft.costs,) if draft.costs else ())
     )
 
 
@@ -779,6 +954,7 @@ def _save_document(
     document: TradeDocument,
     document_type: DocumentType,
     lines: Sequence[_PreparedLine],
+    service_accounts: Sequence[uuid.UUID] | None = None,
 ) -> None:
     session.add(document)
     session.flush()
@@ -791,6 +967,7 @@ def _save_document(
             document_type=document.document_type,
             warehouse_id=document.warehouse_id,
             order_line_id=line.order_line_id,
+            service_account_id=service_accounts[position - 1] if service_accounts else None,
             lot_id=line.lot_id,
             position=position,
             quantity=line.quantity,
@@ -944,6 +1121,12 @@ def create_draft(
     order = _order_for_documents(
         session, access, kind=kind, order_id=order_id, document_type=document_type
     )
+    if order.is_service:
+        raise InvalidInputError("use the service purchase invoice workflow")
+    if draft.costs:
+        if kind != "purchase" or document_type != "invoice":
+            raise InvalidInputError("costs require a goods purchase invoice", field_name="costs")
+        access.require("inventory", "create")
     module = "inventory" if document_type == "movement" else TRADE_ORDER_MODULES[kind]
     access.require(module, "create")
     access.require("warehouses", "view")
@@ -976,4 +1159,86 @@ def create_draft(
         original_total=original_total,
     )
     _save_document(session, document, document_type, lines)
+    if draft.costs:
+        from didban.inventory import purchase_costs  # noqa: PLC0415
+
+        for index, cost in enumerate(draft.costs):
+            try:
+                purchase_costs.create(
+                    session,
+                    access,
+                    values=purchase_costs.CostInput(
+                        cost.cost_date, document.branch_id, cost.counterparty_id,
+                        cost.basis, cost.amount_irr, cost.reference,
+                        digest(("invoice-cost", document.id, index)), document.id,
+                    ),
+                )
+            except InvalidInputError as exc:
+                raise InvalidInputError(
+                    str(exc),
+                    field_name=f"costs.{index}.{exc.field_name}" if exc.field_name else "costs",
+                ) from exc
     return _load_records(session, access, document_type, [document])[0]
+
+
+
+def create_direct_invoice(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    kind: orders.OrderKind,
+    branch_id: uuid.UUID | None,
+    counterparty_id: uuid.UUID,
+    request_key: str,
+    draft: DraftInput,
+) -> tuple[uuid.UUID, DocumentRecord]:
+    """Create the commercial order evidence and invoice together, before posting either."""
+    access = orders.lock_current_membership(session, access)
+    access.require(TRADE_ORDER_MODULES[kind], "create")
+    access.require("warehouses", "view")
+    access.require("counterparties", "view")
+    access.require("items", "view")
+    key = required_text(request_key, "idempotency_key", maximum=orders.MAX_REQUEST_KEY)
+    warehouse = get_active_warehouse(session, access, draft.warehouse_id)
+    if warehouse.branch_id is not None and warehouse.branch_id != branch_id:
+        raise InvalidInputError("select the warehouse branch", field_name="branch_id")
+    for index, line in enumerate(draft.lines):
+        if draft.currency_code is None and line.unit_price_currency is not None:
+            raise InvalidInputError(
+                "foreign price requires a currency", field_name=f"lines.{index}.unit_price_currency"
+            )
+        if draft.currency_code is not None and line.unit_price_irr is not None:
+            raise InvalidInputError(
+                "foreign price must be entered in its currency",
+                field_name=f"lines.{index}.unit_price_irr",
+            )
+    prepared = _prepare_lines(draft, "invoice")
+    _validate_currency_rate(session, access, draft, "invoice", prepared)
+    order = orders.create_draft(
+        session,
+        access,
+        kind=kind,
+        request_key=digest(("direct-invoice", key)),
+        draft=orders.OrderDraftInput(
+            draft.document_date, branch_id, counterparty_id,
+            tuple(
+                orders.OrderLineInput(
+                    line.order_line_id, money(line.quantity), money(line.unit_price_irr)
+                )
+                for line in prepared
+            ),
+        ),
+    )
+    invoice = create_draft(
+        session,
+        access,
+        kind=kind,
+        order_id=order.summary.id,
+        document_type="invoice",
+        request_key=key,
+        draft=replace(draft, lines=tuple(
+            replace(line, order_line_id=ordered.id)
+            for line, ordered in zip(draft.lines, order.lines, strict=True)
+        )),
+    )
+    return order.summary.id, invoice

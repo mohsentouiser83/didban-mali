@@ -686,3 +686,34 @@ def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> No
     assert reversal["status"] == "posted"
     trial = _ok(manager.get(f"{base}/ledger/trial-balance", params={"fiscal_year": _PERIOD + 1}))
     assert "80207" not in {row["account_code"] for row in trial["rows"]}
+
+
+def test_journal_range_locks_block_date_or_sequence_and_preserve_number(books: Books) -> None:
+    base = f"{books.base}/periods/journal-ranges"
+    payload = {
+        "fiscal_year": _PERIOD,
+        "start_date": _DOCUMENT_DATE,
+        "end_date": _DOCUMENT_DATE,
+        "start_sequence": 2,
+        "end_sequence": 2,
+        "reason": "Reviewed range",
+    }
+    assert books.owner.post(base, json=payload).status_code == 403
+    locked = _created(books.manager.post(base, json=payload))
+    first = _created(
+        books.manager.post(f"{books.base}/journals", json=books.draft("range-first", "100"))
+    )
+    assert _post(books, first).status_code == 409
+    second_body = {**books.draft("range-second", "100"), "document_date": _CORRECTION_DATE}
+    second = _created(books.manager.post(f"{books.base}/journals", json=second_body))
+    assert _post(books, second).status_code == 200
+    third_body = {**books.draft("range-third", "100"), "document_date": _CORRECTION_DATE}
+    third = _created(books.manager.post(f"{books.base}/journals", json=third_body))
+    assert _post(books, third).status_code == 409
+    reopen = f"{base}/{locked['id']}/reopen"
+    assert books.owner.post(reopen, json={"reason": "Correction"}).status_code == 403
+    assert books.manager.post(reopen, json={"reason": "Correction"}).status_code == 200
+    result = _ok(_post(books, third))
+    assert result["number"].endswith("000002")
+    assert _post(books, first).status_code == 200
+    assert books.manager.get(base).json()[0]["reopen_reason"] == "Correction"

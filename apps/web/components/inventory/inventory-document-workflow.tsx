@@ -42,7 +42,7 @@ function MovementPicker({action,type,onChanged}: {action: Action; type: Inventor
   const [position,setPosition]=useState('');
   const [selected,setSelected]=useState<StockBalance|null>(null);
   const allowed = can('items','view') && can('warehouses','view') && can('inventory',action === 'transfer' || action === 'receive' ? 'create' : 'edit');
-  const items=useResource(allowed ? `movement-items:${id}` : null,signal=>masterApi.list(id,'item',signal));
+  const items=useResource(allowed ? `movement-items:${id}` : null,signal=>masterApi.stockItems(id, signal));
   const warehouses=useResource(allowed ? `movement-warehouses:${id}` : null,signal=>masterApi.list(id,'warehouse',signal));
   const state=action==='receive'?'in_transit':action==='release'?'quarantined':'available';
   const rows=useResource(allowed&&item?`movement-positions:${id}:${item}:${state}`:null,signal=>stageTwoApi.balances(id,new URLSearchParams({item_id:item,stock_state:state,limit:'500'}),signal));

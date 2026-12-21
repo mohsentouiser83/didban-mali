@@ -68,3 +68,25 @@ export const periodsApi = {
     );
   },
 };
+
+export type JournalRangeInput = {
+  fiscal_year: number;
+  start_date: string | null;
+  end_date: string | null;
+  start_sequence: string | null;
+  end_sequence: string | null;
+  reason: string;
+};
+export type JournalRangeLock = JournalRangeInput & {
+  id: string;
+  actor_id: string;
+  created_at: string;
+  reopened_at: string | null;
+  reopened_by: string | null;
+  reopen_reason: string | null;
+};
+export const journalRangeApi = {
+  list: (companyId: string, signal?: AbortSignal) => apiRequest<JournalRangeLock[]>(`${resource(companyId)}/journal-ranges`, { signal }),
+  create: (companyId: string, body: JournalRangeInput) => apiRequest<JournalRangeLock>(`${resource(companyId)}/journal-ranges`, { method: 'POST', body }),
+  reopen: (companyId: string, lockId: string, reason: string) => apiRequest<JournalRangeLock>(`${resource(companyId)}/journal-ranges/${lockId}/reopen`, { method: 'POST', body: { reason } }),
+};

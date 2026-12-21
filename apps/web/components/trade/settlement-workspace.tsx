@@ -109,7 +109,7 @@ export function CreateSettlement({ direction, initialCheck, onClose, onCreated, 
         ...(!reference.trim() ? { reference: 'مرجع را وارد کنید.' } : {}), ...(branchRequired && !branch ? { branch_id: 'شعبه را انتخاب کنید.' } : {}) });
     }
     if(kind==='check'&&!eligibleChecks.some(row=>row.id===instrument&&row.amount_irr===amount))return reject({instrument_id:'چک ثبت‌شده و مبلغ آن را بررسی کنید.'});
-    const originalAmount=currency?parseOrderDecimal(original):null;
+    const originalAmount=currency?parseOrderDecimal(original,true):null;
     if(currency&&(!rate||!originalAmount||originalAmount==='0'))return reject({original_amount:'مبلغ ارز و نسخه نرخ را مشخص کنید.'});
     const body = { settlement_date: iso, branch_id: branch || null, counterparty_id: party, ...(orderId?(direction==='receipt'?{sales_order_id:orderId}:{purchase_order_id:orderId}):{}), instrument_kind: kind, instrument_id: instrument, amount_irr: amount, reference: reference.trim(), ...(currency&&rate?{currency_code:currency,original_amount:originalAmount,settlement_rate_effective_date:rate.effective_date,settlement_rate_version:rate.version,settlement_rate_irr:rate.rate_irr,settlement_rate_source:rate.source}:{}) };
     if (submitDraft) {
@@ -162,9 +162,9 @@ function SettlementDetails({ item, onClose, onUpdated }: { item: Settlement; onC
   const reviewDirty = evidence.trim() !== (item.evidence ?? '') || allocationChanged || Object.entries(originalAllocations).some(([invoice,value])=>value!==(item.allocations.find((row)=>row.invoice_id===invoice)?.original_amount??''));
 
   async function prepare() {
-    if (!evidence.trim() || Object.values(allocations).some((amount) => amount && !/^\d+$/.test(amount)) || (item.currency_code && Object.values(originalAllocations).some((amount)=>amount&&parseOrderDecimal(amount)===null))) return reject({ evidence: 'مدرک و مبالغ تخصیص را بررسی کنید.' });
+    if (!evidence.trim() || Object.values(allocations).some((amount) => amount && !/^\d+$/.test(amount)) || (item.currency_code && Object.values(originalAllocations).some((amount)=>amount&&parseOrderDecimal(amount,true)===null))) return reject({ evidence: 'مدرک و مبالغ تخصیص را بررسی کنید.' });
     const result = await submit(() => settlementsApi.prepare(id,item.direction,item.id,{ version: item.version, evidence: evidence.trim(),
-      allocations: Object.entries(allocations).filter(([,amount]) => !!amount && BigInt(amount) > 0n).map(([invoice_id,amount_irr]) => ({ invoice_id, amount_irr, ...(item.currency_code?{original_amount:parseOrderDecimal(originalAllocations[invoice_id]??'')}: {}) })) }));
+      allocations: Object.entries(allocations).filter(([,amount]) => !!amount && BigInt(amount) > 0n).map(([invoice_id,amount_irr]) => ({ invoice_id, amount_irr, ...(item.currency_code?{original_amount:parseOrderDecimal(originalAllocations[invoice_id]??'',true)}: {}) })) }));
     if (result) { onUpdated(result); toast.success('پیش‌نویس سند آماده شد.'); }
   }
 

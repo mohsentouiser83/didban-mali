@@ -198,6 +198,12 @@ def references(
     records = master_data.list_records(
         session, access, kind=record_kind, branch_id=branch_id, permission="export"
     )
+    if kind == "items":
+        return ExportTable(
+            ("کد", "نام", "واحد پایه", "خدمت", "فعال", "شناسه"),
+            ((record.code, record.name, record.unit, _yes_no(record.is_service),
+              _yes_no(record.is_active), record.id) for record in records),
+        )
     if kind == "warehouses":
         codes = {record.id: record.code for record in records}
         return ExportTable(

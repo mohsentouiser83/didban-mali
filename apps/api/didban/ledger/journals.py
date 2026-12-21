@@ -31,6 +31,7 @@ from didban.ledger import (
     adjustment_evidence,
     chart,
     fiscal_carryforward,
+    journal_range_locks,
     periods,
     prepayment_recognition,
 )
@@ -2410,6 +2411,10 @@ def _post_header(
     posted_at: datetime,
 ) -> None:
     number = company_settings.issue_number(session, access, "journal", revision.document_date)
+    journal_range_locks.ensure_unlocked(
+        session, access, year=revision.fiscal_year, day=revision.document_date,
+        sequence=number.sequence,
+    )
     journal.number = number.text
     journal.sequence = number.sequence
     journal.approval = {"version": revision.version, "digest": revision.digest, **approval}

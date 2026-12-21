@@ -48,7 +48,7 @@ export function OrderEditorView({ kind, quote = false }: { kind: OrderKind; quot
 
   return (
     <>
-      <PageHeader icon={<Icon size={24} weight="duotone" />} title={quote ? "پیشنهاد فروش جدید" : `سفارش ${config.title} جدید`}
+      <PageHeader icon={<Icon size={24} weight="duotone" />} title={quote ? "پیش‌فاکتور جدید" : `سفارش ${config.title} جدید`}
         actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
       {options.loading ? <Panel><SkeletonRows rows={6} /></Panel> : !options.canChooseReferences ? (
         <Panel><ErrorState message="برای انتخاب طرف حساب، کالا و شعبهٔ الزامی، به مجوز مشاهدهٔ آن‌ها نیاز دارید." /></Panel>
@@ -88,7 +88,7 @@ function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; 
   const branches = options.branches.map(nameAndCode);
   if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
   const parties = options.parties.map(nameAndCode);
-  const items = options.items.map((item) => {
+  const items = options.items.filter(item=>!item.is_service).map((item) => {
     const option = nameAndCode(item);
     return { ...option, label: item.unit ? `${option.label} · ${item.unit}` : option.label };
   });
@@ -96,7 +96,7 @@ function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; 
   return (
     <form noValidate onSubmit={editor.onSubmit} className="flex min-w-0 flex-col gap-5" aria-busy={editor.busy}>
       <Panel aria-label="مشخصات سفارش" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <TextField id="trade-order-order_date" label={quote ? "تاریخ پیشنهاد (شمسی)" : "تاریخ سفارش (شمسی)"} calendar icon={<CalendarBlankIcon size={16} />} required ltr
+        <TextField id="trade-order-order_date" label={quote ? "تاریخ پیش‌فاکتور (شمسی)" : "تاریخ سفارش (شمسی)"} calendar icon={<CalendarBlankIcon size={16} />} required ltr
           value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.order_date} disabled={editor.busy} />
         {quote ? <TextField id="trade-order-valid_until" label="اعتبار تا (شمسی)" calendar required ltr value={editor.validUntil} onChange={(event) => editor.setValidUntil(event.target.value)} error={editor.fieldErrors.valid_until} disabled={editor.busy} /> : null}
         {branchRequired || options.branches.length ? (
@@ -131,7 +131,7 @@ function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; 
               <AmountField id={`trade-order-${field}.unit_price_irr`} label="قیمت واحد (ریال)" icon={<TagIcon size={16} />} required
                 value={line.unit_price_irr} disabled={editor.busy}
                 onValueChange={(value) => editor.changeLine(line.key, 'unit_price_irr', value)} error={editor.fieldErrors[`${field}.unit_price_irr`]} />
-              {!quote&&can('inventory','view')?<div className="md:col-span-2 xl:col-span-full"><OrderQuantitySourceFields fieldId={`trade-order-${field}.quantity_source`} itemId={line.item_id} source={line.quantity_source??null} items={options.items} disabled={editor.busy} onItem={(itemId)=>editor.changeLine(line.key,'item_id',itemId)} onApply={(itemId,quantity,source)=>editor.applyQuantity(line.key,itemId,quantity,source)} errors={editor.fieldErrors}/></div>:null}
+              {!quote&&can('inventory','view')?<div className="md:col-span-2 xl:col-span-full"><OrderQuantitySourceFields fieldId={`trade-order-${field}.quantity_source`} itemId={line.item_id} source={line.quantity_source??null} items={options.items.filter(item=>!item.is_service)} disabled={editor.busy} onItem={(itemId)=>editor.changeLine(line.key,'item_id',itemId)} onApply={(itemId,quantity,source)=>editor.applyQuantity(line.key,itemId,quantity,source)} errors={editor.fieldErrors}/></div>:null}
               {kind === 'sale' && line.item_id ? <div className="md:col-span-2 xl:col-span-full"><PriceRulePicker key={`${line.item_id}:${editor.party}`} itemId={line.item_id} defaultGroup={editor.commercialProfile.data?.details.price_group??''} fieldId={`price-group-${line.key}`} date={editor.date} quantity={line.quantity} branch={editor.branch} channel={editor.channel} contract={editor.contract} selected={line.price_rule_id??null} onSelect={(rule)=>editor.applyPrice(line.key,rule)}/>{editor.fieldErrors[`${field}.price_rule_id`] ? <FormMessage>{editor.fieldErrors[`${field}.price_rule_id`]}</FormMessage> : null}</div> : null}
               {editor.lines.length > 1 ? (
                 <Button className="self-start xl:mt-6" variant="secondary" aria-label={`حذف ردیف ${row}`}
@@ -152,7 +152,7 @@ function OrderForm({ kind, options, branchRequired, quote }: { kind: OrderKind; 
       </Panel>
       <FormMessage>{editor.formError}</FormMessage>
       <div className="flex justify-end">
-        <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">{quote ? "ثبت پیشنهاد" : "ذخیرهٔ پیش‌نویس"}</Button>
+        <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">{quote ? "ثبت پیش‌فاکتور" : "ذخیرهٔ پیش‌نویس"}</Button>
       </div>
     </form>
   );

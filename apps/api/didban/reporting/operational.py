@@ -138,9 +138,9 @@ def _posted_documents(
         ]
         return [_summary(rows), Section(TITLES[kind], rows)], ("purchase_invoice_face_amounts",)
     sections = []
-    for model, label, components in (
-        (SalesReturnPosting, "برگشت از فروش", ("receivable_reduction_irr", "customer_credit_irr")),
-        (PurchaseReturnPosting, "برگشت از خرید", ("payable_reduction_irr", "supplier_claim_irr")),
+    for model, label in (
+        (SalesReturnPosting, "برگشت از فروش"),
+        (PurchaseReturnPosting, "برگشت از خرید"),
     ):
         records = session.scalars(
             select(model)
@@ -152,7 +152,9 @@ def _posted_documents(
                 journals[row.journal_id],
                 label,
                 money(row.sale_value_irr) if isinstance(row, SalesReturnPosting)
-                else str(sum(int(getattr(row, field)) for field in components)),
+                else money(
+                    row.payable_reduction_irr + row.supplier_claim_irr - row.exchange_difference_irr
+                ),
                 row.return_id,
             )
             for row in records

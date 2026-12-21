@@ -34,7 +34,7 @@ export function StocktakesPanel(){
   const [adding,setAdding]=useState(false);
   const [selected,setSelected]=useState<Count|null>(null);
   const counts=useResource(`stocktakes:${id}:${page}`,(signal)=>inventoryReviewApi.counts(id,page*25,signal));
-  const items=useResource(can('items','view')?`stocktake-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
+  const items=useResource(can('items','view')?`stocktake-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   const warehouses=useResource(can('warehouses','view')?`stocktake-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
   return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>انبارگردانی</PanelTitle>{can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}</div>
     {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی" emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD><Button variant="ghost" onClick={()=>setSelected(count)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}

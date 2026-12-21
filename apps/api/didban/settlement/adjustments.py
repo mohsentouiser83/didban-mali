@@ -16,13 +16,19 @@ from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import carrying
-from didban.fx_rates.service import RATE_SCALE, default_rate_on
+from didban.fx_rates.service import (
+    RATE_SCALE,
+    confirmation_evidence,
+    default_rate_on,
+    rate_confirmation,
+    require_stored_rate,
+)
 from didban.ledger.journal_inputs import DraftInput, LineInput, digest, money, required_text
 from didban.ledger.journal_legs import LedgerLeg
 from didban.ledger.journal_references import branch_visible
 from didban.persistence.journal_models import JournalLine, JournalVersion
 from didban.persistence.models import ChartAccount, ChartAccountRole
-from didban.persistence.purchase_invoice_models import PurchaseReturnPosting
+from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.settlement_models import OpeningInvoice
 from didban.persistence.stage2_models import SettlementAdjustment, TradeReturn
@@ -47,6 +53,10 @@ class Review:
     target_invoice_id: uuid.UUID | None
     instrument_id: uuid.UUID | None
     instrument_kind: str | None
+    refund_rate_date: date | None = None
+    refund_rate_version: int | None = None
+    refund_rate_irr: Decimal | None = None
+    refund_rate_source: str | None = None
 
 
 def _invoice(
@@ -100,15 +110,20 @@ def create(
     if not 0 < amount_irr < Decimal("1e24") or amount_irr != amount_irr.to_integral_value():
         raise InvalidInputError("enter a positive whole-rial amount", field_name="amount_irr")
     if original_amount is not None and (
-        direction not in {"refund", "offset"} or not 0 < original_amount < Decimal("1e20")
+        direction not in {"refund", "offset"}
+        or not 0 < original_amount < Decimal("1e20")
         or original_amount.as_tuple().exponent < -RATE_SCALE
     ):
         raise InvalidInputError(
-            "enter a valid original-currency customer credit amount", field_name="original_amount",
+            "enter a valid original-currency return credit amount",
+            field_name="original_amount",
         )
     _, invoice = _invoice(
-        session, access, source_invoice_id, counterparty_id, date.max,
-        direction="receipt" if original_amount is not None else None,
+        session,
+        access,
+        source_invoice_id,
+        counterparty_id,
+        date.max,
         foreign=original_amount is not None,
     )
     row = SettlementAdjustment(
@@ -131,7 +146,10 @@ def create(
 
 
 def list_actions(
-    session: Session, access: CompanyAccess, limit: int, offset: int,
+    session: Session,
+    access: CompanyAccess,
+    limit: int,
+    offset: int,
     source_invoice_id: uuid.UUID | None = None,
 ) -> list[SettlementAdjustment]:
     access.require("settlements", "view")
@@ -140,9 +158,16 @@ def list_actions(
         query = query.where(SettlementAdjustment.source_invoice_id == source_invoice_id)
     if access.branch_scope != "all":
         query = query.where(SettlementAdjustment.branch_id.in_(access.branch_ids))
-    return list(session.scalars(query.order_by(
-        SettlementAdjustment.created_at.desc(), SettlementAdjustment.id,
-    ).limit(limit).offset(offset)))
+    return list(
+        session.scalars(
+            query.order_by(
+                SettlementAdjustment.created_at.desc(),
+                SettlementAdjustment.id,
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+    )
 
 
 def get(
@@ -241,8 +266,9 @@ def _cash_leg(
         branch_id=action.branch_id,
     )
     if instrument.currency_code != currency_code:
-        raise InvalidInputError("select an instrument in the adjustment currency",
-                                field_name="instrument_id")
+        raise InvalidInputError(
+            "select an instrument in the adjustment currency", field_name="instrument_id"
+        )
     role = "cash" if review.instrument_kind == "cash_box" else "bank"
     account = _role(session, access.company_id, role)
     if review.instrument_kind not in (account.detail1_type, account.detail2_type):
@@ -257,122 +283,213 @@ def _cash_leg(
 
 
 def _foreign_claim(
-    session: Session, access: CompanyAccess, action: SettlementAdjustment, review: Review,
-) -> SalesReturnPosting:
-    model = SalesReturnPosting
-    credit = session.scalar(select(model).join(TradeReturn, (
-        (TradeReturn.company_id == model.company_id) & (TradeReturn.id == model.return_id)
-    )).where(
-        model.company_id == access.company_id, model.return_id == review.source_return_id,
-        model.invoice_id == action.source_invoice_id, model.credit_original_amount.is_not(None),
-        TradeReturn.branch_id.is_not_distinct_from(action.branch_id),
-        TradeReturn.counterparty_id == action.counterparty_id,
-        TradeReturn.document_date <= review.document_date, TradeReturn.status == "posted",
-    ))
+    session: Session,
+    access: CompanyAccess,
+    action: SettlementAdjustment,
+    review: Review,
+    direction: Direction,
+) -> SalesReturnPosting | PurchaseReturnPosting:
+    model = SalesReturnPosting if direction == "receipt" else PurchaseReturnPosting
+    credit = session.scalar(
+        select(model)
+        .join(
+            TradeReturn,
+            ((TradeReturn.company_id == model.company_id) & (TradeReturn.id == model.return_id)),
+        )
+        .where(
+            model.company_id == access.company_id,
+            model.return_id == review.source_return_id,
+            model.invoice_id == action.source_invoice_id,
+            model.credit_original_amount.is_not(None),
+            TradeReturn.branch_id.is_not_distinct_from(action.branch_id),
+            TradeReturn.counterparty_id == action.counterparty_id,
+            TradeReturn.document_date <= review.document_date,
+            TradeReturn.status == "posted",
+        )
+    )
     if credit is None:
-        raise InvalidInputError("select the posted foreign customer credit",
-                                field_name="source_return_id")
+        raise InvalidInputError(
+            "select the posted foreign return credit", field_name="source_return_id"
+        )
     changes = carrying.changes(session, access.company_id, {credit.return_id}, None)
     prior = changes.get(credit.return_id)
     later = foreign_credits.has_later_activity(
-        session, access.company_id, credit.return_id, review.document_date,
+        session,
+        access.company_id,
+        credit.return_id,
+        review.document_date,
     )
     if (prior is not None and prior.day >= review.document_date) or later:
-        raise ConflictError("the credit has a later adjustment or revaluation",
-                            field_name="document_date")
+        raise ConflictError(
+            "the credit has a later adjustment or revaluation", field_name="document_date"
+        )
     return credit
 
 
 def _foreign_offset_target(
-    session: Session, access: CompanyAccess, action: SettlementAdjustment,
-    review: Review, currency: str,
+    session: Session,
+    access: CompanyAccess,
+    action: SettlementAdjustment,
+    review: Review,
+    currency: str,
+    direction: Direction,
 ) -> tuple[LedgerLeg, Decimal]:
     target_id = review.target_invoice_id
     if target_id is None or target_id == action.source_invoice_id:
         raise InvalidInputError("select a different open invoice", field_name="target_invoice_id")
     _, balance = _invoice(
-        session, access, target_id, action.counterparty_id, review.document_date,
-        direction="receipt", foreign=True,
+        session,
+        access,
+        target_id,
+        action.counterparty_id,
+        review.document_date,
+        direction=direction,
+        foreign=True,
     )
     if (
-        balance.branch_id != action.branch_id or balance.currency_code != currency
+        balance.branch_id != action.branch_id
+        or balance.currency_code != currency
         or action.original_amount > Decimal(balance.open_original_amount or "0")
     ):
-        raise InvalidInputError("offset exceeds the eligible foreign receivable",
-                                field_name="target_invoice_id")
+        raise InvalidInputError(
+            "offset exceeds the eligible foreign invoice", field_name="target_invoice_id"
+        )
     change = carrying.changes(session, access.company_id, {target_id}, None).get(target_id)
     if change is not None and change.day >= review.document_date:
-        raise ConflictError("offset must follow the latest invoice revaluation",
-                            field_name="document_date")
-    invoice = session.get(SalesInvoiceReceivable, (access.company_id, target_id))
+        raise ConflictError(
+            "offset must follow the latest invoice revaluation", field_name="document_date"
+        )
+    model = SalesInvoiceReceivable if direction == "receipt" else PurchaseInvoicePayable
+    invoice = session.get(model, (access.company_id, target_id))
     if invoice is not None:
         origin = posted_revision(session, access.company_id, invoice.journal_id)
-        role = origin.operation["account_mappings"]["receivable"]["account_id"]
-        return original_leg(session, origin, role, "debit"), (
-            change.rate_irr if change else invoice.carrying_rate_irr
-        )
+        role_name = "receivable" if direction == "receipt" else "payable"
+        role = origin.operation["account_mappings"][role_name]["account_id"]
+        return original_leg(
+            session, origin, role, "debit" if direction == "receipt" else "credit"
+        ), (change.rate_irr if change else invoice.carrying_rate_irr)
     opening = session.get(OpeningInvoice, (access.company_id, target_id))
     origin = posted_revision(session, access.company_id, opening.source_journal_id)
-    line = session.get(JournalLine, (
-        access.company_id, origin.journal_id, origin.version, False, opening.source_position,
-    ))
+    line = session.get(
+        JournalLine,
+        (
+            access.company_id,
+            origin.journal_id,
+            origin.version,
+            False,
+            opening.source_position,
+        ),
+    )
     return LedgerLeg.from_line(line), change.rate_irr if change else opening.carrying_rate_irr
 
 
 def _foreign_credit_legs(
-    session: Session, access: CompanyAccess, action: SettlementAdjustment, review: Review,
+    session: Session,
+    access: CompanyAccess,
+    action: SettlementAdjustment,
+    review: Review,
     excluding: uuid.UUID | None,
+    direction: Direction,
 ) -> tuple[list[LineInput], str, uuid.UUID | None, dict[str, str]]:
-    credit = _foreign_claim(session, access, action, review)
+    credit = _foreign_claim(session, access, action, review, direction)
     balance = foreign_credits.balance(session, credit, review.document_date, excluding=excluding)
     original, currency = action.original_amount, credit.credit_currency_code
     if original > Decimal(balance.open_original_amount):
-        raise InvalidInputError("adjustment exceeds the open customer credit",
-                                field_name="original_amount")
+        raise InvalidInputError(
+            "adjustment exceeds the open return credit", field_name="original_amount"
+        )
     source = posted_revision(session, access.company_id, credit.journal_id)
+    customer = direction == "receipt"
+    account_key = "customer_credit_account_id" if customer else "supplier_claim_account_id"
     liability = original_leg(
-        session, source, source.operation["customer_credit_account_id"], "credit",
+        session,
+        source,
+        source.operation[account_key],
+        "credit" if customer else "debit",
     )
     credit_rate = Decimal(balance.carrying_rate_irr)
     rate_evidence = {}
     if action.direction == "refund":
         target = _cash_leg(session, access, action, review, currency)
-        quoted = default_rate_on(session, access, currency, review.document_date)
+        selected = (
+            review.refund_rate_date,
+            review.refund_rate_version,
+            review.refund_rate_irr,
+            review.refund_rate_source,
+        )
+        if any(selected):
+            if not all(selected):
+                raise InvalidInputError(
+                    "complete the refund rate evidence", field_name="refund_rate_version"
+                )
+            quoted = require_stored_rate(
+                session,
+                access.company_id,
+                currency,
+                review.refund_rate_date,
+                review.refund_rate_version,
+                rate_irr=review.refund_rate_irr,
+                source=review.refund_rate_source,
+                target_date=review.document_date,
+                field_name="refund_rate_version",
+            )
+            confirmed = rate_confirmation(
+                session, quoted, review.document_date, field_name="refund_rate_version"
+            )
+            rate_evidence = {
+                "refund_rate_date": quoted.effective_date.isoformat(),
+                **confirmation_evidence(confirmed),
+            }
+        else:
+            quoted = default_rate_on(session, access, currency, review.document_date)
         rate = quoted.rate_irr
-        rate_evidence = {
-            "refund_rate_version": str(quoted.version), "refund_rate_source": quoted.source,
-        }
+        rate_evidence.update(
+            {
+                "refund_rate_version": str(quoted.version),
+                "refund_rate_source": quoted.source,
+            }
+        )
     else:
-        target, rate = _foreign_offset_target(session, access, action, review, currency)
+        target, rate = _foreign_offset_target(session, access, action, review, currency, direction)
     with localcontext(prec=65):
         reduction = credit_rate * original
         target_value = rate * original
     if (
-        target_value != action.amount_irr or reduction != reduction.to_integral_value()
+        target_value != action.amount_irr
+        or reduction != reduction.to_integral_value()
         or reduction > Decimal(balance.open_irr)
     ):
-        raise InvalidInputError("adjustment does not match the exact carried currency amounts",
-                                field_name="amount_irr")
-    lines = liability.whole_rial_lines(int(reduction), "debit")
-    lines.extend(target.whole_rial_lines(int(target_value), "credit"))
-    difference = int(target_value - reduction)
+        raise InvalidInputError(
+            "adjustment does not match the exact carried currency amounts", field_name="amount_irr"
+        )
+    lines = liability.whole_rial_lines(int(reduction), "debit" if customer else "credit")
+    lines.extend(target.whole_rial_lines(int(target_value), "credit" if customer else "debit"))
+    difference = int(target_value - reduction) * (1 if customer else -1)
     if difference:
         role = "fx_loss" if difference > 0 else "fx_gain"
         exchange = _role(session, access.company_id, role)
         if exchange.id in (liability.account_id, target.account_id):
             raise InvalidInputError("map a separate exchange account", field_name="account_mapping")
-        lines.extend(LedgerLeg(exchange.id, None, None).whole_rial_lines(
-            abs(difference), "debit" if difference > 0 else "credit",
-        ))
+        lines.extend(
+            LedgerLeg(exchange.id, None, None).whole_rial_lines(
+                abs(difference),
+                "debit" if difference > 0 else "credit",
+            )
+        )
     target_id = review.target_invoice_id if action.direction == "offset" else None
-    return lines, str(credit.return_id), target_id, {
-        "currency_code": currency,
-        "original_amount": money(original),
-        "carrying_reduction_irr": money(reduction),
-        "carrying_rate_irr": money(credit_rate),
-        "settled_rate_irr": money(rate),
-        **rate_evidence,
-    }
+    return (
+        lines,
+        str(credit.return_id),
+        target_id,
+        {
+            "currency_code": currency,
+            "original_amount": money(original),
+            "carrying_reduction_irr": money(reduction),
+            "carrying_rate_irr": money(credit_rate),
+            "settled_rate_irr": money(rate),
+            **rate_evidence,
+        },
+    )
 
 
 def _credit_legs(
@@ -481,9 +598,19 @@ def _material(
         action.source_invoice_id,
         action.counterparty_id,
         review.document_date,
-        direction="receipt" if action.original_amount is not None else None,
         foreign=action.original_amount is not None,
     )
+    if any(
+        (
+            review.refund_rate_date,
+            review.refund_rate_version,
+            review.refund_rate_irr,
+            review.refund_rate_source,
+        )
+    ) and (action.original_amount is None or action.direction != "refund"):
+        raise InvalidInputError(
+            "foreign refund rate requires a currency refund", field_name="refund_rate_version"
+        )
     if invoice.branch_id != action.branch_id:
         raise ConflictError("settlement adjustment branch changed")
     history = list(
@@ -499,7 +626,12 @@ def _material(
     target_id, returned, allowance_delta, exchange = None, None, 0, {}
     if action.original_amount is not None:
         lines, returned, target_id, exchange = _foreign_credit_legs(
-            session, access, action, review, excluding,
+            session,
+            access,
+            action,
+            review,
+            excluding,
+            direction,
         )
     elif action.direction in {"refund", "offset"}:
         lines, returned, target_id = _credit_legs(
@@ -552,7 +684,9 @@ def _return_key():
 
 def _review_material(review: Review) -> dict[str, str | None]:
     return {
-        name: str(value) if value is not None else None for name, value in asdict(review).items()
+        name: str(value) if value is not None else None
+        for name, value in asdict(review).items()
+        if not name.startswith("refund_rate_") or value is not None
     }
 
 
@@ -574,12 +708,18 @@ def prepare(
         if action.direction == "refund":
             access.require("treasury", "create")
         target = review.target_invoice_id
-        lock_effect(session, access, {
-            "foreign_credit": True,
-            "source_invoice_id": str(action.source_invoice_id),
-            "target_invoice_id": str(target) if target else None,
-            "source_return_id": str(review.source_return_id) if review.source_return_id else None,
-        })
+        lock_effect(
+            session,
+            access,
+            {
+                "foreign_credit": True,
+                "source_invoice_id": str(action.source_invoice_id),
+                "target_invoice_id": str(target) if target else None,
+                "source_return_id": str(review.source_return_id)
+                if review.source_return_id
+                else None,
+            },
+        )
     required_text(review.evidence, "evidence", maximum=500)
     draft, operation = _material(session, access, action, review)
     if action.journal_id is not None:
@@ -648,6 +788,12 @@ def apply_post(
             uuid.UUID(review["target_invoice_id"]) if review["target_invoice_id"] else None,
             uuid.UUID(review["instrument_id"]) if review["instrument_id"] else None,
             review["instrument_kind"],
+            date.fromisoformat(review["refund_rate_date"])
+            if review.get("refund_rate_date")
+            else None,
+            int(review["refund_rate_version"]) if review.get("refund_rate_version") else None,
+            Decimal(review["refund_rate_irr"]) if review.get("refund_rate_irr") else None,
+            review.get("refund_rate_source"),
         ),
         excluding=record.id,
     )
@@ -696,9 +842,15 @@ def require_reversible(
         affected = {uuid.UUID(operation["source_return_id"])}
         if operation["target_invoice_id"]:
             affected.add(uuid.UUID(operation["target_invoice_id"]))
-        if any(change.day >= record.revision.document_date for change in carrying.changes(
-            session, access.company_id, affected, None,
-        ).values()):
+        if any(
+            change.day >= record.revision.document_date
+            for change in carrying.changes(
+                session,
+                access.company_id,
+                affected,
+                None,
+            ).values()
+        ):
             raise ConflictError("reverse later revaluations before reversing the credit adjustment")
 
 

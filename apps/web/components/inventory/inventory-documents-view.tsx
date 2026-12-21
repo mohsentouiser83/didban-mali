@@ -20,7 +20,7 @@ import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
 import { InventoryPagination } from './inventory-pagination';
 import { InventoryDocumentWorkflow } from './inventory-document-workflow';
 
-export function InventoryDocumentsView({direction}: {direction: InventoryDirection}) {
+export function InventoryDocumentsView({direction,embedded=false}: {direction: InventoryDirection;embedded?:boolean}) {
   const {company: {company_id: id}, can} = useCompany();
   const params = useSearchParams();
   const types = direction === 'in' ? receiptTypes : issueTypes;
@@ -39,8 +39,8 @@ export function InventoryDocumentsView({direction}: {direction: InventoryDirecti
   const empty = loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={() => {records.reload();items.reload();warehouses.reload();}}>تلاش مجدد</Button>}/> : <EmptyState title={type ? "سندی مطابق فیلتر یافت نشد." : "سندی برای نمایش وجود ندارد."}/>;
 
   return <>
-    <PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone"/>} title={title}
-      actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
+    {embedded?<div className="flex justify-end"><Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button></div>:<PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone"/>} title={title}
+      actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>}
     <Panel className="space-y-4">
       <Table stickyFirstColumn caption={`ردیف‌های قطعی ${title}`} emptyContent={empty} serverFilters={{ 0: {
         value: options.find(option => option.value === type)?.label ?? '',

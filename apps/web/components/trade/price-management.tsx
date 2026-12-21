@@ -32,7 +32,7 @@ export function PriceManagementView() {
 export function PriceRulesPanel({ item }: { item?: MasterRecord }) {
   const { company: { company_id: id }, can } = useCompany();
   const permitted = can('sales', 'view') && can('items', 'view');
-  const items = useResource(permitted && !item ? `price-items:${id}` : null, signal => masterApi.list(id, 'item', signal));
+  const items = useResource(permitted && !item ? `price-items:${id}` : null, signal => masterApi.stockItems(id, signal));
   const prices = useResource(permitted ? `price-rules:${id}:${item?.id ?? 'all'}` : null,
     signal => commercialApi.prices(id, item?.id ?? '', signal));
   const branches = useResource(permitted && can('branches', 'view') ? `price-branches:${id}` : null, signal => accessApi.listBranches(id, { signal }));

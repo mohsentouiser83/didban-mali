@@ -31,7 +31,7 @@ export function BranchTransfersPanel({intendedStage}:{intendedStage:BranchTransf
   const [selected,setSelected]=useState<BranchTransferStage|null>(null);
   const records=useResource(can('journals','view')?`branch-transfers:${id}:${page}`:null,(signal)=>inventoryOperationsApi.branchTransfers(id,page*25,signal));
   const warehouses=useResource(can('warehouses','view')?`branch-transfer-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
-  const items=useResource(can('items','view')?`branch-transfer-items:${id}`:null,(signal)=>masterApi.list(id,'item',signal));
+  const items=useResource(can('items','view')?`branch-transfer-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   const related=useResource(selected?.stage==='dispatch'?`branch-transfer-stages:${id}:${selected.transfer_id}`:null,(signal)=>inventoryOperationsApi.branchTransferStages(id,selected!.transfer_id,signal));
   const update=(record:BranchTransferStage)=>{setAdding(false);setSelected(record);records.reload();related.reload();};
   return <Panel className="space-y-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>انتقال موجودی بین شعب</PanelTitle>{intendedStage==='dispatch'&&can('inventory','create')&&can('journals','create')&&can('warehouses','view')&&can('items','view')&&can('chart_of_accounts','view')?<Button onClick={()=>setAdding(true)}>ثبت ارسال</Button>:null}</div>

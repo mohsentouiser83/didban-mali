@@ -165,6 +165,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON fiscal_months TO {quoted}",
         f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_months TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_month_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON journal_range_locks, journal_range_reopens TO {quoted}",
         f"GRANT SELECT, INSERT ON company_currencies TO {quoted}",
         f"GRANT UPDATE (name, default_rate_source, version, updated_by, updated_at) "
         f"ON company_currencies TO {quoted}",

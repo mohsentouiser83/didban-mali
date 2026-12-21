@@ -54,6 +54,7 @@ class RecordInput:
     currency_code: str | None = None
     unit: str | None = None
     is_active: bool = True
+    is_service: bool = False
     tracks_lots: bool = False
     tracks_serials: bool = False
     parent_warehouse_id: uuid.UUID | None = None
@@ -269,6 +270,8 @@ def create_record(
     action: Literal["create", "import"] = "create",
 ) -> MasterDataRecord:
     _require_action(access, kind, action)
+    if values.is_service and (kind != "item" or values.tracks_lots or values.tracks_serials):
+        raise InvalidInputError("services cannot track inventory", field_name="is_service")
     if values.tracks_lots or values.tracks_serials:
         if kind != "item":
             field = "tracks_serials" if values.tracks_serials else "tracks_lots"
@@ -284,6 +287,7 @@ def create_record(
             company_id=access.company_id,
             kind=kind,
             is_active=values.is_active,
+            is_service=values.is_service,
             version=1,
             updated_by=access.actor.user_id,
             **data,
@@ -294,7 +298,7 @@ def create_record(
     record = session.scalar(query)
     if record is None:
         raise _duplicate_code()
-    if kind == "item":
+    if kind == "item" and not values.is_service:
         _create_item_profile(session, access, record, values)
     _audit_record(session, access, record, "created")
     return record

@@ -6,11 +6,11 @@ import { useRef, useState, type FormEvent } from 'react';
 import { useToast } from '@/components/ui/toast';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
-import { tradeDocumentsApi, type TradeDocumentInput, type TradeDocumentMatch, type TradeDocumentScope } from '@/lib/api/trade-documents';
+import { tradeDocumentsApi, type TradeDocument, type TradeDocumentInput, type TradeDocumentMatch, type TradeDocumentScope } from '@/lib/api/trade-documents';
 import type { Order } from '@/lib/api/trade-orders';
 import type { FxRate } from '@/lib/api/fx-rates';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
-import { availableMatchQuantity, tradeDocumentLabel, tradeDocumentPath, type MatchReference } from '@/lib/trade-documents';
+import { availableMatchQuantity, invoiceCosts, tradeDocumentLabel, tradeDocumentPath, type InvoiceCostDraft, type MatchReference } from '@/lib/trade-documents';
 import { orderDraftSubtotal, parseOrderDecimal, scaledTradeDecimal, withOrderListPage } from '@/lib/trade-orders';
 
 type DraftMatch = TradeDocumentMatch & { key: number };
@@ -79,7 +79,30 @@ function lineValues(
   return { order_line_id: line.order_line_id, quantity: quantity ?? '', unit_price_irr: foreign ? null : price, ...(foreign ? {unit_price_currency:price} : {}), lot_id: invoice ? null : line.lot_id || null, matches };
 }
 
-export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, listPage: number) {
+function initialLines(order:Order, source:TradeDocument|null|undefined, invoice:boolean):DraftLine[] {
+  if(!source)return [emptyLine(0)];
+  const rows=new Map<string,DraftLine>();
+  let key=0;
+  for(const entry of source.lines){
+    const quantity=availableMatchQuantity(entry);
+    if(!quantity)continue;
+    const existing=rows.get(entry.order_line_id);
+    const match={key:key++,document_line_id:entry.id,quantity};
+    if(existing){
+      const combined=scaledTradeDecimal(existing.quantity)+scaledTradeDecimal(quantity);
+      const digits=combined.toString().padStart(7,'0');
+      existing.quantity=`${digits.slice(0,-6)}.${digits.slice(-6)}`;
+      existing.matches.push(match);
+    }else{
+      rows.set(entry.order_line_id,{...emptyLine(key++),order_line_id:entry.order_line_id,quantity,
+        unit_price_irr:invoice?(order.lines.find(line=>line.id===entry.order_line_id)?.unit_price_irr??''):'',
+        matches:[match]});
+    }
+  }
+  return rows.size?[...rows.values()]:[emptyLine(0)];
+}
+
+export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, listPage: number, initialSource?:TradeDocument|null) {
   const invoice = scope.documentType === 'invoice';
   const router = useRouter();
   const toast = useToast();
@@ -89,9 +112,10 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
   const [rate,setRate]=useState<FxRate|null>(null);
   function setDate(value:string){setDateValue(value);setRate(null);}
   function setCurrency(value:string){setCurrencyValue(value);setRate(null);setLines(current=>current.map(line=>({...line,unit_price_irr:''})));}
-  const [warehouse, setWarehouse] = useState('');
-  const [lines, setLines] = useState(() => [emptyLine(0)]);
-  const nextKey = useRef(1);
+  const [warehouse, setWarehouse] = useState(initialSource?.warehouse_id??'');
+  const [lines, setLines] = useState(() => initialLines(order,initialSource,invoice));
+  const [costs,setCosts]=useState<InvoiceCostDraft[]>([]);
+  const nextKey = useRef(lines.length+lines.reduce((count,row)=>count+row.matches.length,0)+1);
   const requestKey = useTradeDraftRequestKey();
 
   function chooseWarehouse(value: string) {
@@ -151,21 +175,23 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
     if (!warehouse) errors.warehouse_id = 'انبار را انتخاب کنید.';
     const references = new Map(matches.map((reference) => [reference.line.id, reference]));
     const normalized = lines.map((line, index) => lineValues(line, index, order, invoice, Boolean(currency), references, errors));
+    const normalizedCosts=invoiceCosts(costs,errors);
     if(currency&&(!rate||rate.currency_code!==currency))errors.rate_version='نسخه نرخ را انتخاب کنید.';
     if (!documentDate || Object.keys(errors).length) {
       reject(errors);
       return;
     }
-    const body: TradeDocumentInput = { document_date: documentDate, warehouse_id: warehouse, lines: normalized, ...(currency&&rate?{currency_code:currency,rate_effective_date:rate.effective_date,rate_version:rate.version,rate_irr:rate.rate_irr,rate_source:rate.source}:{}) };
+    const body: TradeDocumentInput = { document_date: documentDate, warehouse_id: warehouse, lines: normalized, ...(normalizedCosts.length?{costs:normalizedCosts}:{}), ...(currency&&rate?{currency_code:currency,rate_effective_date:rate.effective_date,rate_version:rate.version,rate_irr:rate.rate_irr,rate_source:rate.source}:{}) };
     const saved = await submit(() => tradeDocumentsApi.create(scope, body, requestKey(body)));
     if (saved) {
       toast.success(`پیش‌نویس ${tradeDocumentLabel(scope.kind, scope.documentType)} ذخیره شد.`);
-      router.push(withOrderListPage(`${tradeDocumentPath(scope)}/${saved.id}`, listPage));
+      const target=withOrderListPage(`${tradeDocumentPath(scope)}/${saved.id}`, listPage);
+      router.push(!invoice&&initialSource?`${target}${target.includes("?")?"&":"?"}source_invoice_id=${initialSource.id}`:target);
     }
   }
 
   return {
-    date, setDate, currency,setCurrency,rate,setRate,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
+    date, setDate, currency,setCurrency,rate,setRate,costs,setCosts,warehouse, chooseWarehouse, lines, updateLine, chooseOrderLine, addLine, removeLine,
     addMatch, updateMatch, removeMatch, onSubmit, busy, fieldErrors, formError,
     subtotal: invoice && !currency ? orderDraftSubtotal(lines) : null,
     matchCount: lines.reduce((count, line) => count + line.matches.length, 0),

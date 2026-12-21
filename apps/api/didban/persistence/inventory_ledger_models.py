@@ -231,6 +231,7 @@ class PurchaseCostDocument(Base):
     cost_date: Mapped[date] = mapped_column(Date)
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     counterparty_id: Mapped[uuid.UUID | None] = _uuid()
+    source_document_id: Mapped[uuid.UUID | None] = _uuid()
     basis: Mapped[str] = mapped_column(String(8))
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
     reference: Mapped[str] = mapped_column(String(120))

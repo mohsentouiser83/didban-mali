@@ -3,7 +3,7 @@ import type { Journal } from './journals';
 export type AdjustmentKind = 'refund'|'offset'|'write_off'|'allowance'|'release';
 export type AdjustmentInput = {direction:AdjustmentKind;counterparty_id:string;source_invoice_id:string;amount_irr:string;reference:string;original_amount?:string|null};
 export type Adjustment = AdjustmentInput & {id:string;status:string;version:number;journal_id:string|null};
-export type AdjustmentReview={version:number;document_date:string;evidence:string;source_return_id:string|null;target_invoice_id:string|null;instrument_kind:'cash_box'|'bank_account'|null;instrument_id:string|null};
+export type AdjustmentReview={version:number;document_date:string;evidence:string;source_return_id:string|null;target_invoice_id:string|null;instrument_kind:'cash_box'|'bank_account'|null;instrument_id:string|null;refund_rate_date?:string;refund_rate_version?:number;refund_rate_irr?:string;refund_rate_source?:string};
 const root=(id:string)=>`/api/companies/${id}/stage2/settlement-adjustments`;
 const posting=(id:string,row:string)=>`${root(id)}/${row}/posting`;
 export type PromiseRecord={invoice_id:string;version:number;promised_on:string|null;currency_code:string;promised_amount:string|null;open_at_capture_amount:string|null;recorded_at:string;evidence:string};

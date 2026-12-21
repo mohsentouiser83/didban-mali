@@ -1336,6 +1336,56 @@
             ],
             "title": "Instrument Kind"
           },
+          "refund_rate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Rate Date"
+          },
+          "refund_rate_irr": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Rate Irr"
+          },
+          "refund_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Rate Source"
+          },
+          "refund_rate_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Rate Version"
+          },
           "source_return_id": {
             "anyOf": [
               {
@@ -7963,6 +8013,18 @@
             "title": "Reference",
             "type": "string"
           },
+          "source_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Document Id"
+          },
           "status": {
             "enum": [
               "unprepared",
@@ -9299,9 +9361,16 @@
             "type": "string"
           },
           "receipt_line_id": {
-            "format": "uuid",
-            "title": "Receipt Line Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Line Id"
           },
           "reference": {
             "maxLength": 120,
@@ -9319,7 +9388,6 @@
         "required": [
           "invoice_id",
           "invoice_line_id",
-          "receipt_line_id",
           "document_date",
           "quantity",
           "reference",
@@ -9429,6 +9497,18 @@
             "minLength": 1,
             "title": "Reference",
             "type": "string"
+          },
+          "source_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Document Id"
           }
         },
         "required": [
@@ -9704,6 +9784,14 @@
       "CreateTradeDocumentRequest": {
         "additionalProperties": false,
         "properties": {
+          "costs": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceCostRequest"
+            },
+            "maxItems": 20,
+            "title": "Costs",
+            "type": "array"
+          },
           "currency_code": {
             "anyOf": [
               {
@@ -10874,6 +10962,187 @@
           "credit_irr"
         ],
         "title": "DimensionRowOut",
+        "type": "object"
+      },
+      "DirectInvoiceLineRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit_price_currency": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Currency"
+          },
+          "unit_price_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Irr"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity"
+        ],
+        "title": "DirectInvoiceLineRequest",
+        "type": "object"
+      },
+      "DirectInvoiceOut": {
+        "properties": {
+          "invoice": {
+            "$ref": "#/components/schemas/TradeDocumentOut"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "order_id",
+          "invoice"
+        ],
+        "title": "DirectInvoiceOut",
+        "type": "object"
+      },
+      "DirectInvoiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "costs": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceCostRequest"
+            },
+            "maxItems": 20,
+            "title": "Costs",
+            "type": "array"
+          },
+          "counterparty_id": {
+            "format": "uuid",
+            "title": "Counterparty Id",
+            "type": "string"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DirectInvoiceLineRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "rate_effective_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Effective Date"
+          },
+          "rate_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Irr"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
+          },
+          "rate_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Version"
+          },
+          "warehouse_id": {
+            "format": "uuid",
+            "title": "Warehouse Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_date",
+          "warehouse_id",
+          "counterparty_id",
+          "lines"
+        ],
+        "title": "DirectInvoiceRequest",
         "type": "object"
       },
       "DirectionalAmounts": {
@@ -13739,6 +14008,56 @@
         "title": "Invoice",
         "type": "object"
       },
+      "InvoiceCostRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_irr": {
+            "pattern": "^[0-9]{1,24}$",
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "basis": {
+            "default": "value",
+            "enum": [
+              "value",
+              "quantity",
+              "weight"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "cost_date": {
+            "format": "date",
+            "title": "Cost Date",
+            "type": "string"
+          },
+          "counterparty_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counterparty Id"
+          },
+          "reference": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cost_date",
+          "amount_irr",
+          "reference"
+        ],
+        "title": "InvoiceCostRequest",
+        "type": "object"
+      },
       "InvoiceLine": {
         "additionalProperties": false,
         "properties": {
@@ -13996,6 +14315,17 @@
       },
       "InvoicePostingOut": {
         "properties": {
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
           "digest": {
             "title": "Digest",
             "type": "string"
@@ -14078,6 +14408,28 @@
             "title": "Nonrecoverable Vat Line Ids",
             "type": "array"
           },
+          "open_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Original Amount"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
           "outstanding_irr": {
             "anyOf": [
               {
@@ -14104,6 +14456,50 @@
               }
             ],
             "title": "Posted At"
+          },
+          "rate_effective_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Effective Date"
+          },
+          "rate_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Irr"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
+          },
+          "rate_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Version"
           },
           "status": {
             "enum": [
@@ -14132,6 +14528,17 @@
               }
             ],
             "title": "Vat Irr"
+          },
+          "vat_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Original Amount"
           },
           "version": {
             "title": "Version",
@@ -20477,6 +20884,18 @@
             ],
             "title": "Expected Vat Irr"
           },
+          "expected_vat_original": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Vat Original"
+          },
           "invoice_reference": {
             "maxLength": 120,
             "minLength": 1,
@@ -20552,6 +20971,53 @@
       "PreparePurchaseReturnRequest": {
         "additionalProperties": false,
         "properties": {
+          "credit_rate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Date"
+          },
+          "credit_rate_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Irr"
+          },
+          "credit_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Source"
+          },
+          "credit_rate_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Version"
+          },
           "landed_claim_account_id": {
             "anyOf": [
               {
@@ -22110,6 +22576,84 @@
             ],
             "title": "Branch Id"
           },
+          "carrying_rate_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carrying Rate Irr"
+          },
+          "credit_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Original Amount"
+          },
+          "credit_rate_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Date"
+          },
+          "credit_rate_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Irr"
+          },
+          "credit_rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Source"
+          },
+          "credit_rate_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credit Rate Version"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
           "digest": {
             "anyOf": [
               {
@@ -22125,6 +22669,17 @@
             "format": "date",
             "title": "Document Date",
             "type": "string"
+          },
+          "exchange_difference_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exchange Difference Irr"
           },
           "id": {
             "format": "uuid",
@@ -22237,6 +22792,17 @@
             ],
             "title": "Nonrecoverable Vat Irr"
           },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
           "payable_reduction_irr": {
             "anyOf": [
               {
@@ -22276,9 +22842,16 @@
             "type": "string"
           },
           "receipt_line_id": {
-            "format": "uuid",
-            "title": "Receipt Line Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Line Id"
           },
           "reference": {
             "title": "Reference",
@@ -22291,6 +22864,17 @@
           "return_version": {
             "title": "Return Version",
             "type": "integer"
+          },
+          "service_cost_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Service Cost Irr"
           },
           "status": {
             "title": "Status",
@@ -22334,6 +22918,17 @@
             ],
             "title": "Vat Irr"
           },
+          "vat_original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vat Original Amount"
+          },
           "version": {
             "anyOf": [
               {
@@ -22346,9 +22941,16 @@
             "title": "Version"
           },
           "warehouse_id": {
-            "format": "uuid",
-            "title": "Warehouse Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           }
         },
         "required": [
@@ -22747,6 +23349,210 @@
           "acceptance_evidence"
         ],
         "title": "QuoteOut",
+        "type": "object"
+      },
+      "RangeLockOut": {
+        "properties": {
+          "actor_id": {
+            "format": "uuid",
+            "title": "Actor Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "end_sequence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Sequence"
+          },
+          "fiscal_year": {
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "reopen_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopen Reason"
+          },
+          "reopened_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened At"
+          },
+          "reopened_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reopened By"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "start_sequence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Sequence"
+          }
+        },
+        "required": [
+          "fiscal_year",
+          "reason",
+          "id",
+          "actor_id",
+          "created_at"
+        ],
+        "title": "RangeLockOut",
+        "type": "object"
+      },
+      "RangeLockRequest": {
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "end_sequence": {
+            "anyOf": [
+              {
+                "maximum": 1e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Sequence"
+          },
+          "fiscal_year": {
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          },
+          "start_sequence": {
+            "anyOf": [
+              {
+                "maximum": 1e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Sequence"
+          }
+        },
+        "required": [
+          "fiscal_year",
+          "reason"
+        ],
+        "title": "RangeLockRequest",
+        "type": "object"
+      },
+      "RangeReopenRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RangeReopenRequest",
         "type": "object"
       },
       "RateOut": {
@@ -23451,6 +24257,11 @@
             ],
             "title": "Currency Code"
           },
+          "is_service": {
+            "default": false,
+            "title": "Is Service",
+            "type": "boolean"
+          },
           "name": {
             "maxLength": 200,
             "minLength": 1,
@@ -23616,6 +24427,10 @@
             "title": "Is Active",
             "type": "boolean"
           },
+          "is_service": {
+            "title": "Is Service",
+            "type": "boolean"
+          },
           "kind": {
             "enum": [
               "counterparty",
@@ -23669,6 +24484,7 @@
           "code",
           "name",
           "is_active",
+          "is_service",
           "version",
           "branch_id",
           "parent_warehouse_id",
@@ -23896,6 +24712,99 @@
           "reference"
         ],
         "title": "RegisterReceipt",
+        "type": "object"
+      },
+      "RegisterRow": {
+        "properties": {
+          "amount_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Irr"
+          },
+          "counterparty_name": {
+            "title": "Counterparty Name",
+            "type": "string"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invoice_id": {
+            "format": "uuid",
+            "title": "Invoice Id",
+            "type": "string"
+          },
+          "is_service": {
+            "title": "Is Service",
+            "type": "boolean"
+          },
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "original_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Amount"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "invoice_id",
+          "order_id",
+          "counterparty_name",
+          "reference",
+          "document_date",
+          "status",
+          "is_service",
+          "amount_irr"
+        ],
+        "title": "RegisterRow",
         "type": "object"
       },
       "RegisterShipmentRequest": {
@@ -25634,6 +26543,11 @@
           "rate_version": {
             "title": "Rate Version",
             "type": "integer"
+          },
+          "supplier_credit": {
+            "default": false,
+            "title": "Supplier Credit",
+            "type": "boolean"
           }
         },
         "required": [
@@ -27962,6 +28876,180 @@
           "digits"
         ],
         "title": "SeriesRequest",
+        "type": "object"
+      },
+      "ServiceInvoiceOut": {
+        "properties": {
+          "order_id": {
+            "format": "uuid",
+            "title": "Order Id",
+            "type": "string"
+          },
+          "posting": {
+            "$ref": "#/components/schemas/InvoicePostingOut"
+          }
+        },
+        "required": [
+          "order_id",
+          "posting"
+        ],
+        "title": "ServiceInvoiceOut",
+        "type": "object"
+      },
+      "ServiceInvoiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ServiceLineRequest"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "rate_effective_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Effective Date"
+          },
+          "rate_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Irr"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
+          },
+          "rate_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Version"
+          },
+          "review": {
+            "$ref": "#/components/schemas/PrepareInvoicePostingRequest"
+          },
+          "supplier_id": {
+            "format": "uuid",
+            "title": "Supplier Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_date",
+          "supplier_id",
+          "lines",
+          "review"
+        ],
+        "title": "ServiceInvoiceRequest",
+        "type": "object"
+      },
+      "ServiceLineRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "format": "uuid",
+            "title": "Account Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit_price_currency": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Currency"
+          },
+          "unit_price_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Irr"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity",
+          "account_id"
+        ],
+        "title": "ServiceLineRequest",
         "type": "object"
       },
       "SettingsOut": {
@@ -31133,9 +32221,16 @@
             "type": "integer"
           },
           "warehouse_id": {
-            "format": "uuid",
-            "title": "Warehouse Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warehouse Id"
           },
           "warehouse_name": {
             "title": "Warehouse Name",
@@ -34228,7 +35323,8 @@
             "enum": [
               "trade_invoices",
               "trade_and_opening_invoices",
-              "invoices_and_customer_credits"
+              "invoices_and_customer_credits",
+              "invoices_and_return_credits"
             ],
             "title": "Scope",
             "type": "string"
@@ -49652,6 +50748,23 @@
               "title": "Offset",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "source_document_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Document Id"
+            }
           }
         ],
         "responses": {
@@ -58662,6 +59775,167 @@
         ]
       }
     },
+    "/api/companies/{company_id}/periods/journal-ranges": {
+      "get": {
+        "operationId": "list_journal_ranges_api_companies__company_id__periods_journal_ranges_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RangeLockOut"
+                  },
+                  "title": "Response List Journal Ranges Api Companies  Company Id  Periods Journal Ranges Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Journal Ranges",
+        "tags": [
+          "fiscal periods"
+        ]
+      },
+      "post": {
+        "operationId": "create_journal_range_api_companies__company_id__periods_journal_ranges_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RangeLockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RangeLockOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Journal Range",
+        "tags": [
+          "fiscal periods"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/periods/journal-ranges/{lock_id}/reopen": {
+      "post": {
+        "operationId": "reopen_journal_range_api_companies__company_id__periods_journal_ranges__lock_id__reopen_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "lock_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Lock Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RangeReopenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RangeLockOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reopen Journal Range",
+        "tags": [
+          "fiscal periods"
+        ]
+      }
+    },
     "/api/companies/{company_id}/periods/{year}/carryforwards": {
       "get": {
         "operationId": "carryforwards_api_companies__company_id__periods__year__carryforwards_get",
@@ -64852,6 +66126,69 @@
         ]
       }
     },
+    "/api/companies/{company_id}/stage2/purchase-returns/{return_id}/foreign-credit": {
+      "get": {
+        "operationId": "read_foreign_credit_api_companies__company_id__stage2_purchase_returns__return_id__foreign_credit_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "return_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Return Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "as_of",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "As Of",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditBalance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Foreign Credit",
+        "tags": [
+          "purchase returns"
+        ]
+      }
+    },
     "/api/companies/{company_id}/stage2/purchase-returns/{return_id}/posting": {
       "put": {
         "operationId": "prepare_purchase_return_api_companies__company_id__stage2_purchase_returns__return_id__posting_put",
@@ -70267,6 +71604,70 @@
         ]
       }
     },
+    "/api/companies/{company_id}/trade/purchase/service-invoices": {
+      "post": {
+        "operationId": "create_service_invoice_api_companies__company_id__trade_purchase_service_invoices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceInvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceInvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Service Invoice",
+        "tags": [
+          "service purchase invoices"
+        ]
+      }
+    },
     "/api/companies/{company_id}/trade/purchase/workflow": {
       "get": {
         "operationId": "list_purchase_workflow_api_companies__company_id__trade_purchase_workflow_get",
@@ -71380,6 +72781,186 @@
         "summary": "Convert Sales Quote",
         "tags": [
           "sales quotes"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/{kind}/direct-invoices": {
+      "post": {
+        "operationId": "create_direct_invoice_api_companies__company_id__trade__kind__direct_invoices_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "purchase",
+                "sale"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectInvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectInvoiceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Direct Invoice",
+        "tags": [
+          "trade documents"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/{kind}/invoice-register": {
+      "get": {
+        "operationId": "list_invoice_register_api_companies__company_id__trade__kind__invoice_register_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "purchase",
+                "sale"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "returns",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Returns",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "services",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Services",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 51,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisterRow"
+                  },
+                  "title": "Response List Invoice Register Api Companies  Company Id  Trade  Kind  Invoice Register Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Invoice Register",
+        "tags": [
+          "trade documents"
         ]
       }
     },

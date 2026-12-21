@@ -8,7 +8,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Path, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from didban.company.jalali import MAX_YEAR, MIN_YEAR
 from didban.errors import NotFoundError
@@ -19,6 +19,7 @@ from didban.ledger import (
     fiscal_carryforward,
     fiscal_close_cases,
     fiscal_close_controls,
+    journal_range_locks,
     journals,
     periods,
 )
@@ -347,3 +348,67 @@ def closing_evidence(
         ):
             raise NotFoundError("year-end closing review not found")
         return CloseEvidenceOut.model_validate(operation["reconciliation"])
+
+class RangeLockRequest(BaseModel):
+    fiscal_year: int
+    start_date: date | None = None
+    end_date: date | None = None
+    start_sequence: int | None = Field(default=None, ge=1, le=999999999999999999)
+    end_sequence: int | None = Field(default=None, ge=1, le=999999999999999999)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class RangeReopenRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class RangeLockOut(RangeLockRequest):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    actor_id: uuid.UUID
+    created_at: datetime
+    reopened_at: datetime | None = None
+    reopened_by: uuid.UUID | None = None
+    reopen_reason: str | None = None
+
+    @field_serializer("start_sequence", "end_sequence")
+    def serialize_sequence(self, value: int | None) -> str | None:
+        return str(value) if value is not None else None
+
+
+def _range_out(record: journal_range_locks.RangeRecord) -> RangeLockOut:
+    return RangeLockOut.model_validate(record.lock).model_copy(
+        update={
+            "reopened_at": record.reopen.created_at if record.reopen else None,
+            "reopened_by": record.reopen.actor_id if record.reopen else None,
+            "reopen_reason": record.reopen.reason if record.reopen else None,
+        }
+    )
+
+
+@router.get("/journal-ranges")
+def list_journal_ranges(company_id: uuid.UUID, actor: CurrentActor) -> list[RangeLockOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [_range_out(record) for record in journal_range_locks.list_ranges(session, access)]
+
+
+@router.post("/journal-ranges", status_code=201)
+def create_journal_range(
+    company_id: uuid.UUID, actor: CurrentActor, body: RangeLockRequest
+) -> RangeLockOut:
+    with company_scope(actor, company_id) as (session, access):
+        values = body.model_dump(exclude={"fiscal_year"})
+        return _range_out(
+            journal_range_locks.create(session, access, year=body.fiscal_year, **values)
+        )
+
+
+@router.post("/journal-ranges/{lock_id}/reopen")
+def reopen_journal_range(
+    company_id: uuid.UUID,
+    lock_id: uuid.UUID,
+    actor: CurrentActor,
+    body: RangeReopenRequest,
+) -> RangeLockOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _range_out(journal_range_locks.reopen(session, access, lock_id, body.reason))

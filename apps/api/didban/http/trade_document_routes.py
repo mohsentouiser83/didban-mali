@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,12 +51,21 @@ class DocumentLineRequest(BaseModel):
         )
 
 
-class CreateTradeDocumentRequest(BaseModel):
+class InvoiceCostRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cost_date: ISODate
+    counterparty_id: uuid.UUID | None = None
+    basis: Literal["value", "quantity", "weight"] = "value"
+    amount_irr: str = Field(strict=True, pattern=r"^[0-9]{1,24}$")
+    reference: str = Field(min_length=1, max_length=120)
+
+
+class DocumentDraftFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     document_date: ISODate
     warehouse_id: uuid.UUID
-    lines: list[DocumentLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
     currency_code: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
     rate_effective_date: ISODate | None = None
     rate_version: int | None = Field(default=None, ge=1)
@@ -65,17 +74,47 @@ class CreateTradeDocumentRequest(BaseModel):
     )
     rate_source: str | None = Field(default=None, min_length=1, max_length=120)
 
-    def draft(self) -> documents.DraftInput:
+    costs: list[InvoiceCostRequest] = Field(default_factory=list, max_length=20)
+
+    def draft_fields(self, lines: tuple[documents.LineInput, ...]) -> documents.DraftInput:
         return documents.DraftInput(
             document_date=self.document_date,
             warehouse_id=self.warehouse_id,
-            lines=tuple(line.draft_line() for line in self.lines),
+            lines=lines,
             currency_code=self.currency_code,
             rate_effective_date=self.rate_effective_date,
             rate_version=self.rate_version,
             rate_irr=Decimal(self.rate_irr) if self.rate_irr is not None else None,
             rate_source=self.rate_source,
+            costs=tuple(documents.InvoiceCostInput(**cost.model_dump()) for cost in self.costs),
         )
+
+
+class CreateTradeDocumentRequest(DocumentDraftFields):
+    lines: list[DocumentLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+
+    def draft(self) -> documents.DraftInput:
+        return self.draft_fields(tuple(line.draft_line() for line in self.lines))
+
+
+class DirectInvoiceLineRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: uuid.UUID
+    quantity: DecimalInput
+    unit_price_irr: DecimalInput | None = None
+    unit_price_currency: DecimalInput | None = None
+
+
+class DirectInvoiceRequest(DocumentDraftFields):
+    branch_id: uuid.UUID | None = None
+    counterparty_id: uuid.UUID
+    lines: list[DirectInvoiceLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
+
+    def draft(self) -> documents.DraftInput:
+        return self.draft_fields(tuple(documents.LineInput(
+            line.item_id, line.quantity, line.unit_price_irr, line.unit_price_currency
+        ) for line in self.lines))
 
 
 class DocumentMatchOut(BaseModel):
@@ -109,7 +148,7 @@ class TradeDocumentOut(BaseModel):
     id: uuid.UUID
     document_type: documents.DocumentType
     document_date: date
-    warehouse_id: uuid.UUID
+    warehouse_id: uuid.UUID | None
     warehouse_name: str
     branch_id: uuid.UUID | None
     version: int
@@ -193,4 +232,49 @@ def read_trade_document(
         return TradeDocumentOut.model_validate(record)
 
 
-ROUTERS: tuple[APIRouter, ...] = (router,)
+register_router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/{kind}/invoice-register",
+    tags=["trade documents"],
+)
+
+
+@register_router.get("")
+def list_invoice_register(
+    company_id: uuid.UUID, kind: orders.OrderKind, actor: CurrentActor,
+    returns: bool = False,
+    services: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 51,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[documents.RegisterRow]:
+    with company_scope(actor, company_id) as (session, access):
+        return documents.list_invoice_register(
+            session, access, kind=kind, returns=returns, services=services,
+            limit=limit, offset=offset,
+        )
+
+
+direct_router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/{kind}/direct-invoices",
+    tags=["trade documents"],
+)
+
+
+class DirectInvoiceOut(BaseModel):
+    order_id: uuid.UUID
+    invoice: TradeDocumentOut
+
+
+@direct_router.post("", status_code=201)
+def create_direct_invoice(
+    company_id: uuid.UUID, kind: orders.OrderKind, body: DirectInvoiceRequest,
+    idempotency_key: RequestKey, actor: CurrentActor,
+) -> DirectInvoiceOut:
+    with company_scope(actor, company_id) as (session, access):
+        order_id, record = documents.create_direct_invoice(
+            session, access, kind=kind, branch_id=body.branch_id,
+            counterparty_id=body.counterparty_id, request_key=idempotency_key, draft=body.draft(),
+        )
+        return DirectInvoiceOut(order_id=order_id, invoice=TradeDocumentOut.model_validate(record))
+
+
+ROUTERS: tuple[APIRouter, ...] = (router, register_router, direct_router)

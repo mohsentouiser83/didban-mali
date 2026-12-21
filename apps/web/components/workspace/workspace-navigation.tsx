@@ -11,7 +11,6 @@ import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/csr/ChartPieSlice';
-import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useId, useState } from 'react';
@@ -39,21 +38,26 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { href: base, label: 'میز کار', icon: HouseIcon, allowed: true },
     { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
       section('journals', 'فهرست اسناد'), section('journals/adjustments', 'تعدیلات دوره'),
+      section('journals/locks', 'بستن اسناد', view('periods')),
     ] },
     { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, sections: [
-      section('purchases', 'فهرست خرید'),
+      section('purchases/invoices', 'فاکتور خرید کالا'),
+      section('purchases/services', 'فاکتور خرید خدمات'),
+      section('purchases/returns', 'برگشت از خرید', view('journals')),
+      section('purchases', 'گردش خرید'),
       section('purchases/open-items', 'بدهی‌های باز', view('settlements')),
       section('purchases/settlements', 'پرداخت‌ها', view('settlements')),
     ] },
     { ...section('sales', 'فروش', view('sales')), icon: orderIcons.sale, sections: [
-      section('sales', 'سفارش‌های فروش'), section('sales/quotes', 'پیشنهاد‌های فروش'),
+      section('sales/quotes', 'پیش‌فاکتورها'), section('sales/invoices', 'فاکتور فروش'),
+      section('sales/returns', 'برگشت از فروش', view('inventory', 'journals')),
+      section('sales', 'سفارش‌های فروش'),
       section('sales/commercial/contract', 'قرارداد‌ها', view('counterparties')),
       section('sales/open-items', 'مطالبات باز', view('settlements')),
       section('sales/settlements', 'دریافت‌ها', view('settlements')),
     ] },
     { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon, sections: [
       section('inventory', 'موجودی انبار'),
-      section('inventory/receipts', 'رسید انبار'),
       section('inventory/issues', 'حواله انبار'),
       section('inventory/operations/counts', 'انبارگردانی'),
       section('inventory/adjustments', 'تعدیلات انبار'),
@@ -69,12 +73,14 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('treasury/channels', 'کانال‌های پرداخت'), section('treasury/exchange', 'ارز و تسعیر'),
       section('treasury/commitments', 'تسهیلات و ضمانت‌نامه‌ها'),
     ] },
-    { ...section('reconciliation', 'مغایرت‌گیری', view('reconciliation')), icon: BankIcon, sections: [
-      section('reconciliation', 'تراکنش‌های بانکی'),
-      section('reconciliation/bank-status', 'وضعیت حساب‌های بانکی', view('bank_accounts')),
-      section('reconciliation/inventory', 'موجودی و دفتر کل', view('reports', 'inventory')),
-      section('reconciliation/receipt', 'مطالبات و دفتر کل', view('reports', 'sales', 'settlements', 'counterparties')),
-      section('reconciliation/payment', 'بدهی‌ها و دفتر کل', view('reports', 'purchasing', 'settlements', 'counterparties')),
+    { ...section(view('reconciliation') ? 'reconciliation' : 'reconciliation/fiscal-comparisons', 'مغایرت‌گیری', view('reconciliation') || (view('tax', 'journals') && (view('sales') || view('purchasing')))), icon: BankIcon, sections: [
+      section('reconciliation', 'تراکنش‌های بانکی', view('reconciliation')),
+      section('reconciliation/bank-status', 'وضعیت حساب‌های بانکی', view('reconciliation', 'bank_accounts')),
+      section('reconciliation/inventory', 'موجودی و دفتر کل', view('reconciliation', 'reports', 'inventory')),
+      section('reconciliation/receipt', 'مطالبات و دفتر کل', view('reconciliation', 'reports', 'sales', 'settlements', 'counterparties')),
+      section('reconciliation/payment', 'بدهی‌ها و دفتر کل', view('reconciliation', 'reports', 'purchasing', 'settlements', 'counterparties')),
+      section('reconciliation/fiscal-comparisons', 'تطبیق سامانه مؤدیان', view('tax', 'journals') && (view('sales') || view('purchasing'))),
+      section('reconciliation/vat-reconciliation', 'تطبیق ارزش افزوده', view('reconciliation', 'tax', 'journals', 'reports')),
     ] },
     { ...section('payroll', 'حقوق و دستمزد', view('payroll')), icon: UsersThreeIcon,
       keywords: ['پرسنل', 'کارمندان', 'کارمند'], sections: [
@@ -86,11 +92,6 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('fixed-assets/reconciliation', 'تطبیق با دفتر کل', view('reports')),
     ] },
     { ...section('budgets', 'بودجه و تعهدات', view('budgets')), icon: ChartPieSliceIcon },
-    { ...section('tax', 'مالیات', view('tax')), icon: PercentIcon, sections: [
-      section('tax', 'نمای کلی مالیات'), section('tax/rates', 'قواعد ارزش افزوده'),
-      section('tax/fiscal-comparisons', 'تطبیق سامانه مؤدیان', view('journals') && (view('sales') || view('purchasing'))),
-      section('tax/vat-reconciliation', 'تطبیق ارزش افزوده', view('journals', 'reports', 'reconciliation')),
-    ] },
     { ...section('reports', 'گزارش‌ها', view('reports')), icon: ChartBarIcon, direct: true, sections: [
       section('reports/financial-review', 'تحلیل مالی'), section('reports/studio', 'گزارش‌ها و داشبورد‌های سفارشی'),
     ] },

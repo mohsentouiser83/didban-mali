@@ -33,12 +33,13 @@ export function formatOrderQuantity(value: string) {
   return toPersianDigits(whole + (trimmedFraction ? `٫${trimmedFraction}` : ''));
 }
 
-export function parseOrderDecimal(value: string): string | null {
+export function parseOrderDecimal(value: string, originalCurrency = false): string | null {
   const normalized = latinDigits(value.trim())
     .replace(/٫/g, '.')
     .replace(/^\./, '0.')
     .replace(/^0+(?=\d)/, '');
-  const match = /^(\d{1,18})(?:\.(\d{1,6}))?$/.exec(normalized);
+  const pattern = originalCurrency ? /^(\d{1,20})(?:\.(\d{1,10}))?$/ : /^(\d{1,18})(?:\.(\d{1,6}))?$/;
+  const match = pattern.exec(normalized);
   if (!match) return null;
   const fraction = match[2]?.replace(/0+$/, '');
   return match[1] + (fraction ? `.${fraction}` : '');

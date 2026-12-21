@@ -100,16 +100,24 @@ function LedgerReports({report}: {report?: string}) {
   const reportOptions = Object.entries({...reportLabels, ...catalog.data});
   const base = `/companies/${id}/reports`;
   if (!report) return <>
-    <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها" actions={<><ButtonLink href={`${base}/financial-review`}>تحلیل مالی</ButtonLink><ButtonLink href={`${base}/studio`}>گزارش‌های سفارشی</ButtonLink></>}/>
+    <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"/>
     {catalog.loading ? <SkeletonRows /> : catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button onClick={catalog.reload}>تلاش مجدد</Button>}/> : null}
     <Panel className="space-y-4">
       <TextField id="report-search" label="جست‌وجوی گزارش" value={search} onChange={event=>setSearch(event.target.value)} />
-      {reportOptions.some(([,label])=>label.includes(search.trim())) ? <>
-        {[[true,'گزارش‌های دفتر کل'],[false,'گزارش‌های استاندارد']].map(([ledger,label])=>{
-          const links=reportOptions.filter(([value,name])=>Object.hasOwn(reportLabels,value)===ledger&&name.includes(search.trim())).map(([value,label])=>({href:`${base}/standard/${value}${explicit ? '?' + new URLSearchParams(explicit) : ''}`,label}));
-          return links.length ? <section key={String(label)} className="space-y-2"><h2 className="font-medium">{label}</h2><WorkflowLinks label={String(label)} links={links}/></section> : null;
-        })}
-      </> : <EmptyState title="گزارشی مطابق جست‌وجو یافت نشد."/>}
+      {(() => {
+        const analytical = new Set(['dimension-balances', 'item-margins', 'branch-performance', 'purchase-budget']);
+        const options = reportOptions.filter(([, label]) => label.includes(search.trim())).map(([value, label]) => ({
+          value, label, href: `${base}/standard/${value}${explicit ? '?' + new URLSearchParams(explicit) : ''}`,
+        }));
+        const accountingLinks = options.filter(row => !analytical.has(row.value));
+        const analysisLinks = [...options.filter(row => analytical.has(row.value)),
+          ...[{value: 'financial-review', label: 'تحلیل مالی', href: `${base}/financial-review`},
+              {value: 'studio', label: 'گزارش‌ها و داشبوردهای سفارشی', href: `${base}/studio`}].filter(row => row.label.includes(search.trim()))];
+        return accountingLinks.length || analysisLinks.length ? <>
+          {accountingLinks.length > 0 && <section className="space-y-2"><h2 className="font-medium">گزارش‌های حسابداری</h2><WorkflowLinks label="گزارش‌های حسابداری" links={accountingLinks}/></section>}
+          {analysisLinks.length > 0 && <section className="space-y-2"><h2 className="font-medium">گزارش‌های تحلیلی</h2><WorkflowLinks label="گزارش‌های تحلیلی" links={analysisLinks}/></section>}
+        </> : <EmptyState title="گزارشی مطابق جست‌وجو یافت نشد."/>;
+      })()}
     </Panel>
   </>;
 

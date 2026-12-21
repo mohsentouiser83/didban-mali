@@ -99,6 +99,12 @@ export const settingsEntries: SettingsEntry[] = [
     path: 'settings/periods',
   },
   {
+    id: 'vat-rules', category: 'accounting', label: 'نرخ‌ها و معافیت‌های ارزش افزوده',
+    description: 'قواعد مؤثر مالیاتی خرید و فروش و نسخه‌های تأییدشده',
+    keywords: ['مالیات', 'ارزش افزوده', 'نرخ', 'معافیت'],
+    permission: ['tax', 'view'], path: 'settings/vat-rules',
+  },
+  {
     id: 'currencies',
     category: 'accounting',
     label: 'ارز‌ها و منابع نرخ',

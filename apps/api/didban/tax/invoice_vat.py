@@ -41,7 +41,7 @@ def is_capitalized_line(evidence: dict, line_id: str) -> bool:
     return bool(evidence.get("capitalized")) and (selected is None or line_id in selected)
 
 
-def plan(
+def plan(  # noqa: PLR0912
     session: Session,
     access: CompanyAccess,
     invoice: TradeDocument,
@@ -63,7 +63,8 @@ def plan(
             "confirm the no-VAT basis or enter reviewed VAT", field_name="no_vat_confirmed",
         )
     access.require("tax", "view")
-    if invoice.currency_code not in (None, "IRR"):
+    foreign = invoice.currency_code not in (None, "IRR")
+    if foreign and (direction != "purchase" or invoice.warehouse_id is not None):
         raise InvalidInputError(
             "a posted VAT basis requires a rial invoice", field_name="currency_code",
         )
@@ -78,6 +79,7 @@ def plan(
         )
     total = 0
     entries = []
+    original_total = Decimal(0)
     with localcontext(prec=65):
         for line, order_line in invoice_lines:
             rule = rules[order_line.item_id]
@@ -88,12 +90,27 @@ def plan(
                     "the calculated VAT requires an approved rounding basis",
                     field_name="expected_vat_irr",
                 )
+            currency_evidence = {}
+            if foreign:
+                original_basis = line.quantity * line.unit_price_currency
+                original_tax = original_basis * rule.rate_percent / 100
+                if (original_tax != original_tax.quantize(Decimal("1e-10"))
+                        or original_tax * invoice.rate_irr != calculated):
+                    raise InvalidInputError(
+                        "VAT must convert exactly from the original invoice currency",
+                        field_name="expected_vat_irr",
+                    )
+                original_total += original_tax
+                currency_evidence = {
+                    "basis_original": money(original_basis),
+                    "amount_original": money(original_tax),
+                }
             total += int(calculated)
             entries.append({
                 "invoice_line_id": str(line.id), "rule_id": str(rule.id),
                 "rule_version": rule.version, "rate_percent": money(rule.rate_percent),
                 "treatment": rule.treatment, "basis_irr": str(taxable),
-                "amount_irr": money(calculated),
+                "amount_irr": money(calculated), **currency_evidence,
             })
     if expected != total:
         raise InvalidInputError(
@@ -128,6 +145,8 @@ def plan(
     )
     return Vat(total, {
         "total_irr": str(total), "lines": entries,
+        **({"total_original": money(original_total), "currency_code": invoice.currency_code}
+           if foreign else {}),
         "account_id": str(mapping.account_id) if mapping else None,
         "account_role_version": mapping.version if mapping else None,
         **({"recoverable": recoverable} if direction == "purchase" else {}),

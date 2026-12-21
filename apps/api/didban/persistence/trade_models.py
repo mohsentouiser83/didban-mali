@@ -7,7 +7,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, TypedDict
 
-from sqlalchemy import Date, DateTime, Integer, Numeric, String
+from sqlalchemy import Boolean, Date, DateTime, Integer, Numeric, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -20,6 +20,7 @@ class TradeOrder(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     kind: Mapped[str] = mapped_column(String(8))
+    is_service: Mapped[bool] = mapped_column(Boolean, default=False)
     order_date: Mapped[date] = mapped_column(Date)
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     project_id: Mapped[uuid.UUID | None] = _uuid()

@@ -13,7 +13,7 @@ export function usePurchaseWorkflow(page: number, status: PurchaseStatus | '') {
   const rows = useResource(`purchase-workflow:${id}:${canViewRequests}:${page}:${status}`, signal =>
     purchaseWorkflowApi.list(id, orderPageSize + 1, page * orderPageSize, status, signal));
   const items = useResource(canViewRequests && can('items', 'view') ? `purchase-workflow-items:${id}` : null,
-    signal => masterApi.list(id, 'item', signal));
+    signal => masterApi.stockItems(id, signal));
   const warehouses = useResource(canViewRequests && can('warehouses', 'view') ? `purchase-workflow-warehouses:${id}` : null,
     signal => masterApi.list(id, 'warehouse', signal));
   return { rows, items, warehouses, canViewRequests };

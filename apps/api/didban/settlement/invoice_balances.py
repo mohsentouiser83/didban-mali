@@ -319,9 +319,9 @@ def credited_amounts(
             if original_currency else posting.receivable_reduction_irr
         )
     else:
-        if original_currency:
-            return {}
-        posting, reduction = PurchaseReturnPosting, PurchaseReturnPosting.payable_reduction_irr
+        posting = PurchaseReturnPosting
+        reduction = (posting.original_amount - func.coalesce(posting.credit_original_amount, 0)
+                     if original_currency else posting.payable_reduction_irr)
     query = (
         select(posting.invoice_id, func.coalesce(func.sum(reduction), 0))
         .where(posting.company_id == company_id, posting.invoice_id.in_(invoice_ids))

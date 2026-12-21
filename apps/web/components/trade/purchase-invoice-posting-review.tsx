@@ -10,10 +10,11 @@ import { formatOrderAmount, formatOrderQuantity, withOrderListPage } from '@/lib
 import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { PostingJournalEntries } from './posting-journal-entries';
 
-export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
+export function PurchaseInvoicePostingReview({ posting, scope, listPage, services = false }: {
   posting: PurchaseInvoicePosting;
   scope: TradePostingScope;
   listPage: number;
+  services?: boolean;
 }) {
   const receiptPath = tradeDocumentPath({ ...scope, kind: 'purchase', documentType: 'movement' });
   return (
@@ -21,31 +22,33 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
         <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
         <div><dt className="text-muted">مبلغ قابل پرداخت</dt><dd className="font-medium tabular-nums">{formatOrderAmount(posting.payable_irr)}</dd></div>
+        {posting.currency_code&&posting.original_amount?<><div><dt className="text-muted">مبلغ ارزی</dt><dd>{formatOrderQuantity(posting.original_amount)} <bdi>{posting.currency_code}</bdi></dd></div><div><dt className="text-muted">نرخ ثبت فاکتور</dt><dd>{formatOrderQuantity(posting.rate_irr??"0")} ریال · {posting.rate_source} · نسخه {posting.rate_version}</dd></div></>:null}
+        {posting.vat_original_amount!=null?<div><dt className="text-muted">مالیات ارزی</dt><dd>{formatOrderQuantity(posting.vat_original_amount)} <bdi>{posting.currency_code}</bdi></dd></div>:null}
         {posting.status === 'posted' ? (
           <div>
             <dt className="text-muted">ماندهٔ باز بدهی</dt>
-            <dd className="font-medium tabular-nums">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)}</dd>
+            <dd className="font-medium tabular-nums">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)} {posting.open_original_amount!=null?<span>· {formatOrderQuantity(posting.open_original_amount)} <bdi>{posting.currency_code}</bdi></span>:null}</dd>
           </div>
         ) : null}
         <div><dt className="text-muted">تأمین‌کننده</dt><dd className="wrap-anywhere">{posting.supplier_name}</dd></div>
         <div><dt className="text-muted">مرجع فاکتور فروشنده</dt><dd className="wrap-anywhere"><bdi>{posting.invoice_reference}</bdi></dd></div>
         <div><dt className="text-muted">تاریخ سررسید</dt><dd>{posting.due_date ? formatDate(posting.due_date) : 'نامشخص'}</dd></div>
-        <div><dt className="text-muted">مبنای ثبت بدون مالیات</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.vat_basis}</dd></div>
+        <div><dt className="text-muted">مبنای مالیاتی</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.vat_basis}</dd></div>
         <div className="sm:col-span-2">
           <dt className="text-muted">اثر انگشت نسخه</dt>
           <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
         </div>
       </dl>
-      <PanelTitle>اقلام فاکتور و تطبیق رسید‌ها</PanelTitle>
-      <Table caption="مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده">
-        <THead><tr><TH>کالا</TH><TH>مقدار</TH><TH className="text-end">مبلغ خالص</TH><TH>مقدار و مبلغ تطبیق رسید</TH></tr></THead>
+      <PanelTitle>{services ? "اقلام خدمات" : "اقلام فاکتور و تطبیق رسید‌ها"}</PanelTitle>
+      <Table caption={services ? "اقلام و مبلغ خدمات" : "مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده"}>
+        <THead><tr><TH>{services ? "خدمت" : "کالا"}</TH><TH>مقدار</TH><TH className="text-end">مبلغ خالص</TH>{!services && <TH>مقدار و مبلغ تطبیق رسید</TH>}</tr></THead>
         <tbody>
           {posting.lines.map((line) => (
             <TR key={line.invoice_line_id}>
               <TD>{line.item_name}</TD>
               <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
               <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.net_irr)}</TD>
-              <TD>
+              {!services && <TD>
                 <ul>
                   {line.matches.map((match) => (
                     <li key={match.receipt_line_id} className="flex flex-wrap items-center gap-x-2 whitespace-nowrap">
@@ -57,7 +60,7 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage }: {
                     </li>
                   ))}
                 </ul>
-              </TD>
+              </TD>}
             </TR>
           ))}
         </tbody>

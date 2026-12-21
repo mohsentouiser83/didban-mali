@@ -2,7 +2,7 @@ import { apiRequest } from './client';
 
 export const masterDataKind = {
   counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties', description: 'تعریف مشتریان و تأمین‌کنندگان و مشخصات تجاری آن‌ها' },
-  item: { label: 'کالا', plural: 'کالا‌ها', module: 'items', description: 'تعریف کالا، واحد اندازه‌گیری و مشخصات انبارداری' },
+  item: { label: 'کالا یا خدمت', plural: 'کالاها و خدمات', module: 'items', description: 'تعریف کالا، خدمات و واحد اندازه‌گیری' },
   warehouse: { label: 'انبار', plural: 'انبار‌ها', module: 'warehouses', description: 'تعریف انبار‌های اصلی و فرعی و شعبهٔ هر انبار' },
   bank_account: { label: 'حساب بانکی', plural: 'حساب‌های بانکی', module: 'bank_accounts', description: 'تعریف حساب‌های بانکی، ارز و شعبهٔ مرتبط' },
   cash_box: { label: 'صندوق', plural: 'صندوق‌ها', module: 'cashboxes', description: 'تعریف صندوق‌های نقدی، ارز و شعبهٔ مرتبط' },
@@ -19,6 +19,7 @@ export type MasterRecord = {
   code: string;
   name: string;
   is_active: boolean;
+  is_service: boolean;
   version: number;
   branch_id: string | null;
   parent_warehouse_id?: string | null;
@@ -53,7 +54,11 @@ export const masterApi = {
     const filter = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : '';
     return apiRequest<MasterRecord[]>(`${root(id)}/${kind}${filter}`, { signal });
   },
-  create: (id: string, kind: MasterKind, body: MasterInput & {tracks_lots?:boolean;tracks_serials?:boolean}) =>
+  async stockItems(id: string, signal?: AbortSignal): Promise<MasterRecord[]> {
+    const records = await apiRequest<MasterRecord[]>(`${root(id)}/item`, { signal });
+    return records.filter(record => !record.is_service);
+  },
+  create: (id: string, kind: MasterKind, body: MasterInput & {tracks_lots?:boolean;tracks_serials?:boolean;is_service?:boolean}) =>
     apiRequest<MasterRecord>(`${root(id)}/${kind}`, { method: 'POST', body }),
   update: (id: string, record: MasterRecord, body: MasterInput) =>
     apiRequest<MasterRecord>(`${root(id)}/${record.kind}/${record.id}`, {
