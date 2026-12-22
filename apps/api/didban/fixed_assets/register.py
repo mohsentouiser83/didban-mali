@@ -93,7 +93,7 @@ def lock(session: Session, key: str) -> None:
 
 
 def category(session: Session, access: CompanyAccess, category_id: uuid.UUID) -> FixedAssetCategory:
-    access.require("fixed_assets", "view")
+    access.require("asset_categories", "view")
     row = session.scalar(
         select(FixedAssetCategory).where(
             FixedAssetCategory.company_id == access.company_id,
@@ -112,7 +112,7 @@ def categories(
     offset: int,
     limit: int,
 ) -> list[FixedAssetCategory]:
-    access.require("fixed_assets", "view")
+    access.require("asset_categories", "view")
     return list(
         session.scalars(
             select(FixedAssetCategory)
@@ -156,8 +156,8 @@ def create_category(
     values: CategoryInput,
 ) -> FixedAssetCategory:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "view")
-    access.require("fixed_assets", "create")
+    access.require("asset_categories", "view")
+    access.require("asset_categories", "create")
     access.require("chart_of_accounts", "view")
     code = required_text(values.code, "code", maximum=40)
     name = required_text(values.name, "name", maximum=200)
@@ -217,7 +217,7 @@ def _asset_query(access: CompanyAccess) -> Select:
 
 
 def asset(session: Session, access: CompanyAccess, asset_id: uuid.UUID) -> FixedAsset:
-    access.require("fixed_assets", "view")
+    access.require("asset_register", "view")
     row = session.scalar(_asset_query(access).where(FixedAsset.id == asset_id))
     if row is None:
         raise NotFoundError("fixed asset not found")
@@ -231,7 +231,7 @@ def assets(
     offset: int,
     limit: int,
 ) -> list[FixedAsset]:
-    access.require("fixed_assets", "view")
+    access.require("asset_register", "view")
     return list(
         session.scalars(_asset_query(access).order_by(FixedAsset.code).offset(offset).limit(limit))
     )
@@ -300,7 +300,7 @@ def move_custody(
     values: CustodyInput,
 ) -> FixedAssetCustody:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "edit")
+    access.require("asset_custody", "edit")
     row = asset(session, access, asset_id)
     lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     prior = current_custody(session, row)
@@ -411,7 +411,7 @@ def register(
     action: Literal["create", "import"] = "create",
 ) -> FixedAsset:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", action)
+    access.require("asset_register", action)
     classification = category(session, access, values.category_id)
     source = _locked_source(session, access, values.source_journal_id)
     if values.parent_asset_id is not None:
@@ -510,7 +510,7 @@ def commission(
     action: Literal["edit", "import"] = "edit",
 ) -> FixedAssetService:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", action)
+    access.require("asset_register", action)
     row = asset(session, access, asset_id)
     lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     if posted_retirement(session, row) is not None:

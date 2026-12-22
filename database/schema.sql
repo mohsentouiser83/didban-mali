@@ -145,45 +145,6 @@ $$;
 
 
 --
--- Name: didban_check_payroll_override(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.didban_check_payroll_override() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.module = 'payroll' AND NEW.effect = 'allow' AND EXISTS (
-        SELECT 1 FROM memberships m WHERE m.id = NEW.membership_id AND m.role = 'viewer'
-    ) THEN
-        RAISE EXCEPTION 'viewer role cannot receive payroll access'
-            USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
--- Name: didban_check_viewer_role(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.didban_check_viewer_role() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-    IF NEW.role = 'viewer' AND EXISTS (
-        SELECT 1 FROM permission_overrides o
-        WHERE o.membership_id = NEW.id AND o.module = 'payroll' AND o.effect = 'allow'
-    ) THEN
-        RAISE EXCEPTION 'viewer role cannot keep payroll access'
-            USING ERRCODE = 'check_violation';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-
---
 -- Name: didban_claim_outbox(integer, integer); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -4180,6 +4141,19 @@ $$;
 
 
 --
+-- Name: didban_protect_issued_document_number(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.didban_protect_issued_document_number() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    RAISE EXCEPTION 'issued document numbers are immutable' USING ERRCODE = 'check_violation';
+END;
+$$;
+
+
+--
 -- Name: didban_purchase_advance_inventory_lines(uuid, uuid, date, uuid, integer, numeric, numeric); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -6112,13 +6086,12 @@ $$;
 -- Name: didban_user_companies(uuid); Type: FUNCTION; Schema: public; Owner: -
 --
 
-CREATE FUNCTION public.didban_user_companies(p_user_id uuid) RETURNS TABLE(company_id uuid, name character varying, profile character varying, role character varying)
+CREATE FUNCTION public.didban_user_companies(p_user_id uuid) RETURNS TABLE(company_id uuid, name character varying, profile character varying)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO 'public'
     AS $$
-    SELECT c.id, c.name, c.profile, m.role
-    FROM memberships m
-    JOIN companies c ON c.id = m.company_id
+    SELECT c.id, c.name, c.profile
+    FROM memberships m JOIN companies c ON c.id = m.company_id
     WHERE m.user_id = p_user_id AND m.is_active AND c.status = 'active'
     ORDER BY c.name, c.id
 $$;
@@ -6529,6 +6502,24 @@ CREATE TABLE public.access_audit_events (
 );
 
 ALTER TABLE ONLY public.access_audit_events FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: access_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.access_profiles (
+    company_id uuid NOT NULL,
+    id character varying(40) NOT NULL,
+    name character varying(120) NOT NULL,
+    permissions jsonb NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    CONSTRAINT access_profiles_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT access_profiles_permissions_check CHECK ((jsonb_typeof(permissions) = 'array'::text)),
+    CONSTRAINT access_profiles_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.access_profiles FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -8612,6 +8603,25 @@ ALTER TABLE ONLY public.invoice_intake_versions FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: issued_document_numbers; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.issued_document_numbers (
+    company_id uuid NOT NULL,
+    document_type character varying(40) NOT NULL,
+    source_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    sequence bigint NOT NULL,
+    number character varying(30) NOT NULL,
+    issued_by uuid NOT NULL,
+    issued_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT issued_document_numbers_sequence_check CHECK ((sequence > 0))
+);
+
+ALTER TABLE ONLY public.issued_document_numbers FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: journal_lines; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8753,6 +8763,19 @@ ALTER TABLE ONLY public.membership_branches FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: membership_profiles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.membership_profiles (
+    company_id uuid NOT NULL,
+    membership_id uuid NOT NULL,
+    profile_id character varying(40) NOT NULL
+);
+
+ALTER TABLE ONLY public.membership_profiles FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: memberships; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -8760,14 +8783,12 @@ CREATE TABLE public.memberships (
     id uuid NOT NULL,
     company_id uuid NOT NULL,
     user_id uuid NOT NULL,
-    role character varying(20) NOT NULL,
     branch_scope character varying(10) DEFAULT 'all'::character varying NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT memberships_branch_scope_check CHECK (((branch_scope)::text = ANY ((ARRAY['all'::character varying, 'selected'::character varying])::text[]))),
-    CONSTRAINT memberships_role_check CHECK (((role)::text = ANY ((ARRAY['finance_manager'::character varying, 'advisor'::character varying, 'owner'::character varying, 'viewer'::character varying])::text[]))),
     CONSTRAINT memberships_version_check CHECK ((version >= 1))
 );
 
@@ -9019,10 +9040,10 @@ CREATE TABLE public.period_close_package_approvals (
     approved_digest character(64) NOT NULL,
     approved_by uuid NOT NULL,
     membership_id uuid NOT NULL,
-    role character varying(20) NOT NULL,
+    role character varying(20),
     permission_source character varying(20) NOT NULL,
     approved_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT period_close_package_approvals_permission_source_check CHECK (((permission_source)::text = ANY ((ARRAY['role_default'::character varying, 'member_override'::character varying])::text[])))
+    CONSTRAINT period_close_package_approvals_permission_source_check CHECK (((permission_source)::text = ANY ((ARRAY['role_default'::character varying, 'member_override'::character varying, 'access_profile'::character varying])::text[])))
 );
 
 ALTER TABLE ONLY public.period_close_package_approvals FORCE ROW LEVEL SECURITY;
@@ -10112,7 +10133,9 @@ CREATE TABLE public.studio_reports (
     id uuid NOT NULL,
     owner_id uuid NOT NULL,
     request_key character varying(120) NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    archived_at timestamp with time zone,
+    archived_by uuid
 );
 
 ALTER TABLE ONLY public.studio_reports FORCE ROW LEVEL SECURITY;
@@ -10735,6 +10758,22 @@ ALTER TABLE ONLY public.workbook_imports FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE ONLY public.access_audit_events
     ADD CONSTRAINT access_audit_events_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: access_profiles access_profiles_company_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_profiles
+    ADD CONSTRAINT access_profiles_company_id_name_key UNIQUE (company_id, name);
+
+
+--
+-- Name: access_profiles access_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_profiles
+    ADD CONSTRAINT access_profiles_pkey PRIMARY KEY (company_id, id);
 
 
 --
@@ -11802,6 +11841,30 @@ ALTER TABLE ONLY public.invoice_intake_versions
 
 
 --
+-- Name: issued_document_numbers issued_document_numbers_company_id_document_type_fiscal_yea_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_company_id_document_type_fiscal_yea_key UNIQUE (company_id, document_type, fiscal_year, sequence);
+
+
+--
+-- Name: issued_document_numbers issued_document_numbers_company_id_fiscal_year_number_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_company_id_fiscal_year_number_key UNIQUE (company_id, fiscal_year, number);
+
+
+--
+-- Name: issued_document_numbers issued_document_numbers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_pkey PRIMARY KEY (company_id, document_type, source_id);
+
+
+--
 -- Name: journal_lines journal_lines_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12095,6 +12158,14 @@ ALTER TABLE ONLY public.master_data_records
 
 ALTER TABLE ONLY public.membership_branches
     ADD CONSTRAINT membership_branches_pkey PRIMARY KEY (membership_id, branch_id);
+
+
+--
+-- Name: membership_profiles membership_profiles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_profiles
+    ADD CONSTRAINT membership_profiles_pkey PRIMARY KEY (membership_id, profile_id);
 
 
 --
@@ -14545,6 +14616,13 @@ CREATE TRIGGER inventory_stocktake_surplus_source_guard BEFORE INSERT ON public.
 
 
 --
+-- Name: issued_document_numbers issued_document_numbers_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER issued_document_numbers_immutable BEFORE DELETE OR UPDATE ON public.issued_document_numbers FOR EACH ROW EXECUTE FUNCTION public.didban_protect_issued_document_number();
+
+
+--
 -- Name: journal_lines journal_lines_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -14818,24 +14896,10 @@ CREATE TRIGGER master_warehouse_location_guard BEFORE INSERT OR UPDATE OF parent
 
 
 --
--- Name: memberships memberships_viewer_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER memberships_viewer_payroll_guard BEFORE UPDATE OF role ON public.memberships FOR EACH ROW EXECUTE FUNCTION public.didban_check_viewer_role();
-
-
---
 -- Name: period_close_package_journals period_close_package_journals_guard; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER period_close_package_journals_guard BEFORE INSERT ON public.period_close_package_journals FOR EACH ROW EXECUTE FUNCTION public.didban_guard_period_close_package_journal();
-
-
---
--- Name: permission_overrides permission_overrides_payroll_guard; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER permission_overrides_payroll_guard BEFORE INSERT OR UPDATE ON public.permission_overrides FOR EACH ROW EXECUTE FUNCTION public.didban_check_payroll_override();
 
 
 --
@@ -15175,6 +15239,14 @@ ALTER TABLE ONLY public.access_audit_events
 
 ALTER TABLE ONLY public.access_audit_events
     ADD CONSTRAINT access_audit_events_subject_user_id_fkey FOREIGN KEY (subject_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: access_profiles access_profiles_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.access_profiles
+    ADD CONSTRAINT access_profiles_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
 
 
 --
@@ -16858,6 +16930,30 @@ ALTER TABLE ONLY public.invoice_intake_versions
 
 
 --
+-- Name: issued_document_numbers issued_document_numbers_company_id_document_type_fiscal_ye_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_company_id_document_type_fiscal_ye_fkey FOREIGN KEY (company_id, document_type, fiscal_year) REFERENCES public.document_number_series(company_id, document_type, fiscal_year);
+
+
+--
+-- Name: issued_document_numbers issued_document_numbers_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: issued_document_numbers issued_document_numbers_issued_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_issued_by_fkey FOREIGN KEY (issued_by) REFERENCES public.users(id);
+
+
+--
 -- Name: journal_lines journal_lines_company_id_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17239,6 +17335,22 @@ ALTER TABLE ONLY public.membership_branches
 
 ALTER TABLE ONLY public.membership_branches
     ADD CONSTRAINT membership_branches_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: membership_profiles membership_profiles_company_id_membership_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_profiles
+    ADD CONSTRAINT membership_profiles_company_id_membership_id_fkey FOREIGN KEY (company_id, membership_id) REFERENCES public.memberships(company_id, id);
+
+
+--
+-- Name: membership_profiles membership_profiles_company_id_profile_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.membership_profiles
+    ADD CONSTRAINT membership_profiles_company_id_profile_id_fkey FOREIGN KEY (company_id, profile_id) REFERENCES public.access_profiles(company_id, id);
 
 
 --
@@ -18690,6 +18802,14 @@ ALTER TABLE ONLY public.studio_report_versions
 
 
 --
+-- Name: studio_reports studio_reports_archived_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.studio_reports
+    ADD CONSTRAINT studio_reports_archived_by_fkey FOREIGN KEY (archived_by) REFERENCES public.users(id);
+
+
+--
 -- Name: studio_reports studio_reports_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -19444,6 +19564,19 @@ ALTER TABLE public.access_audit_events ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY access_audit_events_company_isolation ON public.access_audit_events USING ((((company_id IS NULL) AND (public.didban_current_company() IS NULL)) OR (company_id = public.didban_current_company()))) WITH CHECK ((((company_id IS NULL) AND (public.didban_current_company() IS NULL)) OR (company_id = public.didban_current_company())));
+
+
+--
+-- Name: access_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.access_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: access_profiles access_profiles_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY access_profiles_company_isolation ON public.access_profiles USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -20370,6 +20503,19 @@ ALTER TABLE public.invoice_intake_sources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invoice_intake_versions ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: issued_document_numbers; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.issued_document_numbers ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: issued_document_numbers issued_document_numbers_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY issued_document_numbers_company_isolation ON public.issued_document_numbers USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: journal_lines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -20458,6 +20604,19 @@ ALTER TABLE public.membership_branches ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY membership_branches_company_isolation ON public.membership_branches USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: membership_profiles; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.membership_profiles ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: membership_profiles membership_profiles_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY membership_profiles_company_isolation ON public.membership_profiles USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

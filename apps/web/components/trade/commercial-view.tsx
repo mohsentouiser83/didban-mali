@@ -10,6 +10,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -30,11 +31,10 @@ export function CommercialView() {
   const allowed=can('sales','create');
   const referenceLabel=(key:string)=>{const row=references.data?.find(row=>row.id===key);return row?`${row.name} · ${row.code}`:key;};
   return <>
-    <PageHeader icon={<TagIcon size={24}/>} title={'قرارداد‌ها'}/>
+    <PageHeader icon={<TagIcon size={24}/>} title="قرارداد‌ها" actions={permitted&&allowed&&!references.loading&&!references.error&&!contracts.loading&&!contracts.error?<Button onClick={()=>setAdding(true)}>ثبت قرارداد</Button>:null}/>
     <Panel className="flex flex-col gap-4">
       {!permitted?<ErrorState message="مجوز مشاهده اطلاعات پایه لازم است."/>:references.error?<ErrorState message={errorMessage(references.error)}/>:references.loading||contracts.loading?<SkeletonRows/>:contracts.error?<ErrorState message={errorMessage(contracts.error)} action={<Button variant="secondary" onClick={contracts.reload}>تلاش دوباره</Button>}/>:<>
-        {allowed?<Button className="self-end" onClick={()=>setAdding(true)}>ثبت قرارداد</Button>:null}
-        <Table stickyFirstColumn caption="قرارداد‌های طرف حساب" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone" />} title="رکوردی ثبت نشده است"/>}><THead><tr><TH type="options">طرف حساب</TH><TH>نوع</TH><TH>از تاریخ</TH><TH>تا تاریخ</TH><TH>شرایط</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{contracts.data?.map((row)=><TR key={row.id}><TD>{referenceLabel(row.counterparty_id)}</TD><TD>{row.contract_kind}</TD><TD>{formatDate(row.valid_from)}</TD><TD>{row.valid_to?formatDate(row.valid_to):'بدون پایان'}</TD><TD><dl className="space-y-1">{Object.entries(row.terms).map(([key,value])=><div key={key}><dt className="text-muted">{key==='description'?'شرح':key}</dt><dd className="wrap-anywhere">{typeof value==='string'?value:JSON.stringify(value)}</dd></div>)}</dl></TD><TD>{row.status==='active'?'فعال':row.status}</TD><TD>{can('sales','approve_commission')&&can('chart_of_accounts','view')?<Button variant="ghost" onClick={()=>setCommission(row)}>شرایط پورسانت</Button>:'—'}</TD></TR>)}</tbody></Table>
+        <Table stickyFirstColumn caption="قرارداد‌های طرف حساب" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone" />} title="رکوردی ثبت نشده است"/>}><THead><tr><TH type="options">طرف حساب</TH><TH>نوع</TH><TH>از تاریخ</TH><TH>تا تاریخ</TH><TH>شرایط</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{contracts.data?.map((row)=><TR key={row.id}><TD>{referenceLabel(row.counterparty_id)}</TD><TD>{row.contract_kind}</TD><TD>{formatDate(row.valid_from)}</TD><TD>{row.valid_to?formatDate(row.valid_to):'بدون پایان'}</TD><TD><dl className="space-y-1">{Object.entries(row.terms).map(([key,value])=><div key={key}><dt className="text-muted">{key==='description'?'شرح':key}</dt><dd className="wrap-anywhere">{typeof value==='string'?value:JSON.stringify(value)}</dd></div>)}</dl></TD><TD>{row.status==='active'?'فعال':row.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${referenceLabel(row.counterparty_id)}`} actions={[...(can('sales','approve_commission')&&can('chart_of_accounts','view') ? [{ id: 'commission', label: "شرایط پورسانت", onSelect: ()=>setCommission(row) }] : [])]}/></TD></TR>)}</tbody></Table>
       </>}
     </Panel>
     <DialogPresence>{commission?<CommissionTermDialog contract={commission} onClose={()=>setCommission(null)}/>:null}</DialogPresence>

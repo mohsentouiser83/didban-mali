@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.budgets import purchases
+from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError
 from didban.inventory.ledger import current_profile, lock_stock_items
 from didban.inventory.purchase_receipts import received_quantities_query
@@ -180,7 +181,7 @@ def approve(
     session: Session, access: CompanyAccess, *, order_id: uuid.UUID, value: ApprovalInput,
 ) -> ApprovalRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("purchasing", "approve")
+    access.require("purchase_orders", "approve")
     access.require("warehouses", "view")
     order = orders.get_order(session, access, kind="purchase", order_id=order_id)
     if order.is_service:
@@ -224,6 +225,9 @@ def approve(
         session, access, order, period, commitment_irr=review.remaining_value_irr,
         exception_reason=exception_reason,
         exception_budget_digest=value.exception_budget_digest,
+    )
+    company_settings.issue_document_number(
+        session, access, "purchase_order", order.id, order.order_date
     )
     session.add(PurchaseOrderApproval(
         company_id=access.company_id, order_id=order.id, order_version=order.version,

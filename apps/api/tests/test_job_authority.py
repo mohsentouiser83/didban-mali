@@ -52,7 +52,7 @@ def test_job_rejects_revoked_membership(owner_engine, monkeypatch) -> None:
     with transaction() as session:
         access = service.load_access(session, admin, company.company_id)
         membership = service.add_member(
-            session, access, email="finance@example.com", role="finance_manager"
+            session, access, email="finance@example.com", profile_ids=["finance_manager"]
         ).member.membership_id
 
     payload = {"requested_by": str(finance.user_id)}

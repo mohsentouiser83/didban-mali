@@ -99,6 +99,7 @@ class ReceiptEntryOut(BaseModel):
 
 
 class ReceiptPostingOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     receipt_id: uuid.UUID

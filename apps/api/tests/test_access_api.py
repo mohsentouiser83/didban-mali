@@ -57,7 +57,8 @@ def _company(admin: TestClient, name: str) -> str:
 
 def _member(admin: TestClient, company: str, name: str, role: str) -> dict:
     response = admin.post(
-        f"/api/companies/{company}/members", json={"email": f"{name}@example.com", "role": role}
+        f"/api/companies/{company}/members",
+        json={"email": f"{name}@example.com", "profile_ids": [role]},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -92,7 +93,8 @@ def test_duplicate_email_conflicts_name_the_email_field(admin: TestClient) -> No
     alpha = _company(admin, "Alpha")
     _member(admin, alpha, "owner", "owner")
     again = admin.post(
-        f"/api/companies/{alpha}/members", json={"email": "owner@example.com", "role": "viewer"}
+        f"/api/companies/{alpha}/members",
+        json={"email": "owner@example.com", "profile_ids": ["viewer"]},
     )
     assert again.status_code == 409
     assert again.json()["error"]["field"] == "email"
@@ -159,45 +161,41 @@ def test_viewer_actions_are_rejected_by_api(admin: TestClient) -> None:
     _member(admin, alpha, "viewer", "viewer")
     viewer = _login("viewer@example.com")
     access = viewer.get(f"/api/companies/{alpha}/access").json()
-    assert access["role"] == "viewer"
+    assert access["profile_ids"] == ["viewer"]
     assert {"module": "payroll", "action": "view"} not in access["permissions"]
     response = viewer.post(
-        f"/api/companies/{alpha}/members", json={"email": "other@example.com", "role": "viewer"}
+        f"/api/companies/{alpha}/members",
+        json={"email": "other@example.com", "profile_ids": ["viewer"]},
     )
     assert response.status_code == 403
     assert viewer.post("/api/users", json={}).status_code in (403, 422)
     assert viewer.get("/api/users").status_code == 403
 
 
-def test_override_round_trip_and_audit(admin: TestClient) -> None:
+def test_access_assignment_round_trip_and_audit(admin: TestClient) -> None:
     _user(admin, "finance")
     alpha = _company(admin, "Alpha")
     member = _member(admin, alpha, "finance", "finance_manager")
     membership = member["member"]["membership_id"]
-    path = f"/api/companies/{alpha}/members/{membership}/permissions/journals/export"
-    response = admin.put(path, json={"version": 1, "effect": "deny"})
+    path = f"/api/companies/{alpha}/members/{membership}/access-profiles"
+    profile = admin.post(
+        f"/api/companies/{alpha}/access-profiles",
+        json={
+            "name": "Read-only journals",
+            "permissions": [["journals", "view"]],
+        },
+    ).json()
+    response = admin.put(path, json={"version": 1, "profile_ids": [profile["id"]]})
     assert response.status_code == 200, response.text
     entry = next(
         p
         for p in response.json()["permissions"]
         if (p["module"], p["action"]) == ("journals", "export")
     )
-    assert entry == {
-        "module": "journals",
-        "action": "export",
-        "role_default": True,
-        "override": "deny",
-        "effective": False,
-    }
-    stale = admin.put(path, json={"version": 1, "effect": "inherit"})
-    assert stale.status_code == 409
-    unknown = admin.put(
-        f"/api/companies/{alpha}/members/{membership}/permissions/journals/fly",
-        json={"version": 2, "effect": "allow"},
-    )
-    assert unknown.status_code == 422
+    assert not entry["effective"] and not entry["profile_grant"]
+    assert admin.put(path, json={"version": 1, "profile_ids": []}).status_code == 409
     events = [e["event"] for e in admin.get(f"/api/companies/{alpha}/access-audit").json()]
-    assert events[0] == "member.permission_changed"
+    assert events[0] == "member.profiles_changed"
 
 
 def test_lockout_and_logout(admin: TestClient) -> None:
@@ -234,11 +232,224 @@ def test_production_company_creation_is_commercial_only(admin: TestClient, monke
         )
         assert response.status_code == 422
         assert response.json()["error"]["field"] == "profile"
-        response = admin.post(
-            "/api/companies", json={"name": "Trade", "profile": "commercial"}
-        )
+        response = admin.post("/api/companies", json={"name": "Trade", "profile": "commercial"})
         assert response.status_code == 201
         companies = admin.get("/api/companies").json()
         assert existing.json()["company_id"] in {company["company_id"] for company in companies}
     finally:
         get_settings.cache_clear()
+
+
+def test_access_profiles_union_and_revocation(admin: TestClient) -> None:
+    _user(admin, "clerk")
+    company = _company(admin, "Alpha")
+    base = f"/api/companies/{company}"
+    other = _company(admin, "Beta")
+    profiles = admin.get(f"{base}/access-profiles").json()
+    assert {profile["id"] for profile in profiles} == {
+        "owner",
+        "viewer",
+        "advisor",
+        "finance_manager",
+    }
+    created = []
+    for name, permissions in (
+        ("Read", [["journals", "view"]]),
+        ("Create", [["journals", "create"]]),
+    ):
+        result = admin.post(
+            f"{base}/access-profiles", json={"name": name, "permissions": permissions}
+        )
+        assert result.status_code == 201, result.text
+        created.append(result.json())
+
+    member = admin.post(
+        f"{base}/members",
+        json={
+            "email": "clerk@example.com",
+            "profile_ids": [profile["id"] for profile in created],
+        },
+    )
+    assert member.status_code == 201, member.text
+    detail = member.json()
+    clerk = _login("clerk@example.com")
+    assert clerk.get(f"{base}/access").json()["permissions"] == [
+        {"module": "journals", "action": "create"},
+        {"module": "journals", "action": "view"},
+    ]
+    assert clerk.get(f"{base}/access-profiles").status_code == 403
+    path = f"{base}/members/{detail['member']['membership_id']}/access-profiles"
+    invalid = admin.put(
+        path, json={"version": detail["member"]["version"], "profile_ids": ["missing"]}
+    )
+    assert invalid.status_code == 422
+    denied = admin.put(
+        f"/api/companies/{other}/access-profiles/{created[0]['id']}",
+        json={
+            "version": 1,
+            "name": "Unrelated",
+            "permissions": [],
+        },
+    )
+    assert denied.status_code == 404
+
+    updated = admin.put(
+        f"{base}/access-profiles/{created[1]['id']}",
+        json={
+            "version": 1,
+            "name": "Create",
+            "permissions": [],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert clerk.get(f"{base}/access").json()["permissions"] == [
+        {"module": "journals", "action": "view"},
+    ]
+    stale = admin.put(path, json={"version": detail["member"]["version"], "profile_ids": []})
+    assert stale.status_code == 409
+    current = admin.get(path.removesuffix("/access-profiles")).json()
+    assert (
+        admin.put(
+            path, json={"version": current["member"]["version"], "profile_ids": []}
+        ).status_code
+        == 200
+    )
+    assert clerk.get(f"{base}/access").json()["permissions"] == []
+
+
+def test_access_profiles_preserve_independent_authorities(admin: TestClient) -> None:
+    for name in ("owner", "advisor", "viewer"):
+        _user(admin, name)
+    company = _company(admin, "Alpha")
+    base = f"/api/companies/{company}"
+    _member(admin, company, "owner", "owner")
+    advisor = _member(admin, company, "advisor", "advisor")
+    viewer = _member(admin, company, "viewer", "viewer")
+    report = admin.post(
+        f"{base}/access-profiles",
+        json={
+            "name": "Report approval",
+            "permissions": [["reports", "approve"]],
+        },
+    ).json()
+    payroll = admin.post(
+        f"{base}/access-profiles",
+        json={
+            "name": "Confidential payroll",
+            "permissions": [["payroll", "view"]],
+        },
+    ).json()
+    advisor_path = f"{base}/members/{advisor['member']['membership_id']}/access-profiles"
+    viewer_path = f"{base}/members/{viewer['member']['membership_id']}/access-profiles"
+    body = {"version": 1, "profile_ids": [report["id"]]}
+    owner = _login("owner@example.com")
+    assert owner.put(advisor_path, json=body).status_code == 403
+    assert admin.put(advisor_path, json=body).status_code == 200
+    advisor_client = _login("advisor@example.com")
+    assert advisor_client.get(f"{base}/access").json()["permissions"] == [
+        {"module": "reports", "action": "approve"},
+    ]
+    assert (
+        admin.put(
+            viewer_path,
+            json={
+                "version": 1,
+                "profile_ids": [payroll["id"]],
+            },
+        ).status_code
+        == 200
+    )
+    assert _login("viewer@example.com").get(f"{base}/access").json()["permissions"] == [
+        {"module": "payroll", "action": "view"},
+    ]
+
+
+def test_default_profile_is_editable_with_current_member_revocation(admin: TestClient) -> None:
+    _user(admin, "viewer")
+    company = _company(admin, "Alpha")
+    base = f"/api/companies/{company}"
+    original = _member(admin, company, "viewer", "viewer")
+    viewer = _login("viewer@example.com")
+    assert len(viewer.get(f"{base}/access").json()["permissions"]) > 1
+
+    saved = admin.put(
+        f"{base}/access-profiles/viewer",
+        json={
+            "name": "Read journals",
+            "version": 1,
+            "permissions": [["journals", "view"]],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert viewer.get(f"{base}/access").json()["permissions"] == [
+        {"module": "journals", "action": "view"},
+    ]
+    member_id = original["member"]["membership_id"]
+    result = admin.get(f"{base}/members/{member_id}").json()
+    assert result["member"]["version"] == original["member"]["version"] + 1
+    assert (
+        admin.put(
+            f"{base}/access-profiles/viewer",
+            json={
+                "name": "Stale",
+                "version": 1,
+                "permissions": [],
+            },
+        ).status_code
+        == 409
+    )
+
+
+def test_profile_cannot_change_its_administrators_own_access(admin: TestClient) -> None:
+    _user(admin, "advisor")
+    company = _company(admin, "Alpha")
+    base = f"/api/companies/{company}"
+    role = admin.post(
+        f"{base}/access-profiles",
+        json={
+            "name": "Access administrator",
+            "permissions": [["members", "view"], ["members", "edit"], ["journals", "view"]],
+        },
+    ).json()
+    response = admin.post(
+        f"{base}/members",
+        json={
+            "email": "advisor@example.com",
+            "profile_ids": [role["id"]],
+        },
+    )
+    assert response.status_code == 201, response.text
+    advisor = _login("advisor@example.com")
+    changed = advisor.put(
+        f"{base}/access-profiles/{role['id']}",
+        json={
+            "name": "Access administrator",
+            "version": 1,
+            "permissions": [["members", "view"], ["members", "edit"]],
+        },
+    )
+    assert changed.status_code == 403
+    assert {"module": "journals", "action": "view"} in advisor.get(f"{base}/access").json()[
+        "permissions"
+    ]
+
+
+def test_create_user_with_company_access_is_atomic_and_admin_only(admin: TestClient) -> None:
+    company = _company(admin, "Alpha")
+    path = f"/api/companies/{company}/members"
+    _user(admin, "owner")
+    _member(admin, company, "owner", "owner")
+    owner = _login("owner@example.com")
+    body = {
+        "email": "new@example.com",
+        "new_user": {"display_name": "New user", "passphrase": PASSPHRASE},
+        "profile_ids": ["viewer"],
+    }
+    assert owner.post(path, json=body).status_code == 403
+    invalid = admin.post(path, json={**body, "profile_ids": ["missing"]})
+    assert invalid.status_code == 422, invalid.text
+    assert all(user["email"] != body["email"] for user in admin.get("/api/users").json())
+    response = admin.post(path, json=body)
+    assert response.status_code == 201, response.text
+    assert response.json()["profile_ids"] == ["viewer"]
+    assert _login(body["email"]).get(f"/api/companies/{company}/access").status_code == 200

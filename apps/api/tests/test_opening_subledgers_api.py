@@ -3,7 +3,15 @@
 from decimal import Decimal
 
 from tests.test_fixed_assets_api import _category, _source
-from tests.test_journals_api import _OPENING_DATE, Books, _created, _ok, _post, books
+from tests.test_journals_api import (
+    _OPENING_DATE,
+    Books,
+    _create_journal,
+    _created,
+    _ok,
+    _post,
+    books,
+)
 from tests.test_workbook_import_api import _confirm, _standard, _upload
 
 __all__ = ["books"]
@@ -29,7 +37,7 @@ def test_foreign_opening_invoice_revalues_and_settles_against_the_stored_balance
         "account_id": books.chart["10301"], "side": "debit", "amount": "800",
         "unit": "rial", "detail1_id": party["id"],
     }
-    source = _ok(_post(books, _created(client.post(f"{base}/journals", json=body))))
+    source = _ok(_post(books, _created(_create_journal(client, base, body))))
     path = f"{base}/imports/opening-foreign-invoices"
     row = {
         "reference": "FOREIGN-OPEN", "direction": "receipt", "counterparty_id": party["id"],
@@ -206,7 +214,7 @@ def test_opening_check_clears_its_share_of_a_posted_line(books: Books) -> None:
         "unit": "rial",
         "detail1_id": party["id"],
     }
-    source = _ok(_post(books, _created(client.post(f"{base}/journals", json=body))))
+    source = _ok(_post(books, _created(_create_journal(client, base, body))))
     imports = f"{base}/imports/opening-checks"
     row = {
         "reference": "LEGACY-CHECK",
@@ -288,7 +296,7 @@ def test_opening_invoice_ages_from_cutover_and_settles_without_a_new_sale(books:
         "unit": "rial",
         "detail1_id": party["id"],
     }
-    source = _ok(_post(books, _created(client.post(f"{base}/journals", json=body))))
+    source = _ok(_post(books, _created(_create_journal(client, base, body))))
     imports = f"{base}/imports/opening-invoices"
     row = {
         "reference": "OLD-INVOICE",

@@ -1,6 +1,21 @@
 'use client';
 
+import Link from 'next/link';
+import { ArrowClockwiseIcon } from '@phosphor-icons/react/dist/csr/ArrowClockwise';
+import { ArrowSquareOutIcon } from '@phosphor-icons/react/dist/csr/ArrowSquareOut';
+import { ArrowsLeftRightIcon } from '@phosphor-icons/react/dist/csr/ArrowsLeftRight';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
+import { CircleNotchIcon } from '@phosphor-icons/react/dist/csr/CircleNotch';
+import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
 import { DotsThreeIcon } from '@phosphor-icons/react/dist/csr/DotsThree';
+import { EyeIcon } from '@phosphor-icons/react/dist/csr/Eye';
+import { GearSixIcon } from '@phosphor-icons/react/dist/csr/GearSix';
+import { LockOpenIcon } from '@phosphor-icons/react/dist/csr/LockOpen';
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/dist/csr/MagnifyingGlass';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { XCircleIcon } from '@phosphor-icons/react/dist/csr/XCircle';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { cn } from '@/lib/cn';
@@ -18,15 +33,31 @@ export type RowAction = {
   id: string;
   label: string;
   icon?: ReactNode;
-  onSelect: () => void;
   destructive?: boolean;
   disabled?: boolean;
+  busy?: boolean;
+} & ({ onSelect: () => void; href?: never } | { href: string; onSelect?: never });
+
+const actionIcons = {
+  view: EyeIcon, details: EyeIcon, history: ClockCounterClockwiseIcon,
+  review: MagnifyingGlassIcon, edit: PencilSimpleIcon, approve: CheckCircleIcon,
+  retry: ArrowClockwiseIcon, reopen: LockOpenIcon, release: LockOpenIcon,
+  revoke: XCircleIcon, stop: XCircleIcon, void: XCircleIcon,
+  'create-request': PlusIcon, 'create-conditional-request': PlusIcon, payment: PlusIcon,
+  'finance-work': ClipboardTextIcon, automation: GearSixIcon, compare: ArrowsLeftRightIcon,
+  'current-evidence': EyeIcon, 'comparison-evidence': EyeIcon,
 };
+
+function defaultActionIcon(action: RowAction) {
+  const Icon = actionIcons[action.id as keyof typeof actionIcons]
+    ?? (action.destructive ? XCircleIcon : action.href ? ArrowSquareOutIcon : EyeIcon);
+  return <Icon size={16} />;
+}
 
 const GAP = 4;
 const EDGE = 8;
 
-export function RowActions({ label, actions }: { label: string; actions: RowAction[] }) {
+export function RowActions({ label, actions, triggerId }: { label: string; actions: RowAction[]; triggerId?: string }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -106,12 +137,15 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
     <>
       <button
         ref={triggerRef}
+        id={triggerId}
         type="button"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        className={buttonClasses('secondary', 'px-0')}
+        disabled={actions.every(action => action.disabled || action.busy)}
+        aria-busy={actions.some(action => action.busy) || undefined}
+        className={buttonClasses('ghost', 'size-7 min-h-7 min-w-7 px-0 text-foreground hover:bg-transparent hover:text-primary focus-visible:ring-2 focus-visible:ring-primary max-sm:min-h-11 max-sm:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11')}
         onClick={() => (open ? close(false) : setOpen(true))}
         onKeyDown={(event) => {
           if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -120,7 +154,7 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
           }
         }}
       >
-        <DotsThreeIcon size={20} weight="bold" aria-hidden />
+        {actions.some(action => action.busy) ? <CircleNotchIcon size={16} aria-hidden className="animate-spin motion-reduce:animate-none" /> : <DotsThreeIcon size={16} weight="bold" aria-hidden />}
       </button>
       <div
         ref={menuRef}
@@ -134,38 +168,31 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
         // viewport coordinates, which Tailwind classes cannot express at build time.
         className="motion-menu fixed m-0 min-w-48 max-h-[calc(100dvh-1rem)] max-w-[calc(100vw-1rem)] flex-col overflow-y-auto gap-0.5 rounded-panel border border-border bg-surface p-1.5 text-foreground shadow-overlay open:flex"
       >
-        {actions.map((action) => (
-          <button
-            key={action.id}
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            disabled={action.disabled}
-            onClick={() => {
-              close(true);
-              action.onSelect();
-            }}
-            className={cn(
-              'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm',
-              'transition-colors motion-control',
-              'hover:bg-primary-soft focus-visible:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55',
-              action.destructive ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : null,
-            )}
-          >
-            {action.icon ? (
-              <span
-                aria-hidden
-                className={cn(
-                  'flex size-7 shrink-0 items-center justify-center rounded-control',
-                  action.destructive ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary',
-                )}
-              >
-                {action.icon}
-              </span>
-            ) : null}
+        {actions.map((action) => {
+          const disabled = action.disabled || action.busy;
+          const className = cn(
+            'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm',
+            'transition-colors motion-control',
+            'hover:bg-primary-soft focus-visible:bg-primary-soft disabled:cursor-not-allowed disabled:opacity-55',
+            action.destructive ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : null,
+          );
+          const content = <>
+            <span aria-hidden className={cn('flex size-7 shrink-0 items-center justify-center rounded-control',
+              action.destructive ? 'bg-danger-soft text-danger' : 'bg-primary-soft text-primary')}>
+              {action.busy ? <CircleNotchIcon size={16} className="animate-spin motion-reduce:animate-none" /> : action.icon ?? defaultActionIcon(action)}
+            </span>
             <span>{action.label}</span>
-          </button>
-        ))}
+          </>;
+          return action.href && !disabled ? (
+            <Link key={action.id} role="menuitem" tabIndex={-1} href={action.href} className={className}
+              onClick={() => close(true)}>{content}</Link>
+          ) : (
+            <button key={action.id} type="button" role="menuitem" tabIndex={-1} disabled={disabled}
+              aria-busy={action.busy || undefined} className={className} onClick={() => { close(true); action.onSelect?.(); }}>
+              {content}
+            </button>
+          );
+        })}
       </div>
     </>
   );

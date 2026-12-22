@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from tests.test_journals_api import _OPENING_DATE, _PERIOD, Books, _created, _ok, _post, books
+from tests.test_journals_api import (
+    _OPENING_DATE,
+    _PERIOD,
+    Books,
+    _create_journal,
+    _created,
+    _ok,
+    _post,
+    books,
+)
 from tests.test_trade_documents_api import _reject
 
 __all__ = ["books"]
@@ -60,7 +69,7 @@ def _source(books: Books, key: str, *, opening: bool = False) -> dict:
                 "detail1_id": books.cash_box_id,
             }
         )
-    created = _created(books.manager.post(f"{books.base}/journals", json=journal))
+    created = _created(_create_journal(books.manager, books.base, journal))
     return _ok(_post(books, created))
 
 

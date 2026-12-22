@@ -510,7 +510,7 @@ def prepare(
     surplus_inputs: tuple[SurplusInput, ...] = (),
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stocktakes", "create")
     record = stocktakes.lock_count(session, access, stocktake_id)
     if record.stocktake.version != count_version:
         raise ConflictError("stocktake version changed", field_name="count_version")
@@ -535,7 +535,7 @@ def post(
     approved_digest: str,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("stocktakes", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     record = stocktakes.lock_count(session, access, stocktake_id)

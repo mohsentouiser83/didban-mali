@@ -63,7 +63,7 @@ def instrument_activity(
     offset: int,
     limit: int | None,
 ) -> InstrumentActivity:
-    access.require("treasury", "view")
+    access.require("cash_activity", "view")
     branch = session.scalar(
         select(MasterDataRecord.branch_id).where(
             MasterDataRecord.company_id == access.company_id,
@@ -110,7 +110,7 @@ def instruments_activity(
     session: Session, access: CompanyAccess, *, kind: ReportInstrument,
     filters: ledger_reports.Filters,
 ) -> list[InstrumentActivity]:
-    access.require("treasury", "view")
+    access.require("cash_activity", "view")
     records = master_data.list_records(session, access, kind=kind, branch_id=filters.branch_id)
     return [
         instrument_activity(session, access, kind=kind, instrument_id=record.id,
@@ -126,7 +126,7 @@ def in_transit(
     through_date: date,
     branch_id: uuid.UUID | None,
 ) -> TransitReport:
-    access.require("treasury", "view")
+    access.require("cash_activity", "view")
     if branch_id is not None:
         require_branch(session, access, branch_id, allow_inactive=True)
     dispatch, receipt = aliased(TreasuryPosting), aliased(TreasuryPosting)

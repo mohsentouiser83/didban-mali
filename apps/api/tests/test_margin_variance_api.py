@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 
 from didban.reporting import delivery_margin, margin_variance
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.access_helpers import change_access
 from tests.test_access_api import _login, _member, _user
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts, _created, _order, _register, _submit
@@ -238,7 +239,8 @@ def _check_permissions(admin: TestClient, source: TradeDrafts, path: str, result
     membership = _member(admin, source.company, "margin-scope", "finance_manager")["member"]
     permissions = f"{source.base}/members/{membership['membership_id']}/permissions"
     denied = _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/inventory/view",
             json={"version": membership["version"], "effect": "deny"},
         )
@@ -248,13 +250,15 @@ def _check_permissions(admin: TestClient, source: TradeDrafts, path: str, result
     assert restricted.get(result["evidence_path"]).status_code == 403
     assert restricted.get(result["export_path"]).status_code == 403
     restored = _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/inventory/view",
             json={"version": denied["member"]["version"], "effect": "inherit"},
         )
     )
     _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/reports/export",
             json={"version": restored["member"]["version"], "effect": "deny"},
         )

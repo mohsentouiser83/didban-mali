@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.persistence.master_data_models import CounterpartyCommercialProfile, MasterDataRecord
@@ -265,7 +266,7 @@ def approve(
     exception_reason: str | None,
 ) -> tuple[TradeOrder, SalesOrderConfirmation]:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve")
+    access.require("sales_orders", "approve")
     order = orders.get_order(session, access, kind="sale", order_id=order_id)
     if (version, approved_digest) != (order.version, review_digest(order)):
         raise ConflictError("order version changed", field_name="version")
@@ -309,6 +310,9 @@ def approve(
     profile = (
         _credit_profile(session, access.company_id, order.counterparty_id)
         if limit and limit.credit_group else None
+    )
+    company_settings.issue_document_number(
+        session, access, "sales_order", order.id, order.order_date
     )
     confirmation = SalesOrderConfirmation(
         company_id=access.company_id,

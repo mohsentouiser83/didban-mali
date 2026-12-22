@@ -1,4 +1,6 @@
 'use client';
+
+import { SectionTabs } from '@/components/ui/section-tabs';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
@@ -8,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState,SkeletonRows } from '@/components/ui/states';
 import { Table,TD,TH,THead,TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { useToast } from '@/components/ui/toast';
@@ -29,7 +32,7 @@ export function AssetDetailsView({assetId}:{assetId:string}){
   const custody=useResource(`asset-custody:${id}:${assetId}`,signal=>fixedAssetsApi.custody(id,assetId,signal));
   const [commissioning,setCommissioning]=useState(false),[moving,setMoving]=useState(false);
   const record=position.data,asset=record?.asset,base=`/companies/${id}/fixed-assets`;
-  return <><PageHeader icon={<BuildingsIcon size={24}/>} title={asset?.name??'دارایی ثابت'} actions={<ButtonLink href={base}>دفتر دارایی‌ها</ButtonLink>}/>
+  return <><PageHeader icon={<BuildingsIcon size={24}/>} title={asset?.name??'دارایی ثابت'}/>
     {position.loading?<SkeletonRows/>:position.error?<ErrorState message={errorMessage(position.error)} action={<Button onClick={position.reload}>تلاش مجدد</Button>}/>:record&&asset&&<>
     <Panel className="grid gap-4"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2"><bdi>{asset.code}</bdi><Badge tone={record.retired_on?'neutral':record.commissioning?'success':'warning'}>{record.retired_on?'خارج‌شده':record.commissioning?'در بهره‌برداری':'در انتظار بهره‌برداری'}</Badge></div>{!record.commissioning&&!record.retired_on&&can('fixed_assets','edit')&&<Button onClick={()=>setCommissioning(true)}>ثبت بهره‌برداری</Button>}</div>
     <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['بهای ثبت‌شده',asset.cost_irr],['استهلاک انباشته',record.accumulated_irr],['کاهش ارزش انباشته',record.impairment_irr],['ارزش دفتری',record.carrying_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><dt className="text-sm text-muted">{label}</dt><dd className="mt-1 font-medium text-lg tabular-nums">{formatOrderAmount(value)}</dd></div>)}</dl>
@@ -37,10 +40,20 @@ export function AssetDetailsView({assetId}:{assetId:string}){
     <div className="flex flex-wrap gap-2"><ButtonLink variant="secondary" href={`/companies/${id}/journals/${asset.source_journal_id}`}>سند مبنا · نسخه {toPersianDigits(String(asset.source_version))}</ButtonLink>{asset.parent_asset_id&&<ButtonLink href={`${base}/${asset.parent_asset_id}`}>دارایی اصلی</ButtonLink>}</div>
     {record.commissioning&&<div className="border-t border-border pt-3 grid gap-2"><PanelTitle>مشخصات بهره‌برداری</PanelTitle><dl className="grid gap-3 text-sm sm:grid-cols-4">{[['تاریخ شروع',formatDate(record.commissioning.in_service_on)],['روش',methodLabels[record.commissioning.method]],['عمر مفید',record.commissioning.life_days!==null?`${toPersianDigits(String(record.commissioning.life_days))} روز`:'—'],['ارزش اسقاط',formatOrderAmount(record.commissioning.residual_irr)],['مدرک',record.commissioning.evidence]].map(([label,value])=><div key={label} className="grid gap-1"><dt className="text-muted">{label}</dt><dd>{value}</dd></div>)}</dl></div>}
     </Panel>
-    <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>سوابق محل استقرار و تحویل</PanelTitle>{!record.retired_on&&can('fixed_assets','edit')&&<Button variant="secondary" onClick={()=>setMoving(true)}>ثبت انتقال</Button>}</div>{custody.loading?<SkeletonRows/>:custody.error?<ErrorState message={errorMessage(custody.error)} action={<Button onClick={custody.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق انتقال دارایی" className="[&_table]:min-w-[590px]" emptyContent={<EmptyState title="سابقه انتقال ثبت نشده است." />}><THead><tr><TH>تاریخ</TH><TH>محل استقرار</TH><TH>مسئول نگهداری</TH><TH>مدرک</TH><TH>نسخه</TH></tr></THead><tbody>{custody.data?.length ? custody.data.map(row=><TR key={row.version}><TD>{formatDate(row.moved_on)}</TD><TD>{row.location}</TD><TD>{row.custodian??'—'}</TD><TD>{row.evidence??'—'}</TD><TD>{toPersianDigits(String(row.version))}</TD></TR>) : null}</tbody></Table>}</Panel>
-    <DepreciationPanel position={record} onChanged={position.reload}/>
-    <ImpairmentPanel position={record}/>
-    <RetirementPanel position={record} onChanged={position.reload}/>
+    <SectionTabs label="عملیات دارایی" sections={[
+      { value: "custody", label: "انتقال و تحویل", content: <>
+        <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>سوابق محل استقرار و تحویل</PanelTitle>{!record.retired_on&&can('fixed_assets','edit')&&<Button variant="secondary" onClick={()=>setMoving(true)}>ثبت انتقال</Button>}</div>{custody.loading?<SkeletonRows/>:custody.error?<ErrorState message={errorMessage(custody.error)} action={<Button onClick={custody.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="سوابق انتقال دارایی" className="[&_table]:min-w-[590px]" emptyContent={<EmptyState title="سابقه انتقال ثبت نشده است." />}><THead><tr><TH>تاریخ</TH><TH>محل استقرار</TH><TH>مسئول نگهداری</TH><TH>مدرک</TH><TH>نسخه</TH></tr></THead><tbody>{custody.data?.length ? custody.data.map(row=><TR key={row.version}><TD>{formatDate(row.moved_on)}</TD><TD>{row.location}</TD><TD>{row.custodian??'—'}</TD><TD>{row.evidence??'—'}</TD><TD>{toPersianDigits(String(row.version))}</TD></TR>) : null}</tbody></Table>}</Panel>
+      </> },
+      { value: "depreciation", label: "استهلاک", content: <>
+        <DepreciationPanel position={record} onChanged={position.reload}/>
+      </> },
+      { value: "impairment", label: "کاهش ارزش", content: <>
+        <ImpairmentPanel position={record}/>
+      </> },
+      { value: "retirement", label: "فروش و خروج", content: <>
+        <RetirementPanel position={record} onChanged={position.reload}/>
+      </> }
+    ]}/>
     <DialogPresence>{commissioning&&<CommissionDialog position={record} onClose={()=>setCommissioning(false)} onSaved={()=>{setCommissioning(false);position.reload();toast.success('بهره‌برداری ثبت شد.');}}/>}</DialogPresence>
     <DialogPresence>{moving&&<CustodyDialog position={record} onClose={()=>setMoving(false)} onSaved={()=>{setMoving(false);position.reload();custody.reload();toast.success('محل استقرار ثبت شد.');}}/>}</DialogPresence>
     </>}
@@ -53,7 +66,7 @@ function ImpairmentPanel({position}:{position:AssetPosition}){
   const history=useResource(`asset-impairments:${id}:${assetId}`,signal=>fixedAssetsApi.impairments(id,assetId,signal));
   const [creating,setCreating]=useState(false);
   return <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>کاهش ارزش و برگشت آن</PanelTitle>{!position.retired_on&&can('fixed_assets','create')&&can('journals','create')&&can('chart_of_accounts','view')&&<Button variant="secondary" onClick={()=>setCreating(true)}>ارزیابی کاهش ارزش</Button>}</div>
-    {history.loading?<SkeletonRows/>:history.error?<ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>}/>:<Table caption="ارزیابی‌های ثبت قطعی" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState title="ارزیابی ثبت قطعی وجود ندارد." />}><THead><tr><TH>تاریخ</TH><TH>مبلغ بازیافتنی</TH><TH>ارزش دفتری قبل</TH><TH>ارزش دفتری پس از ارزیابی</TH><TH>تغییر</TH><TH>سند</TH></tr></THead><tbody>{history.data?.length ? history.data.map(row=><TR key={row.journal.id}><TD>{formatDate(row.effective_on)}</TD><TD>{formatOrderAmount(row.recoverable_irr)}</TD><TD>{formatOrderAmount(row.carrying_before_irr)}</TD><TD>{formatOrderAmount(row.carrying_irr)}</TD><TD>{formatOrderAmount(row.change_irr)}</TD><TD><ButtonLink variant="ghost" href={`${base}/${row.journal.id}`}>مشاهده</ButtonLink></TD></TR>) : null}</tbody></Table>}
+    {history.loading?<SkeletonRows/>:history.error?<ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>}/>:<Table caption="ارزیابی‌های ثبت قطعی" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState title="ارزیابی ثبت قطعی وجود ندارد." />}><THead><tr><TH>تاریخ</TH><TH>مبلغ بازیافتنی</TH><TH>ارزش دفتری قبل</TH><TH>ارزش دفتری پس از ارزیابی</TH><TH>تغییر</TH><TH className="w-px"><span className="sr-only">سند</span></TH></tr></THead><tbody>{history.data?.length ? history.data.map(row=><TR key={row.journal.id}><TD>{formatDate(row.effective_on)}</TD><TD>{formatOrderAmount(row.recoverable_irr)}</TD><TD>{formatOrderAmount(row.carrying_before_irr)}</TD><TD>{formatOrderAmount(row.carrying_irr)}</TD><TD>{formatOrderAmount(row.change_irr)}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ارزیابی ${formatDate(row.effective_on)}`} actions={[{ id: 'view', label: "مشاهده", href: `${base}/${row.journal.id}` }]}/></TD></TR>) : null}</tbody></Table>}
     <DialogPresence>{creating&&<ImpairmentDialog position={position} onClose={()=>setCreating(false)} onSaved={row=>router.push(`${base}/${row.journal.id}`)}/>}</DialogPresence></Panel>;
 }
 function RetirementPanel({position,onChanged}:{position:AssetPosition;onChanged:()=>void}){

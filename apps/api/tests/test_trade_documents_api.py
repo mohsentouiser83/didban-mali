@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 
 from tests import test_access_api
+from tests.access_helpers import change_access
 from tests.test_access_api import _company, _login, _member, _user
 from tests.test_trade_orders_api import _branch, _register
 
@@ -28,7 +29,12 @@ def _reject(response: Response, field: str, *, status: int = 422) -> None:
 
 
 def _order(
-    client: TestClient, base: str, kind: str, branch: str, code: str, **dimensions: str,
+    client: TestClient,
+    base: str,
+    kind: str,
+    branch: str,
+    code: str,
+    **dimensions: str,
 ) -> tuple[str, tuple[str, str]]:
     party = _register(client, base, "counterparty", f"party-{code}")
     item = _register(client, base, "item", f"item-{code}", unit="kg")
@@ -215,7 +221,7 @@ def test_sale_documents_obey_current_branch_company_and_inventory_permissions(
             f"{drafts.base}/members",
             json={
                 "email": "north-clerk@example.com",
-                "role": "finance_manager",
+                "profile_ids": ["finance_manager"],
                 "branch_scope": "selected",
                 "branch_ids": [drafts.north],
             },
@@ -262,7 +268,8 @@ def test_sale_documents_obey_current_branch_company_and_inventory_permissions(
     )
     bill = _created(_submit(clerk, invoice, body, "north-invoice"))
     member = membership["member"]
-    revoke = admin.put(
+    revoke = change_access(
+        admin,
         f"{drafts.base}/members/{member['membership_id']}/permissions/inventory/view",
         json={"version": member["version"], "effect": "deny"},
     )

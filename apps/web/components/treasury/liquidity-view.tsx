@@ -1,14 +1,16 @@
 'use client';
 import { WalletIcon } from '@phosphor-icons/react/dist/csr/Wallet';
 import { useState } from 'react';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { AmountField } from '@/components/ui/amount-field';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
+import { TreasuryRegisterNavigation } from '@/components/treasury/treasury-register-navigation';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows, EmptyState } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
@@ -32,16 +34,16 @@ function LiquidityPosition({ iso }: { iso: string }) {
   const floor = useResource(`liquidity-floor:${id}`,signal=>liquidityApi.floor(id,signal));
   const [verifying,setVerifying] = useState<CashAccount|null>(null);
   const [editing,setEditing] = useState(false);
-  const base = `/companies/${id}/treasury`;
   return <>
-    <PageHeader icon={<WalletIcon size={24}/>} title="وضعیت نقدینگی" actions={<>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}{permitted&&<ButtonLink href={`${base}/liquidity/forecast`}>پیش‌بینی ۳۰ روزه</ButtonLink>}</>}/>
+    <PageHeader icon={<WalletIcon size={24}/>} title="وضعیت نقدینگی"/>
+    <TreasuryRegisterNavigation current={'liquidity'} />
     <Panel className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-muted">حداقل وجه عملیاتی</span>{floor.loading?'…':floor.error?errorMessage(floor.error):money(floor.data?.floor_irr)} {floor.data&&can('treasury','edit')&&can('company_settings','edit')&&<Button variant="secondary" onClick={()=>setEditing(true)}>ویرایش</Button>}</div>
     </Panel>
     {!permitted?<ErrorState message="برای مشاهده نقدینگی، دسترسی گزارش‌ها، مغایرت‌گیری، بانک و صندوق لازم است."/>:position.loading?<SkeletonRows/>:position.error?<ErrorState message={errorMessage(position.error)} action={<Button onClick={position.reload}>تلاش مجدد</Button>}/>:position.data&&<>
       <CashSummary position={position.data}/><Coverage limits={position.data.coverage_limits}/>
       <Panel className="grid gap-3"><PanelTitle>حساب‌های نقدی</PanelTitle>
-      {<Table stickyFirstColumn caption="مانده حساب‌های نقدی" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<WalletIcon size={40} weight="duotone"/>} title="حساب نقدی یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>مانده (ریال)</TH><TH>وجه مسدود</TH><TH>وضعیت</TH><TH>مغایرت‌گیری</TH><TH>آخرین تأیید و مدرک</TH><TH>عملیات</TH></tr></THead><tbody>{position.data.accounts.length ? position.data.accounts.map(row=><TR key={row.instrument_id}><TD>{row.name}<p className="text-xs text-muted">{row.kind==='bank_account'?'بانک':'صندوق'} · {row.currency_code??'—'}</p></TD><TD>{money(row.current_balance_irr)}</TD><TD>{money(row.verification?.restricted_irr)}</TD><TD>{liquidityLabel(row.status)}</TD><TD>{row.reconciliation_status?liquidityLabel(row.reconciliation_status):'—'}</TD><TD>{row.verification? <>{formatDate(row.verification.balance_date)}<p className="text-xs text-muted">{row.verification.evidence}</p></>:'—'}</TD><TD>{iso&&row.currency_code==='IRR'&&can('treasury','approve')&&can('payroll','view')&&<Button variant="secondary" onClick={()=>setVerifying(row)}>تأیید مانده</Button>}</TD></TR>) : null}</tbody></Table>}
+      {<Table stickyFirstColumn caption="مانده حساب‌های نقدی" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<WalletIcon size={40} weight="duotone"/>} title="حساب نقدی یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>مانده (ریال)</TH><TH>وجه مسدود</TH><TH>وضعیت</TH><TH>مغایرت‌گیری</TH><TH>آخرین تأیید و مدرک</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{position.data.accounts.length ? position.data.accounts.map(row=><TR key={row.instrument_id}><TD>{row.name}<p className="text-xs text-muted">{row.kind==='bank_account'?'بانک':'صندوق'} · {row.currency_code??'—'}</p></TD><TD>{money(row.current_balance_irr)}</TD><TD>{money(row.verification?.restricted_irr)}</TD><TD>{liquidityLabel(row.status)}</TD><TD>{row.reconciliation_status?liquidityLabel(row.reconciliation_status):'—'}</TD><TD>{row.verification? <>{formatDate(row.verification.balance_date)}<p className="text-xs text-muted">{row.verification.evidence}</p></>:'—'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${row.name}`} actions={[...(iso&&row.currency_code==='IRR'&&can('treasury','approve')&&can('payroll','view') ? [{ id: 'approve', label: "تأیید مانده", onSelect: ()=>setVerifying(row) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
       </Panel>
     </>}
     <DialogPresence>{verifying&&iso&&<VerifyDialog row={verifying} date={iso} onClose={()=>setVerifying(null)} onSaved={()=>{setVerifying(null);position.reload();}}/>}</DialogPresence>

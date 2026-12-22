@@ -123,7 +123,7 @@ def post(
     branch_id: uuid.UUID | None,
     day: date,
 ) -> None:
-    access.require("inventory", "approve")
+    access.require("opening_inventory", "approve")
     positions = [_position(value, branch_id) for value in values]
     _lock(session, access.company_id, positions)
     for value, position in zip(values, positions, strict=True):
@@ -154,7 +154,7 @@ def reverse(
     journal_id: uuid.UUID,
     day: date,
 ) -> None:
-    access.require("inventory", "approve")
+    access.require("opening_inventory", "approve")
     movements = list(
         session.scalars(
             select(InventoryMovement)

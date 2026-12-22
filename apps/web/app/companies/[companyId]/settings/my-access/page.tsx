@@ -6,7 +6,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import { branchScopeLabels, roleLabels } from '@/lib/access-labels';
+import { branchScopeLabels } from '@/lib/access-labels';
 import { errorMessage } from '@/lib/api/messages';
 
 export default function MyAccessPage() {
@@ -16,7 +16,7 @@ export default function MyAccessPage() {
     <Panel>
       {loading && !access ? <SkeletonRows rows={2} /> : !access ? <ErrorState message={errorMessage(error)} action={<Button onClick={reload}>تلاش مجدد</Button>} /> : (
         <dl className="grid gap-4 sm:grid-cols-2">
-          <div><dt className="text-sm text-muted">نقش</dt><dd className="font-medium">{access.role ? roleLabels[access.role] : 'مدیر نصب (بدون عضویت)'}</dd></div>
+          <div><dt className="text-sm text-muted">دسترسی‌ها</dt><dd className="font-medium">{access.membership_id ? access.profile_names.join('، ') || 'بدون دسترسی' : 'مدیر نصب (بدون عضویت)'}</dd></div>
           <div><dt className="text-sm text-muted">دامنهٔ شعبه</dt><dd className="font-medium">{branchScopeLabels[access.branch_scope]}</dd></div>
         </dl>
       )}

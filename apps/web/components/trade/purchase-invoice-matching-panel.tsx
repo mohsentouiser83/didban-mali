@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -37,7 +38,7 @@ export function PurchaseInvoiceMatchingPanel({scope,invoice,onWithdrawn}:{scope:
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>تطبیق سفارش، رسید و فاکتور</PanelTitle><Button variant="ghost" onClick={review.reload} disabled={review.loading}>بازخوانی تطبیق</Button></div>
     {review.loading?<SkeletonRows/>:review.error?<ErrorState message={errorMessage(review.error)}/>:result?<>
       <div className="flex flex-wrap gap-2 items-center"><Badge tone={result.match_status==='matched'||result.match_status==='posted'?'success':'neutral'}>{statusLabels[result.match_status]}</Badge>{result.match_status==='needs_review'?<FormMessage tone="warning">{blockingMessage(result.blocking_reason)}</FormMessage>:null}{result.match_status==='withdrawn'&&result.blocking_reason?<p className="text-sm">دلیل ابطال {result.blocking_reason}</p>:null}</div>
-      <Table caption="قیمت و مقدار سفارش، رسید و فاکتور"><THead><tr><TH>کالا</TH><TH>مقدار سفارش</TH><TH>مقدار فاکتور</TH><TH>قیمت سفارش</TH><TH>قیمت فاکتور</TH><TH>رسید مرتبط</TH><TH>مقدار تطبیق</TH><TH>مقدار دریافت‌شده</TH><TH>ارزش دریافت</TH></tr></THead><tbody>{result.lines.flatMap(line=>(line.matches.length?line.matches:[null]).map((match,index)=><TR key={`${line.invoice_line_id}:${match?.receipt_line_id??index}`}><TD>{labels.get(line.invoice_line_id)??line.invoice_line_id}</TD><TD>{quantity(line.ordered_quantity)}</TD><TD>{quantity(line.quantity)}</TD><TD>{amount(line.order_unit_price_irr)}</TD><TD>{amount(line.unit_price_irr)}</TD><TD>{match?.posted_receipt_id?<ButtonLink variant="ghost" href={`/companies/${scope.companyId}/purchases/${scope.orderId}/documents/movement/${match.posted_receipt_id}`}>{match.receipt_date?formatDate(match.receipt_date):'رسید'} · {match.posted_receipt_id.slice(0,8)}</ButtonLink>:match?'رسید ثبت قطعی نشده':'بدون رسید'}</TD><TD>{quantity(match?.requested_quantity??null)}</TD><TD>{quantity(match?.received_quantity??null)}</TD><TD>{amount(match?.received_value_irr??null)}</TD></TR>))}</tbody></Table>
+      <Table caption="قیمت و مقدار سفارش، رسید و فاکتور"><THead><tr><TH>کالا</TH><TH>مقدار سفارش</TH><TH>مقدار فاکتور</TH><TH>قیمت سفارش</TH><TH>قیمت فاکتور</TH><TH>رسید مرتبط</TH><TH>مقدار تطبیق</TH><TH>مقدار دریافت‌شده</TH><TH>ارزش دریافت</TH></tr></THead><tbody>{result.lines.flatMap(line=>(line.matches.length?line.matches:[null]).map((match,index)=><TR key={`${line.invoice_line_id}:${match?.receipt_line_id??index}`}><TD>{labels.get(line.invoice_line_id)??line.invoice_line_id}</TD><TD>{quantity(line.ordered_quantity)}</TD><TD>{quantity(line.quantity)}</TD><TD>{amount(line.order_unit_price_irr)}</TD><TD>{amount(line.unit_price_irr)}</TD><TD>{match?.posted_receipt_id?<TableDataLink href={`/companies/${scope.companyId}/purchases/${scope.orderId}/documents/movement/${match.posted_receipt_id}`}>{match.receipt_date?formatDate(match.receipt_date):'رسید'} · {match.posted_receipt_id.slice(0,8)}</TableDataLink>:match?'رسید ثبت قطعی نشده':'بدون رسید'}</TD><TD>{quantity(match?.requested_quantity??null)}</TD><TD>{quantity(match?.received_quantity??null)}</TD><TD>{amount(match?.received_value_irr??null)}</TD></TR>))}</tbody></Table>
     </>:null}
     {invoice.status==='draft'&&can('purchasing','approve')?<Button variant="secondary" onClick={()=>setWithdrawing(true)}>ابطال پیش‌نویس فاکتور</Button>:null}
     <DialogPresence>{withdrawing?<WithdrawDialog scope={scope} invoice={invoice} onClose={()=>setWithdrawing(false)} onSaved={()=>{setWithdrawing(false);review.reload();onWithdrawn();}}/>:null}</DialogPresence>

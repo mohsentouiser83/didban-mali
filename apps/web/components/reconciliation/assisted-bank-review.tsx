@@ -109,7 +109,7 @@ function ProposalLines({ proposal, accountName: bankName }: { proposal: NonNulla
   return <div className="space-y-2 text-sm">
     {proposal.document_date && <p>تاریخ سند: {formatDate(proposal.document_date)}</p>}
     <p>شعبه: {proposal.branch_id?branches.data?.find(row=>row.id===proposal.branch_id)?.name??proposal.branch_id:'بدون تخصیص'}</p>
-    {chart.loading ? <SkeletonRows rows={2}/> : <Table caption="آرتیکل‌های پیشنهادی"><THead><tr><TH>حساب</TH><TH>بدهکار</TH><TH>بستانکار</TH></tr></THead><tbody>{proposal.lines.map((line, index) => <TR key={index}><TD className="min-w-32 break-all">{accountName(line.account_id)}{line.detail1_id&&<p className="text-xs text-muted">{bankName}</p>}</TD><TD>{line.side === 'debit' ? formatOrderAmount(line.amount) : '—'}</TD><TD>{line.side === 'credit' ? formatOrderAmount(line.amount) : '—'}</TD></TR>)}</tbody></Table>}
+    {chart.loading ? <SkeletonRows rows={2}/> : <Table caption="ردیف‌های پیشنهادی"><THead><tr><TH>حساب</TH><TH>بدهکار</TH><TH>بستانکار</TH></tr></THead><tbody>{proposal.lines.map((line, index) => <TR key={index}><TD className="min-w-32 break-all">{accountName(line.account_id)}{line.detail1_id&&<p className="text-xs text-muted">{bankName}</p>}</TD><TD>{line.side === 'debit' ? formatOrderAmount(line.amount) : '—'}</TD><TD>{line.side === 'credit' ? formatOrderAmount(line.amount) : '—'}</TD></TR>)}</tbody></Table>}
     {!!chart.error && <FormMessage tone="warning">{errorMessage(chart.error)}</FormMessage>}
   </div>;
 }

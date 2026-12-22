@@ -71,6 +71,11 @@ class VersionOut(BaseModel):
         )
 
 
+class RegisterEntry(BaseModel):
+    scope: purchases.Scope
+    versions: list[VersionOut]
+
+
 class VarianceOut(BaseModel):
     fiscal_year: int
     branch_id: uuid.UUID | None
@@ -138,6 +143,17 @@ def budget_versions(
                 before=before_version,
                 limit=limit,
             )
+        ]
+
+
+@router.get("/{fiscal_year}/register")
+def budget_register(
+    company_id: uuid.UUID, fiscal_year: Year, actor: CurrentActor,
+) -> list[RegisterEntry]:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        return [
+            RegisterEntry(scope=scope, versions=[VersionOut.from_record(row) for row in records])
+            for scope, records in purchases.register_versions(session, access, fiscal_year)
         ]
 
 

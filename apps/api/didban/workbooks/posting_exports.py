@@ -214,6 +214,7 @@ def posting_table(
         table,
         basis=(
             ("شناسهٔ مدرک", document_id),
+            ("شماره مدرک", record.number),
             ("شناسهٔ سند", record.journal_id),
             ("شمارهٔ سند", record.journal_number),
             ("نسخهٔ سند", record.version),

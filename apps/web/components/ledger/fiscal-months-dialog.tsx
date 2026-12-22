@@ -179,7 +179,7 @@ export function FiscalMonthsDialog({ companyId, period, onClose }: {
                 <TH>وضعیت</TH>
                 <TH>آغاز</TH>
                 <TH>پایان</TH>
-                <TH><span className="sr-only">عملیات</span></TH>
+                <TH className="w-px"><span className="sr-only">عملیات</span></TH>
               </tr>
             </THead>
             <tbody>
@@ -189,7 +189,7 @@ export function FiscalMonthsDialog({ companyId, period, onClose }: {
                   <TD>{monthStatus(month)}</TD>
                   <TD className="whitespace-nowrap">{formatDate(month.start_date)}</TD>
                   <TD className="whitespace-nowrap">{formatDate(month.end_date)}</TD>
-                  <TD className="text-end">
+                  <TD className="text-end w-px whitespace-nowrap">
                     <RowActions
                       label={monthActionsLabel(month, year)}
                       actions={actionsFor(month)}

@@ -52,7 +52,7 @@ def reconciliation(
     access: CompanyAccess,
     through_date: date,
 ) -> AssetReconciliation:
-    access.require("fixed_assets", "view")
+    access.require("asset_reconciliation", "view")
     access.require("reports", "view")
     start = session.scalar(
         select(FiscalPeriod.start_date).where(

@@ -19,6 +19,7 @@ from didban.workbooks.exports import ExportTable
 
 Kind = Literal[
     "access-audit",
+    "access-profiles",
     "branches",
     "currencies",
     "document-templates",
@@ -31,6 +32,7 @@ Kind = Literal[
 ]
 TITLES: Final[dict[Kind, str]] = {
     "access-audit": "سابقهٔ تغییر دسترسی",
+    "access-profiles": "پروفایل‌های دسترسی",
     "branches": "شعب شرکت",
     "currencies": "ارز‌ها و منابع نرخ",  # noqa: RUF001
     "document-templates": "قالب اسناد",
@@ -58,6 +60,10 @@ _AUDIT_EVENTS = {
     "member.added": "افزودن عضو",
     "member.updated": "تغییر عضویت",
     "member.permission_changed": "تغییر مجوز",
+    "member.organizational_role_retired": "حذف نقش سازمانی از عضویت",
+    "member.profiles_changed": "تخصیص دسترسی",
+    "member.profiles_migrated": "انتقال دسترسی",
+    "access_profile.saved": "ذخیرهٔ دسترسی",
     TRADE_ORDER_DRAFT_CREATED: "ایجاد پیش‌نویس سفارش",
 }
 
@@ -96,12 +102,12 @@ def _branches(session: Session, access: CompanyAccess) -> ExportTable:
 def _members(session: Session, access: CompanyAccess) -> ExportTable:
     members = access_service.list_members(session, access, permission="export")
     return ExportTable(
-        ("نام", "ایمیل", "نقش", "دامنهٔ شعبه", "وضعیت"),
+        ("نام", "ایمیل", "دسترسی", "دامنهٔ شعبه", "وضعیت"),
         (
             (
                 member.display_name,
                 member.email,
-                _ROLES[member.role],
+                "، ".join(member.profile_names),
                 _BRANCH_SCOPE[member.branch_scope],
                 _activity(member.is_active),
             )
@@ -110,19 +116,27 @@ def _members(session: Session, access: CompanyAccess) -> ExportTable:
     )
 
 
+def _access_profiles(session: Session, access: CompanyAccess) -> ExportTable:
+    profiles = access_service.list_access_profiles(session, access, permission="export")
+    return ExportTable(
+        ("نام دسترسی", "تعداد مجوزها"),
+        ((profile.name, len(profile.permissions)) for profile in profiles),
+    )
+
+
 def _member_permissions(
     session: Session, access: CompanyAccess, membership_id: uuid.UUID
 ) -> ExportTable:
     member = access_service.get_member(session, access, membership_id, permission="export")
     return ExportTable(
-        ("ماژول", "عملیات", "مجوز پیش‌فرض نقش", "مجوز مؤثر", "منبع"),
+        ("موجودیت", "عملیات", "مجوز دسترسی", "مجوز مؤثر", "منبع"),
         (
             (
                 entry.module,
                 entry.action,
-                _yes_no(entry.role_default),
+                _yes_no(entry.profile_grant),
                 _yes_no(entry.effective),
-                _label(_OVERRIDES, entry.override) or "پیش‌فرض نقش",
+                "، ".join(entry.profile_names) or "بدون مجوز",
             )
             for entry in member.permissions
         ),
@@ -168,7 +182,8 @@ def _audit_summary(event: AuditEntry) -> str | None:
         name = detail.get("name")
         return name if isinstance(name, str) else None
     if event.event == "member.added":
-        return _membership_state(detail)
+        parts = (_membership_state(detail), _profile_audit_summary(event))
+        return "، ".join(part for part in parts if part)
     if event.event == "member.permission_changed":
         if isinstance(detail.get("module"), str) and isinstance(detail.get("action"), str):
             previous = _label(_OVERRIDES, detail.get("before")) or "پیش‌فرض نقش"
@@ -181,6 +196,27 @@ def _audit_summary(event: AuditEntry) -> str | None:
         version = detail.get("version")
         if kind is not None and isinstance(version, int):
             return f"{kind}، نسخهٔ {version}"
+    return _profile_audit_summary(event)
+
+
+def _profile_audit_summary(event: AuditEntry) -> str | None:
+    detail = event.detail
+    if event.event == "access_profile.saved":
+        after = detail.get("after")
+        if isinstance(after, dict) and isinstance(after.get("permissions"), list):
+            return f"{after.get('name')}، {len(after['permissions'])} مجوز"
+    if event.event in {"member.profiles_changed", "member.added"}:
+        key = "after_profiles" if event.event == "member.profiles_changed" else "profiles"
+        profiles = detail.get(key)
+        if isinstance(profiles, list):
+            return "، ".join(
+                profile["name"] for profile in profiles
+                if isinstance(profile, dict) and isinstance(profile.get("name"), str)
+            ) or "بدون دسترسی"
+    if event.event == "member.organizational_role_retired":
+        return _label(_ROLES, detail.get("legacy_role"))
+    if event.event == "member.profiles_migrated":
+        return "انتقال مجوزهای قبلی"
     return None
 
 
@@ -246,7 +282,7 @@ def _number_series(session: Session, access: CompanyAccess, year: int) -> Export
                 item.last_number or None,
                 "قفل" if item.locked else "قابل تغییر",
             )
-            for item in series
+            for item in series if item.configured
         ),
         basis=(("سال مالی", year),),
     )
@@ -290,6 +326,7 @@ def _currencies(session: Session, access: CompanyAccess) -> ExportTable:
 
 _STATIC: Final[dict[Kind, Callable[[Session, CompanyAccess], ExportTable]]] = {
     "access-audit": _audit,
+    "access-profiles": _access_profiles,
     "branches": _branches,
     "currencies": _currencies,
     "document-templates": _templates,

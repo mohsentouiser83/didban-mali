@@ -111,6 +111,7 @@ class SeriesOut(BaseModel):
     last_number: int
     version: int
     locked: bool
+    configured: bool
     example: str
 
 
@@ -167,6 +168,7 @@ def _series_out(view: service.SeriesView) -> SeriesOut:
         last_number=view.last_number,
         version=view.version,
         locked=view.locked,
+        configured=view.configured,
         example=view.example,
     )
 
@@ -306,7 +308,8 @@ def list_series(
 ) -> list[SeriesOut]:
     with company_scope(actor, company_id) as (session, access):
         if fiscal_year is None:
-            settings = service.current_settings(session, access)
+            access.require("document_numbering", "view")
+            settings = service.ensure_settings(session, access)
             fiscal_year = fiscal_year_of(today(), settings.fiscal_year_start_month).name
         return [_series_out(v) for v in service.list_series(session, access, fiscal_year)]
 

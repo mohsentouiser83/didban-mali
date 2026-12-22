@@ -3,7 +3,7 @@ import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/csr/ChartPieSlice';
-import { Button,ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AmountField } from '@/components/ui/amount-field';
 import { TextAreaField,TextField,FormMessage } from '@/components/ui/field';
@@ -13,6 +13,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
 import { ErrorState,EmptyState,SkeletonRows } from '@/components/ui/states';
 import { Table,TH,TD,THead,TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
+import { RowActions } from '@/components/ui/row-actions';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
@@ -37,10 +39,53 @@ export function BudgetView(){
 }
 
 function BudgetScopeView(){
-  const {company:{company_id:id},can,access}=useCompany(),{year:activeYear}=useCompanyPeriod(),toast=useToast();
+  const {company:{company_id:id},can}=useCompany(),{year:activeYear}=useCompanyPeriod(),toast=useToast();
   const params=useSearchParams();
-  const [selectedBranch,setBranch]=useState<string|null>(params.get('branch_id')),[project,setProject]=useState(''),[center,setCenter]=useState(''),[scenario,setScenario]=useState(''),[date,setDate]=useState(()=>params.get('as_of')&&(!params.get('fiscal_year')||Number(params.get('fiscal_year'))===activeYear)?journalDateInput(params.get('as_of')!):'');
-  const [editing,setEditing]=useState(false),[approving,setApproving]=useState<BudgetVersion|null>(null),[viewing,setViewing]=useState<BudgetVersion|null>(null);
+  const year=activeYear??Number(latinDigits(journalDateInput()).split('/')[0]);
+  const [dialog,setDialog]=useState<{scope?:BudgetScope}|null>(()=>params.has('branch_id')||params.has('as_of')?{}:null);
+  const [viewing,setViewing]=useState<BudgetVersion|null>(null);
+  const [approving,setApproving]=useState<{scope:BudgetScope;version:BudgetVersion}|null>(null);
+  const form=useFormSubmit('budget-approve');
+  const register=useResource(`budget-register:${id}:${year}`,signal=>budgetsApi.register(id,year,signal));
+  const branches=useResource(can('branches','view')?`budget-branches:${id}`:null,signal=>accessApi.listBranches(id,{signal}));
+  const projects=useResource(can('dimensions','view')?`budget-projects:${id}`:null,signal=>masterApi.list(id,'project',signal));
+  const centers=useResource(can('dimensions','view')?`budget-centers:${id}`:null,signal=>masterApi.list(id,'cost_center',signal));
+  const branchLabel=(scope:BudgetScope)=>scope.branch_id?branches.data?.find(row=>row.id===scope.branch_id)?.name??scope.branch_id:'بدون شعبه';
+  const projectLabel=(scope:BudgetScope)=>scope.project_id?projects.data?.find(row=>row.id===scope.project_id)?.name??scope.project_id:'بدون پروژه';
+  const centerLabel=(scope:BudgetScope)=>scope.cost_center_id?centers.data?.find(row=>row.id===scope.cost_center_id)?.name??scope.cost_center_id:'بدون مرکز هزینه';
+  async function approve(){
+    if(!approving)return;
+    const result=await form.submit(()=>budgetsApi.approve(id,approving.scope,approving.version));
+    if(result){setApproving(null);register.reload();toast.success('نسخه بودجه تأیید شد.');}
+  }
+  return <>
+    <PageHeader icon={<ChartPieSliceIcon size={24}/>} title="بودجه و تعهدات خرید" actions={<Button onClick={()=>setDialog({})}>{can('budgets','create')||can('budgets','edit')?'بررسی و تعریف بودجه':'بررسی بودجه'}</Button>}/>
+    <TableToolbarScope><Panel className="grid gap-3">
+      <TableExchange>{can('budgets','import')&&<WorkbookImportButton kind="purchase-budgets" title="ورود سناریوی بودجه خرید" label="ورود بودجه از اکسل" onConfirmed={register.reload}/>}</TableExchange>
+      <Table stickyFirstColumn caption="نسخه‌های بودجه خرید" searchScope="all" emptyContent={register.loading?<SkeletonRows/>:register.error?<ErrorState message={errorMessage(register.error)} action={<Button onClick={register.reload}>تلاش مجدد</Button>}/>:<EmptyState title="بودجه‌ای در این سال مالی تعریف نشده است."/>}>
+        <THead><tr><TH type="options">شعبه</TH><TH type="options">پروژه</TH><TH type="options">مرکز هزینه</TH><TH>نسخه</TH><TH type="amount">سقف بودجه</TH><TH type="options">قاعده مازاد</TH><TH type="options">وضعیت</TH><TH>مدرک</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+        <tbody>{!register.loading&&!register.error&&register.data?.flatMap(({scope,versions})=>{
+          const active=versions.find(row=>row.approval);
+          return versions.map(row=><TR key={`${row.budget_id}:${row.version}`}>
+            <TD>{branchLabel(scope)}</TD><TD>{projectLabel(scope)}</TD><TD>{centerLabel(scope)}</TD>
+            <TD><TableDataButton onClick={()=>setViewing(row)}>نسخه {toPersianDigits(String(row.version))}</TableDataButton></TD><TD>{amount(row.limit_irr)}</TD><TD>{policyLabels[row.overrun_policy]}</TD>
+            <TD><Badge tone={row.version===active?.version?'success':row.approval?'neutral':'warning'}>{row.version===active?.version?'مصوب جاری':row.approval?'مصوب پیشین':'سناریو'}</Badge></TD><TD>{row.evidence}</TD>
+            <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${branchLabel(scope)}، ${projectLabel(scope)}، نسخه ${toPersianDigits(String(row.version))}`} actions={[{ id: 'review', label: "بررسی بودجه", onSelect: ()=>setDialog({scope}) }, ...(!row.approval&&(!active||row.version>active.version)&&can('budgets','approve') ? [{ id: 'approve', label: "تأیید نسخه", onSelect: ()=>setApproving({scope,version:row}) }] : [])]}/></TD>
+          </TR>);
+        })}</tbody>
+      </Table>
+    </Panel></TableToolbarScope>
+    <DialogPresence>{dialog&&<BudgetReviewDialog initialScope={dialog.scope} onClose={()=>setDialog(null)} onChanged={register.reload}/>}</DialogPresence>
+    <DialogPresence>{viewing&&<Dialog open title={`نسخه ${toPersianDigits(String(viewing.version))} بودجه`} onClose={()=>setViewing(null)}><VersionDetails row={viewing}/></Dialog>}</DialogPresence>
+    <DialogPresence>{approving&&<ConfirmDialog open title="تأیید نسخه بودجه خرید" description={<VersionDetails row={approving.version}/>} confirmLabel="تأیید بودجه" busy={form.busy} error={form.formError} onCancel={()=>{setApproving(null);form.clearErrors();}} onConfirm={approve}/>}</DialogPresence>
+  </>;
+}
+
+function BudgetReviewDialog({initialScope,onClose,onChanged}:{initialScope?:BudgetScope;onClose:()=>void;onChanged:()=>void}){
+  const {company:{company_id:id},can,access}=useCompany(),{year:activeYear}=useCompanyPeriod();
+  const params=useSearchParams();
+  const [selectedBranch,setBranch]=useState<string|null>(initialScope?initialScope.branch_id??'':params.get('branch_id')),[project,setProject]=useState(initialScope?.project_id??''),[center,setCenter]=useState(initialScope?.cost_center_id??''),[scenario,setScenario]=useState(''),[date,setDate]=useState(()=>!initialScope&&params.get('as_of')&&(!params.get('fiscal_year')||Number(params.get('fiscal_year'))===activeYear)?journalDateInput(params.get('as_of')!):'');
+  const [editing,setEditing]=useState(false);
   const year=String(activeYear??latinDigits(journalDateInput()).split('/')[0]);
   const branch=selectedBranch??(access?.branch_scope==='selected'?access.branch_ids[0]??'':'');
   const scope:BudgetScope={fiscal_year:Number(latinDigits(year)),branch_id:branch||null,project_id:project||null,cost_center_id:center||null};
@@ -53,30 +98,25 @@ function BudgetScopeView(){
   const centers=useResource(can('dimensions','view')?`budget-centers:${id}`:null,signal=>masterApi.list(id,'cost_center',signal));
   const versions=useResource(validScope?`budget-versions:${scopeKey}`:null,async signal=>{try{return await budgetsApi.versions(id,scope,signal);}catch(error){if(isApiError(error)&&error.status===404)return [];throw error;}});
   const report=useResource(validScope&&iso!==null?(date||versions.data?.length)?`budget-variance:${scopeKey}:${scenario}:${iso}`:null:null,signal=>budgetsApi.variance(id,scope,scenario,iso??'',signal));
-  const latest=versions.data?.[0],active=versions.data?.find(row=>row.approval);
-  const form=useFormSubmit('budget-approve');
+  const latest=versions.data?.[0];
   const canEdit=validScope&&!versions.loading&&!versions.error&&can('budgets',latest?'edit':'create');
   const branchOptions=(branches.data??[]).filter(row=>access?.branch_scope==='all'||access?.branch_ids.includes(row.id)).map(row=>({value:row.id,label:row.name}));
   if(branch&&!branchOptions.some(row=>row.value===branch))branchOptions.push({value:branch,label:'شعبه انتخاب‌شده'});
   if(access?.branch_scope==='all')branchOptions.unshift({value:'',label:'بدون شعبه'});
   function resetComparison(){setScenario('');setDate('');}
-  function refresh(){versions.reload();report.reload();}
-  async function approve(){if(!approving)return;const result=await form.submit(()=>budgetsApi.approve(id,scope,approving));if(result){setApproving(null);refresh();toast.success('نسخه بودجه تأیید شد.');}}
-  return <><PageHeader icon={<ChartPieSliceIcon size={24}/>} title="بودجه و تعهدات خرید" actions={<>{can('purchasing','view')&&<ButtonLink href={`/companies/${id}/purchases`}>سفارش‌های خرید</ButtonLink>} {canEdit&&<Button onClick={()=>setEditing(true)}>{latest?'ثبت نسخه جدید':'تعریف بودجه'}</Button>}</>}/>
-    <Panel className="grid gap-3"><PanelTitle>محدوده بودجه</PanelTitle><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  function refresh(){versions.reload();report.reload();onChanged();}
+  return <Dialog open size="lg" title="بررسی و تعریف بودجه خرید" onClose={onClose} footer={<>{canEdit&&<Button onClick={()=>setEditing(true)}>{latest?'ثبت نسخه جدید':'تعریف بودجه'}</Button>}<Button variant="secondary" onClick={onClose}>بستن</Button></>}>
+    <Panel className="grid gap-3"><PanelTitle>محدوده بودجه</PanelTitle><div className="grid gap-3 sm:grid-cols-3">
       <SelectField id="budget-branch" label="شعبه" value={branch} placeholder={access?.branch_scope==='all'?undefined:'انتخاب شعبه'} options={branchOptions} onChange={event=>{setBranch(event.target.value);setProject('');setCenter('');resetComparison();}}/>
       <SelectField id="budget-project" label="پروژه" value={project} options={[{value:'',label:'همه پروژه‌های این شعبه'},...(projects.data??[]).filter(row=>!row.branch_id||row.branch_id===branch).map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setProject(event.target.value);resetComparison();}}/>
       <SelectField id="budget-cost-center" label="مرکز هزینه" value={center} options={[{value:'',label:'همه مراکز هزینه این شعبه'},...(centers.data??[]).filter(row=>!row.branch_id||row.branch_id===branch).map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setCenter(event.target.value);resetComparison();}}/>
     </div>{!!branches.error&&<FormMessage>{errorMessage(branches.error)}</FormMessage>}{!!projects.error&&<FormMessage>{errorMessage(projects.error)}</FormMessage>}{!!centers.error&&<FormMessage>{errorMessage(centers.error)}</FormMessage>}</Panel>
     <Panel className="grid gap-4"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>عملکرد، تعهد و مانده بودجه</PanelTitle><p className="text-sm text-muted">مبنای هزینه خالص رسید‌های سفارش سال مالی</p></div>
       <div className="grid gap-3 sm:grid-cols-2"><SelectField id="budget-scenario" label="سناریوی مقایسه" value={scenario} options={[{value:'',label:'بودجه مصوب جاری'},...(versions.data??[]).map(row=>({value:String(row.version),label:`نسخه ${toPersianDigits(String(row.version))} · ${row.approval?'تأیید‌شده':'سناریو'}`}))]} onChange={event=>{setScenario(event.target.value);setDate('');}}/><TextField id="budget-cutoff" label="تاریخ مبنا (شمسی، اختیاری)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);setScenario('');}} error={iso===null?'تاریخ معتبر وارد کنید.':undefined}/></div>
-      {versions.loading||report.loading?<SkeletonRows/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data?<VarianceSummary report={report.data}/>:!versions.error&&versions.data?.length===0?<EmptyState icon={<ChartPieSliceIcon size={40} weight="duotone"/>} title="بودجه‌ای برای این محدوده تعریف نشده است" action={canEdit?<Button onClick={()=>setEditing(true)}>تعریف بودجه</Button>:undefined}/>:null}
+      {versions.loading||report.loading?<SkeletonRows/>:versions.error?<ErrorState message={errorMessage(versions.error)} action={<Button onClick={versions.reload}>تلاش مجدد</Button>}/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data?<VarianceSummary report={report.data}/>:!versions.error&&versions.data?.length===0?<EmptyState icon={<ChartPieSliceIcon size={40} weight="duotone"/>} title="بودجه‌ای برای این محدوده تعریف نشده است" action={canEdit?<Button onClick={()=>setEditing(true)}>تعریف بودجه</Button>:undefined}/>:null}
     </Panel>
-    <TableToolbarScope><Panel className="grid gap-3"><PanelTitle>نسخه‌ها و تأیید بودجه</PanelTitle><TableExchange>{can('budgets','import')&&<WorkbookImportButton kind="purchase-budgets" title="ورود سناریوی بودجه خرید" label="ورود بودجه از اکسل" onConfirmed={refresh}/>}</TableExchange>{versions.loading?<SkeletonRows/>:versions.error?<ErrorState message={errorMessage(versions.error)} action={<Button onClick={versions.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="نسخه‌های بودجه خرید" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState title="نسخه‌ای ثبت نشده است." />}><THead><tr><TH>نسخه</TH><TH>سقف بودجه</TH><TH>قاعده مازاد</TH><TH>وضعیت</TH><TH>مدرک</TH><TH>عملیات</TH></tr></THead><tbody>{versions.data?.length ? versions.data.map(row=><TR key={row.version}><TD><Button variant="ghost" onClick={()=>setViewing(row)}>نسخه {toPersianDigits(String(row.version))}</Button></TD><TD>{amount(row.limit_irr)}</TD><TD>{policyLabels[row.overrun_policy]}</TD><TD><Badge tone={row.version===active?.version?'success':row.approval?'neutral':'warning'}>{row.version===active?.version?'مصوب جاری':row.approval?'مصوب پیشین':'سناریو'}</Badge></TD><TD>{row.evidence}</TD><TD>{!row.approval&&(!active||row.version>active.version)&&can('budgets','approve')&&<Button variant="secondary" onClick={()=>setApproving(row)}>تأیید نسخه</Button>}</TD></TR>) : null}</tbody></Table>}</Panel></TableToolbarScope>
-    <DialogPresence>{editing&&<BudgetRevisionDialog scope={scope} latest={latest} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);refresh();toast.success('نسخه بودجه ذخیره شد.');}}/>}</DialogPresence>
-    <DialogPresence>{viewing&&<Dialog open title={`نسخه ${toPersianDigits(String(viewing.version))} بودجه`} onClose={()=>setViewing(null)}><VersionDetails row={viewing}/></Dialog>}</DialogPresence>
-    <DialogPresence>{approving&&<ConfirmDialog open title="تأیید نسخه بودجه خرید" description={<VersionDetails row={approving}/>} confirmLabel="تأیید بودجه" busy={form.busy} error={form.formError} onCancel={()=>{setApproving(null);form.clearErrors();}} onConfirm={approve}/>}</DialogPresence>
-  </>;
+    <DialogPresence>{editing&&<BudgetRevisionDialog scope={scope} latest={latest} onClose={()=>setEditing(false)} onSaved={()=>{setEditing(false);refresh();}}/>}</DialogPresence>
+  </Dialog>;
 }
 
 function VersionDetails({row}:{row:BudgetVersion}){

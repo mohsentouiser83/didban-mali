@@ -35,8 +35,8 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
   const isChannel = document?.kind.startsWith('channel_');
   const returnPath = !document ? 'operations' : isCashOperation ? `operations/${document.kind.replaceAll('_','-')}` : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
   return <>
-    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات خزانه‌داری' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
-      actions={<ButtonLink href={`/companies/${id}/treasury/${returnPath}`}>{isCashOperation || !document ? 'عملیات صندوق و تنخواه' : isCheck ? 'بازگشت به چک' : isChannel ? 'بازگشت به کانال' : 'بازگشت به تعهد'}</ButtonLink>} />
+    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات دریافت و پرداخت' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
+      actions={document && !isCashOperation ? <ButtonLink href={`/companies/${id}/treasury/${returnPath}`}>{isCheck ? 'بازگشت به چک' : isChannel ? 'بازگشت به کانال' : 'بازگشت به تعهد'}</ButtonLink> : null} />
     {resource.loading && !document ? <Panel><SkeletonRows /></Panel> : resource.error ? <Panel><ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} /></Panel> :
       document && (Object.hasOwn(treasuryDocumentLabels, document.kind) ? <>
         {isCashOperation ? <DocumentSummary record={document} /> : isChannel ? <ChannelEventSummary record={document} /> : <EventSummary record={document} />}
@@ -56,7 +56,7 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
     (signal) => paymentChannelsApi.receipts(id, record.scope_id, signal));
   const allocations = Object.entries(record.payload.allocations ?? {});
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
     <dl className="grid gap-3 sm:grid-cols-3">
       <div><dt className="text-sm text-muted">کانال پرداخت</dt><dd>{channels.data?.find(row=>row.id===record.scope_id)?.name ?? '—'}</dd></div>
       {record.payload.instrument_id && <div><dt className="text-sm text-muted">حساب بانکی</dt><dd>{banks.data?.find(row=>row.id===record.payload.instrument_id)?.name ?? '—'}</dd></div>}
@@ -97,7 +97,7 @@ function EventSummary({ record }: { record: TreasuryDocument }) {
     ] : []),
   ];
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
     <dl className="grid gap-3 sm:grid-cols-3">{values.map(([label, value]) => <div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl>
     <p className="text-sm">{record.evidence}</p>
   </Panel>;
@@ -113,7 +113,7 @@ function DocumentSummary({ record }: { record: TreasuryDocument }) {
     `cash-document-instrument:${id}:${instrumentKind}` : null, (signal) => masterApi.list(id, instrumentKind!, signal));
   const money = (value: string | null | undefined) => value == null ? 'ناموجود' : formatOrderAmount(value);
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}</PanelTitle>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle>
       <Badge tone={record.status === 'posted' || record.status === 'balanced' ? 'success' : record.status === 'draft' ? 'warning' : 'neutral'}>{documentStatusLabels[record.status]}</Badge></div>
     <dl className="grid gap-4 sm:grid-cols-3">
       <div><dt className="text-sm text-muted">{kind === 'employee' ? 'مسئول تنخواه' : 'حساب'}</dt><dd className="mt-1 font-medium">{scopes.data?.find((row) => row.id === record.scope_id)?.name ?? '—'}</dd></div>

@@ -20,7 +20,7 @@ export function recordLink(companyId: string, path: string): string | null {
   const trade = /^trade\/(purchase|sale)\/orders\/([\w-]+)\/documents\/(invoice|movement)\/([\w-]+)$/.exec(rest);
   if (trade) return `/companies/${companyId}/${trade[1] === 'purchase' ? 'purchases' : 'sales'}/${trade[2]}/documents/${trade[3]}/${trade[4]}`;
   const settlement = /^settlements\/(receipt|payment)\/([\w-]+)$/.exec(rest);
-  if (settlement) return `/companies/${companyId}/${settlement[1] === 'receipt' ? 'sales' : 'purchases'}/settlements?settlement=${settlement[2]}`;
+  if (settlement) return `/companies/${companyId}/treasury/${settlement[1] === 'receipt' ? 'receipts' : 'payments'}?settlement=${settlement[2]}`;
   if (/^journals\/[\w-]+$/.test(rest)) return `/companies/${companyId}/${rest}`;
   return null;
 }

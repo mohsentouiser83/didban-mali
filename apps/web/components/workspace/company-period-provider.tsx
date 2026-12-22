@@ -46,13 +46,13 @@ export function CompanyPeriodProvider({ children }: { children: ReactNode }) {
   function select(year: number) {
     setSelection({ linkedYear, year });
   }
-  const numbering = pathname.endsWith('/settings/numbering') && can('company_settings', 'view');
+  const numbering = pathname.endsWith('/settings/numbering') && can('document_numbering', 'view');
   const resource = useResource(can('periods', 'view') ? `periods:${company.company_id}` : null, (signal) =>
     periodsApi.list(company.company_id, signal),
   );
   const settings = useResource(numbering && !can('periods', 'view') ? `numbering-year:${company.company_id}` : null,
-    signal => companyApi.settings(company.company_id, { signal }));
-  const currentYear = resource.data?.current_fiscal_year ?? settings.data?.current_fiscal_year.name;
+    signal => companyApi.numberSeries(company.company_id, null, { signal }));
+  const currentYear = resource.data?.current_fiscal_year ?? settings.data?.[0]?.fiscal_year;
   const years = resource.data?.periods ?? [];
   const availableYears = new Set(years.map(row => row.fiscal_year));
   if (currentYear) {

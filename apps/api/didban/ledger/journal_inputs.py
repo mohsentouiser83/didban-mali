@@ -14,6 +14,7 @@ from typing import Final, Literal
 
 from didban.errors import InvalidInputError
 
+ManualDraftKind = Literal["manual", "template"]
 DraftKind = Literal["manual", "opening", "closing", "template"]
 JournalKind = Literal["manual", "opening", "closing", "template", "reversal", "replacement"]
 Side = Literal["debit", "credit"]

@@ -4,6 +4,7 @@ import { CheckIcon } from '@phosphor-icons/react/dist/csr/Check';
 import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
 import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
 import { LockSimpleIcon } from '@phosphor-icons/react/dist/csr/LockSimple';
+import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { useState, type FormEvent } from 'react';
 
@@ -11,8 +12,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
+import { SelectField } from '@/components/ui/selection';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
+import { RowActions } from '@/components/ui/row-actions';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
@@ -38,18 +41,18 @@ function preview(prefix: string, year: number, digits: number, next: number): st
 export function NumberSeriesView() {
   const { company, can } = useCompany();
   const companyId = company.company_id;
-  const settings = useResource(`company-settings:${companyId}`, (signal) => companyApi.settings(companyId, { signal }));
-  const currentYear = settings.data?.current_fiscal_year.name ?? null;
   const { year } = useCompanyPeriod();
-  const shownYear = year ?? currentYear;
-  const series = useResource(shownYear ? `number-series:${companyId}:${shownYear}` : null, (signal) =>
-    companyApi.numberSeries(companyId, shownYear, { signal }),
+  const series = useResource(`number-series:${companyId}:${year ?? 'current'}`, (signal) =>
+    companyApi.numberSeries(companyId, year ?? null, { signal }),
   );
+  const shownYear = year ?? series.data?.[0]?.fiscal_year;
   const [editing, setEditing] = useState<NumberSeries | null>(null);
-  const canEdit = can('company_settings', 'edit');
-
-  const failed = settings.error ?? series.error;
-  const loading = series.data === undefined && (settings.loading || series.loading || !shownYear);
+  const [adding, setAdding] = useState(false);
+  const canEdit = can('document_numbering', 'edit');
+  const available = (series.data ?? []).filter(row => !row.configured);
+  const configured = (series.data ?? []).filter(row => row.configured);
+  const failed = series.error;
+  const loading = series.data === undefined && series.loading;
 
   return (
     <>
@@ -57,9 +60,12 @@ export function NumberSeriesView() {
         icon={<ListNumbersIcon size={24} weight="duotone" />}
         title="شماره‌گذاری اسناد"
         description="پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی"
+        actions={canEdit && available.length > 0 ? (
+          <Button icon={<PlusIcon size={18} />} onClick={() => setAdding(true)}>افزودن شماره‌گذاری</Button>
+        ) : null}
       />
       <TableToolbarScope><Panel aria-label="سری‌های شمارهٔ اسناد" className="flex flex-col gap-4">
-        {shownYear && can('company_settings', 'export') ? (
+        {shownYear && can('document_numbering', 'export') ? (
           <TableExchange>
             <WorkbookExportLink companyId={companyId} kind="number-series" filters={{ fiscal_year: shownYear }} />
           </TableExchange>
@@ -68,7 +74,7 @@ export function NumberSeriesView() {
           <ErrorState
             message={errorMessage(failed)}
             action={
-              <Button variant="secondary" onClick={settings.data ? series.reload : settings.reload}>
+              <Button variant="secondary" onClick={series.reload}>
                 تلاش دوباره
               </Button>
             }
@@ -85,14 +91,14 @@ export function NumberSeriesView() {
                   <TH>آخرین شمارهٔ صادر‌شده</TH>
                   <TH>وضعیت</TH>
                   {canEdit ? (
-                    <TH>
+                    <TH className="w-px">
                       <span className="sr-only">عملیات</span>
                     </TH>
                   ) : null}
                 </tr>
               </THead>
               <tbody>
-                {series.data.map((row) => (
+                {configured.map((row) => (
                   <TR key={row.document_type}>
                     <TD className="font-medium">{row.label}</TD>
                     <TD>
@@ -109,11 +115,12 @@ export function NumberSeriesView() {
                       )}
                     </TD>
                     {canEdit ? (
-                      <TD className="text-end">
+                      <TD className="text-end w-px whitespace-nowrap">
                         {row.locked ? null : (
-                          <Button variant="secondary" icon={<PencilSimpleIcon size={16} aria-hidden />} onClick={() => setEditing(row)}>
-                            ویرایش<span className="sr-only"> شماره‌گذاری {row.label}</span>
-                          </Button>
+                          <RowActions label={`عملیات ${row.label}`} actions={[{
+                        id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
+                        onSelect: () => setEditing(row),
+                      }]} />
                         )}
                       </TD>
                     ) : null}
@@ -122,23 +129,27 @@ export function NumberSeriesView() {
               </tbody>
             </Table>
             <p className="text-xs leading-6 text-muted">
-              شمارهٔ هر سال مالی از ۱ شروع می‌شود و بی‌فاصله ادامه می‌یابد. پس از صدور نخستین شماره در یک سال، تنظیمات آن سال قفل
+              برای انواع اسناد تعریف‌نشده، شماره‌گذاری پیش‌فرض هنگام صدور نخستین شماره ایجاد می‌شود. شمارهٔ هر سال مالی از ۱ شروع می‌شود و بی‌فاصله ادامه می‌یابد. پس از صدور نخستین شماره در یک سال، تنظیمات آن سال قفل
               می‌شود. سال تازه تنظیمات آخرین سال را به ارث می‌برد.
             </p>
           </>
         )}
       </Panel></TableToolbarScope>
-      <DialogPresence>{editing ? (
+      <DialogPresence>{adding || editing ? (
         <EditSeriesDialog
-          key={`${editing.document_type}:${editing.fiscal_year}:${editing.version}`}
-          series={editing}
-          onClose={() => setEditing(null)}
+          key={editing ? `${editing.document_type}:${editing.fiscal_year}:${editing.version}` : `add:${shownYear}`}
+          initialSeries={editing}
+          available={available}
+          onClose={() => { setEditing(null); setAdding(false); }}
           onSaved={(saved) => {
             series.setData((series.data ?? []).map((item) => (item.document_type === saved.document_type ? saved : item)));
             setEditing(null);
+            setAdding(false);
+            series.reload();
           }}
           onConflict={() => {
             setEditing(null);
+            setAdding(false);
             series.reload();
           }}
         />
@@ -148,25 +159,30 @@ export function NumberSeriesView() {
 }
 
 function EditSeriesDialog({
-  series,
+  initialSeries,
+  available,
   onClose,
   onSaved,
   onConflict,
 }: {
-  series: NumberSeries;
+  initialSeries: NumberSeries | null;
+  available: NumberSeries[];
   onClose: () => void;
   onSaved: (series: NumberSeries) => void;
   onConflict: () => void;
 }) {
   const { company } = useCompany();
   const toast = useToast();
-  const [prefix, setPrefix] = useState(series.prefix);
-  const [digits, setDigits] = useState(String(series.digits));
+  const [selected, setSelected] = useState(initialSeries?.document_type ?? '');
+  const series = initialSeries ?? available.find(row => row.document_type === selected);
+  const [prefix, setPrefix] = useState(initialSeries?.prefix ?? '');
+  const [digits, setDigits] = useState(String(initialSeries?.digits ?? 6));
   const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('series');
   const digitCount = Number(digits);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!series) return reject({ document_type: 'نوع سند را انتخاب کنید.' });
     const errors: Record<string, string> = {};
     if (!/^[A-Za-z][A-Za-z0-9]{0,9}$/.test(prefix.trim()))
       errors.prefix = 'پیشوند باید با حرف لاتین شروع شود و حداکثر ۱۰ حرف یا رقم لاتین داشته باشد.';
@@ -199,11 +215,20 @@ function EditSeriesDialog({
     <Dialog
       open
       onClose={busy ? () => undefined : onClose}
-      title={`شماره‌گذاری ${series.label}`}
-      description={`سال مالی ${toPersianDigits(String(series.fiscal_year))}`}
+      title={initialSeries ? `شماره‌گذاری ${initialSeries.label}` : "افزودن شماره‌گذاری"}
+      description={series ? `سال مالی ${toPersianDigits(String(series.fiscal_year))}` : undefined}
       icon={<HashIcon size={22} weight="duotone" />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+        {!initialSeries && <SelectField id="series-document_type" label="نوع سند" required
+          placeholder="انتخاب نوع سند" value={selected} disabled={busy}
+          options={available.map(row => ({ value: row.document_type, label: row.label }))}
+          error={fieldErrors.document_type} onChange={event => {
+            const row = available.find(item => item.document_type === event.target.value);
+            setSelected(event.target.value);
+            setPrefix(row?.prefix ?? '');
+            setDigits(String(row?.digits ?? 6));
+          }} />}
         <TextField
           id="series-prefix"
           label="پیشوند"
@@ -211,7 +236,8 @@ function EditSeriesDialog({
           required
           ltr
           maxLength={10}
-          data-initial-focus
+          disabled={!series || busy}
+          data-initial-focus={initialSeries ? true : undefined}
           hint="حرف و رقم لاتین؛ با حرف شروع شود."
           value={prefix}
           onChange={(event) => setPrefix(event.target.value)}
@@ -225,24 +251,25 @@ function EditSeriesDialog({
           ltr
           type="number"
           inputMode="numeric"
+          disabled={!series || busy}
           min={MIN_DIGITS}
           max={MAX_DIGITS}
           value={digits}
           onChange={(event) => setDigits(event.target.value)}
           error={fieldErrors.digits}
         />
-        <div className="rounded-control bg-canvas px-4 py-3 text-sm" aria-live="polite">
+        {series && <div className="rounded-control bg-canvas px-4 py-3 text-sm" aria-live="polite">
           <span className="text-muted">نمونهٔ شمارهٔ بعدی: </span>
           <span dir="ltr" className="font-mono font-medium">
             {preview(prefix, series.fiscal_year, digitCount || series.digits, series.last_number + 1)}
           </span>
-        </div>
+        </div>}
         <FormMessage>{formError}</FormMessage>
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={onClose} disabled={busy}>
             انصراف
           </Button>
-          <Button type="submit" busy={busy} busyLabel="در حال ذخیره" icon={<CheckIcon size={18} aria-hidden />}>
+          <Button type="submit" disabled={!series} busy={busy} busyLabel="در حال ذخیره" icon={<CheckIcon size={18} aria-hidden />}>
             ذخیره
           </Button>
         </div>

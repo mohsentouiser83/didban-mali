@@ -4,6 +4,7 @@ export type BudgetScope = {fiscal_year:number;branch_id:string|null;project_id:s
 export type OverrunPolicy = 'block'|'allow_exception';
 export type BudgetRevisionInput = {previous_version:number;limit_irr:string;overrun_policy:OverrunPolicy;evidence:string};
 export type BudgetVersion = {budget_id:string;version:number;limit_irr:string;overrun_policy:OverrunPolicy;evidence:string;digest:string;created_by:string;created_at:string;approval:{approved_by:string;approved_at:string}|null};
+export type BudgetRegisterEntry = {scope:BudgetScope;versions:BudgetVersion[]};
 export type BudgetVariance = BudgetScope & {as_of:string|null;basis:'order_year_net_receipt_cost';original:BudgetVersion|null;approved:BudgetVersion|null;scenario:BudgetVersion|null;receipts_irr:string;returns_irr:string;actual_irr:string;committed_irr:string;original_available_irr:string|null;approved_available_irr:string|null;scenario_available_irr:string|null};
 const path=(id:string,scope:BudgetScope,endpoint:string,extra:Record<string,string>={})=>{
   const query=new URLSearchParams(extra);
@@ -11,6 +12,7 @@ const path=(id:string,scope:BudgetScope,endpoint:string,extra:Record<string,stri
   return `/api/companies/${id}/budgets/purchases/${scope.fiscal_year}/${endpoint}${query.size?`?${query}`:''}`;
 };
 export const budgetsApi={
+  register:(id:string,year:number,signal?:AbortSignal)=>apiRequest<BudgetRegisterEntry[]>(`/api/companies/${id}/budgets/purchases/${year}/register`,{signal}),
   versions:async(id:string,scope:BudgetScope,signal?:AbortSignal)=>{
     const all:BudgetVersion[]=[];
     for(let before:number|undefined;;){

@@ -3,6 +3,7 @@
 
 import { apiRequest } from './client';
 import type {
+  AccessProfile,
   AuditEvent,
   Branch,
   BranchScope,
@@ -13,8 +14,6 @@ import type {
   Me,
   Member,
   MemberDetail,
-  OverrideEffect,
-  Role,
   User,
 } from './types';
 
@@ -48,30 +47,27 @@ export const accessApi = {
 
   listMembers: (companyId: string, { signal }: Opts = {}) =>
     apiRequest<Member[]>(`${company(companyId)}/members`, { signal }),
-  addMember: (companyId: string, body: { email: string; role: Role; branch_scope: BranchScope; branch_ids: string[] }) =>
+  addMember: (companyId: string, body: { email: string; branch_scope: BranchScope; branch_ids: string[]; profile_ids?: string[]; new_user?: { display_name: string; passphrase: string } }) =>
     apiRequest<MemberDetail>(`${company(companyId)}/members`, { method: 'POST', body }),
   getMember: (companyId: string, membershipId: string, { signal }: Opts = {}) =>
     apiRequest<MemberDetail>(`${company(companyId)}/members/${encodeURIComponent(membershipId)}`, { signal }),
   updateMember: (
     companyId: string,
     membershipId: string,
-    body: { version: number; role?: Role; branch_scope?: BranchScope; branch_ids?: string[]; is_active?: boolean },
+    body: { version: number; branch_scope?: BranchScope; branch_ids?: string[]; is_active?: boolean },
   ) =>
     apiRequest<MemberDetail>(`${company(companyId)}/members/${encodeURIComponent(membershipId)}`, {
       method: 'PATCH',
       body,
     }),
-  setPermission: (
-    companyId: string,
-    membershipId: string,
-    module: string,
-    action: string,
-    body: { version: number; effect: OverrideEffect | 'inherit' },
-  ) =>
-    apiRequest<MemberDetail>(
-      `${company(companyId)}/members/${encodeURIComponent(membershipId)}/permissions/${encodeURIComponent(module)}/${encodeURIComponent(action)}`,
-      { method: 'PUT', body },
-    ),
+  listAccessProfiles: (companyId: string, { signal }: Opts = {}) =>
+    apiRequest<AccessProfile[]>(`${company(companyId)}/access-profiles`, { signal }),
+  createAccessProfile: (companyId: string, body: { name: string; permissions: [string, string][] }) =>
+    apiRequest<AccessProfile>(`${company(companyId)}/access-profiles`, { method: 'POST', body }),
+  updateAccessProfile: (companyId: string, profileId: string, body: { version: number; name: string; permissions: [string, string][] }) =>
+    apiRequest<AccessProfile>(`${company(companyId)}/access-profiles/${encodeURIComponent(profileId)}`, { method: 'PUT', body }),
+  assignAccessProfiles: (companyId: string, membershipId: string, body: { version: number; profile_ids: string[] }) =>
+    apiRequest<MemberDetail>(`${company(companyId)}/members/${encodeURIComponent(membershipId)}/access-profiles`, { method: 'PUT', body }),
 
   accessAudit: (companyId: string, { signal, limit = 200 }: Opts & { limit?: number } = {}) =>
     apiRequest<AuditEvent[]>(`${company(companyId)}/access-audit?limit=${limit}`, { signal }),

@@ -65,7 +65,7 @@ def company() -> tuple[TestClient, str]:
     for name in ("owner", "viewer"):
         added = admin.post(
             f"/api/companies/{company_id}/members",
-            json={"email": f"{name}@example.com", "role": name},
+            json={"email": f"{name}@example.com", "profile_ids": [name]},
         )
         assert added.status_code == 201, added.text
     return _login("owner@example.com"), company_id
@@ -104,9 +104,16 @@ def test_number_series_and_templates(company: tuple[TestClient, str]) -> None:
     owner, company_id = company
     base = f"/api/companies/{company_id}"
     series = owner.get(f"{base}/number-series").json()
-    assert [(s["fiscal_year"], s["example"], s["locked"]) for s in series] == [
+    assert [(s["fiscal_year"], s["example"], s["locked"]) for s in series if s["configured"]] == [
         (1405, "JV-1405-000001", False)
     ]
+    assert any(s["document_type"] == "sales_invoice" and not s["configured"] for s in series)
+    added = owner.put(
+        f"{base}/number-series/sales_invoice/1405",
+        json={"version": 0, "prefix": "INV", "digits": 4},
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["configured"] and added.json()["example"] == "INV-1405-0001"
     changed = owner.put(
         f"{base}/number-series/journal/1405", json={"version": 0, "prefix": "sj", "digits": 4}
     )

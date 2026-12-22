@@ -19,14 +19,16 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { orderIcons } from '@/components/trade/order-icons';
 import { cn } from '@/lib/cn';
+import { treasuryGroups, treasuryRegisters } from '@/lib/treasury-navigation';
 
 import { useCompany } from './company-access-provider';
 
-type WorkspaceSection = { href: string; label: string; allowed: boolean };
+type WorkspaceSection = { href: string; label: string; allowed: boolean; matchPaths?: string[] };
 type WorkspaceItem = WorkspaceSection & {
   icon: typeof HouseIcon;
   keywords?: string[];
   sections?: WorkspaceSection[];
+  searchSections?: WorkspaceSection[];
   direct?: boolean;
 };
 
@@ -34,6 +36,10 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
   const base = `/companies/${companyId}`;
   const view = (...modules: string[]) => modules.every(module => can(module, 'view'));
   const section = (path: string, label: string, allowed = true): WorkspaceSection => ({ href: `${base}/${path}`, label, allowed });
+  const treasurySections = treasuryGroups(can).map(group => ({
+    ...section(`treasury/${group.registers[0].path}`, group.label),
+    matchPaths: group.registers.map(register => `${base}/treasury/${register.path}`),
+  }));
   return [
     { href: base, label: 'میز کار', icon: HouseIcon, allowed: true },
     { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
@@ -45,16 +51,12 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('purchases/services', 'فاکتور خرید خدمات'),
       section('purchases/returns', 'برگشت از خرید', view('journals')),
       section('purchases', 'گردش خرید'),
-      section('purchases/open-items', 'بدهی‌های باز', view('settlements')),
-      section('purchases/settlements', 'پرداخت‌ها', view('settlements')),
     ] },
     { ...section('sales', 'فروش', view('sales')), icon: orderIcons.sale, sections: [
       section('sales/quotes', 'پیش‌فاکتورها'), section('sales/invoices', 'فاکتور فروش'),
       section('sales/returns', 'برگشت از فروش', view('inventory', 'journals')),
       section('sales', 'سفارش‌های فروش'),
       section('sales/commercial/contract', 'قرارداد‌ها', view('counterparties')),
-      section('sales/open-items', 'مطالبات باز', view('settlements')),
-      section('sales/settlements', 'دریافت‌ها', view('settlements')),
     ] },
     { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon, sections: [
       section('inventory', 'موجودی انبار'),
@@ -62,17 +64,10 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
       section('inventory/operations/counts', 'انبارگردانی'),
       section('inventory/adjustments', 'تعدیلات انبار'),
     ] },
-    { ...section('treasury', 'خزانه‌داری', view('treasury')), icon: WalletIcon, sections: [
-      section('treasury', 'انتقال وجوه'), section('treasury/liquidity', 'نقدینگی', view('reports')),
-      section('treasury/activity', 'گردش حساب‌ها', view('reports')),
-      section('treasury/operations/cash-count', 'شمارش صندوق', view('cashboxes')),
-      section('treasury/operations/bank-fee', 'کارمزد بانکی', view('bank_accounts')),
-      section('treasury/operations/petty-funding', 'تأمین تنخواه', view('payroll')),
-      section('treasury/operations/petty-expense', 'هزینه از تنخواه', view('payroll')),
-      section('treasury/operations/petty-return', 'برگشت مانده تنخواه', view('payroll')), section('treasury/checks', 'چک‌ها'),
-      section('treasury/channels', 'کانال‌های پرداخت'), section('treasury/exchange', 'ارز و تسعیر'),
-      section('treasury/commitments', 'تسهیلات و ضمانت‌نامه‌ها'),
-    ] },
+    { ...section('treasury', 'دریافت و پرداخت', treasurySections.length > 0), icon: WalletIcon,
+      sections: treasurySections,
+      searchSections: treasuryRegisters(can).map(register => section(`treasury/${register.path}`, register.label)),
+    },
     { ...section(view('reconciliation') ? 'reconciliation' : 'reconciliation/fiscal-comparisons', 'مغایرت‌گیری', view('reconciliation') || (view('tax', 'journals') && (view('sales') || view('purchasing')))), icon: BankIcon, sections: [
       section('reconciliation', 'تراکنش‌های بانکی', view('reconciliation')),
       section('reconciliation/bank-status', 'وضعیت حساب‌های بانکی', view('reconciliation', 'bank_accounts')),
@@ -115,12 +110,14 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
       {items.filter(({ allowed }) => allowed).map(({ href, label, icon: Icon, sections, direct }, index) => {
         const active = pathname === href || (href !== base && pathname.startsWith(`${href}/`));
         const children = sections?.filter(section => section.allowed) ?? [];
-        const grouped = children.length > 1 || (direct && children.length > 0);
+        const grouped = !direct && children.length > 1;
         const disclosure = disclosures[href];
         const expanded = (!compact || mobile) && (disclosure?.path === pathname ? disclosure.expanded : active);
         const id = `${submenuId}-${index}`;
-        const current = children.filter(section => pathname === section.href || pathname.startsWith(`${section.href}/`))
-          .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+        const current = children.flatMap(section => (section.matchPaths ?? [section.href])
+          .filter(path => pathname === path || pathname.startsWith(`${path}/`))
+          .map(path => ({ href: section.href, path })))
+          .sort((a, b) => b.path.length - a.path.length)[0]?.href;
         const toggle = () => {
           if (compact && !mobile) setCompact(false);
           setDisclosures(previous => ({ ...previous, [href]: { path: pathname, expanded: !expanded } }));
@@ -138,14 +135,11 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
         if (!grouped) return <div key={href}>{link}</div>;
         const caret = <CaretDownIcon aria-hidden size={14} className={cn('shrink-0 motion-safe:transition-transform motion-navigation', expanded && 'rotate-180')} />;
         return <div key={href}>
-          {direct && (!compact || mobile) ? <div className="flex items-center gap-1">
-            <div className="min-w-0 flex-1">{link}</div>
-            <Button variant="ghost" className="size-11 shrink-0 gap-0 px-0 text-muted" aria-label={`بخش‌های ${label}`} aria-expanded={expanded} aria-controls={id} onClick={toggle} icon={caret} />
-          </div> : direct ? link : <Button variant="ghost" aria-label={label} aria-expanded={expanded} aria-controls={id}
+          <Button variant="ghost" aria-label={label} aria-expanded={expanded} aria-controls={id}
             title={!mobile && compact ? label : undefined} className={cn(rowStyles, 'w-full justify-start', !mobile && compact && 'w-11 justify-center gap-0 px-0')}
             onClick={toggle}>
             {rowContent}{(!compact || mobile) && caret}
-          </Button>}
+          </Button>
           <div id={id} inert={!expanded} aria-hidden={!expanded}
             className={cn('grid motion-safe:transition-[grid-template-rows,opacity] motion-navigation',
               expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>

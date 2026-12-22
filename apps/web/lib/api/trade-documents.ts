@@ -43,6 +43,7 @@ export type TradeDocumentLine = Omit<TradeDocumentLineInput, 'unit_price_irr' | 
 };
 
 export type TradeDocument = {
+  number?: string | null;
   id: string;
   document_type: TradeDocumentType;
   document_date: string;
@@ -71,6 +72,7 @@ export type TradeDocumentScope = {
 export type TradePostingScope = Pick<TradeDocumentScope, 'companyId' | 'orderId'>;
 
 export type TradePostingJournal = {
+  number?: string | null;
   journal_id: string;
   journal_number: string | null;
   version: number;
@@ -288,6 +290,7 @@ export const saleInvoicePostingApi = {
 };
 
 export type InvoiceRegisterRow = {
+  number?: string | null;
   id: string;
   invoice_id: string;
   order_id: string;

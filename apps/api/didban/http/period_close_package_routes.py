@@ -57,8 +57,8 @@ class ApprovalOut(BaseModel):
     approved_digest: str
     approved_by: uuid.UUID
     membership_id: uuid.UUID
-    role: str
-    permission_source: Literal["role_default", "member_override"]
+    role: str | None
+    permission_source: Literal["role_default", "member_override", "access_profile"]
     approved_at: datetime
 
 

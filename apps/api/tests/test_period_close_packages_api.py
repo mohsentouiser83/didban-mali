@@ -16,6 +16,7 @@ from didban.persistence.period_close_package_models import PeriodClosePackageJou
 from didban.workbooks.workbook import MEDIA_TYPE
 from tests import test_fiscal_carryforward_api as closes
 from tests import test_journals_api as journals
+from tests.access_helpers import change_access
 from tests.test_periods_api import _close_months
 from tests.test_trade_documents_api import _reject
 
@@ -41,7 +42,7 @@ def _annual_lock(
 
 
 def _posted_journal(books: journals.Books, body: dict) -> dict:
-    return _ok(_post(books, _created(books.manager.post(f"{books.base}/journals", json=body))))
+    return _ok(_post(books, _created(journals._create_journal(books.manager, books.base, body))))
 
 
 def _case(books: journals.Books, key: str) -> dict:
@@ -120,10 +121,15 @@ def _create_package(
 def _approve_independently(books: journals.Books, path: str, package: dict) -> dict:
     manager, admin, base = books.manager, books.admin, books.base
     permissions = f"{base}/members/{books.manager_membership}/permissions"
-    denial = _ok(admin.put(f"{permissions}/reports/approve", json={"version": 1, "effect": "deny"}))
+    denial = _ok(
+        change_access(
+            admin, f"{permissions}/reports/approve", json={"version": 1, "effect": "deny"}
+        )
+    )
     assert manager.post(path, json={"digest": package["digest"]}).status_code == 403
     restored = _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/reports/approve",
             json={
                 "version": denial["member"]["version"],
@@ -132,7 +138,8 @@ def _approve_independently(books: journals.Books, path: str, package: dict) -> d
         )
     )
     posting = _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/journals/post",
             json={
                 "version": restored["member"]["version"],
@@ -143,7 +150,8 @@ def _approve_independently(books: journals.Books, path: str, package: dict) -> d
     assert books.owner.post(path, json={"digest": package["digest"]}).status_code == 403
     result = _ok(manager.post(path, json={"digest": package["digest"]}))
     _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/journals/post",
             json={
                 "version": posting["member"]["version"],
@@ -213,7 +221,7 @@ def test_packages_freeze_statement_basis_journal_versions_and_independent_approv
     _reject(manager.post(f"{path}/approve", json={"digest": "0" * 64}), "digest", status=409)
     approved = _approve_independently(books, f"{path}/approve", package)
     assert approved["approval"]["approved_digest"] == package["digest"]
-    assert approved["approval"]["permission_source"] == "role_default"
+    assert approved["approval"]["permission_source"] == "access_profile"
     assert approved["snapshot"] == snapshot
     _resolve(books, pending)
     assert _ok(manager.get(path)) == approved
@@ -261,8 +269,15 @@ def test_filing_workbook_fills_the_supplied_nine_column_template_from_approved_j
     root = f"{books.base}/periods/1405/close-packages/1"
     path = f"{root}/commercial-books/filing-workbook"
     headings = (
-        "ردیف", "تاریخ", "کد حساب کل", "عنوان حساب کل", "کد حساب معین",
-        "عنوان حساب معین", "شرح", "مبلغ بدهکار (ریال)", "مبلغ بستانکار (ریال)",
+        "ردیف",
+        "تاریخ",
+        "کد حساب کل",
+        "عنوان حساب کل",
+        "کد حساب معین",
+        "عنوان حساب معین",
+        "شرح",
+        "مبلغ بدهکار (ریال)",
+        "مبلغ بستانکار (ریال)",
     )
     template = Workbook()
     template.active.title = "قالب"
@@ -291,9 +306,14 @@ def test_filing_workbook_fills_the_supplied_nine_column_template_from_approved_j
     template.active.append(("old data",))
     revised = BytesIO()
     template.save(revised)
-    assert books.manager.post(
-        path, content=revised.getvalue(), headers={"Content-Type": MEDIA_TYPE},
-    ).status_code == 422
+    assert (
+        books.manager.post(
+            path,
+            content=revised.getvalue(),
+            headers={"Content-Type": MEDIA_TYPE},
+        ).status_code
+        == 422
+    )
 
 
 def test_fiscal_reopen_and_reclose_preserve_old_packages_and_comparative_reference(

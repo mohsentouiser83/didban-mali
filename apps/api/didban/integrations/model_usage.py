@@ -58,7 +58,7 @@ def attempt_time(session: Session, company_id: uuid.UUID) -> datetime | None:
 
 
 def daily(session: Session, access: CompanyAccess, utc_day: date | None) -> DailyUsage:
-    access.require("company_settings", "view")
+    access.require("model_usage", "view")
     if not access.actor.is_installation_admin:
         raise PermissionDeniedError("model usage requires installation administration")
     if access.branch_scope != "all":

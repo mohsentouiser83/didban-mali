@@ -4,6 +4,7 @@ import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -14,6 +15,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -31,9 +33,11 @@ import { ReportTable } from './standard-report-panel';
 
 type Selection = { id: string; version: number; latest: number };
 
-export function ReportStudioView({ initialReportId, initialVersion }: { initialReportId?: string; initialVersion?: number }) {
+export function ReportStudioView({ initialReportId, initialVersion, initialCreate = false }: { initialReportId?: string; initialVersion?: number; initialCreate?: boolean }) {
   const { company, access, can } = useCompany();
   const { period } = useCompanyPeriod();
+  const router = useRouter();
+  const [startCreating, setStartCreating] = useState(initialCreate);
   const id = company.company_id;
   const [selected, setSelection] = useState<Selection>();
   const [useInitial, setUseInitial] = useState(Boolean(initialReportId));
@@ -55,7 +59,11 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
     setUseInitial(false);
     setSelection(undefined);
     setEditBase(undefined);
-    setEditing({ title: '', source, period: { fiscal_year: period?.fiscal_year ?? null }, visibility: 'personal', presentation, mode: 'fixed', widgets: [], default_for_roles: [] });
+    setEditing({ title: '', source, period: { fiscal_year: period?.fiscal_year ?? null }, visibility: 'personal', presentation, mode: 'fixed', widgets: [], default_for_profiles: [] });
+  }
+  if (startCreating && sourceOptions.length && can('report_studio', 'create')) {
+    setStartCreating(false);
+    newReport('report');
   }
   function edit(saved: StudioSaved) {
     setEditing(saved.definition);
@@ -77,26 +85,25 @@ export function ReportStudioView({ initialReportId, initialVersion }: { initialR
 
   return <>
     <PageHeader icon={<ChartBarIcon size={24} />} title={editing ? editBase ? (editing.presentation==='dashboard'?'ویرایش داشبورد':'ویرایش گزارش') : editing.presentation==='dashboard'?'ساخت داشبورد سفارشی':'ساخت گزارش سفارشی' : 'گزارش‌ساز'} actions={<>
-      {selection && !editing ? <Button variant="secondary" onClick={backToList}>گزارش‌های ذخیره‌شده</Button> : null}
-      {!selection && !editing && can('reports', 'create') && period ? <Button variant="secondary" onClick={() => setProposing(true)}>ساخت از درخواست متنی</Button> : null}
-      {!selection && !editing && can('reports', 'create') ? <><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("report")}>گزارش جدید</Button><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("dashboard")}>داشبورد جدید</Button></> : null}
+      {!selection && !editBase && can('report_studio', 'create') && period ? <Button variant="secondary" onClick={() => setProposing(true)}>ساخت از درخواست متنی</Button> : null}
+      {!selection && !editing && can('report_studio', 'create') ? <><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("report")}>گزارش جدید</Button><Button icon={<PlusIcon size={18}/>} disabled={!sourceOptions.length} onClick={()=>newReport("dashboard")}>داشبورد جدید</Button></> : null}
     </>} />
     <DialogPresence>{proposing && period && <TextReportProposal companyId={id} year={period.fiscal_year} branches={branchOptions} branchRequired={access?.branch_scope === 'selected'} onClose={() => setProposing(false)}
       onChoose={(definition) => { setProposing(false); setUseInitial(false); setSelection(undefined); setEditBase(undefined); setEditing(definition); }} />}</DialogPresence>
     {useInitial && list.data && !initial && !selection ? <Panel><ErrorState message="گزارش درخواست‌شده در دسترس نیست." action={<Button variant="secondary" onClick={backToList}>گزارش‌های ذخیره‌شده</Button>} /></Panel> : null}
     {sources.error ? <Panel><ErrorState message={errorMessage(sources.error)} action={<Button variant="secondary" onClick={sources.reload}>تلاش مجدد</Button>} /></Panel> : null}
-    {editing ? <StudioEditor key={editBase ? `${editBase.id}:${editBase.version}` : 'new'} initial={editing} saved={editBase} sources={sourceOptions} branches={branchOptions} onSaved={saved} onCancel={() => { setEditing(undefined); setEditBase(undefined); }} /> : selection ? (
+    {editing ? <StudioEditor key={editBase ? `${editBase.id}:${editBase.version}` : 'new'} initial={editing} saved={editBase} sources={sourceOptions} branches={branchOptions} onSaved={saved} onCancel={() => { if (initialCreate && !editBase) router.push(`/companies/${id}/reports`); else { setEditing(undefined); setEditBase(undefined); } }} /> : selection ? (
       record.loading ? <Panel><SkeletonRows /></Panel> : record.error ? <Panel><ErrorState message={errorMessage(record.error)} action={<Button onClick={record.reload}>تلاش مجدد</Button>} /></Panel> : record.data ? (
         <SavedReport key={`${record.data.id}:${record.data.version}`} saved={record.data} latest={selection.latest} onEdit={edit}
           onVersion={(version) => setSelection({ ...selection, version })} onApproved={(result) => { record.setData(result); list.reload(); }} />
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
       <h2 className="text-base font-medium">گزارش‌ها و داشبورد‌های ذخیره‌شده</h2>
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('reports', 'create') ? <Button disabled={!sourceOptions.length} onClick={()=>newReport("report")}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('report_studio', 'create') ? <Button disabled={!sourceOptions.length} onClick={()=>newReport("report")}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
-          <TD className="min-w-40 font-medium">{item.title}{item.role_default ? <p className="text-xs text-muted">پیش‌فرض نقش</p> : null}</TD>
+          <TD className="min-w-40 font-medium">{item.title}{item.access_default ? <p className="text-xs text-muted">پیش‌فرض دسترسی</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
-          <TD>{toPersianDigits(String(item.version))}</TD><TD><Button variant="secondary" onClick={() => setSelection({ id: item.id, version: item.version, latest: item.version })}>مشاهده</Button></TD>
+          <TD>{toPersianDigits(String(item.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${item.title}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => setSelection({ id: item.id, version: item.version, latest: item.version }) }]}/></TD>
         </TR>) : null}</tbody></Table>}
     </Panel>}
   </>;
@@ -140,7 +147,9 @@ function SavedReport({ saved, latest, onEdit, onVersion, onApproved }: {
   const current = useResource(live ? `studio-live:${company.company_id}:${saved.id}` : null, (signal) => studioApi.current(company.company_id, saved.id, signal));
   const form = useFormSubmit('studio-approve');
   const hasPayroll = saved.definition.source === 'payroll' || saved.definition.widgets.some((widget) => widget.source === 'payroll');
-  const canExport = can('reports', 'export') && (!hasPayroll || can('payroll', 'export'));
+  const canExport = can('report_studio', 'export') && (!hasPayroll || can('payroll', 'export'));
+  const tableExport = !saved.definition.widgets.length || (saved.definition.widgets.length === 1 && saved.definition.widgets[0].chart === 'table');
+  const exportControl = !live && canExport ? <TableDownloadMenu label="نسخه گزارش" options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: studioApi.exportUrl(company.company_id, saved, format) }))}/> : null;
   async function approve() {
     const result = await form.submit(() => studioApi.approve(company.company_id, saved));
     if (result) { setApproving(false); onApproved(result); }
@@ -155,16 +164,16 @@ function SavedReport({ saved, latest, onEdit, onVersion, onApproved }: {
         </div>
         <div className="flex flex-wrap gap-2">
           {saved.version === latest && saved.definition.mode === 'live' ? <Button variant="secondary" onClick={() => setLive((value) => !value)}>{live ? 'نمایش نسخهٔ ثابت' : 'مشاهدهٔ زنده'}</Button> : null}
-          {!live && saved.version === latest && can('reports', 'edit') ? <Button variant="secondary" onClick={() => onEdit(saved)}>ویرایش تعریف</Button> : null}
-          {!live && saved.version === latest && !saved.approved_by && can('reports', 'approve') ? <Button onClick={() => setApproving(true)}>تأیید نسخه</Button> : null}
+          {!live && saved.version === latest && can('report_studio', 'edit') ? <Button variant="secondary" onClick={() => onEdit(saved)}>ویرایش تعریف</Button> : null}
+          {!live && saved.version === latest && !saved.approved_by && can('report_studio', 'approve') ? <Button onClick={() => setApproving(true)}>تأیید نسخه</Button> : null}
           {!live && canExport ? <ButtonLink variant="primary" href={`/companies/${company.company_id}/reports/delivery/${saved.id}/${saved.version}`}>ارسال و زمان‌بندی</ButtonLink> : null}
-          {!live && canExport ? <TableDownloadMenu label="نسخه گزارش" options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: studioApi.exportUrl(company.company_id, saved, format) }))}/> : null}
+          {!tableExport ? exportControl : null}
         </div>
       </div>
       <SelectField id="studio-version" label="نسخهٔ گزارش" value={String(saved.version)} options={Array.from({ length: Math.max(latest, saved.version) }, (_, index) => ({ value: String(Math.max(latest, saved.version) - index), label: toPersianDigits(String(Math.max(latest, saved.version) - index)) }))} onChange={(event) => onVersion(Number(event.target.value))} />
       <p className="text-xs text-muted wrap-anywhere">اثر انگشت نسخه <bdi>{saved.digest}</bdi></p>
     </Panel>
-    {live ? <><FormMessage tone="warning">نمایش زنده بر اساس داده‌های جاری؛ تأیید و خروجی مربوط به نسخهٔ ثبت‌شده است.</FormMessage>{current.loading ? <Panel><SkeletonRows /></Panel> : current.error ? <Panel><ErrorState message={errorMessage(current.error)} action={<Button onClick={current.reload}>تلاش مجدد</Button>} /></Panel> : current.data ? <><Button variant="secondary" onClick={current.reload}>به‌روزرسانی</Button><StudioResult report={current.data.report} definition={current.data.definition} capture={{ id: current.data.id, version: current.data.version, live: true }} /></> : null}</> : <StudioResult report={saved.report} definition={saved.definition} capture={{ id: saved.id, version: saved.version }} onEvidence={setEvidence} />}
+    {live ? <><FormMessage tone="warning">نمایش زنده بر اساس داده‌های جاری؛ تأیید و خروجی مربوط به نسخهٔ ثبت‌شده است.</FormMessage>{current.loading ? <Panel><SkeletonRows /></Panel> : current.error ? <Panel><ErrorState message={errorMessage(current.error)} action={<Button onClick={current.reload}>تلاش مجدد</Button>} /></Panel> : current.data ? <><Button variant="secondary" onClick={current.reload}>به‌روزرسانی</Button><StudioResult report={current.data.report} definition={current.data.definition} capture={{ id: current.data.id, version: current.data.version, live: true }} /></> : null}</> : <StudioResult report={saved.report} definition={saved.definition} actions={tableExport ? exportControl : null} capture={{ id: saved.id, version: saved.version }} onEvidence={setEvidence} />}
     <DialogPresence>{evidence ? <StudioEvidenceDialog saved={saved} selection={evidence} onClose={() => setEvidence(undefined)} /> : null}</DialogPresence>
     <DialogPresence>{approving ? <Dialog open title="تأیید نسخهٔ گزارش" onClose={() => { if (!form.busy) setApproving(false); }} footer={<Button busy={form.busy} onClick={approve}>تأیید نسخه {toPersianDigits(String(saved.version))}</Button>}>
       <div className="space-y-3"><p>گزارش «{saved.definition.title}» با همین نسخه و اثر انگشت تأیید می‌شود.</p><p className="text-xs wrap-anywhere"><bdi>{saved.digest}</bdi></p><FormMessage>{form.formError}</FormMessage></div>

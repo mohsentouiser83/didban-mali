@@ -1,11 +1,14 @@
 'use client';
 
+import { SectionTabs } from '@/components/ui/section-tabs';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
+import { RowActions } from '@/components/ui/row-actions';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -31,7 +34,7 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
   const base=`/companies/${id}/treasury`,create=can('treasury','create');
   const loan=row?.kind==='loan';
   return <>
-    <PageHeader title={row?commitmentLabels[row.kind]:'جزئیات تعهد'} icon={<BankIcon size={24}/>} actions={<ButtonLink href={`${base}/commitments`}>تسهیلات و ضمانت‌نامه‌ها</ButtonLink>}/>
+    <PageHeader title={row?commitmentLabels[row.kind]:'جزئیات تعهد'} icon={<BankIcon size={24}/>}/>
     {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
       <Panel className="grid gap-4">
         <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{row.reference}</PanelTitle><CommitmentBadge status={row.status}/></div>
@@ -43,14 +46,17 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
           {create&&!loan&&row.status==='active'&&<Button onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
         </div>
       </Panel>
-      {loan&&<Panel className="grid gap-3"><PanelTitle>برنامه اقساط</PanelTitle>
-        <Table stickyFirstColumn caption="برنامه و ماندهٔ اقساط" className="[&_table]:min-w-[760px]"><THead><tr><TH>قسط و سررسید</TH>{columns.map(([field,label])=><TH key={field}>{label} برنامه‌ریزی‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>{label} پرداخت‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>مانده {label}</TH>)}</tr></THead><tbody>
-          {row.installments.map(item=><TR key={item.position}><TD><span>قسط {toPersianDigits(String(item.position))}</span><p className="text-xs text-muted whitespace-nowrap">{formatDate(item.due_date)}</p>{create&&row.status==='active'&&Object.values(item.remaining).some(value=>value!=='0')&&<Button variant="ghost" className="px-0" onClick={()=>setEvent({kind:'loan_payment',installment:item})}>ثبت پرداخت</Button>}</TD>
+      <SectionTabs label="جزئیات تعهد" sections={[
+        {value: 'installments', label: 'اقساط', content: loan&&<Panel className="grid gap-3"><PanelTitle>برنامه اقساط</PanelTitle>
+        <Table stickyFirstColumn caption="برنامه و ماندهٔ اقساط" className="[&_table]:min-w-[760px]"><THead><tr><TH>قسط و سررسید</TH>{columns.map(([field,label])=><TH key={field}>{label} برنامه‌ریزی‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>{label} پرداخت‌شده</TH>)}{columns.map(([field,label])=><TH key={field}>مانده {label}</TH>)}<TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
+          {row.installments.map(item=><TR key={item.position}><TD><span>قسط {toPersianDigits(String(item.position))}</span><p className="text-xs text-muted whitespace-nowrap">{formatDate(item.due_date)}</p></TD>
             {([item.scheduled,item.paid,item.remaining]).flatMap((values,index)=>columns.map(([field])=><TD key={`${index}:${field}`} className="whitespace-nowrap">{formatOrderAmount(values[field])}</TD>))}
+            <TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات قسط ${toPersianDigits(String(item.position))}`} actions={create&&row.status==='active'&&Object.values(item.remaining).some(value=>value!=='0') ? [{id:'payment',label:'ثبت پرداخت',onSelect:()=>setEvent({kind:'loan_payment',installment:item})}] : []}/></TD>
           </TR>)}
         </tbody></Table>
-      </Panel>}
-      <CreditEventPanel scope={row.id}/>
+      </Panel>},
+        {value: 'events', label: 'سوابق عملیات', content: <CreditEventPanel scope={row.id}/>}
+      ]}/>
       <DialogPresence>{event&&<CreditEventDialog kind={event.kind} scope={row.id} branch={row.branch_id} amount={row.amount_irr} installment={event.installment} onClose={()=>setEvent(null)} onCreated={(doc)=>router.push(`${base}/operations/${doc.id}`)}/>}</DialogPresence>
     </>}
   </>;

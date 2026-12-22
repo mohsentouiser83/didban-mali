@@ -13,6 +13,7 @@ import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
+import { RowActions } from '@/components/ui/row-actions';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -83,7 +84,7 @@ export function TaxUnitsView() {
                 <TH>کد پستی</TH>
                 <TH>نشانی</TH>
                 {canEdit ? (
-                  <TH>
+                  <TH className="w-px">
                     <span className="sr-only">عملیات</span>
                   </TH>
                 ) : null}
@@ -116,14 +117,11 @@ export function TaxUnitsView() {
                     {unit.address || 'ندارد'}
                   </TD>
                   {canEdit ? (
-                    <TD className="text-end">
-                      <Button
-                        variant="secondary"
-                        icon={<PencilSimpleIcon size={16} aria-hidden />}
-                        onClick={() => setEditing({ mode: 'edit', unit })}
-                      >
-                        ویرایش<span className="sr-only"> واحد مالیاتی {unit.branch_name}</span>
-                      </Button>
+                    <TD className="text-end w-px whitespace-nowrap">
+                      <RowActions label={`عملیات ${unit.branch_name}`} actions={[{
+                        id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
+                        onSelect: () => setEditing({ mode: 'edit', unit }),
+                      }]} />
                     </TD>
                   ) : null}
                 </TR>

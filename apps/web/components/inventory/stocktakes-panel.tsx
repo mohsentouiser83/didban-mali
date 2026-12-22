@@ -5,10 +5,13 @@ import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
-import { Panel, PanelTitle } from '@/components/ui/panel';
+import { Panel } from '@/components/ui/panel';
+import { PageHeader } from '@/components/ui/page-header';
+import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -28,7 +31,7 @@ import { InventoryPagination } from './inventory-pagination';
 
 const status:Record<string,string>={draft:'پیش‌نویس',confirmed:'تأیید شمارش',adjusted:'تعدیل‌شده',legacy_posted:'ثبت قدیمی',legacy_draft:'پیش‌نویس قدیمی'};
 const newLine=():CountLineInput=>({item_id:'',lot_id:null,stock_state:'available',counted_quantity:'',reason:null});
-export function StocktakesPanel(){
+export function InventoryRecordsView(){
   const {company:{company_id:id},can}=useCompany();
   const [page,setPage]=useState(0);
   const [adding,setAdding]=useState(false);
@@ -36,12 +39,15 @@ export function StocktakesPanel(){
   const counts=useResource(`stocktakes:${id}:${page}`,(signal)=>inventoryReviewApi.counts(id,page*25,signal));
   const items=useResource(can('items','view')?`stocktake-items:${id}`:null,(signal)=>masterApi.stockItems(id, signal));
   const warehouses=useResource(can('warehouses','view')?`stocktake-warehouses:${id}`:null,(signal)=>masterApi.list(id,'warehouse',signal));
-  return <Panel className="space-y-3"><div className="flex justify-between gap-2"><PanelTitle>انبارگردانی</PanelTitle>{can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}</div>
-    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی" emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD><Button variant="ghost" onClick={()=>setSelected(count)}>بازبینی</Button></TD></TR>) : null}</tbody></Table>}
+  return <>
+    <PageHeader icon={<ArchiveBoxIcon size={24}/>} title="انبارگردانی" actions={can('inventory','create')&&can('items','view')&&can('warehouses','view')?<Button onClick={()=>setAdding(true)}>ثبت شمارش</Button>:null}/>
+    <Panel className="space-y-3">
+    {counts.loading?<SkeletonRows/>:counts.error?<ErrorState message={errorMessage(counts.error)}/>:<Table caption="سوابق انبارگردانی" emptyContent={<EmptyState title="شمارشی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>انبار</TH><TH>تاریخ</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{counts.data?.length ? counts.data.slice(0,25).map((count)=><TR key={count.id}><TD>{count.reference}{count.number && <> · <bdi dir="ltr">{count.number}</bdi></>}</TD><TD>{warehouseLabel(warehouses.data??[],count.warehouse_id)}</TD><TD>{formatDate(count.count_date)}</TD><TD>{status[count.status]??count.status}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${count.reference}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(count) }]}/></TD></TR>) : null}</tbody></Table>}
     <InventoryPagination page={page} count={counts.data?.length??0} onPage={setPage}/>
+    </Panel>
     <DialogPresence>{adding?<CountEditor items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);counts.reload();}}/>:null}</DialogPresence>
     <DialogPresence>{selected?<CountReview key={selected.id} count={selected} items={items.data??[]} onClose={()=>setSelected(null)} onUpdated={(row)=>{setSelected(row);counts.reload();}}/>:null}</DialogPresence>
-  </Panel>;
+  </>;
 }
 function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Count)=>void}){
   const {company:{company_id:id}}=useCompany();

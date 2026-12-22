@@ -1,21 +1,19 @@
-"""Permission catalog, role defaults, and effective-permission resolution.
+"""Permission catalog and default company-access templates.
 
-An explicit member override takes precedence over the role default. Financial
-authorities (posting, report approval, reconciliation, confidential payroll)
-are separate permissions, and ownership alone grants none of them.
+Posting, report approval, reconciliation and confidential payroll are independent
+permissions granted through assigned accesses.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from typing import Final, Literal
 
-Role = Literal["finance_manager", "advisor", "owner", "viewer"]
-Effect = Literal["allow", "deny"]
+from didban.access.entities import ENTITY_ACTIONS, expand_legacy_permissions
+
+DefaultAccess = Literal["finance_manager", "advisor", "owner", "viewer"]
 Permission = tuple[str, str]
 
-ROLES: Final[tuple[Role, ...]] = ("finance_manager", "advisor", "owner", "viewer")
-EFFECTS: Final[tuple[Effect, ...]] = ("allow", "deny")
 
 ACTIONS: Final[tuple[str, ...]] = (
     "view",
@@ -42,7 +40,7 @@ TRADE_ORDER_MODULES: Final = {"purchase": "purchasing", "sale": "sales"}
 TRADE_ORDER_DRAFT_CREATED: Final = "trade_order.draft_created"
 
 # Supported operations per module. Modules are added with their work packages.
-CATALOG: Final[Mapping[str, frozenset[str]]] = {
+LEGACY_CATALOG: Final[Mapping[str, frozenset[str]]] = {
     "members": _CRUD | {"export"},
     "branches": _CRUD | {"export"},
     "company_settings": frozenset({"view", "edit", "export"}),
@@ -52,9 +50,16 @@ CATALOG: Final[Mapping[str, frozenset[str]]] = {
     "tax": frozenset({"view", "create", "edit", "approve", "import", "export"}),
     "budgets": frozenset({"view", "create", "edit", "approve", "import"}),
     "purchasing": frozenset({"view", "create", "approve", "import"}),
-    "sales": frozenset({
-        "view", "create", "approve", "approve_discount", "approve_commission", "import",
-    }),
+    "sales": frozenset(
+        {
+            "view",
+            "create",
+            "approve",
+            "approve_discount",
+            "approve_commission",
+            "import",
+        }
+    ),
     "inventory": _CRUD | {"approve", "import"},
     "settlements": frozenset({"view", "create", "edit", "import", "export", "approve"}),
     "reconciliation": frozenset({"view", "create", "edit", "import", "export", "approve"}),
@@ -65,7 +70,8 @@ CATALOG: Final[Mapping[str, frozenset[str]]] = {
     **dict.fromkeys(MASTER_DATA_MODULES, _DATA),
 }
 
-REPORT_APPROVAL: Final[Permission] = ("reports", "approve")
+CATALOG: Final[Mapping[str, frozenset[str]]] = {**LEGACY_CATALOG, **ENTITY_ACTIONS}
+
 PAYROLL_MODULE: Final = "payroll"
 
 
@@ -79,9 +85,9 @@ def _only(module: str, *actions: str) -> set[Permission]:
 
 def _finance_manager() -> frozenset[Permission]:
     granted: set[Permission] = set()
-    for module in CATALOG:
+    for module in LEGACY_CATALOG:
         granted |= _all(module)
-    return frozenset(granted)
+    return expand_legacy_permissions(granted)
 
 
 def _advisor() -> frozenset[Permission]:
@@ -96,60 +102,33 @@ def _advisor() -> frozenset[Permission]:
     granted |= _only("members", "view")
     for module in MASTER_DATA_MODULES:
         granted |= _only(module, "view")
-    return frozenset(granted)
+    return expand_legacy_permissions(granted)
 
 
 def _owner() -> frozenset[Permission]:
     granted: set[Permission] = set()
-    for module in CATALOG:
+    for module in LEGACY_CATALOG:
         if module != PAYROLL_MODULE:
             granted |= _only(module, "view", "export")
     granted |= _all("members")
     granted |= _all("branches")
     granted |= _only("company_settings", "edit")
-    return frozenset(granted)
+    return expand_legacy_permissions(granted)
 
 
 def _viewer() -> frozenset[Permission]:
-    return frozenset((module, "view") for module in CATALOG if module != PAYROLL_MODULE)
+    return expand_legacy_permissions(
+        (module, "view") for module in LEGACY_CATALOG if module != PAYROLL_MODULE
+    )
 
 
-ROLE_DEFAULTS: Final[Mapping[Role, frozenset[Permission]]] = {
+DEFAULT_ACCESSES: Final[Mapping[DefaultAccess, frozenset[Permission]]] = {
     "finance_manager": _finance_manager(),
     "advisor": _advisor(),
     "owner": _owner(),
     "viewer": _viewer(),
 }
 
-# Only the current owner grants or revokes report approval for these roles.
-OWNER_GRANTED_REPORT_APPROVAL_ROLES: Final[frozenset[Role]] = frozenset({"owner", "advisor"})
-# Assigning or changing these roles requires the company owner or an installation admin.
-PRIVILEGED_ROLES: Final[frozenset[Role]] = frozenset({"owner", "finance_manager"})
-
 
 def is_supported(module: str, action: str) -> bool:
     return action in CATALOG.get(module, frozenset())
-
-
-def is_role(value: str) -> bool:
-    return value in ROLES
-
-
-def effective_permissions(
-    role: Role, overrides: Iterable[tuple[str, str, Effect]]
-) -> frozenset[Permission]:
-    """Apply explicit overrides to the role defaults.
-
-    The viewer role never receives payroll access, whatever the overrides say.
-    """
-    granted = set(ROLE_DEFAULTS[role])
-    for module, action, effect in overrides:
-        if not is_supported(module, action):
-            continue
-        if effect == "allow":
-            granted.add((module, action))
-        else:
-            granted.discard((module, action))
-    if role == "viewer":
-        granted = {perm for perm in granted if perm[0] != PAYROLL_MODULE}
-    return frozenset(granted)

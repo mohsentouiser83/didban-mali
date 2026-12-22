@@ -4,6 +4,7 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
+from tests.access_helpers import change_access
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 from tests.test_period_close_packages_api import _setup_closed_books
 
@@ -99,7 +100,8 @@ def test_standard_catalog_and_workflows_recheck_permissions_and_report_drafts(bo
 
     permissions = f"{books.base}/members/{books.manager_membership}/permissions"
     denied = _ok(
-        books.admin.put(
+        change_access(
+            books.admin,
             f"{permissions}/payroll/view",
             json={"version": 1, "effect": "deny"},
         )
@@ -107,7 +109,8 @@ def test_standard_catalog_and_workflows_recheck_permissions_and_report_drafts(bo
     assert "payroll" not in _ok(books.manager.get(base))
     assert books.manager.get(f"{base}/payroll", params={"fiscal_year": 1405}).status_code == 403
     _ok(
-        books.admin.put(
+        change_access(
+            books.admin,
             f"{permissions}/reports/export",
             json={"version": denied["member"]["version"], "effect": "deny"},
         )

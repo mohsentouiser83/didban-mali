@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
+import type { RowAction } from '@/components/ui/row-actions';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
@@ -84,14 +85,22 @@ export function WorkCaseForm({ source, record, onClose, onSaved, onRefresh }: { 
   </Dialog>;
 }
 
-export function FinanceWorkAction({ source, label = 'ثبت کار مالی' }: { source: WorkSource; label?: string }) {
+export function useFinanceWorkActions(source?: WorkSource, label = 'ثبت کار مالی') {
   const { company, can } = useCompany();
   const [open, setOpen] = useState(false);
   const [created, setCreated] = useState<WorkCase>();
-  if (!can('reports','create')) return null;
-  return <>
-    <Button variant="secondary" onClick={() => setOpen(true)}>{label}</Button>
-    {created && <ButtonLink variant="ghost" href={`/companies/${company.company_id}/finance-work?case=${created.id}`}>مشاهدهٔ کار</ButtonLink>}
-    <DialogPresence>{open && <WorkCaseForm source={source} onClose={() => setOpen(false)} onSaved={(record) => { setOpen(false); setCreated(record); }}/>}</DialogPresence>
-  </>;
+  const permitted = !!source && can('reports', 'create');
+  const actions: RowAction[] = permitted ? [
+    { id: 'finance-work', label, onSelect: () => setOpen(true) },
+    ...(created ? [{ id: 'finance-work-view', label: 'مشاهدهٔ کار', href: `/companies/${company.company_id}/finance-work?case=${created.id}` }] : []),
+  ] : [];
+  const dialog = <DialogPresence>{permitted && open && source && <WorkCaseForm source={source} onClose={() => setOpen(false)}
+    onSaved={(record) => { setOpen(false); setCreated(record); }} />}</DialogPresence>;
+  return { actions, dialog };
+}
+
+export function FinanceWorkAction({ source, label = 'ثبت کار مالی' }: { source: WorkSource; label?: string }) {
+  const { actions, dialog } = useFinanceWorkActions(source, label);
+  return <>{actions.map(action => action.href ? <ButtonLink key={action.id} variant="ghost" href={action.href}>{action.label}</ButtonLink>
+    : <Button key={action.id} variant="secondary" onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
 }

@@ -1,15 +1,16 @@
 'use client';
 
+import { TabContent } from '@/components/ui/section-tabs';
+
 import { TagIcon } from '@phosphor-icons/react/dist/csr/Tag';
 import { useState } from 'react';
 import { AmountField } from '@/components/ui/amount-field';
 import { Button } from '@/components/ui/button';
-import { ViewTabs } from '@/components/ui/choice-field';
 import { Dialog, DialogPresence } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -25,46 +26,49 @@ import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 type Scope = 'group' | 'customer';
 
 export function CreditManagementView() {
-  const { can, access } = useCompany();
+  const { company: { company_id: id }, can, access } = useCompany();
   const options: { value: Scope; label: string }[] = [];
   if (access?.branch_scope === 'all') options.push({ value: 'group', label: 'سقف گروه اعتباری' });
   if (can('counterparties', 'view')) options.push({ value: 'customer', label: 'سقف اختصاصی مشتری' });
   const [selected, setSelected] = useState<Scope>('group');
   const scope = options.find(option => option.value === selected)?.value ?? options[0]?.value;
+  const [adding, setAdding] = useState(false);
+  const parties = useResource(scope === 'customer' ? `credit-parties:${id}` : null, signal => masterApi.list(id, 'counterparty', signal));
+  const allowCreate = !!scope && can('sales', 'view') && can('sales', 'approve');
+  const creation = { adding, setAdding };
   return <>
-    <PageHeader icon={<TagIcon size={24} />} title="مدیریت اعتبار مشتریان" />
+    <PageHeader icon={<TagIcon size={24} />} title="مدیریت اعتبار مشتریان" actions={allowCreate && <Button disabled={scope === 'customer' && (parties.loading || !!parties.error)} onClick={() => setAdding(true)}>ثبت {scope === 'customer' ? 'سقف اختصاصی' : 'سقف گروه'}</Button>} />
     <Panel className="space-y-4">
       {!scope ? <ErrorState message="مجوز مشاهده سقف اعتبار را ندارید." /> : <>
-        {options.length > 1 && <ViewTabs label="نوع سقف اعتبار" value={scope} options={options} onChange={setSelected} />}
-        {scope === 'group' ? <CreditLimitsPanel /> : <CustomerCreditTable />}
+        {options.length > 1 && <ViewTabs label="نوع سقف اعتبار" value={scope} options={options} onChange={value => { setAdding(false); setSelected(value); }} />}
+        <TabContent value={scope}>{scope === 'group' ? <CreditLimitsPanel creation={creation} /> : parties.loading ? <SkeletonRows /> : parties.error ?
+          <ErrorState message={errorMessage(parties.error)} action={<Button variant="secondary" onClick={parties.reload}>تلاش دوباره</Button>} /> :
+          <CreditLimitsPanel parties={parties.data ?? []} creation={creation} />}</TabContent>
       </>}
     </Panel>
   </>;
 }
 
-function CustomerCreditTable() {
-  const { company: { company_id: id } } = useCompany();
-  const parties = useResource(`credit-parties:${id}`, signal => masterApi.list(id, 'counterparty', signal));
-  return parties.loading ? <SkeletonRows /> : parties.error ?
-    <ErrorState message={errorMessage(parties.error)} action={<Button variant="secondary" onClick={parties.reload}>تلاش دوباره</Button>} /> :
-    <CreditLimitsPanel parties={parties.data??[]} />;
-}
-
-export function CreditLimitsPanel({ party, parties }: { party?: MasterRecord; parties?: MasterRecord[] }) {
+export function CreditLimitsPanel({ party, parties, creation }: {
+  party?: MasterRecord;
+  parties?: MasterRecord[];
+  creation?: { adding: boolean; setAdding: (value: boolean) => void };
+}) {
   const { company: { company_id: id }, can, access } = useCompany();
   const customer = !!party || !!parties;
   const permitted = can('sales', 'view') && (customer ? can('counterparties', 'view') : access?.branch_scope === 'all');
   const records = useResource<(CreditGroupLimit | CreditLimit)[]>(permitted ? `credit-limits:${id}:${party?.id ?? (customer ? 'customers' : 'groups')}` : null,
     signal => customer ? commercialApi.credits(id, party?.id??'', signal) : commercialApi.creditGroupLimits(id, signal));
-  const [adding, setAdding] = useState(false);
+  const [localAdding, setLocalAdding] = useState(false);
+  const { adding, setAdding } = creation ?? { adding: localAdding, setAdding: setLocalAdding };
   const allowCreate = permitted && can('sales', 'approve') && (!party || party.is_active);
   const title = customer ? 'سقف اختصاصی مشتری' : 'سقف گروه اعتباری';
   if (!permitted) return null;
   return <section className="space-y-3" aria-label={title}>
-    <div className="flex flex-wrap items-center justify-between gap-2">
+    {!creation && <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-medium">{title}</h3>
       {allowCreate && <Button onClick={() => setAdding(true)}>ثبت {customer ? 'سقف اختصاصی' : 'سقف گروه'}</Button>}
-    </div>
+    </div>}
     <p className="text-sm text-muted">{customer ? 'سقف اختصاصی معتبر بر سقف گروه اولویت دارد.' : 'سقف گروه برای هر عضو به‌صورت مستقل اعمال می‌شود.'}</p>
     {records.loading ? <SkeletonRows /> : records.error ?
       <ErrorState message={errorMessage(records.error)} action={<Button variant="secondary" onClick={records.reload}>تلاش دوباره</Button>} /> :

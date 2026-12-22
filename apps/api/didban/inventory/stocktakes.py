@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.inventory.ledger import (
     LayerConsumption,
@@ -61,6 +62,7 @@ class CountInput:
 class CountRecord:
     stocktake: InventoryStocktake
     lines: tuple[InventoryStocktakeLine, ...]
+    number: str | None = None
 
     @property
     def status(self) -> CountStatus:
@@ -90,7 +92,8 @@ def _record(session: Session, stocktake: InventoryStocktake) -> CountRecord:
         )
         .order_by(InventoryStocktakeLine.position)
     )
-    return CountRecord(stocktake, tuple(lines))
+    return CountRecord(stocktake, tuple(lines), numbering.document_number(
+        session, stocktake.company_id, "stocktake", stocktake.id))
 
 
 def _scoped(
@@ -206,7 +209,7 @@ def create(
     session: Session, access: CompanyAccess, *, count: CountInput, request_key: str | None
 ) -> CountRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stocktakes", "create")
     access.require("warehouses", "view")
     if not 1 <= len(count.lines) <= MAX_LINES:
         raise InvalidInputError("provide up to 500 count lines", field_name="lines")
@@ -264,7 +267,7 @@ def create(
 def list_counts(
     session: Session, access: CompanyAccess, limit: int, offset: int,
 ) -> list[CountRecord]:
-    access.require("inventory", "view")
+    access.require("stocktakes", "view")
     query = select(InventoryStocktake).where(InventoryStocktake.company_id == access.company_id)
     if access.branch_scope != "all":
         query = query.where(InventoryStocktake.branch_id.in_(access.branch_ids))
@@ -273,7 +276,7 @@ def list_counts(
 
 
 def get(session: Session, access: CompanyAccess, stocktake_id: uuid.UUID) -> CountRecord:
-    access.require("inventory", "view")
+    access.require("stocktakes", "view")
     return _record(session, _scoped(session, access, stocktake_id))
 
 
@@ -346,7 +349,7 @@ def confirm(
     session: Session, access: CompanyAccess, *, stocktake_id: uuid.UUID, version: int
 ) -> CountRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("stocktakes", "approve")
     record = lock_count(session, access, stocktake_id)
     stocktake = record.stocktake
     if stocktake.status == "confirmed" and version == stocktake.version - 1:
@@ -360,6 +363,9 @@ def confirm(
                 "stocktake discrepancies require an approved inventory adjustment",
                 field_name=f"lines.{index}.counted_quantity",
             )
+    numbering.issue_document_number(
+        session, access, "stocktake", stocktake.id, stocktake.count_date
+    )
     stocktake.status = "confirmed"
     stocktake.version += 1
     stocktake.posted_by = access.actor.user_id
@@ -368,4 +374,4 @@ def confirm(
         session, access, event="inventory.stocktake_confirmed", detail={"id": str(stocktake.id)},
     )
     session.flush()
-    return record
+    return _record(session, stocktake)

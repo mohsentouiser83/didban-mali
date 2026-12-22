@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from didban.company import service as numbering
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import ISODate, RequestKey
@@ -34,6 +35,7 @@ class ShipmentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    number: str | None = None
     order_id: uuid.UUID
     reference: str
     carrier: str
@@ -81,7 +83,9 @@ def list_purchase_shipments(
 ) -> list[ShipmentOut]:
     with company_scope(actor, company_id) as (session, access):
         rows = shipments.list_shipments(session, access, order_id, limit=limit, offset=offset)
-        return [ShipmentOut.model_validate(row) for row in rows]
+        return [ShipmentOut.model_validate(row).model_copy(update={"number":
+            numbering.document_number(session, company_id, "purchase_shipment", row.id)})
+            for row in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -94,7 +98,8 @@ def register_purchase_shipment(
             session, access, order_id, request_key=request_key,
             values=shipments.ShipmentInput(**body.model_dump()),
         )
-        return ShipmentOut.model_validate(shipment)
+        return ShipmentOut.model_validate(shipment).model_copy(update={"number":
+            numbering.document_number(session, company_id, "purchase_shipment", shipment.id)})
 
 
 @router.get("/{shipment_id}")
@@ -103,8 +108,12 @@ def get_purchase_shipment(
 ) -> ShipmentDetailOut:
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         shipment, events = shipments.detail(session, access, order_id, shipment_id)
+        details = ShipmentOut.model_validate(shipment).model_dump()
+        details["number"] = numbering.document_number(
+            session, company_id, "purchase_shipment", shipment.id
+        )
         return ShipmentDetailOut(
-            **ShipmentOut.model_validate(shipment).model_dump(),
+            **details,
             events=[ShipmentEventOut.model_validate(event) for event in events],
         )
 

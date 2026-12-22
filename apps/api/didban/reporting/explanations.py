@@ -61,7 +61,7 @@ class Explanation:
 
 
 def authorize(access: CompanyAccess, topic: Topic) -> None:
-    access.require("reports", "view")
+    access.require("financial_explanations", "view")
     modules = ()
     if topic == "cash":
         modules = _CASH_MODULES

@@ -1,13 +1,17 @@
 'use client';
+
+import { SectionTabs } from '@/components/ui/section-tabs';
 import { useState } from 'react';
 import { UserIcon } from '@phosphor-icons/react/dist/csr/User';
-import { Button,ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { EmptyState,ErrorState,SkeletonRows } from '@/components/ui/states';
 import { Table,TD,TH,THead,TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
+import { RowActions } from '@/components/ui/row-actions';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -36,23 +40,33 @@ export function EmployeeView({employeeId}:{employeeId:string}){
   const attendance=useResource(person&&from&&through&&from<=through?`payroll-attendance:${id}:${employeeId}:${from}:${through}`:null,signal=>payrollApi.attendance(id,employeeId,from!,through!,signal));
   const toast=useToast();
   const latest=agreements.data?.[0];
-  return <><PageHeader icon={<UserIcon size={24}/>} title={person?.name??'پرونده پرسنلی'} actions={<ButtonLink href={`/companies/${id}/payroll`}>پرسنل و حقوق</ButtonLink>}/>
+  return <><PageHeader icon={<UserIcon size={24}/>} title={person?.name??'پرونده پرسنلی'}/>
     {people.loading?<SkeletonRows/>:people.error?<ErrorState message={errorMessage(people.error)} action={<Button onClick={people.reload}>تلاش مجدد</Button>}/>:!person?<ErrorState message="پرونده پرسنلی در دسترس نیست."/>:<>
     <Panel className="flex items-center gap-3"><bdi>{person.code}</bdi><Badge tone={person.is_active?'success':'neutral'}>{person.is_active?'فعال':'بایگانی'}</Badge></Panel>
-    <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>قرارداد‌های استخدام و اصلاحیه‌ها</PanelTitle>{person.is_active&&!agreements.loading&&!agreements.error&&can('payroll',latest?'edit':'create')&&<Button onClick={()=>setAgreementEditor(true)}>{latest?'ثبت اصلاحیه':'ثبت قرارداد'}</Button>}</div>
-    {can('payroll','export') && !agreements.loading && !agreements.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/agreements`}/></TableExchange>}
-    {agreements.loading?<SkeletonRows/>:agreements.error?<ErrorState message={errorMessage(agreements.error)} action={<Button onClick={agreements.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="نسخه‌های قرارداد" className="[&_table]:min-w-[580px]" emptyContent={<EmptyState icon={<UserIcon size={40} weight="duotone"/>} title="قراردادی ثبت نشده است"/>}><THead><tr><TH>مرجع و نسخه</TH><TH>عنوان شغل</TH><TH>اعتبار</TH><TH>مزد پایه</TH></tr></THead><tbody>{agreements.data?.length ? agreements.data.map(row=><TR key={row.version}><TD><Button variant="ghost" onClick={()=>setSelected(row)}>{row.reference} · {toPersianDigits(String(row.version))}</Button></TD><TD>{row.job_title}</TD><TD>{formatDate(row.effective_from)} – {row.effective_through?formatDate(row.effective_through):'باز'}</TD><TD>{formatOrderAmount(row.base_wage_irr)} · {wageLabels[row.wage_basis]}</TD></TR>) : null}</tbody></Table>}
-    </Panel></TableToolbarScope>
-    <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>کارکرد روزانه</PanelTitle>{person.is_active&&can('payroll','create')&&<Button onClick={()=>setAttendanceEditor({})}>ثبت کارکرد</Button>}</div>
-    {from && through && <p className="text-sm text-muted">{formatDate(from)} تا {formatDate(through)}</p>}
-    {can('payroll','export') && from && through && from<=through && !attendance.loading && !attendance.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/attendance`} query={new URLSearchParams({start_date:from,end_date:through})}/></TableExchange>}
-    {attendance.loading?<SkeletonRows/>:attendance.error?<ErrorState message={errorMessage(attendance.error)} action={<Button onClick={attendance.reload}>تلاش مجدد</Button>}/>:<Table caption="کارکرد روزانه" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState title="کارکردی در بازه انتخابی یافت نشد." />}><THead><tr><TH>تاریخ</TH>{Object.values(attendanceLabels).map(label=><TH key={label}>{label}</TH>)}<TH>مدرک</TH><TH>نسخه</TH><TH>عملیات</TH></tr></THead><tbody>{attendance.data?.length ? attendance.data.map(row=><TR key={row.work_date}><TD>{formatDate(row.work_date)}</TD>{Object.keys(attendanceLabels).map(key=><TD key={key}>{toPersianDigits(String(row[key as keyof typeof attendanceLabels]))}</TD>)}<TD>{row.evidence}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD>{person.is_active&&can('payroll','edit')&&<Button variant="secondary" onClick={()=>setAttendanceEditor({row})}>اصلاح</Button>}</TD></TR>) : null}</tbody></Table>}
-    </Panel></TableToolbarScope>
-    <PayslipPanel person={person} agreements={agreements.data??[]}/>
-    <StaffLoansPanel person={person.id} active={person.is_active}/>
+    <SectionTabs label="پرونده پرسنلی" sections={[
+      { value: "agreements", label: "قرارداد", content: <>
+        <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>قرارداد‌های استخدام و اصلاحیه‌ها</PanelTitle>{person.is_active&&!agreements.loading&&!agreements.error&&can('payroll',latest?'edit':'create')&&<Button onClick={()=>setAgreementEditor(true)}>{latest?'ثبت اصلاحیه':'ثبت قرارداد'}</Button>}</div>
+        {can('payroll','export') && !agreements.loading && !agreements.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/agreements`}/></TableExchange>}
+        {agreements.loading?<SkeletonRows/>:agreements.error?<ErrorState message={errorMessage(agreements.error)} action={<Button onClick={agreements.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn caption="نسخه‌های قرارداد" className="[&_table]:min-w-[580px]" emptyContent={<EmptyState icon={<UserIcon size={40} weight="duotone"/>} title="قراردادی ثبت نشده است"/>}><THead><tr><TH>مرجع و نسخه</TH><TH>عنوان شغل</TH><TH>اعتبار</TH><TH>مزد پایه</TH></tr></THead><tbody>{agreements.data?.length ? agreements.data.map(row=><TR key={row.version}><TD><TableDataButton onClick={()=>setSelected(row)}>{row.reference} · {toPersianDigits(String(row.version))}</TableDataButton></TD><TD>{row.job_title}</TD><TD>{formatDate(row.effective_from)} – {row.effective_through?formatDate(row.effective_through):'باز'}</TD><TD>{formatOrderAmount(row.base_wage_irr)} · {wageLabels[row.wage_basis]}</TD></TR>) : null}</tbody></Table>}
+        </Panel></TableToolbarScope>
+      </> },
+      { value: "attendance", label: "کارکرد", content: <>
+        <TableToolbarScope><Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2"><PanelTitle>کارکرد روزانه</PanelTitle>{person.is_active&&can('payroll','create')&&<Button onClick={()=>setAttendanceEditor({})}>ثبت کارکرد</Button>}</div>
+        {from && through && <p className="text-sm text-muted">{formatDate(from)} تا {formatDate(through)}</p>}
+        {can('payroll','export') && from && through && from<=through && !attendance.loading && !attendance.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/payroll/employees/${employeeId}/attendance`} query={new URLSearchParams({start_date:from,end_date:through})}/></TableExchange>}
+        {attendance.loading?<SkeletonRows/>:attendance.error?<ErrorState message={errorMessage(attendance.error)} action={<Button onClick={attendance.reload}>تلاش مجدد</Button>}/>:<Table caption="کارکرد روزانه" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState title="کارکردی در بازه انتخابی یافت نشد." />}><THead><tr><TH>تاریخ</TH>{Object.values(attendanceLabels).map(label=><TH key={label}>{label}</TH>)}<TH>مدرک</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{attendance.data?.length ? attendance.data.map(row=><TR key={row.work_date}><TD>{formatDate(row.work_date)}</TD>{Object.keys(attendanceLabels).map(key=><TD key={key}>{toPersianDigits(String(row[key as keyof typeof attendanceLabels]))}</TD>)}<TD>{row.evidence}</TD><TD>{toPersianDigits(String(row.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${formatDate(row.work_date)}`} actions={[...(person.is_active&&can('payroll','edit') ? [{ id: 'edit', label: "اصلاح", onSelect: ()=>setAttendanceEditor({row}) }] : [])]}/></TD></TR>) : null}</tbody></Table>}
+        </Panel></TableToolbarScope>
+      </> },
+      { value: "payslip", label: "حقوق", content: <>
+        <PayslipPanel person={person} agreements={agreements.data??[]}/>
+      </> },
+      { value: "loans", label: "وام و مساعده", content: <>
+        <StaffLoansPanel person={person.id} active={person.is_active}/>
+      </> }
+    ]}/>
     <DialogPresence>{agreementEditor&&<AgreementDialog person={employeeId} previous={latest} onClose={()=>setAgreementEditor(false)} onSaved={()=>{setAgreementEditor(false);agreements.reload();toast.success('نسخه قرارداد ثبت شد.');}}/>}</DialogPresence>
     <DialogPresence>{attendanceEditor&&<AttendanceDialog person={employeeId} previous={attendanceEditor.row} onClose={()=>setAttendanceEditor(null)} onSaved={()=>{setAttendanceEditor(null);attendance.reload();toast.success('کارکرد ثبت شد.');}}/>}</DialogPresence>
-    <DialogPresence>{selected&&<Dialog open title={`قرارداد ${selected.reference}`} onClose={()=>setSelected(null)}><dl className="grid grid-cols-2 gap-3 text-sm">{[['نسخه',selected.version],['تاریخ امضا',formatDate(selected.signed_on)],['عنوان شغل',selected.job_title],['محل کار',selected.workplace],['شرایط کار',selected.working_terms],['سایر شرایط',selected.additional_terms??'—'],['مدرک',selected.evidence]].map(([label,value])=><div key={label} className="grid gap-1"><dt className="text-muted">{label}</dt><dd>{value}</dd></div>)}</dl></Dialog>}</DialogPresence>
+    <DialogPresence>{selected&&<Dialog open placement="end" title={`قرارداد ${selected.reference}`} onClose={()=>setSelected(null)}><dl className="grid grid-cols-2 gap-3 text-sm">{[['نسخه',selected.version],['تاریخ امضا',formatDate(selected.signed_on)],['عنوان شغل',selected.job_title],['محل کار',selected.workplace],['شرایط کار',selected.working_terms],['سایر شرایط',selected.additional_terms??'—'],['مدرک',selected.evidence]].map(([label,value])=><div key={label} className="grid gap-1"><dt className="text-muted">{label}</dt><dd>{value}</dd></div>)}</dl></Dialog>}</DialogPresence>
     </>}
   </>;
 }

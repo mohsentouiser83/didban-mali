@@ -18,6 +18,8 @@ import type { TradeDocument, TradePostingJournal } from '@/lib/api/trade-documen
 import { formatDate, formatDateTime, toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 
+export type PostingExportActions = Partial<Record<'lines' | 'entries' | 'matches' | 'layers', ReactNode>>;
+
 export type PostingPreparationProps<T> = {
   initial: T | null;
   onPrepared: (next: T) => void;
@@ -37,7 +39,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
   canPost: boolean;
   submitApproval: (approval: Pick<TradePostingJournal, 'version' | 'digest'>) => Promise<T>;
   renderPreparation: (form: PostingPreparationProps<T>) => ReactNode;
-  renderReview: (posting: T) => ReactNode;
+  renderReview: (posting: T, exports: PostingExportActions) => ReactNode;
   onPosted: () => void;
 }) {
   const { can } = useCompany();
@@ -66,21 +68,23 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
 
   const exportPath = `/api/companies/${companyId}/exports/trade/${kind}/orders/${orderId}/documents/${document.document_type}/${document.id}/posting`;
   const canExport = can('reports','export') && can('journals','export');
-  function downloadLinks(record: T) {
-    if (!canExport) return null;
+  function exportActions(record: T): PostingExportActions {
+    if (!canExport) return {};
     const query = new URLSearchParams({ version: String(record.version), digest: record.digest });
-    const sections = [{ key: 'lines', label: 'اقلام' }, { key: 'entries', label: 'آرتیکل‌ها' }];
-    if (document.document_type === 'invoice' || kind === 'sale') sections.push({ key: 'matches', label: 'تطبیق‌ها' });
-    if (kind === 'sale' && document.document_type === 'movement') sections.push({ key: 'layers', label: 'لایه‌های بها' });
-    return <div className="flex flex-wrap gap-2">{sections.map(section => <TableDownloadLinks key={section.key} path={`${exportPath}/${section.key}`} query={query} label={section.label}/>)}</div>;
+    const link = (section: keyof PostingExportActions, label: string) => <TableDownloadLinks path={`${exportPath}/${section}`} query={query} label={label}/>;
+    return {
+      lines: link('lines', 'اقلام'),
+      entries: link('entries', 'ردیف‌ها'),
+      matches: document.document_type === 'invoice' || kind === 'sale' ? link('matches', 'تطبیق‌ها') : null,
+      layers: kind === 'sale' && document.document_type === 'movement' ? link('layers', 'لایه‌های بها') : null,
+    };
   }
 
   const review = approval.review;
   const reviewText = review ? (
     <>
       <p className="text-muted">{formatDate(document.document_date)} · {document.warehouse_name}</p>
-      {downloadLinks(review)}
-      {renderReview(review)}
+      {renderReview(review, exportActions(review))}
     </>
   ) : null;
 
@@ -102,8 +106,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
               مشاهدهٔ سند حسابداری {posting.journal_number ? <bdi dir="ltr">{posting.journal_number}</bdi> : null}
             </ButtonLink>
           </div>
-          {downloadLinks(posting)}
-          {renderReview(posting)}
+          {renderReview(posting, exportActions(posting))}
         </>
       ) : canPrepare && document.status === 'draft' && (editing || !posting) ? (
         renderPreparation({ initial: posting, onPrepared, onCancel: posting ? cancelEdit : undefined })

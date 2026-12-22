@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
+import type { RowAction } from '@/components/ui/row-actions';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
@@ -15,7 +16,6 @@ import { useFormSubmit } from '@/hooks/use-form-submit';
 import { financeWorkApi, automationApi, type AutomationDefinition, type AutomationRule, type FinanceAction, type WorkCase } from '@/lib/api/finance-work';
 import { journalsApi, type Journal } from '@/lib/api/journals';
 import { stageTwoApi, type OpenItem } from '@/lib/api/stage-two';
-import { roleLabels } from '@/lib/access-labels';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { journalDateInput, journalDateToIso, latinDigits } from '@/lib/journal-format';
@@ -114,10 +114,10 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
     if (kind === 'journal_approval_routing' && journal) {
       const due = journalDateToIso(reviewDue);
       if (!due) errors.review_due = 'مهلت بررسی معتبر وارد کنید.';
-      const valid = tiers.every(row => members.members.some(member => member.id === row.member && member.active && member.role) && /^\d{1,38}$/.test(row.minimum));
+      const valid = tiers.every(row => members.members.some(member => member.id === row.member && member.active) && /^\d{1,38}$/.test(row.minimum));
       if (!valid || new Set(tiers.map(row => BigInt(/^\d+$/.test(row.minimum) ? row.minimum : '0').toString())).size !== tiers.length) errors.tiers = 'برای هر سطح مبلغ متمایز و تأیید‌کننده انتخاب کنید.';
       if (valid && due) action = { action: kind, journal_id: journal.id, version: journal.version, digest: journal.digest, review_due_on: due,
-        tiers: tiers.map(row => ({ minimum_debit_irr: BigInt(row.minimum).toString(), approver_membership_id: row.member, approver_role: members.members.find(member => member.id === row.member)!.role! })) };
+        tiers: tiers.map(row => ({ minimum_debit_irr: BigInt(row.minimum).toString(), approver_membership_id: row.member })) };
     }
     if (Object.keys(errors).length || !action || !first) { form.reject(errors); return; }
     const body = { first_run_at: first, interval_days: interval, action };
@@ -137,7 +137,7 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
     {!chosen ? <div className="grid gap-2 sm:grid-cols-2">{options.map(value=><Button key={value} variant="secondary" onClick={()=>{changeKind(value);setChosen(true);}}>{automationLabels[value]}</Button>)}</div> : review ? <div className="space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-muted">اقدام</dt><dd>{automationLabels[review.action.action]}</dd></div><div><dt className="text-muted">منبع</dt><dd>{sourceLabel}</dd></div><div><dt className="text-muted">نخستین اجرا</dt><dd>{formatDateTime(review.first_run_at)}</dd></div><div><dt className="text-muted">تکرار</dt><dd>{review.interval_days ? `هر ${review.interval_days.toLocaleString('fa-IR')} روز` : 'یک‌بار'}</dd></div></dl>
       {review.action.action === 'journal_approval_routing' && <><p className="text-sm">نسخهٔ {review.action.version.toLocaleString('fa-IR')} · مهلت {formatDate(review.action.review_due_on)}</p><p className="text-xs wrap-anywhere"><bdi>{review.action.digest}</bdi></p>
-        <ul className="space-y-1 text-sm">{review.action.tiers.map(row => <li key={row.minimum_debit_irr}>{workAmount(row.minimum_debit_irr)} و بیشتر · {members.ownerName(row.approver_membership_id)} · {roleLabels[row.approver_role]}</li>)}</ul></>}
+        <ul className="space-y-1 text-sm">{review.action.tiers.map(row => <li key={row.minimum_debit_irr}>{workAmount(row.minimum_debit_irr)} و بیشتر · {members.ownerName(row.approver_membership_id)}</li>)}</ul></>}
       {'owner_membership_id' in review.action && <p className="text-sm">مسئول: {members.ownerName(review.action.owner_membership_id)}</p>}
       {review.action.action === 'case_assignment' && <p className="text-sm">حداقل اثر مالی: {workAmount(review.action.minimum_impact_irr)}</p>}
       {review.action.action === 'journal_draft' && <p className="text-sm">در هر اجرا یک پیش‌نویس سند برای بازبینی ایجاد می‌شود.</p>}
@@ -178,13 +178,22 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
   </Dialog>;
 }
 
-export function AutomationAction({ context }: { context: AutomationContext }) {
+export function useAutomationActions(context?: AutomationContext) {
   const { company, can } = useCompany();
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<AutomationRule>();
-  if (!can('reports','create') || !automationChoices(context, can).length) return null;
-  return <><Button variant="secondary" onClick={() => setOpen(true)}>خودکارسازی</Button>
-    {saved && <ButtonLink variant="ghost" href={`/companies/${company.company_id}/settings/finance-automation?rule=${saved.id}`}>مشاهدهٔ برنامه</ButtonLink>}
-    <DialogPresence>{open && <AutomationForm context={context} onClose={() => setOpen(false)} onSaved={(rule) => { setOpen(false); setSaved(rule); }}/>}</DialogPresence>
-  </>;
+  const permitted = !!context && can('reports', 'create') && automationChoices(context, can).length > 0;
+  const actions: RowAction[] = permitted ? [
+    { id: 'automation', label: 'خودکارسازی', onSelect: () => setOpen(true) },
+    ...(saved ? [{ id: 'automation-view', label: 'مشاهدهٔ برنامه', href: `/companies/${company.company_id}/finance-work/automation?rule=${saved.id}` }] : []),
+  ] : [];
+  const dialog = <DialogPresence>{permitted && open && context && <AutomationForm context={context} onClose={() => setOpen(false)}
+    onSaved={(rule) => { setOpen(false); setSaved(rule); }} />}</DialogPresence>;
+  return { actions, dialog };
+}
+
+export function AutomationAction({ context }: { context: AutomationContext }) {
+  const { actions, dialog } = useAutomationActions(context);
+  return <>{actions.map(action => action.href ? <ButtonLink key={action.id} variant="ghost" href={action.href}>{action.label}</ButtonLink>
+    : <Button key={action.id} variant="secondary" onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
 }

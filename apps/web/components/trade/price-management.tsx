@@ -23,13 +23,10 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
 
 export function PriceManagementView() {
-  return <>
-    <PageHeader icon={<TagIcon size={24} />} title="قیمت‌گذاری" />
-    <Panel><PriceRulesPanel /></Panel>
-  </>;
+  return <PriceRulesPanel standalone />;
 }
 
-export function PriceRulesPanel({ item }: { item?: MasterRecord }) {
+export function PriceRulesPanel({ item, standalone = false }: { item?: MasterRecord; standalone?: boolean }) {
   const { company: { company_id: id }, can } = useCompany();
   const permitted = can('sales', 'view') && can('items', 'view');
   const items = useResource(permitted && !item ? `price-items:${id}` : null, signal => masterApi.stockItems(id, signal));
@@ -43,9 +40,9 @@ export function PriceRulesPanel({ item }: { item?: MasterRecord }) {
     const record = items.data?.find(row => row.id === key);
     return record ? `${record.name} · ${record.code}` : key;
   };
-  if (!permitted) return <ErrorState message="مجوز مشاهده اطلاعات کالا و فروش لازم است." />;
-  return <section className="space-y-3" aria-label="قواعد قیمت">
-    {allowCreate && <div className="flex justify-end"><Button onClick={() => setAdding(true)} disabled={!item && (items.loading || !!items.error)}>ثبت قیمت</Button></div>}
+  const createAction = allowCreate ? <Button onClick={() => setAdding(true)} disabled={!item && (items.loading || !!items.error)}>ثبت قیمت</Button> : null;
+  const content = !permitted ? <ErrorState message="مجوز مشاهده اطلاعات کالا و فروش لازم است." /> : <section className="space-y-3" aria-label="قواعد قیمت">
+    {!standalone && createAction && <div className="flex justify-end">{createAction}</div>}
     {items.loading || prices.loading ? <SkeletonRows /> : items.error ?
       <ErrorState message={errorMessage(items.error)} action={<Button variant="secondary" onClick={items.reload}>تلاش دوباره</Button>} /> : prices.error ?
       <ErrorState message={errorMessage(prices.error)} action={<Button variant="secondary" onClick={prices.reload}>تلاش دوباره</Button>} /> :
@@ -65,6 +62,10 @@ export function PriceRulesPanel({ item }: { item?: MasterRecord }) {
     <DialogPresence>{adding && allowCreate && <PriceEditor item={item} items={items.data ?? []} onClose={() => setAdding(false)}
       onSaved={() => { setAdding(false); prices.reload(); }} />}</DialogPresence>
   </section>;
+  return standalone ? <>
+    <PageHeader icon={<TagIcon size={24} />} title="قیمت‌گذاری" actions={createAction} />
+    <Panel>{content}</Panel>
+  </> : content;
 }
 
 function PriceEditor({ item, items, onClose, onSaved }: { item?: MasterRecord; items: MasterRecord[]; onClose: () => void; onSaved: () => void }) {

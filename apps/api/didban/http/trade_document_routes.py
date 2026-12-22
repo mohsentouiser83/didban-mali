@@ -147,6 +147,7 @@ class TradeDocumentOut(BaseModel):
 
     id: uuid.UUID
     document_type: documents.DocumentType
+    number: str | None = None
     document_date: date
     warehouse_id: uuid.UUID | None
     warehouse_name: str

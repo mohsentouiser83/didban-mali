@@ -50,6 +50,14 @@ class ListOut(BaseModel):
         )
 
 
+@router.get("/{fiscal_year}/{kind}/summaries")
+def list_summaries(
+    company_id: uuid.UUID, fiscal_year: FiscalYear, kind: remittances.Kind, actor: CurrentActor,
+) -> list[deduction_lists.ListSummary]:
+    with company_scope(actor, company_id) as (session, access):
+        return deduction_lists.list_summaries(session, access, fiscal_year, kind)
+
+
 @router.get("/{fiscal_year}/{fiscal_month}/{kind}/preview")
 def preview_list(
     company_id: uuid.UUID, fiscal_year: FiscalYear, fiscal_month: FiscalMonth,

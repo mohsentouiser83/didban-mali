@@ -58,7 +58,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
           } />
         ) : <Table stickyFirstColumn caption={`تاریخ، طرف حساب، جمع و وضعیت سفارش‌های ${config.title}`} emptyContent={<EmptyState icon={<Icon size={40} weight="duotone" />}
             title={page ? 'سفارشی در این صفحه نیست' : `هنوز سفارش ${config.title} ثبت نشده است`} />}>
-            <THead><tr><TH>{config.party}</TH><TH>تاریخ سفارش</TH><TH className="text-end">جمع سفارش</TH><TH>وضعیت</TH></tr></THead>
+            <THead><tr><TH>{config.party}</TH><TH>شماره سفارش</TH><TH>تاریخ سفارش</TH><TH className="text-end">جمع سفارش</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {rows.length ? rows.map((row) => {
                 const date = formatDate(row.order_date);
@@ -68,6 +68,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
                       href={withOrderListPage(`${path}/${row.id}`, page)} aria-label={`سفارش ${config.title} ${row.counterparty_name}، ${date}`}>
                       {row.counterparty_name}
                     </Link></TD>
+                    <TD><bdi dir="ltr">{row.number ?? '—'}</bdi></TD>
                     <TD className="whitespace-nowrap">{date}</TD>
                     <TD className="whitespace-nowrap text-end">{formatOrderAmount(row.subtotal_irr)}</TD>
                     <TD><Badge tone={row.status === 'approved' ? 'success' : 'neutral'}>{row.status === 'approved' ? 'تأیید‌شده' : 'پیش‌نویس'}</Badge></TD>

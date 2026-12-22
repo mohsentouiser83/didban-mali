@@ -5,6 +5,8 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
+from tests.access_helpers import change_access
+from tests.test_access_api import _login, _member, _user
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 from tests.test_trade_orders_api import _branch
 from tests.test_treasury_commitments_api import _commitment, _party
@@ -50,7 +52,8 @@ def test_persian_proposal_v1_keeps_the_period_and_needs_an_explicit_save(books):
         assert manager.post(url, json={"text": prompt, "period": period}).status_code == 422
     payroll = {"text": "گردش ثبت‌شدهٔ حقوق و دستمزد", "period": period}
     _ok(
-        books.admin.put(
+        change_access(
+            books.admin,
             f"{books.base}/members/{books.manager_membership}/permissions/payroll/view",
             json={"version": 1, "effect": "deny"},
         )
@@ -102,12 +105,13 @@ def test_studio_captures_fixed_versions_and_recalculates_live_dashboards(books):
     assert _ok(manager.get(f"{path}/versions/1")) == approved
 
     permissions = f"{books.base}/members/{books.manager_membership}/permissions"
-    _ok(admin.put(f"{permissions}/payroll/view", json={"version": 1, "effect": "deny"}))
+    _ok(change_access(admin, f"{permissions}/payroll/view", json={"version": 1, "effect": "deny"}))
     assert manager.get(f"{path}/versions/1/export").status_code == 403
 
 
-def test_dashboard_captures_widget_sources_placement_and_approved_role_default(
-    books, tmp_path: Path,  # noqa: F811
+def test_dashboard_captures_widget_sources_placement_and_approved_access_default(
+    books,
+    tmp_path: Path,  # noqa: F811
 ):
     manager = books.manager
     path = f"{books.base}/report-studio"
@@ -120,16 +124,19 @@ def test_dashboard_captures_widget_sources_placement_and_approved_role_default(
         "visibility": "shared",
         "presentation": "dashboard",
         "mode": "live",
-        "default_for_roles": ["finance_manager"],
+        "default_for_profiles": ["finance_manager"],
         "widgets": [
             {"title": "Operating result", "placement": first, "section": 0},
             {"title": "Assets", "placement": second, "source": "financial-position", "section": 0},
             {"title": "Invoices", "source": "purchase-invoices", "section": 0},
         ],
     }
-    overlapping = definition | {"widgets": [
-        definition["widgets"][0], definition["widgets"][1] | {"placement": first},
-    ]}
+    overlapping = definition | {
+        "widgets": [
+            definition["widgets"][0],
+            definition["widgets"][1] | {"placement": first},
+        ]
+    }
     assert manager.post(f"{path}/preview", json=overlapping).status_code == 422
     draft = _created(manager.post(f"{books.base}/journals", json=books.draft("mixed", "321")))
     _ok(_post(books, draft))
@@ -139,11 +146,13 @@ def test_dashboard_captures_widget_sources_placement_and_approved_role_default(
     assert _created(manager.post(path, json=payload)) == capture
     assert capture["definition"]["widgets"][1]["placement"] == second
     assert [item["kind"] for item in capture["report"]["widget_sources"]] == [
-        "profit-and-loss", "financial-position", "purchase-invoices",
+        "profit-and-loss",
+        "financial-position",
+        "purchase-invoices",
     ]
-    assert _ok(manager.get(path))[0]["role_default"] is False
+    assert _ok(manager.get(path))[0]["access_default"] is False
     approved = _ok(manager.post(f"{detail}/versions/1/approve", json={"digest": capture["digest"]}))
-    assert _ok(manager.get(path))[0]["role_default"] is True
+    assert _ok(manager.get(path))[0]["access_default"] is True
     pinned = _ok(manager.get(f"{detail}/versions/1/widgets/1/evidence"))
     assert pinned and any(item["closing_irr"] == "-321" for item in pinned)
     _check_widget_export(manager, detail, tmp_path)
@@ -151,14 +160,19 @@ def test_dashboard_captures_widget_sources_placement_and_approved_role_default(
     next_post = _created(manager.post(f"{books.base}/journals", json=books.draft("later", "100")))
     _ok(_post(books, next_post))
     live = _ok(manager.get(detail))
-    assert live["report"]["widget_sources"][1]["source_version"] != (
-        capture["report"]["widget_sources"][1]["source_version"]
+    assert (
+        live["report"]["widget_sources"][1]["source_version"]
+        != (capture["report"]["widget_sources"][1]["source_version"])
     )
     assert _ok(manager.get(f"{detail}/versions/1")) == approved
     assert _ok(manager.get(f"{detail}/versions/1/widgets/1/evidence")) == pinned
 
     permissions = f"{books.base}/members/{books.manager_membership}/permissions"
-    _ok(books.admin.put(f"{permissions}/purchasing/view", json={"version": 1, "effect": "deny"}))
+    _ok(
+        change_access(
+            books.admin, f"{permissions}/purchasing/view", json={"version": 1, "effect": "deny"}
+        )
+    )
     assert _ok(manager.get(path)) == []
     assert manager.get(detail).status_code == 403
     assert manager.get(f"{detail}/versions/1/export").status_code == 403
@@ -181,7 +195,8 @@ def _check_widget_export(manager, detail: str, tmp_path: Path) -> None:
 
 
 def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_regions(
-    books, tmp_path: Path,  # noqa: F811
+    books,
+    tmp_path: Path,  # noqa: F811
 ):
     manager = books.manager
     branch = _branch(books.admin, books.base.rsplit("/", 1)[-1], "Chart branch")
@@ -195,21 +210,30 @@ def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_re
         "widgets": [
             {"title": "Maturity", "chart": "timeline", "section": 0, "columns": ["change_irr"]},
             {
-                "title": "Branch exposure", "chart": "map", "section": 0,
-                "columns": ["change_irr"], "group_by": "branch_id",
+                "title": "Branch exposure",
+                "chart": "map",
+                "section": 0,
+                "columns": ["change_irr"],
+                "group_by": "branch_id",
                 "branch_regions": {branch: "configured-province"},
             },
             {
-                "title": "Dated range", "chart": "range-band", "section": 0,
+                "title": "Dated range",
+                "chart": "range-band",
+                "section": 0,
                 "columns": ["change_irr", "closing_irr"],
-                "formula": {"left": "change_irr", "right": "change_irr",
-                            "operation": "add", "output": "closing_irr"},
+                "formula": {
+                    "left": "change_irr",
+                    "right": "change_irr",
+                    "operation": "add",
+                    "output": "closing_irr",
+                },
             },
         ],
     }
-    report = _created(manager.post(
-        path, json={"request_key": "geo-and-timeline", "definition": definition}
-    ))
+    report = _created(
+        manager.post(path, json={"request_key": "geo-and-timeline", "definition": definition})
+    )
     saved = f"{path}/{report['id']}/versions/1"
     timeline = _ok(manager.get(f"{saved}/widgets/0/dataset"))
     assert timeline["status"] == "ready"
@@ -308,3 +332,39 @@ def test_widget_datasets_keep_zero_missing_values_and_check_chart_sources(books)
     captured = _ok(manager.get(path))
     assert captured["points"] == preview["points"]
     assert captured["source_version"] == preview["source_version"]
+
+
+def test_archive_report_preserves_capture_and_requires_owner_permission(books):  # noqa: F811
+    base = f"{books.base}/report-studio"
+    manager, owner = books.manager, books.owner
+    _user(books.admin, "other-manager")
+    _member(books.admin, books.base.rsplit("/", 1)[-1], "other-manager", "finance_manager")
+    other = _login("other-manager@example.com")
+    assert manager.delete(f"{books.base}/standard-reports/profit-and-loss").status_code == 405
+    saved = _created(
+        manager.post(
+            base,
+            json={
+                "request_key": "archive-report",
+                "definition": {
+                    "title": "Shared report",
+                    "source": "profit-and-loss",
+                    "period": {"fiscal_year": 1405},
+                    "visibility": "shared",
+                },
+            },
+        )
+    )
+    path = f"{base}/{saved['id']}"
+    assert _ok(manager.get(base))[0]["can_delete"] is True
+    assert _ok(other.get(base))[0]["can_delete"] is False
+    assert other.delete(f"{path}?version=1").status_code == 403
+    assert owner.delete(f"{path}?version=1").status_code == 403
+    revised = _ok(manager.put(path, json={"version": 1, "definition": saved["definition"]}))
+    assert manager.delete(f"{path}?version=1").status_code == 409
+    assert _ok(manager.delete(f"{path}?version=2")) is True
+    assert _ok(manager.delete(f"{path}?version=2")) is True
+    assert _ok(manager.get(base)) == []
+    assert manager.get(path).status_code == 404
+    assert _ok(manager.get(f"{path}/versions/1")) == saved
+    assert _ok(manager.get(f"{path}/versions/2")) == revised

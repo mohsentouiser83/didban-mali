@@ -171,7 +171,7 @@ def create(
 
 
 def list_channels(session: Session, access: CompanyAccess) -> list[TreasuryChannel]:
-    access.require("treasury", "view")
+    access.require("payment_channels", "view")
     rows = session.scalars(
         select(TreasuryChannel)
         .where(TreasuryChannel.company_id == access.company_id)
@@ -374,7 +374,7 @@ def void_receipt(
     reason: str,
 ) -> ReceiptBalance:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("channel_receipts", "approve")
     get(session, access, channel_id)
     lock(session, access.company_id, channel_id)
     receipt = session.scalar(

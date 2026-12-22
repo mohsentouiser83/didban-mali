@@ -99,7 +99,7 @@ def _posted(session: Session, access: CompanyAccess, issue_id: uuid.UUID) -> boo
 
 
 def list_issues(session: Session, access: CompanyAccess, limit: int, offset: int):
-    access.require("inventory", "view")
+    access.require("stock_promotions", "view")
     access.require("journals", "view")
     return [
         journals.journal_detail(session, access, journal.id)
@@ -203,7 +203,7 @@ def _plan(session: Session, access: CompanyAccess, value: IssueInput) -> IssuePl
 
 def prepare(session: Session, access: CompanyAccess, value: IssueInput) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_promotions", "create")
     _lock(session, access, value.issue_id)
     if _posted(session, access, value.issue_id):
         raise ConflictError("promotional issue already posted")
@@ -225,7 +225,7 @@ def post(
     approved_digest: str,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("stock_promotions", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     record = journals.journal_detail(session, access, journal_id)

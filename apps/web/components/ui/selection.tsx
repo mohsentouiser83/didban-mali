@@ -23,8 +23,47 @@ export function SelectField({ id, label, icon, error, required, ...props }: Sele
   );
 }
 
+export function ViewTabs<T extends string>({ label, value, options, onChange, disabled, className, panelIdPrefix }: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  className?: string;
+  panelIdPrefix?: string;
+}) {
+  const tablist = useRef<HTMLDivElement>(null);
+  return <div ref={tablist} role="tablist" aria-label={label}
+    className={cn('flex w-full min-w-0 max-w-full flex-wrap gap-x-2 border-b border-border', className)}>
+    {options.map((option, index) => <button key={option.value} type="button" role="tab"
+      id={panelIdPrefix ? `${panelIdPrefix}-tab-${option.value}` : undefined}
+      aria-controls={panelIdPrefix ? `${panelIdPrefix}-panel-${option.value}` : undefined}
+      aria-selected={value === option.value} tabIndex={value === option.value || (!options.some(item => item.value === value) && index === 0) ? 0 : -1}
+      disabled={disabled} onClick={() => onChange(option.value)}
+      onKeyDown={event => {
+        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+        const offset = event.key === 'ArrowLeft' ? (rtl ? 1 : -1) : event.key === 'ArrowRight' ? (rtl ? -1 : 1) : 0;
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : offset ? (index + offset + options.length) % options.length : -1;
+        if (next < 0) return;
+        event.preventDefault();
+        tablist.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+        onChange(options[next].value);
+      }}
+      className={cn('relative min-h-11 max-w-full cursor-pointer border-b-2 border-transparent px-3 text-sm font-medium transition-colors motion-control focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-55',
+        value === option.value ? 'text-primary forced-colors:border-[Highlight]' : 'text-muted hover:text-foreground hover:border-border')}>
+      {option.label}
+      <span aria-hidden className={cn('pointer-events-none absolute inset-x-0 -bottom-0.5 h-0.5 bg-primary motion-safe:transition-[scale,opacity] motion-control',
+        value === option.value ? 'scale-x-100 opacity-100' : 'scale-x-75 opacity-0')} />
+    </button>)}
+  </div>;
+}
+
 export function CompactSelect(props: SelectProps) {
   return <Select {...props} compact />;
+}
+
+export function Radio({ className, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  return <input type="radio" className={cn('size-5 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-55', className)} {...props} />;
 }
 
 type CheckboxProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { indeterminate?: boolean };

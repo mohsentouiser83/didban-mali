@@ -11,7 +11,7 @@ Didban Mali is complete accounting software for all company types, including man
 | Finance manager or accountant | Run daily accounting, reconcile transactions, review and post journals, and close financial periods. |
 | Advisor or external accountant | Review financial data across authorized companies, investigate discrepancies, and act within company-scoped permissions. |
 | Owner or executive | Understand results, cash position, receivables, payables, and the evidence behind significant changes. |
-| Viewer | Read the information available to their company role. |
+| Viewer | Read the information permitted by their assigned accesses. |
 
 A company can keep its primary books in Didban Mali. It can also use data from other accounting systems for analysis and control. Both uses depend on traceable financial data, company isolation, and current permissions.
 
@@ -66,6 +66,8 @@ The product should help finance teams complete their work faster through a fluen
 
 ### Treasury, payroll, and statutory workflows
 
+Under D57, the Receipts and Payments workspace (دریافت و پرداخت) presents customer receipts, supplier payments, open receivables and payables, and the treasury workflows below from one navigation group. Invoice and counterparty links provide access to the underlying commercial evidence.
+
 | Area | Required capability |
 | --- | --- |
 | Receivables and payables | Separate invoice and ledger balances, aging, due dates, partial settlement, many-to-many allocation, advances, refunds, approved offsets, doubtful receivables, and collection follow-up with promises and next actions. |
@@ -82,13 +84,13 @@ The product should help finance teams complete their work faster through a fluen
 | --- | --- |
 | Standard reports | Balance sheet, income statement, cash flow statement, changes in equity, and supporting schedules. Reports for sales, purchasing, discounts, returns, item margins, stock valuation and movement, receivables and payables, checks, payroll, assets, tax, budgets, and branch performance. Period comparisons and drill-down to underlying entries. |
 | Custom reporting | Select sources, filters, columns, grouping, formulas, measures, pivot tables, and charts. Preview and save personal or shared templates, use parameters, version and approve outputs, and export exact values in PDF, Excel, and CSV with Persian print layouts. |
-| Report-to-dashboard | Turn a report and its components into a configurable dashboard. Arrange cards and charts, share period and branch filters, set access and role defaults, choose a fixed or live view, and show the data basis and timestamp. |
+| Report-to-dashboard | Turn a report and its components into a configurable dashboard. Arrange cards and charts, share period and branch filters, set visibility and access defaults, choose a fixed or live view, and show the data basis and timestamp. |
 | Report delivery | Manual and scheduled delivery by email and supported messaging platforms. Select authorized recipients, send a secure link or approved attachment, and track delivery, failures, and retry outcomes. |
 | AI-assisted reconciliation | Discover discrepancies, explain each likely cause with evidence, and suggest a corrective action. For example, identify an unmatched debit as a possible bank fee and prepare an expense draft for human review and approval. The first demonstration must show all three steps. |
 | Intelligent intake | Extract and review data from invoices, receipts, PDF files, images, and spreadsheets. Suggest counterparties and accounts, identify likely duplicates, verify totals, and prepare drafts. Preserve field-level provenance and ask about ambiguous values. |
 | AI-assisted analysis | Support daily financial management with separate commercial and manufacturing objectives and a shared priority on liquidity. See [AI-assisted financial management](#ai-assisted-financial-management). |
 | Assistant and messaging bots | Provide a personal operational assistant in the application, Telegram, and Bale. Use text, voice, or files to answer questions and perform authorized operations. See [Personal operational assistant](#personal-operational-assistant). |
-| Workflow automation | Recurring templates and posting suggestions, collection and payment reminders, discrepancy assignment, approval routing by role and amount, scheduled report distribution, and rule execution history. Financial effects still follow the controlled posting and approval process. |
+| Workflow automation | Recurring templates and posting suggestions, collection and payment reminders, discrepancy assignment, approval routing by designated authorized member and amount, scheduled report distribution, and rule execution history. Financial effects still follow the controlled posting and approval process. |
 
 ### Personal operational assistant
 
@@ -154,22 +156,22 @@ Approved December 12, 2026, in D13. Give the finance manager a daily view of **c
 - **Access and audit.** Company and branch access, user-level module and action permissions, independent posting and report approval, payroll confidentiality, audit history for fields and journals, auditor access, and retention of original documents, report versions, and earlier approvals. See [Permissions and spreadsheet exchange](#permissions-and-spreadsheet-exchange).
 - **Integrations.** APIs and batch imports and exports. Supported shop, POS, gateway, banking, email, messaging, and fiscal connections under authorized contracts. Keep synchronization state, duplicate prevention, failure recovery, and conflict resolution visible.
 - **Operations.** Private organizational deployment, company isolation, tested backup and restore, data-preserving upgrades, queue and error monitoring, protection of financial data, AI cost and usage controls, and administrator activity records.
-- **Onboarding and support.** Sample company in an isolated onboarding installation, migration guidance, role-based walkthroughs, printing and export documentation, and issue reporting that can reference the related entry or operation.
+- **Onboarding and support.** Sample company in an isolated onboarding installation, migration guidance, access-based walkthroughs, printing and export documentation, and issue reporting that can reference the related entry or operation.
 
 ### Commercial production interface
 
 Approved December 20, 2026, in D50.
 
 - Production company creation offers the commercial profile until the manufacturing release is approved. Existing company records and authorized access remain available. Use a separate onboarding or test installation for sample companies and synthetic financial records.
-- The company workspace opens the authorized dashboard and finance work. Under D53, the reconciliation workspace includes Moadian and VAT controls, accounting settings include VAT rules, and the report catalog groups accounting and analytical reports. Inventory contains availability, cardex, monitoring, and replenishment. The gear menu contains settings and the user's own role and branch scope. Installation administrators manage users and service diagnostics through installation administration. Company-wide AI usage requires installation administration, company settings view permission and all-branch access.
+- The company workspace opens the authorized dashboard and finance work. Under D53, the reconciliation workspace includes Moadian and VAT controls, accounting settings include VAT rules, and the report catalog groups accounting and analytical reports. Inventory contains availability, cardex, monitoring, and replenishment. The gear menu contains settings and the user's assigned accesses and branch scope. Installation administrators manage users and service diagnostics through installation administration. Company-wide AI usage requires installation administration, company settings view permission and all-branch access.
 - Personnel management, employee contracts and payroll share one personnel register. Payroll retains its statutory workflows and confidential access rules. Group account configuration and company configuration in the gear menu, and standard reports, financial analysis and custom reports and dashboards within the reports workspace. Preserve dedicated workflow routes and document evidence.
 - Enable new private messenger pairing only when its gateway is configured. Allow authorized users to revoke existing connections. Complete the authorized external verification required for release before offering live service capabilities.
 
 ### Permissions and spreadsheet exchange
 
-Approved December 12, 2026, in D11. These requirements apply across the active commercial and manufacturing profiles.
+Approved December 12, 2026, in D11. The access model was approved December 21, 2026, in D58 and updated December 22, 2026, in D59. These requirements apply across the active commercial and manufacturing profiles.
 
-- **Exact access by user.** In company member management, an authorized administrator configures the user's access for each module and supported operation. Provide separate controls for view, create, edit, delete, Excel import, export, approval, and posting wherever applicable. Roles provide defaults and explicit member overrides take precedence where permitted. Show each effective permission and its source. Preserve independent financial and confidential payroll permissions and enforce the resulting permissions on the server.
+- **Exact access by user.** In company settings, an authorized administrator creates and edits named accesses, including the provided default accesses. Configure each business entity and its supported operations independently, including view, create, edit, delete, Excel import, export, approval, and posting where applicable. Assign any number of accesses to a company member using a multi-select field. Effective permissions are the union of their grants. Show effective permissions and contributing access names. Retain branch scope, independent financial and confidential payroll permissions, and server enforcement. Use assigned accesses as the only source of financial permissions. Additional record-level and field-level permission controls are outside D58. Preserve existing users’ effective permissions during migration.
 - **Excel import for every main module.** Provide a downloadable standard Excel template for supported inputs in each main module. Also accept external workbooks with a different layout. Use AI to propose how sheets, headers, and columns map to the target data, then let the user review and correct the mapping. The standard template is an option for the user. Both paths start from the shared import control in the relevant table toolbar and include file selection, preview, row errors, duplicate checks, and confirmation. Apply financial entries through the approved draft and posting workflow.
 - **Excel and PDF export for every data table.** Provide both formats for the authorized filtered result, including rows beyond the visible page. Preserve exact values and identifiers in Excel and provide a printable Persian RTL layout in PDF. Enforce export permission and company and confidential data controls on the server.
 

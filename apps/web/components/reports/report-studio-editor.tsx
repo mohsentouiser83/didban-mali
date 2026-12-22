@@ -6,14 +6,18 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
-import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { EmptyState, SkeletonRows } from '@/components/ui/states';
+import { TabContent } from '@/components/ui/section-tabs';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
+import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { amountKeys, studioApi, type StudioDefinition, type StudioSaved, type StudioWidget } from '@/lib/api/report-studio';
 import type { StandardReport } from '@/lib/api/standard-reports';
-import { roleLabels } from '@/lib/access-labels';
+import { accessApi } from '@/lib/api/access';
+import { errorMessage } from '@/lib/api/messages';
+import { useResource } from '@/hooks/use-resource';
+import { MultiSelectField } from '@/components/ui/multi-select';
 import { packWidgets } from '@/lib/report-widget-layout';
 import { toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
@@ -31,6 +35,7 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
   const { company, can } = useCompany();
   const { data: periods } = useCompanyPeriod();
   const id = company.company_id;
+  const profiles = useResource(can('members', 'edit') && can('members', 'view') ? `access-profiles:${id}` : null, signal => accessApi.listAccessProfiles(id, { signal }));
   const [definition, setDefinition] = useState(initial);
   const [requestKey] = useState(() => crypto.randomUUID());
   const [from, setFrom] = useState(initial.period.start_date ? journalDateInput(initial.period.start_date) : '');
@@ -130,16 +135,22 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
           </div> : null}
           {branches.length ? <SelectField id="studio-branch" label="شعبه" value={definition.period.branch_id ?? ''} options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...branches]} onChange={(event) => setBranch(event.target.value)} /> : null}
           <SelectField id="studio-visibility" label="دسترسی" value={definition.visibility} options={[{ value: 'personal', label: 'شخصی' }, { value: 'shared', label: 'مشترک' }]}
-            onChange={(event) => patch({ visibility: event.target.value as StudioDefinition['visibility'], default_for_roles: [] })} />
-          <ChoiceField label="نوع نمایش" value={definition.presentation} options={[{value:"report",label:"گزارش"},{value:"dashboard",label:"داشبورد"}]} onChange={value=>patch({presentation:value,mode:"fixed",default_for_roles:[]})}/>
+            onChange={(event) => patch({ visibility: event.target.value as StudioDefinition['visibility'], default_for_profiles: [] })} />
+          <ChoiceField label="نوع نمایش" value={definition.presentation} options={[{value:"report",label:"گزارش"},{value:"dashboard",label:"داشبورد"}]} onChange={value=>patch({presentation:value,mode:"fixed",default_for_profiles:[]})}/>
           {definition.presentation === 'dashboard' ? <SelectField id="studio-mode" label="مبنای داشبورد" value={definition.mode} options={[{ value: 'fixed', label: 'ثابت' }, { value: 'live', label: 'به‌روز (زنده)' }]} onChange={(event) => patch({ mode: event.target.value as StudioDefinition['mode'] })} /> : null}
-          {definition.presentation === 'dashboard' && definition.visibility === 'shared' && can('members', 'edit') ? <fieldset className="grid gap-1"><legend className="text-sm font-medium">داشبورد پیش‌فرض نقش‌ها</legend>{Object.entries(roleLabels).map(([role, label]) => <CheckboxField key={role} id={`studio-default-${role}`} label={label} checked={definition.default_for_roles.includes(role)} onChange={(event) => patch({ default_for_roles: event.target.checked ? [...definition.default_for_roles, role] : definition.default_for_roles.filter((item) => item !== role) })} />)}</fieldset> : null}
+          {definition.presentation === 'dashboard' && definition.visibility === 'shared' && can('members', 'edit') && can('members', 'view') ? (
+            profiles.data ? <MultiSelectField id="studio-default_for_profiles" label="داشبورد پیش‌فرض دسترسی‌ها"
+              options={profiles.data.map(profile => ({ value: profile.id, label: profile.name }))}
+              value={definition.default_for_profiles} disabled={form.busy} error={form.fieldErrors.default_for_profiles}
+              onChange={value => patch({ default_for_profiles: value })} /> : profiles.loading ? <SkeletonRows rows={2} /> :
+              <ErrorState message={errorMessage(profiles.error)} action={<Button variant="secondary" type="button" onClick={profiles.reload}>تلاش دوباره</Button>} />
+          ) : null}
           <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
             <h3 className="text-sm font-medium">بخش‌های گزارش</h3>
             <Button icon={<PlusIcon size={18} />} variant="secondary" disabled={definition.widgets.length >= 32} onClick={() => { patch({ widgets: [...definition.widgets, newWidget()] }); setActiveWidget(definition.widgets.length); }}>افزودن بخش</Button>
           </div>
-          {definition.widgets.length ? <ChoiceField className="max-h-44 overflow-y-auto" label="بخش انتخاب‌شده" value={String(activeWidget)} options={definition.widgets.map((item,index)=>({value:String(index),label:`${toPersianDigits(String(index+1))} · ${item.title||"بخش بدون عنوان"}`}))} onChange={value=>setActiveWidget(Number(value))}/> : null}
-          {widget ? <StudioWidgetFields key={activeWidget} companyId={id} definition={effective} widget={widget} index={activeWidget} titleError={form.fieldErrors[`widget-${activeWidget}-title`]} sources={sources} branches={branches} onChange={updateWidget} onRemove={removeWidget} onMove={moveWidget} /> : null}
+          {definition.widgets.length ? <ViewTabs label="بخش انتخاب‌شده" value={String(activeWidget)} options={definition.widgets.map((item,index)=>({value:String(index),label:`${toPersianDigits(String(index+1))} · ${item.title||"بخش بدون عنوان"}`}))} onChange={value=>setActiveWidget(Number(value))}/> : null}
+          {widget ? <TabContent value={String(activeWidget)}><StudioWidgetFields key={activeWidget} companyId={id} definition={effective} widget={widget} index={activeWidget} titleError={form.fieldErrors[`widget-${activeWidget}-title`]} sources={sources} branches={branches} onChange={updateWidget} onRemove={removeWidget} onMove={moveWidget} /></TabContent> : null}
         </fieldset>
         <FormMessage>{form.formError}</FormMessage>
         <div className="grid gap-2">

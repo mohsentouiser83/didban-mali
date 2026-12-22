@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { useFinanceWorkMembers } from '@/hooks/use-finance-work-members';
@@ -42,7 +43,7 @@ export function FinanceWorkView() {
   return <>
     <PageHeader icon={<ClipboardTextIcon size={24} weight="duotone"/>} title="صف کار‌های مالی" actions={<>
       <ButtonLink href={`/companies/${id}`}>میز کار</ButtonLink>
-      {can('reports','view') && <ButtonLink href={`/companies/${id}/settings/finance-automation`}>خودکارسازی</ButtonLink>}
+      {can('reports','view') && <ButtonLink href={`/companies/${id}/finance-work/automation`}>خودکارسازی</ButtonLink>}
     </>}/>
     <Panel className="space-y-4">
       <Table stickyFirstColumn caption="کار‌های مالی" actions={<Button variant={mine ? "soft" : "ghost"} aria-pressed={mine} onClick={() => { setMine(!mine); setStatus(''); setPage(0); }}>در انتظار اقدام من</Button>}
@@ -52,7 +53,7 @@ export function FinanceWorkView() {
         }} emptyContent={list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title={mine ? 'کاری در انتظار اقدام شما نیست' : status || kind ? 'کاری مطابق فیلتر یافت نشد' : 'کار مالی ثبت نشده است'} action={can('reports','create') && !mine && !status && !kind ? <div className="flex flex-wrap justify-center gap-2">{can('journals','view') && <ButtonLink href={`/companies/${id}/journals`}>اسناد حسابداری</ButtonLink>}{can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}{can('reconciliation','view') && <ButtonLink href={`/companies/${id}/reconciliation`}>مغایرت‌گیری</ButtonLink>}</div> : undefined}/>  }>
         <THead><tr><TH type="options">کار و شرح</TH><TH>اثر مورد انتظار</TH><TH>مسئول</TH><TH>مهلت</TH><TH>وضعیت</TH></tr></THead>
           <tbody>{(list.data??[]).map((record) => <TR key={record.id}>
-            <TD className="min-w-44"><ButtonLink variant="ghost" className="justify-start px-0 text-start" aria-label={`جزئیات ${workKindLabels[record.evidence.source.kind]} ${record.current.note}`} href={`${path}?case=${record.id}`}>{workKindLabels[record.evidence.source.kind]}</ButtonLink><p className="max-w-64 truncate text-xs text-muted">{record.current.note}</p></TD>
+            <TD className="min-w-44"><TableDataLink className="justify-start px-0 text-start" aria-label={`جزئیات ${workKindLabels[record.evidence.source.kind]} ${record.current.note}`} href={`${path}?case=${record.id}`}>{workKindLabels[record.evidence.source.kind]}</TableDataLink><p className="max-w-64 truncate text-xs text-muted">{record.current.note}</p></TD>
             <TD className="whitespace-nowrap">{workAmount(record.evidence.expected_irr)}</TD><TD>{members.ownerName(record.current.owner_membership_id)}</TD>
             <TD className="whitespace-nowrap">{formatDate(record.current.due_on)}</TD><TD><Badge tone={tone(record.current.status)}>{workStatusLabels[record.current.status]}</Badge></TD>
           </TR>)}</tbody></Table>

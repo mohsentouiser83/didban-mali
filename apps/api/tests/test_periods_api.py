@@ -46,7 +46,7 @@ def companies() -> tuple[str, str, TestClient, TestClient]:
     for name, role in (("manager", "finance_manager"), ("owner", "owner")):
         added = admin.post(
             f"/api/companies/{first}/members",
-            json={"email": f"{name}@example.com", "role": role},
+            json={"email": f"{name}@example.com", "profile_ids": [role]},
         )
         assert added.status_code == 201, added.text
         client = _client()

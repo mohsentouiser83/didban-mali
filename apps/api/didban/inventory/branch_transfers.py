@@ -111,7 +111,7 @@ def list_transfers(
     transfer_id: uuid.UUID | None = None,
     posted_only: bool = False,
 ) -> list[tuple[journals.JournalRecord, dict]]:
-    access.require("inventory", "view")
+    access.require("stock_transfers", "view")
     access.require("journals", "view")
     query = _records(session, access, transfer_id)
     if posted_only:
@@ -478,7 +478,7 @@ def prepare_dispatch(
     session: Session, access: CompanyAccess, value: TransferInput
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_transfers", "create")
     _lock(session, access.company_id, value.transfer_id)
     if session.scalar(
         _records(session, access, value.transfer_id).where(Journal.posted_at.is_not(None)).limit(1)
@@ -495,7 +495,7 @@ def prepare_receipt(
     quantity: Decimal | None = None,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_transfers", "create")
     dispatch = journals.journal_detail(session, access, dispatch_id)
     evidence = dispatch.revision.operation or {}
     if not branch_transfer_evidence.managed(evidence):
@@ -517,7 +517,7 @@ def prepare_loss(
     expense_account_id: uuid.UUID,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_transfers", "create")
     dispatch = journals.journal_detail(session, access, dispatch_id)
     evidence = dispatch.revision.operation or {}
     if not branch_transfer_evidence.managed(evidence):
@@ -546,7 +546,7 @@ def post(
     approved_digest: str,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("stock_transfers", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     record = journals.journal_detail(session, access, journal_id)

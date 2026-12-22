@@ -11,7 +11,6 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, TypeAdapter, m
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from didban.access.permissions import Role
 from didban.access.service import CompanyAccess, authorize_user
 from didban.errors import AccessError, ConflictError, InvalidInputError, NotFoundError
 from didban.jobs.authority import PermanentJobError
@@ -63,8 +62,14 @@ class SendReport(_Input):
 
 class ApprovalTier(_Input):
     minimum_debit_irr: Annotated[str, Field(pattern=r"^(?:0|[1-9][0-9]{0,37})$")]
-    approver_role: Role
     approver_membership_id: uuid.UUID
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_tier(cls, data):
+        if isinstance(data, dict) and "approver_role" in data:
+            return {key: value for key, value in data.items() if key != "approver_role"}
+        return data
 
 
 class RouteApproval(_Input):
@@ -182,12 +187,12 @@ def _access_source(session: Session, access: CompanyAccess, action: Action) -> N
         work_queue.invoice_balance(session, access, _reminder_source(action))
     else:
         if isinstance(action, Assign):
-            access.require("reports", "edit")
+            access.require("finance_automation", "edit")
         work_queue.history(session, access, action.case_id)
 
 
 def create(session: Session, access: CompanyAccess, definition: Definition) -> Rule:
-    access.require("reports", "create")
+    access.require("finance_automation", "create")
     _access_source(session, access, definition.action)
     key = f"automation:{access.company_id}:{access.actor.user_id}:{definition.request_key}"
     session.execute(
@@ -246,7 +251,7 @@ def _own(
 
 
 def get(session: Session, access: CompanyAccess, rule_id: uuid.UUID) -> Rule:
-    access.require("reports", "view")
+    access.require("finance_automation", "view")
     rule = _rule(_own(session, access, rule_id))
     if isinstance(rule.action, SendReport):
         studio.read(
@@ -264,7 +269,7 @@ def list_rules(
     offset: int,
     limit: int,
 ) -> list[RuleSummary]:
-    access.require("reports", "view")
+    access.require("finance_automation", "view")
     rows = session.scalars(
         select(FinanceAutomationRule)
         .where(
@@ -326,7 +331,7 @@ def report_schedules(
 
 
 def cancel(session: Session, access: CompanyAccess, rule_id: uuid.UUID, version: int) -> Rule:
-    access.require("reports", "edit")
+    access.require("finance_automation", "edit")
     row = _own(session, access, rule_id, lock=True)
     if row.version != version:
         raise ConflictError("review the current automation schedule", field_name="version")
@@ -384,8 +389,8 @@ def _route_approval(
         action="approve",
     )
     reviewer.require("journals", "post")
-    if reviewer.role != tier.approver_role or reviewer.membership_id != member.id:
-        raise InvalidInputError("the designated approver no longer has the selected role")
+    if reviewer.membership_id != member.id:
+        raise InvalidInputError("the designated approver is unavailable")
     _reviewed_draft(session, reviewer, action)
     case = work_queue.create(
         session,
@@ -523,7 +528,7 @@ def process(session: Session, payload: dict) -> None:
                 session,
                 user_id=row.owner_id,
                 company_id=company_id,
-                module="reports",
+                module="finance_automation",
                 action="create",
             )
             action = _ACTION.validate_python(row.definition)

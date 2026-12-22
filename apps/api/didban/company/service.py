@@ -33,6 +33,7 @@ from didban.persistence.models import (
     CompanySettingsVersion,
     DocumentNumberSeries,
     DocumentTemplate,
+    IssuedDocumentNumber,
 )
 
 
@@ -47,7 +48,73 @@ class DocumentType:
 DOCUMENT_TYPES: Final[dict[str, DocumentType]] = {
     "journal": DocumentType("journal", "سند حسابداری", "JV"),
 }
+# Numbering also covers operational documents. Template support is registered separately.
+NUMBERED_TYPES: Final[dict[str, DocumentType]] = {**DOCUMENT_TYPES, **{
+    code: DocumentType(code, label, prefix)
+    for code, label, prefix in (
+        ("purchase_order", "سفارش خرید", "PO"),
+        ("sales_quote", "پیش‌فاکتور فروش", "SQ"),
+        ("purchase_requisition", "درخواست خرید", "RQ"),
+        ("supplier_quote", "پیشنهاد تأمین‌کننده", "VQ"),
+        ("purchase_shipment", "محموله خرید", "SH"),
+        ("received_check", "چک دریافتی", "CHR"),
+        ("issued_check", "چک پرداختی", "CHI"),
+        ("sales_order", "سفارش فروش", "SO"),
+        ("purchase_invoice", "فاکتور خرید", "PI"),
+        ("service_purchase_invoice", "فاکتور خرید خدمات", "SPI"),
+        ("sales_invoice", "فاکتور فروش", "SI"),
+        ("purchase_receipt", "رسید انبار", "GR"),
+        ("sales_dispatch", "حواله انبار", "GD"),
+        ("purchase_return", "برگشت از خرید", "PR"),
+        ("sales_return", "برگشت از فروش", "SR"),
+        ("customer_receipt", "دریافت از مشتری", "CR"),
+        ("supplier_payment", "پرداخت به تأمین‌کننده", "SP"),
+        ("treasury_transfer", "انتقال وجه", "TR"),
+        ("advance_application", "تخصیص پیش‌دریافت و پیش‌پرداخت", "AA"),
+        ("purchase_cost", "هزینه خرید", "PC"),
+        ("stocktake", "انبارگردانی", "ST"),
+        ("cash_count", "تعدیل شمارش صندوق", "CC"),
+        ("bank_fee", "کارمزد بانکی", "BF"),
+        ("petty_funding", "تأمین تنخواه", "PF"),
+        ("petty_expense", "هزینه از تنخواه", "PE"),
+        ("petty_return", "برگشت مانده تنخواه", "PT"),
+        ("channel_payout", "تسویه کانال پرداخت", "CP"),
+        ("channel_shortage", "کسری تسویه کانال پرداخت", "CS"),
+        ("channel_overage", "اضافه واریز کانال پرداخت", "CO"),
+        ("check_presentment", "واگذاری چک به بانک", "CHP"),
+        ("check_clearance", "وصول یا پرداخت چک", "CHC"),
+        ("loan_draw", "دریافت تسهیلات", "LD"),
+        ("loan_payment", "پرداخت اقساط تسهیلات", "LP"),
+        ("guarantee_record", "ثبت ضمانت‌نامه", "GL"),
+        ("guarantee_release", "آزادسازی ضمانت‌نامه", "GX"),
+        ("payroll_slip", "فیش حقوق", "PS"),
+        ("payroll_payment", "پرداخت حقوق", "PP"),
+        ("fixed_asset_depreciation", "استهلاک دارایی ثابت", "FD"),
+        ("fixed_asset_retirement", "خروج دارایی ثابت", "FR"),
+        ("fixed_asset_impairment", "کاهش ارزش دارایی ثابت", "FI"),
+        ("employee_loan", "وام کارکنان", "EL"),
+        ("inventory_branch_transfer", "انتقال موجودی بین شعب", "BT"),
+        ("inventory_promotional_issue", "حواله کالای هدیه", "GI"),
+        ("purchase_transit_arrival", "رسید کالای در راه", "TA"),
+        ("linked_purchase_cost", "اصلاح هزینه خرید", "LC"),
+        ("purchase_cost_reclassification", "طبقه‌بندی مجدد هزینه خرید", "RC"),
+        ("sales_commission", "پورسانت فروش", "SC"),
+        ("payroll_remittance", "پرداخت کسورات حقوق", "PM"),
+        ("settlement_adjustment", "تعدیل تسویه", "SA"),
+        ("inventory_valuation", "تعدیل ارزش موجودی", "IV"),
+        ("opening_inventory", "موجودی افتتاحیه", "OI"),
+        ("consignment_receipt", "رسید کالای امانی", "CGR"),
+        ("consignment_dispatch", "حواله کالای امانی", "CGD"),
+        ("fx_invoice_revaluation", "تسعیر مانده فاکتورها", "FXI"),
+        ("fx_instrument_revaluation", "تسعیر ابزارهای مالی", "FXT"),
+        ("period_adjustment", "تعدیلات دوره", "PA"),
+        ("fiscal_year_close", "بستن سال مالی", "YC"),
+        ("fiscal_carryforward", "افتتاح سال مالی", "YO"),
+    )
+}}
 DEFAULT_DIGITS: Final = 6
+MIN_FISCAL_YEAR: Final = 1300
+MAX_FISCAL_YEAR: Final = 1700
 
 _SNAPSHOT_FIELDS: Final = (
     "entity_type",
@@ -116,41 +183,55 @@ def ensure_settings(session: Session, access: CompanyAccess) -> CompanySettings:
     return settings
 
 
-def _document_type(code: str) -> DocumentType:
+def _document_type(code: str, *, numbering: bool = False) -> DocumentType:
     try:
-        return DOCUMENT_TYPES[code]
+        return (NUMBERED_TYPES if numbering else DOCUMENT_TYPES)[code]
     except KeyError:
         raise InvalidInputError("unknown document type", field_name="document_type") from None
 
 
+def _effective_series(
+    session: Session, access: CompanyAccess, year: int,
+) -> dict[str, SeriesView]:
+    rows = session.scalars(select(DocumentNumberSeries).where(
+        DocumentNumberSeries.company_id == access.company_id,
+        DocumentNumberSeries.fiscal_year <= year,
+    ).order_by(DocumentNumberSeries.fiscal_year).execution_options(populate_existing=True)).all()
+    latest = {row.document_type: row for row in rows}
+    # Existing custom prefixes predate the expanded catalog. Keep them intact
+    # and choose a deterministic available default for unconfigured types.
+    used = {row.prefix for row in latest.values()}
+    defaults = {kind.default_prefix for kind in NUMBERED_TYPES.values()}
+    views = {}
+    for kind in NUMBERED_TYPES.values():
+        row = latest.get(kind.code)
+        if row is not None:
+            views[kind.code] = (
+                _series_view(kind, year, row) if row.fiscal_year == year else
+                SeriesView(kind.code, kind.label, year, row.prefix, row.digits, 0, 0)
+            )
+            continue
+        prefix = kind.default_prefix
+        if prefix in used:
+            suffix = 1
+            while f"{kind.default_prefix}{suffix}" in used | defaults:
+                suffix += 1
+            prefix = f"{kind.default_prefix}{suffix}"
+        used.add(prefix)
+        views[kind.code] = SeriesView(kind.code, kind.label, year, prefix, DEFAULT_DIGITS,
+                                      0, 0, kind.code == "journal")
+    return views
+
+
 def _ensure_series(session: Session, access: CompanyAccess, kind: DocumentType, year: int) -> None:
     """Create the year's series from the latest earlier settings, or the defaults."""
-    session.execute(
-        text(
-            """
-            INSERT INTO document_number_series
-                (company_id, document_type, fiscal_year, prefix, digits, updated_by)
-            SELECT :company_id, :document_type, :fiscal_year,
-                   COALESCE(latest.prefix, :prefix), COALESCE(latest.digits, :digits), :actor
-            FROM (SELECT 1) AS one
-            LEFT JOIN LATERAL (
-                SELECT prefix, digits FROM document_number_series
-                WHERE company_id = :company_id AND document_type = :document_type
-                  AND fiscal_year < :fiscal_year
-                ORDER BY fiscal_year DESC LIMIT 1
-            ) AS latest ON true
-            ON CONFLICT (company_id, document_type, fiscal_year) DO NOTHING
-            """
-        ),
-        {
-            "company_id": access.company_id,
-            "document_type": kind.code,
-            "fiscal_year": year,
-            "prefix": kind.default_prefix,
-            "digits": DEFAULT_DIGITS,
-            "actor": access.actor.user_id,
-        },
-    )
+    if session.get(DocumentNumberSeries, (access.company_id, kind.code, year)) is not None:
+        return
+    view = _effective_series(session, access, year)[kind.code]
+    session.add(DocumentNumberSeries(company_id=access.company_id, document_type=kind.code,
+        fiscal_year=year, prefix=view.prefix, digits=view.digits, last_number=0, version=1,
+        updated_by=access.actor.user_id, updated_at=func.now()))
+    session.flush()
 
 
 def issue_number(
@@ -161,9 +242,10 @@ def issue_number(
     The calling document service checks its own permission and runs this in
     the same transaction as the document it numbers.
     """
-    kind = _document_type(document_type)
+    kind = _document_type(document_type, numbering=True)
     settings = ensure_settings(session, access)
     year = fiscal_year_of(on, settings.fiscal_year_start_month).name
+    _lock_numbering(session, access)
     _ensure_series(session, access, kind, year)
     row = session.execute(
         text(
@@ -172,11 +254,14 @@ def issue_number(
             SET last_number = last_number + 1
             WHERE company_id = :company_id AND document_type = :document_type
               AND fiscal_year = :fiscal_year
+              AND last_number + 1 < power(10::numeric, digits)
             RETURNING last_number, prefix, digits
             """
         ),
         {"company_id": access.company_id, "document_type": kind.code, "fiscal_year": year},
-    ).one()
+    ).one_or_none()
+    if row is None:
+        raise ConflictError("document number series is exhausted")
     sequence = int(row.last_number)
     return IssuedNumber(
         document_type=kind.code,
@@ -184,6 +269,36 @@ def issue_number(
         sequence=sequence,
         text=f"{row.prefix}-{year}-{sequence:0{row.digits}d}",
     )
+
+
+def _lock_numbering(session: Session, access: CompanyAccess) -> None:
+    session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"didban.numbering:{access.company_id}"})
+
+
+def issue_document_number(
+    session: Session, access: CompanyAccess, document_type: str, source_id: uuid.UUID, on: date,
+) -> str:
+    """Assign one immutable internal number at the source's finalization boundary."""
+    ensure_settings(session, access)
+    _lock_numbering(session, access)
+    key = (access.company_id, document_type, source_id)
+    saved = session.get(IssuedDocumentNumber, key)
+    if saved is not None:
+        return saved.number
+    issued = issue_number(session, access, document_type, on)
+    row = IssuedDocumentNumber(company_id=access.company_id, document_type=document_type,
+        source_id=source_id, fiscal_year=issued.fiscal_year, sequence=issued.sequence,
+        number=issued.text, issued_by=access.actor.user_id)
+    session.add(row)
+    session.flush()
+    return row.number
+
+
+def document_number(session: Session, company_id: uuid.UUID, document_type: str,
+                    source_id: uuid.UUID) -> str | None:
+    row = session.get(IssuedDocumentNumber, (company_id, document_type, source_id))
+    return row.number if row is not None else None
 
 
 # --- Settings changes --------------------------------------------------------
@@ -508,7 +623,7 @@ def _branch(session: Session, access: CompanyAccess, branch_id: uuid.UUID) -> Br
 def list_tax_units(
     session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
 ) -> list[BranchTaxUnit]:
-    access.require("company_settings", permission)
+    access.require("tax_units", permission)
     rows = session.scalars(
         select(BranchTaxUnit)
         .where(BranchTaxUnit.company_id == access.company_id)
@@ -551,7 +666,7 @@ def set_tax_unit(
     data: TaxUnitInput,
 ) -> BranchTaxUnit:
     """Create (version 0) or change a branch's tax unit."""
-    access.require("company_settings", "edit")
+    access.require("tax_units", "edit")
     _branch(session, access, branch_id)
     code = re.sub(r"\s", "", (data.tax_branch_code or "").translate(_DIGITS))
     if not _TAX_BRANCH_CODE.fullmatch(code):
@@ -620,6 +735,7 @@ class SeriesView:
     digits: int
     last_number: int
     version: int
+    configured: bool = True
 
     @property
     def locked(self) -> bool:
@@ -636,21 +752,9 @@ def _series_view(kind: DocumentType, year: int, row: DocumentNumberSeries | None
         return SeriesView(
             kind.code, kind.label, year, row.prefix, row.digits, row.last_number, row.version
         )
-    return SeriesView(kind.code, kind.label, year, kind.default_prefix, DEFAULT_DIGITS, 0, 0)
-
-
-def _latest_series(
-    session: Session, access: CompanyAccess, kind: DocumentType, year: int
-) -> DocumentNumberSeries | None:
-    return session.scalar(
-        select(DocumentNumberSeries)
-        .where(
-            DocumentNumberSeries.company_id == access.company_id,
-            DocumentNumberSeries.document_type == kind.code,
-            DocumentNumberSeries.fiscal_year <= year,
-        )
-        .order_by(DocumentNumberSeries.fiscal_year.desc())
-        .limit(1)
+    return SeriesView(
+        kind.code, kind.label, year, kind.default_prefix, DEFAULT_DIGITS, 0, 0,
+        kind.code == "journal",
     )
 
 
@@ -659,18 +763,8 @@ def list_series(
     permission: Literal["view", "export"] = "view",
 ) -> list[SeriesView]:
     """Each document type's numbering for a fiscal year, without creating rows."""
-    access.require("company_settings", permission)
-    views = []
-    for kind in DOCUMENT_TYPES.values():
-        row = _latest_series(session, access, kind, fiscal_year)
-        if row is not None and row.fiscal_year != fiscal_year:
-            # Inherited settings for a year that has no series yet.
-            views.append(
-                SeriesView(kind.code, kind.label, fiscal_year, row.prefix, row.digits, 0, 0)
-            )
-        else:
-            views.append(_series_view(kind, fiscal_year, row))
-    return views
+    access.require("document_numbering", permission)
+    return list(_effective_series(session, access, fiscal_year).values())
 
 
 def update_series(
@@ -684,8 +778,9 @@ def update_series(
     digits: int,
 ) -> SeriesView:
     """Change a year's numbering before its first number (D24)."""
-    access.require("company_settings", "edit")
-    kind = _document_type(document_type)
+    access.require("document_numbering", "edit")
+    kind = _document_type(document_type, numbering=True)
+    _lock_numbering(session, access)
     cleaned = prefix.strip().upper()
     if not _PREFIX.fullmatch(cleaned):
         raise InvalidInputError(
@@ -694,34 +789,36 @@ def update_series(
         )
     if not MIN_DIGITS <= digits <= MAX_DIGITS:
         raise InvalidInputError("digits must be between 3 and 10", field_name="digits")
-    clash = session.scalar(
-        select(DocumentNumberSeries.document_type).where(
-            DocumentNumberSeries.company_id == access.company_id,
-            DocumentNumberSeries.fiscal_year == fiscal_year,
-            DocumentNumberSeries.prefix == cleaned,
-            DocumentNumberSeries.document_type != kind.code,
-        )
-    )
-    if clash is not None:
-        raise ConflictError("prefix is already used this fiscal year", field_name="prefix")
-    _ensure_series(session, access, kind, fiscal_year)
-    row = session.get(
-        DocumentNumberSeries,
-        (access.company_id, kind.code, fiscal_year),
-        with_for_update=True,
-        populate_existing=True,
-    )
-    if row is None:
-        raise RuntimeError("number series was not created")
-    # A series created just now for this request counts as the version shown.
-    if row.version != version and not (version == 0 and row.version == 1):
+    if not MIN_FISCAL_YEAR <= fiscal_year <= MAX_FISCAL_YEAR:
+        raise InvalidInputError("invalid fiscal year", field_name="fiscal_year")
+    key = (access.company_id, kind.code, fiscal_year)
+    row = session.get(DocumentNumberSeries, key, with_for_update=True, populate_existing=True)
+    if version != (row.version if row is not None else 0):
         raise ConflictError("numbering was changed by someone else")
-    if (row.prefix, row.digits) == (cleaned, digits):
-        return _series_view(kind, fiscal_year, row)
-    if row.last_number > 0:
-        raise ConflictError(
-            "numbering already issued for this fiscal year", field_name="prefix"
-        )
+    if row is not None:
+        if (row.prefix, row.digits) == (cleaned, digits):
+            return _series_view(kind, fiscal_year, row)
+        if row.last_number > 0:
+            raise ConflictError(
+                "numbering already issued for this fiscal year", field_name="prefix"
+            )
+    # A change affects future years until this type's next explicit configuration.
+    rows = list(session.scalars(select(DocumentNumberSeries).where(
+        DocumentNumberSeries.company_id == access.company_id,
+    )))
+    future = min((item.fiscal_year for item in rows if item.document_type == kind.code
+                  and item.fiscal_year > fiscal_year), default=MAX_FISCAL_YEAR + 1)
+    years = {fiscal_year, *(item.fiscal_year for item in rows
+                           if fiscal_year < item.fiscal_year < future)}
+    for year in years:
+        effective = _effective_series(session, access, year)
+        if any(view.prefix == cleaned for code, view in effective.items() if code != kind.code):
+            raise ConflictError("prefix is already used this fiscal year", field_name="prefix")
+    if row is None:
+        row = DocumentNumberSeries(company_id=access.company_id, document_type=kind.code,
+            fiscal_year=fiscal_year, prefix=cleaned, digits=digits, last_number=0,
+            version=1, updated_by=access.actor.user_id)
+        session.add(row)
     row.prefix, row.digits = cleaned, digits
     row.version += 1
     row.updated_by = access.actor.user_id
@@ -779,7 +876,7 @@ def _template_view(kind: DocumentType, row: DocumentTemplate | None) -> Template
 def list_templates(
     session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
 ) -> list[TemplateView]:
-    access.require("company_settings", permission)
+    access.require("document_templates", permission)
     rows = {
         row.document_type: row
         for row in session.scalars(
@@ -797,7 +894,7 @@ def update_template(
     version: int,
     data: TemplateInput,
 ) -> TemplateView:
-    access.require("company_settings", "edit")
+    access.require("document_templates", "edit")
     kind = _document_type(document_type)
     title = (data.title or "").strip()
     if not title or len(title) > _TEMPLATE_TITLE_LIMIT:

@@ -3,11 +3,11 @@ import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import type { TradePostingJournal } from '@/lib/api/trade-documents';
 import { formatOrderAmount } from '@/lib/trade-orders';
 
-export function PostingJournalEntries({ entries, caption }: { entries: TradePostingJournal['entries']; caption: string }) {
+export function PostingJournalEntries({ entries, caption, actions }: { entries: TradePostingJournal['entries']; caption: string; actions?: React.ReactNode }) {
   return (
     <>
-      <PanelTitle>آرتیکل‌های سند حسابداری</PanelTitle>
-      <Table caption={caption}>
+      <PanelTitle>ردیف‌های سند حسابداری</PanelTitle>
+      <Table caption={caption} actions={actions} searchScope="all">
         <THead><tr><TH>حساب معین</TH><TH className="text-end">بدهکار</TH><TH className="text-end">بستانکار</TH></tr></THead>
         <tbody>
           {entries.map((entry, index) => (

@@ -115,7 +115,7 @@ def revise(
     value: RuleInput,
 ) -> RuleRecord:
     access = lock_current_membership(session, access)
-    access.require("tax", "create" if value.previous_version == 0 else "edit")
+    access.require("vat_rules", "create" if value.previous_version == 0 else "edit")
     _item(session, access, item_id, write=True)
     if value.effective_through < value.effective_from:
         raise InvalidInputError("invalid effective interval", field_name="effective_through")
@@ -184,7 +184,7 @@ def approve(
     approved_digest: str,
 ) -> RuleRecord:
     access = lock_current_membership(session, access)
-    access.require("tax", "approve")
+    access.require("vat_rules", "approve")
     rule = session.get(VatRuleVersion, (access.company_id, rule_id))
     if rule is None:
         raise NotFoundError("VAT rule not found")
@@ -240,7 +240,7 @@ def versions(
     offset: int,
     limit: int,
 ) -> list[RuleRecord]:
-    access.require("tax", "view")
+    access.require("vat_rules", "view")
     _item(session, access, item_id, write=False)
     return list(
         session.execute(
@@ -255,7 +255,7 @@ def versions(
 def all_versions(
     session: Session, access: CompanyAccess, *, offset: int, limit: int,
 ) -> list[RuleRecord]:
-    access.require("tax", "view")
+    access.require("vat_rules", "view")
     item_ids = [row.id for row in master_data.list_records(session, access, kind="item")
                 if row.branch_id is None]
     rule, approval = VatRuleVersion, VatRuleApproval
@@ -274,7 +274,7 @@ def all_versions(
 
 
 def get(session: Session, access: CompanyAccess, rule_id: uuid.UUID) -> RuleRecord:
-    access.require("tax", "view")
+    access.require("vat_rules", "view")
     rule = session.get(VatRuleVersion, (access.company_id, rule_id))
     if rule is None:
         raise NotFoundError("VAT rule not found")

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.inventory import replenishment
 from didban.inventory.ledger import current_profile
@@ -61,6 +62,7 @@ class RequisitionRecord:
     item_id: uuid.UUID
     warehouse_id: uuid.UUID
     branch_id: uuid.UUID | None
+    number: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +82,7 @@ class QuoteRecord:
     quote: PurchaseSupplierQuote
     total_irr: Decimal
     date_status: QuoteDateStatus
+    number: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +94,7 @@ class QuoteComparison:
 
 def _require_view(access: CompanyAccess) -> None:
     access.require("inventory", "view")
-    access.require("purchasing", "view")
+    access.require("purchase_requisitions", "view")
 
 
 def _scoped(
@@ -123,7 +126,8 @@ def _get(
     result = session.execute(query).one_or_none()
     if result is None:
         raise NotFoundError("purchase requisition not found")
-    return RequisitionRecord(*result)
+    return RequisitionRecord(*result, numbering.document_number(
+        session, access.company_id, "purchase_requisition", request_id))
 
 
 def get(session: Session, access: CompanyAccess, request_id: uuid.UUID) -> RequisitionRecord:
@@ -148,7 +152,9 @@ def list_requests(
     if warehouse_id is not None:
         query = query.where(InventoryReplenishmentPolicy.warehouse_id == warehouse_id)
     return tuple(
-        RequisitionRecord(*result) for result in session.execute(query.limit(limit).offset(offset))
+        RequisitionRecord(*result, numbering.document_number(
+            session, access.company_id, "purchase_requisition", result[0].id))
+        for result in session.execute(query.limit(limit).offset(offset))
     )
 
 
@@ -189,7 +195,7 @@ def submit(
 ) -> RequisitionRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "create")
+    access.require("purchase_requisitions", "create")
     key = required_text(request_key, "idempotency_key", maximum=orders.MAX_REQUEST_KEY)
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:request, 0))"),
@@ -265,6 +271,9 @@ def submit(
         created_by=access.actor.user_id,
     )
     session.add(request)
+    numbering.issue_document_number(
+        session, access, "purchase_requisition", request.id, request.order_date
+    )
     record_audit(
         session,
         access,
@@ -276,12 +285,12 @@ def submit(
         },
     )
     session.flush()
-    return RequisitionRecord(
-        request, plan.policy.item_id, plan.policy.warehouse_id, plan.policy.branch_id
-    )
+    return _get(session, access, request.id)
 
 
-def _quote_record(request: PurchaseRequisition, quote: PurchaseSupplierQuote) -> QuoteRecord:
+def _quote_record(
+    session: Session, request: PurchaseRequisition, quote: PurchaseSupplierQuote,
+) -> QuoteRecord:
     date_status: QuoteDateStatus = "valid"
     if quote.quoted_on > request.order_date:
         date_status = "not_yet_valid"
@@ -294,7 +303,8 @@ def _quote_record(request: PurchaseRequisition, quote: PurchaseSupplierQuote) ->
         date_status = "delivery_before_order"
     with localcontext(prec=50):
         total = quote.quantity * quote.unit_price_irr
-    return QuoteRecord(quote, total, date_status)
+    return QuoteRecord(quote, total, date_status, numbering.document_number(
+        session, quote.company_id, "supplier_quote", quote.id))
 
 
 def _quote_query(request: PurchaseRequisition) -> Select[tuple[PurchaseSupplierQuote]]:
@@ -325,7 +335,7 @@ def _comparison(session: Session, request: PurchaseRequisition) -> QuoteComparis
         )
     )
     return QuoteComparison(
-        request, comparison_digest, tuple(_quote_record(request, row) for row in rows)
+        request, comparison_digest, tuple(_quote_record(session, request, row) for row in rows)
     )
 
 
@@ -348,7 +358,7 @@ def submit_quote(
 ) -> QuoteRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "create")
+    access.require("purchase_requisitions", "create")
     access.require("counterparties", "view")
     record = _get(session, access, request_id, review=True)
     request = record.requisition
@@ -376,7 +386,7 @@ def submit_quote(
             raise ConflictError(
                 "supplier quote request is already in use", field_name="idempotency_key"
             )
-        return _quote_record(request, saved)
+        return _quote_record(session, request, saved)
     if request.status != "pending":
         raise ConflictError("purchase requisition was already reviewed", field_name="version")
     if quantity != request.quantity:
@@ -425,6 +435,7 @@ def submit_quote(
         created_by=access.actor.user_id,
     )
     session.add(row)
+    numbering.issue_document_number(session, access, "supplier_quote", row.id, row.quoted_on)
     record_audit(
         session,
         access,
@@ -435,7 +446,7 @@ def submit_quote(
         },
     )
     session.flush()
-    return _quote_record(request, row)
+    return _quote_record(session, request, row)
 
 
 def _selected_quote(
@@ -506,11 +517,11 @@ def review(
 ) -> RequisitionRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "approve")
+    access.require("purchase_requisitions", "approve")
     record = _get(session, access, request_id, review=True)
     request = record.requisition
     if not isinstance(decision, DismissInput):
-        access.require("purchasing", "create")
+        access.require("purchase_requisitions", "create")
         access.require("counterparties", "view")
         access.require("items", "view")
     if isinstance(decision, ConvertInput):

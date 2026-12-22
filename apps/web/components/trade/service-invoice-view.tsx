@@ -1,5 +1,7 @@
 'use client';
 
+import { SectionTabs } from '@/components/ui/section-tabs';
+
 import { useState } from 'react';
 import { FxRateFields } from './fx-rate-fields';
 import type { FxRate } from '@/lib/api/fx-rates';
@@ -129,17 +131,19 @@ export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoice
   function refresh(){resource.reload();document.reload();setRevision(current=>current+1);}
   async function approve(){if(posting && await submit(()=>purchaseInvoicePostingApi.post(scope,invoiceId,{version:posting.version,digest:posting.digest}))){setConfirm(false);refresh();}}
   async function withdraw(){if(!invoice||!reason.trim())return withdrawal.reject({reason:'علت ابطال را وارد کنید.'});if(await withdrawal.submit(()=>purchaseInvoicePostingApi.withdraw(scope,invoiceId,{version:invoice.version,reason:reason.trim()})))router.push(`/companies/${id}/purchases/services`);}
-  return <><PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات" actions={<ButtonLink href={`/companies/${id}/purchases/services`}>فهرست فاکتورها</ButtonLink>}/>
+  return <><PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات"/>
     {document.loading||resource.loading?<SkeletonRows/>:document.error||resource.error?<ErrorState message={errorMessage(document.error??resource.error)} action={<Button onClick={refresh}>تلاش مجدد</Button>}/>:invoice&&invoice.warehouse_id===null?<>
-      <Panel className="space-y-4"><DocumentStatusBadge status={invoice.status}/>
-        {posting?<PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services/>:<Table caption="اقلام خدمات"><THead><tr><TH>خدمت</TH><TH>مقدار</TH><TH>قیمت واحد</TH></tr></THead><tbody>{invoice.lines.map(line=><TR key={line.id}><TD>{line.item_name}</TD><TD>{formatOrderQuantity(line.quantity)} {line.unit}</TD><TD>{line.unit_price_irr?formatOrderAmount(line.unit_price_irr):'—'}</TD></TR>)}</tbody></Table>}
-        <div className="flex flex-wrap gap-2">{posting&&invoice.status==='draft'&&can('purchasing','approve')&&can('journals','approve')&&can('journals','post')&&<Button onClick={()=>setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
-        {invoice.status==='draft'&&can('purchasing','approve')&&can('journals','view')&&<Button variant="secondary" onClick={()=>setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
-        {invoice.status==='posted'&&can('settlements','view')&&<ButtonLink href={`/companies/${id}/purchases/open-items`}>بدهی‌های باز</ButtonLink>}</div>
-      </Panel>
-      {invoice.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={invoice} revision={revision}/>}
-      {invoice.status==='posted'&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/>}
-      {invoice.status==='posted'&&order.data&&can('settlements','view')&&<SettlementAdjustmentsPanel invoiceId={invoiceId} partyId={order.data.counterparty_id} kind="purchase" currency={invoice.currency_code??null} onPosted={refresh}/>}
+      <SectionTabs label="جزئیات فاکتور خدمات" sections={[
+        { value: "lines", label: "اقلام و ثبت حسابداری", content: <Panel className="space-y-4"><DocumentStatusBadge status={invoice.status}/>{invoice.number && <p className="text-sm">شماره سند <bdi dir="ltr">{invoice.number}</bdi></p>}
+          {posting?<PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services/>:<Table caption="اقلام خدمات"><THead><tr><TH>خدمت</TH><TH>مقدار</TH><TH>قیمت واحد</TH></tr></THead><tbody>{invoice.lines.map(line=><TR key={line.id}><TD>{line.item_name}</TD><TD>{formatOrderQuantity(line.quantity)} {line.unit}</TD><TD>{line.unit_price_irr?formatOrderAmount(line.unit_price_irr):'—'}</TD></TR>)}</tbody></Table>}
+          <div className="flex flex-wrap gap-2">{posting&&invoice.status==='draft'&&can('purchasing','approve')&&can('journals','approve')&&can('journals','post')&&<Button onClick={()=>setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
+          {invoice.status==='draft'&&can('purchasing','approve')&&can('journals','view')&&<Button variant="secondary" onClick={()=>setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
+          {invoice.status==='posted'&&can('settlements','view')&&can('purchasing','view')&&can('counterparties','view')&&<ButtonLink href={`/companies/${id}/treasury/payables`}>بدهی‌های باز</ButtonLink>}</div>
+          </Panel> },
+        { value: "tax", label: "مالیات", content: invoice.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={invoice} revision={revision}/> },
+        { value: "returns", label: "برگشت‌ها", content: invoice.status==='posted'&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/> },
+        { value: "settlements", label: "تسویه‌ها", content: invoice.status==='posted'&&order.data&&can('settlements','view')&&<SettlementAdjustmentsPanel invoiceId={invoiceId} partyId={order.data.counterparty_id} kind="purchase" currency={invoice.currency_code??null} onPosted={refresh}/> }
+      ]}/>
     </>:<EmptyState title="پیش‌نویس فاکتور خدمات در دسترس نیست."/>}
     <DialogPresence>{confirm&&posting&&<ConfirmDialog open title="ثبت قطعی فاکتور خدمات" description={<PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services/>} confirmLabel="تأیید و ثبت قطعی" error={formError} busy={busy} onCancel={()=>setConfirm(false)} onConfirm={()=>void approve()}/>}</DialogPresence>
     <DialogPresence>{withdrawing&&<Dialog open title="ابطال پیش‌نویس فاکتور خدمات" onClose={()=>setWithdrawing(false)} footer={<Button busy={withdrawal.busy} onClick={()=>void withdraw()}>تأیید ابطال</Button>}><TextField id="service-withdraw-reason" label="علت ابطال" required value={reason} onChange={event=>setReason(event.target.value)} error={withdrawal.fieldErrors.reason}/><FormMessage>{withdrawal.formError}</FormMessage></Dialog>}</DialogPresence>

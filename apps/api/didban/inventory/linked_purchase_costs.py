@@ -464,7 +464,7 @@ def _input(op: dict) -> CorrectionInput:
 
 def prepare(session: Session, access: CompanyAccess, value: CorrectionInput):
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("linked_purchase_costs", "create")
     access.require("purchasing", "create")
     _lock(session, access, value.correction_id)
     if any(record.journal.posted_at for record in _listed(session, access, value.correction_id)):
@@ -479,7 +479,7 @@ def post(
     approvals: dict[uuid.UUID, tuple[int, str]],
 ):
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("linked_purchase_costs", "approve")
     access.require("purchasing", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
@@ -535,7 +535,7 @@ def post(
 
 
 def list_corrections(session: Session, access: CompanyAccess, limit: int, offset: int):
-    access.require("inventory", "view")
+    access.require("linked_purchase_costs", "view")
     access.require("journals", "view")
     access.require("purchasing", "view")
     plan_key = JournalVersion.operation["plan_digest"].astext

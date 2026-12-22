@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, Integer, String, Uuid
+from sqlalchemy import Boolean, DateTime, Integer, String, Uuid
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,8 @@ class StudioReport(Base):
     owner_id: Mapped[uuid.UUID] = _uuid()
     request_key: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = _created()
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(Uuid)
 
 
 class StudioReportVersion(Base):

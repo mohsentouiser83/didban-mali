@@ -53,7 +53,7 @@ export function evidenceLocation(companyId: string, path: string, sourceId?: str
   const open = /^settlements\/(receipt|payment)\/open-items(?:\/([\w-]+)\/payment-promises)?$/.exec(rest);
   if (open) {
     if (open[2] || sourceId) params.set('invoice', open[2] ?? sourceId!);
-    return `${base}/${open[1] === 'receipt' ? 'sales' : 'purchases'}/open-items?${params}`;
+    return `${base}/treasury/${open[1] === 'receipt' ? 'receivables' : 'payables'}?${params}`;
   }
 
   if (rest === 'inventory/cardex') { params.set('view','cardex'); return `${base}/inventory?${params}`; }

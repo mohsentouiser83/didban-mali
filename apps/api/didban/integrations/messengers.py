@@ -221,7 +221,7 @@ def paired_companies(
     available = []
     try:
         for company in list_companies(session, origin.actor):
-            if company.role is None:
+            if not company.is_member:
                 continue
             set_company_scope(session, company.company_id)
             try:

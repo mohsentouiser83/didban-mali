@@ -117,6 +117,7 @@ class SupplierQuoteDetails(SubmitSupplierQuoteRequest):
 
 
 class SupplierQuoteOut(SupplierQuoteDetails):
+    number: str | None = None
     total_irr: Decimal
     date_status: requisitions.QuoteDateStatus
 
@@ -124,7 +125,8 @@ class SupplierQuoteOut(SupplierQuoteDetails):
     def from_record(cls, record: requisitions.QuoteRecord) -> SupplierQuoteOut:
         detail = SupplierQuoteDetails.model_validate(record.quote)
         return cls(
-            **detail.model_dump(), total_irr=record.total_irr, date_status=record.date_status
+            **detail.model_dump(), total_irr=record.total_irr, date_status=record.date_status,
+            number=record.number
         )
 
 
@@ -138,6 +140,7 @@ class SupplierQuoteComparisonOut(BaseModel):
 
 
 class RequisitionOut(RequisitionDetails):
+    number: str | None = None
     item_id: uuid.UUID
     warehouse_id: uuid.UUID
     branch_id: uuid.UUID | None
@@ -147,6 +150,7 @@ class RequisitionOut(RequisitionDetails):
         details = RequisitionDetails.model_validate(record.requisition)
         return cls(
             **details.model_dump(),
+            number=record.number,
             item_id=record.item_id,
             warehouse_id=record.warehouse_id,
             branch_id=record.branch_id,

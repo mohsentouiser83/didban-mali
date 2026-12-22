@@ -167,7 +167,7 @@ def create(
     session: Session, access: CompanyAccess, *, currency_code: str, values: RateInput,
     manual: bool = False,
 ) -> RateRecord:
-    access.require("company_settings", "edit")
+    access.require("exchange_rates", "edit")
     code, config = _currency(session, access, currency_code)
     rate = _rate(values.rate_irr)
     source = _text(values.source, "source", MAX_SOURCE)
@@ -239,7 +239,7 @@ def default_rate_on(
 def list_rates(
     session: Session, access: CompanyAccess, *, currency_code: str | None = None,
 ) -> list[RateRecord]:
-    access.require("company_settings", "view")
+    access.require("exchange_rates", "view")
     query = select(CurrencyRate).where(CurrencyRate.company_id == access.company_id)
     if currency_code is not None:
         code, _ = _currency(session, access, currency_code)
@@ -270,7 +270,7 @@ def _proposed_rate(
 def proposal(
     session: Session, access: CompanyAccess, *, currency_code: str, target_date: date
 ) -> RateProposal:
-    access.require("company_settings", "view")
+    access.require("exchange_rates", "view")
     code, config = _currency(session, access, currency_code)
     row = _proposed_rate(session, access.company_id, code, config.default_rate_source, target_date)
     return RateProposal(
@@ -297,7 +297,7 @@ def confirm(
     evidence: str,
     reason: str,
 ) -> RateRecord:
-    access.require("company_settings", "edit")
+    access.require("exchange_rates", "edit")
     code, config = _currency(session, access, currency_code)
     evidence = _text(evidence, "evidence", MAX_EVIDENCE)
     reason = _text(reason, "reason", MAX_REASON)

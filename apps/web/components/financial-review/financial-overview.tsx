@@ -12,6 +12,7 @@ import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useResource } from '@/hooks/use-resource';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
+import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
 import { CashSummary, liquidityModules } from '@/components/treasury/liquidity-shared';
 import { ReportTable } from '@/components/reports/standard-report-panel';
 import { masterApi } from '@/lib/api/master-data';
@@ -19,7 +20,7 @@ import { financialReviewApi, type Cadence, type DecisionReadiness, type Financia
 import { amount, cadenceLabels, reviewLabel } from '@/lib/financial-review-format';
 import { formatDate } from '@/lib/format';
 import { errorMessage } from '@/lib/api/messages';
-import { EvidenceLink } from './evidence-link';
+import { EvidenceLink, EvidenceRowActions } from './evidence-link';
 import { FinancialCashChart } from './financial-cash-chart';
 
 export function ReviewLimits({ limits }: { limits: string[] }) {
@@ -43,9 +44,9 @@ export function ReadinessPanel({ readiness }: { readiness: DecisionReadiness }) 
       {readiness.coverage_limits.length || readiness.findings.some(row=>row.impact!=='verified_cash_basis') ? 'نیازمند بررسی' : 'پوشش موجود'}</Badge></div>
     <p className="text-sm text-muted">تاریخ مبنا {formatDate(readiness.as_of)} · وجه قابل استفاده {amount(readiness.usable_cash_irr)}</p>
     <ReviewLimits limits={readiness.coverage_limits}/>
-    {<Table stickyFirstColumn caption="وضعیت شواهد تصمیم" emptyContent={<EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title="ردیف شواهد جداگانه‌ای در دسترس نیست"/>}><THead><tr><TH>منبع و وضعیت</TH><TH>آخرین تأیید</TH><TH>مبلغ مرتبط</TH><TH>اثر بر نتیجه</TH><TH>بررسی</TH></tr></THead>
+    {<Table stickyFirstColumn caption="وضعیت شواهد تصمیم" emptyContent={<EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title="ردیف شواهد جداگانه‌ای در دسترس نیست"/>}><THead><tr><TH>منبع و وضعیت</TH><TH>آخرین تأیید</TH><TH>مبلغ مرتبط</TH><TH>اثر بر نتیجه</TH><TH className="w-px"><span className="sr-only">بررسی</span></TH></tr></THead>
       <tbody>{readiness.findings.length ? readiness.findings.map((row,index)=><TR key={`${row.source_id}:${index}`}><TD className="min-w-36"><p>{findingName(row)??reviewLabel(row.kind)}</p>{row.kind==='open_invoice'&&<p className="text-xs text-muted">صورت‌حساب باز</p>}{!findingName(row)&&row.source_id&&<p className="text-xs text-muted break-all"><bdi>{row.source_id}</bdi></p>}<Badge tone={row.impact==='verified_cash_basis'?'success':'warning'}>{reviewLabel(row.status)}</Badge></TD>
-        <TD>{row.verified_through?formatDate(row.verified_through):'نامشخص'}</TD><TD>{amount(row.relevant_amount_irr)}</TD><TD className="min-w-32">{reviewLabel(row.impact)}</TD><TD><EvidenceLink companyId={company.company_id} path={row.source_path} sourceId={row.kind==='open_invoice'?row.source_id:undefined} label="بررسی منبع"/></TD></TR>) : null}</tbody></Table>}
+        <TD>{row.verified_through?formatDate(row.verified_through):'نامشخص'}</TD><TD>{amount(row.relevant_amount_irr)}</TD><TD className="min-w-32">{reviewLabel(row.impact)}</TD><TD className="w-px whitespace-nowrap text-end"><EvidenceRowActions companyId={company.company_id} label={`عملیات ${findingName(row)??reviewLabel(row.kind)}، ${index+1}`} links={[{ path: row.source_path, sourceId: row.kind==='open_invoice'?row.source_id:undefined, label: "بررسی منبع" }]} /></TD></TR>) : null}</tbody></Table>}
   </Panel>;
 }
 
@@ -60,7 +61,7 @@ export function MarginSummary({ margin }: { margin: Margin }) {
   return <div className="space-y-3">
     <div className="grid gap-3 sm:grid-cols-3">{[['درآمد',margin.revenue_irr],['بهای تمام‌شدهٔ فروش',margin.cost_of_sales_irr],['سود ناخالص',margin.gross_profit_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><p className="text-sm text-muted">{label}</p><p className="text-lg font-medium">{amount(value)}</p></div>)}</div>
     <ReviewLimits limits={margin.coverage_limits}/>
-    {margin.drivers.length>0&&<Table caption="عوامل ثبت‌شدهٔ سود ناخالص"><THead><tr><TH>حساب</TH><TH>اثر بر سود</TH><TH>شواهد</TH></tr></THead><tbody>{margin.drivers.map(row=><TR key={row.account_id}><TD>{row.account_code} · {row.label}</TD><TD>{amount(row.contribution_irr)}</TD><TD><EvidenceLink companyId={company.company_id} path={row.evidence_path}/></TD></TR>)}</tbody></Table>}
+    {margin.drivers.length>0&&<Table caption="عوامل ثبت‌شدهٔ سود ناخالص"><THead><tr><TH>حساب</TH><TH>اثر بر سود</TH><TH className="w-px"><span className="sr-only">شواهد</span></TH></tr></THead><tbody>{margin.drivers.map(row=><TR key={row.account_id}><TD>{row.account_code} · {row.label}</TD><TD>{amount(row.contribution_irr)}</TD><TD className="w-px whitespace-nowrap text-end"><EvidenceRowActions companyId={company.company_id} label={`عملیات ${row.account_code} ${row.label}`} links={[{ path: row.evidence_path }]} /></TD></TR>)}</tbody></Table>}
   </div>;
 }
 
@@ -92,13 +93,14 @@ function ReviewContent({ result }: { result: FinancialReview }) {
     {result.commercial&&<>
       {result.commercial.working_capital.length>0&&<Panel className="space-y-3"><PanelTitle>سرمایهٔ در گردش</PanelTitle><div className="grid gap-3 sm:grid-cols-3">{result.commercial.working_capital.map(row=><div key={row.key} className="rounded-control border border-border p-3 space-y-2"><p className="text-sm text-muted">{reviewLabel(row.key)}</p><p className="font-medium text-lg">{amount(row.amount_irr)}</p><p className="text-xs text-muted">{reviewLabel(row.basis)}</p><ReviewLimits limits={row.coverage_limits}/><EvidenceLink companyId={id} path={row.source_path}/></div>)}</div>
       {result.commercial.idle_stock_path&&<EvidenceLink companyId={id} path={result.commercial.idle_stock_path} label="تحلیل موجودی کم‌گردش"/>}</Panel>}
-      {!!result.commercial.actions.length&&<Panel className="space-y-3"><PanelTitle>اقدامات پیشنهادی</PanelTitle><Table stickyFirstColumn caption="پیگیری جریان نقدی"><THead><tr><TH>اقدام</TH><TH>مبلغ مرتبط</TH><TH>تاریخ</TH><TH>مدرک</TH></tr></THead><tbody>{result.commercial.actions.map((row,index)=><TR key={index}><TD className="min-w-48">{row.action}</TD><TD>{amount(row.amount_irr)}</TD><TD>{row.expected_date?formatDate(row.expected_date):'نامشخص'}</TD><TD><EvidenceLink companyId={id} path={row.source_path}/></TD></TR>)}</tbody></Table></Panel>}
+      {!!result.commercial.actions.length&&<Panel className="space-y-3"><PanelTitle>اقدامات پیشنهادی</PanelTitle><Table stickyFirstColumn caption="پیگیری جریان نقدی"><THead><tr><TH>اقدام</TH><TH>مبلغ مرتبط</TH><TH>تاریخ</TH><TH className="w-px"><span className="sr-only">مدرک</span></TH></tr></THead><tbody>{result.commercial.actions.map((row,index)=><TR key={index}><TD className="min-w-48">{row.action}</TD><TD>{amount(row.amount_irr)}</TD><TD>{row.expected_date?formatDate(row.expected_date):'نامشخص'}</TD><TD className="w-px whitespace-nowrap text-end"><EvidenceRowActions companyId={id} label={`عملیات ${row.action}`} links={[{ path: row.source_path }]} /></TD></TR>)}</tbody></Table></Panel>}
       {result.commercial.margin&&<Panel className="space-y-3"><PanelTitle>سود ناخالص و عوامل آن</PanelTitle><MarginSummary margin={result.commercial.margin}/></Panel>}
     </>}
     {result.income&&<Panel className="space-y-3"><PanelTitle>صورت سود و زیان دوره</PanelTitle><p className="text-xs text-muted">{formatDate(result.income.basis.start_date)} تا {formatDate(result.income.basis.end_date)}</p>{result.income.coverage.map(row=><p key={row.code} className="text-sm text-warning">{row.description}</p>)}<ReportTable report={result.income} journalPath={can('journals','view')?`/companies/${id}/journals`:undefined}/></Panel>}
     {result.monthly_controls&&<Panel className="space-y-3"><PanelTitle>کنترل‌های پایان ماه</PanelTitle>
       {result.monthly_controls.purchase_budget&&<div className="space-y-2"><h3 className="text-sm font-medium">بودجهٔ خرید · سال {result.monthly_controls.purchase_budget.fiscal_year.toLocaleString('fa-IR')}</h3><div className="grid sm:grid-cols-4 gap-3">{[['مصوب',result.monthly_controls.purchase_budget.approved_limit_irr],['مصرف',result.monthly_controls.purchase_budget.actual_irr],['تعهد',result.monthly_controls.purchase_budget.committed_irr],['قابل استفاده',result.monthly_controls.purchase_budget.available_irr]].map(([label,value])=><div className="rounded-control bg-canvas p-3" key={label}><p className="text-xs text-muted">{label}</p><p>{amount(value)}</p></div>)}</div><EvidenceLink companyId={id} path={result.monthly_controls.purchase_budget.source_path}/></div>}
-      {result.monthly_controls.open_close_blockers===null?<p className="text-warning text-sm">پرونده‌های کنترل پایان دوره در دامنهٔ مجاز در دسترس نیستند.</p>:<Table caption="موانع باز بستن دوره" emptyContent={<EmptyState title="مانع بازی در کنترل پایان دوره ثبت نشده است." />}><THead><tr><TH>شرح</TH><TH>نسخه</TH><TH>پیگیری</TH></tr></THead><tbody>{!(result.monthly_controls.open_close_blockers.length===0) ? result.monthly_controls.open_close_blockers.map(row=><TR key={row.id}><TD>{row.description}</TD><TD>{row.version.toLocaleString('fa-IR')}</TD><TD><div className="flex flex-wrap gap-2">{fiscalYear&&<ButtonLink href={`/companies/${id}/settings/periods/${fiscalYear}`}>پایان دوره</ButtonLink>}<FinanceWorkAction source={{kind:'close_blocker',source_id:row.id}}/></div></TD></TR>) : null}</tbody></Table>}
+      {result.monthly_controls.open_close_blockers===null?<p className="text-warning text-sm">پرونده‌های کنترل پایان دوره در دامنهٔ مجاز در دسترس نیستند.</p>:<Table caption="موانع باز بستن دوره" emptyContent={<EmptyState title="مانع بازی در کنترل پایان دوره ثبت نشده است." />}><THead><tr><TH>شرح</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">پیگیری</span></TH></tr></THead><tbody>{!(result.monthly_controls.open_close_blockers.length===0) ? result.monthly_controls.open_close_blockers.map(row=><TR key={row.id}><TD>{row.description}</TD><TD>{row.version.toLocaleString('fa-IR')}</TD><TD className="w-px whitespace-nowrap text-end"><FinanceRowActions label={`عملیات ${row.description}`} work={{kind:'close_blocker',source_id:row.id}}
+      actions={fiscalYear ? [{id:'closing',label:'پایان دوره',href:`/companies/${id}/settings/periods/${fiscalYear}`}] : []}/></TD></TR>) : null}</tbody></Table>}
     </Panel>}
   </>;
 }

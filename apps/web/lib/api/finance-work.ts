@@ -1,5 +1,4 @@
 import { apiRequest } from './client';
-import type { Role } from './types';
 import type { DeliveryChannel } from './report-delivery';
 
 export type WorkKind = 'cash_floor' | 'negative_cash' | 'inventory_difference' | 'bank_difference' | 'journal_draft' | 'close_blocker' | 'collection_due' | 'collection_followup' | 'payment_due';
@@ -15,7 +14,7 @@ export type WorkEvent = {
 };
 export type WorkCase = { id: string; evidence: WorkEvidence; current: WorkEvent };
 export type WorkAssignment = Pick<WorkEvent, 'owner_membership_id' | 'due_on' | 'note'>;
-export type ApprovalTier = { minimum_debit_irr: string; approver_role: Role; approver_membership_id: string };
+export type ApprovalTier = { minimum_debit_irr: string; approver_membership_id: string };
 export type FinanceAction =
   | { action: 'journal_draft'; source_journal_id: string }
   | { action: 'case_reminder'; case_id: string }

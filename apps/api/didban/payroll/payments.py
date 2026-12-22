@@ -189,7 +189,7 @@ def create(
     values: PaymentInput,
 ) -> PaymentRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "create")
+    access.require("payroll_payments", "create")
     personnel.lock_employee(session, access, employee_id)
     current = accruals.get(session, access, employee_id, year, month)
     key = required_text(request_key, "idempotency_key", maximum=160)
@@ -286,7 +286,7 @@ def prepare(
     version: int,
 ) -> PaymentRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "edit")
+    access.require("payroll_payments", "edit")
     personnel.lock_employee(session, access, employee_id)
     current = accruals.get(session, access, employee_id, year, month)
     payment = _payment(session, access, current.slip.id, payment_id)

@@ -58,7 +58,6 @@ class DeliveryEvent:
 class Recipient:
     membership_id: uuid.UUID
     display_name: str
-    role: str
     email: str | None
     channels: list[Channel]
 
@@ -128,7 +127,7 @@ def _recipient(
         session,
         user_id=member.user_id,
         company_id=requester.company_id,
-        module="reports",
+        module="report_deliveries",
         action="view",
     )
     saved = studio.read(session, recipient, report_id, version=version)
@@ -164,7 +163,7 @@ def recipients(
             channels.append(cast(Channel, channel))
         email = (user.email
                  if access.can("members", "view") or user.id == access.actor.user_id else None)
-        result.append(Recipient(member.id, user.display_name, member.role, email, channels))
+        result.append(Recipient(member.id, user.display_name, email, channels))
     return result
 
 
@@ -191,7 +190,7 @@ def reviewed_capture(
     session: Session, access: CompanyAccess, report_id: uuid.UUID, version: int,
     approved_digest: str, recipient_id: uuid.UUID,
 ) -> studio.Saved:
-    access.require("reports", "export")
+    access.require("report_deliveries", "export")
     _recipient(session, access, recipient_id, report_id, version)
     report = studio.read(session, access, report_id, version=version, export=True)
     if report.digest != approved_digest:
@@ -284,7 +283,7 @@ def get(
     *,
     revoke: bool = False,
 ) -> Delivery:
-    access.require("reports", "export")
+    access.require("report_deliveries", "export")
     row = session.get(ReportDelivery, (access.company_id, delivery_id), with_for_update=revoke)
     if row is None or row.requested_by != access.actor.user_id:
         raise NotFoundError("report delivery not found")
@@ -400,7 +399,7 @@ def process(
                 session,
                 user_id=row.requested_by,
                 company_id=company_id,
-                module="reports",
+                module="report_deliveries",
                 action="export",
             )
             message = _message(session, access, row) if provider is not None else b""

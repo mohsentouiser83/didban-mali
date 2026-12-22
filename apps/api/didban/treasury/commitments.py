@@ -208,7 +208,7 @@ def _record(session: Session, row: TreasuryCommitment) -> CommitmentRecord:
 
 
 def get(session: Session, access: CompanyAccess, commitment_id: uuid.UUID) -> CommitmentRecord:
-    access.require("treasury", "view")
+    access.require("treasury_commitments", "view")
     return _record(session, get_row(session, access, commitment_id))
 
 
@@ -224,7 +224,7 @@ def list_commitments(
     overlaps_through: date | None = None,
     branch_id: uuid.UUID | None = None,
 ) -> list[CommitmentRecord]:
-    access.require("treasury", "view")
+    access.require("treasury_commitments", "view")
     query = select(TreasuryCommitment).where(
         TreasuryCommitment.company_id == access.company_id, *_scope(access)
     )
@@ -288,7 +288,7 @@ def create(
     request_key: str,
 ) -> CommitmentRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_commitments", "create")
     if values.branch_id is None and access.branch_scope != "all":
         raise PermissionDeniedError("company-wide commitments require access to all branches")
     require_branch(session, access, values.branch_id, lock=True)

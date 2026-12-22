@@ -104,7 +104,7 @@ def create(
     original_amount: Decimal | None = None,
 ) -> SettlementAdjustment:
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "create")
+    access.require("settlement_adjustments", "create")
     if direction not in {"refund", "offset", "write_off", "allowance", "release"}:
         raise InvalidInputError("unsupported settlement adjustment", field_name="direction")
     if not 0 < amount_irr < Decimal("1e24") or amount_irr != amount_irr.to_integral_value():
@@ -152,7 +152,7 @@ def list_actions(
     offset: int,
     source_invoice_id: uuid.UUID | None = None,
 ) -> list[SettlementAdjustment]:
-    access.require("settlements", "view")
+    access.require("settlement_adjustments", "view")
     query = select(SettlementAdjustment).where(SettlementAdjustment.company_id == access.company_id)
     if source_invoice_id is not None:
         query = query.where(SettlementAdjustment.source_invoice_id == source_invoice_id)
@@ -177,7 +177,7 @@ def get(
     *,
     lock: bool = False,
 ) -> SettlementAdjustment:
-    access.require("settlements", "view")
+    access.require("settlement_adjustments", "view")
     statement = select(SettlementAdjustment).where(
         SettlementAdjustment.company_id == access.company_id,
         SettlementAdjustment.id == action_id,
@@ -700,7 +700,7 @@ def prepare(
     from didban.ledger import journals  # noqa: PLC0415
 
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "create")
+    access.require("settlement_adjustments", "create")
     action = get(session, access, action_id, lock=True)
     if action.status != "draft" or action.version != version:
         raise ConflictError("settlement adjustment changed", field_name="version")
@@ -757,7 +757,7 @@ def before_post(
     operation = record.revision.operation
     if not managed(operation):
         return None
-    access.require("settlements", "approve")
+    access.require("settlement_adjustments", "approve")
     if operation.get("foreign_credit") and operation["kind"] == "refund":
         access.require("treasury", "approve")
     action = get(session, access, uuid.UUID(operation["action_id"]), lock=True)
@@ -830,7 +830,7 @@ def require_reversible(
     operation = record.revision.operation
     if not managed(operation):
         return
-    access.require("settlements", "approve")
+    access.require("settlement_adjustments", "approve")
     lock_effect(session, access, operation)
     later = effective(access.company_id, None, excluding=record.id).where(
         _source_key() == operation["source_invoice_id"],

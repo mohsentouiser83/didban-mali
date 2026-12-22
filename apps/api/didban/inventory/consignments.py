@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.inventory import ledger
 from didban.ledger import periods
@@ -76,7 +77,7 @@ def _movements(session: Session, access: CompanyAccess, item: InventoryConsignme
 def list_consignments(
     session: Session, access: CompanyAccess, limit: int, offset: int,
 ) -> list[InventoryConsignment]:
-    access.require("inventory", "view")
+    access.require("consignments", "view")
     query = select(InventoryConsignment).join(
         MasterDataRecord, MasterDataRecord.id == InventoryConsignment.warehouse_id,
     ).where(InventoryConsignment.company_id == access.company_id,
@@ -93,7 +94,7 @@ def history(
     access: CompanyAccess,
     consignment_id: uuid.UUID,
 ) -> list[InventoryMovement]:
-    access.require("inventory", "view")
+    access.require("consignments", "view")
     item, branch_id = _consignment(session, access, consignment_id)
     query = _movements(session, access, item)
     if access.branch_scope != "all":
@@ -113,7 +114,7 @@ def post(
     lot_id: uuid.UUID | None,
 ) -> InventoryMovement:
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("consignments", "approve")
     item, branch_id = _consignment(session, access, consignment_id, lock=True)
     source_id = uuid.uuid5(item.id, required_text(request_key, "idempotency_key", maximum=120))
     movements = list(session.scalars(_movements(session, access, item)))
@@ -187,6 +188,10 @@ def post(
             SOURCE, item.id, source_id, document_date, None, access.actor.user_id
         ),
         quantity=quantity,
+    )
+    numbering.issue_document_number(
+        session, access, "consignment_receipt" if direction == "in" else "consignment_dispatch",
+        result.id, document_date,
     )
     record_audit(
         session,

@@ -14,6 +14,7 @@ from didban.persistence.database import transaction
 from didban.persistence.models import OutboxMessage
 from didban.reporting import delivery
 from didban.worker.runner import run_once
+from tests.access_helpers import change_access
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 
 
@@ -101,10 +102,19 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     preview = _ok(manager.post(f"{work}/preview", json=work_source))
     assert preview["expected_irr"] == "500"
     assert preview["source_version"] == draft["digest"]
-    assert manager.post(work, json={
-        **assignment, "request_key": "stale-evidence", "note": "Review",
-        "source": work_source, "reviewed_source_version": "0" * 64,
-    }).status_code == 409
+    assert (
+        manager.post(
+            work,
+            json={
+                **assignment,
+                "request_key": "stale-evidence",
+                "note": "Review",
+                "source": work_source,
+                "reviewed_source_version": "0" * 64,
+            },
+        ).status_code
+        == 409
+    )
     case = _created(
         manager.post(
             work,
@@ -126,14 +136,26 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     assert pending[0]["amount_irr"] == "500"
     assert manager.get(pending[0]["review_path"]).status_code == 200
     thread = _created(manager.post(f"{books.base}/assistant/threads"))["id"]
-    response = _ok(manager.post(f"{books.base}/assistant/threads/{thread}/text", json={
-        "request_key": "pending", "text": "چه کارهایی منتظر اقدام من است؟",
-    }))
+    response = _ok(
+        manager.post(
+            f"{books.base}/assistant/threads/{thread}/text",
+            json={
+                "request_key": "pending",
+                "text": "چه کارهایی منتظر اقدام من است؟",
+            },
+        )
+    )
     assert response["operation"] == "pending_work"
     assert _ok(manager.get(response["result"]["path"])) == pending
-    corrected = _ok(manager.post(f"{books.base}/assistant/threads/{thread}/text", json={
-        "request_key": "pending-spaced", "text": "چه کار‌هایی منتظر اقدام من است؟",
-    }))
+    corrected = _ok(
+        manager.post(
+            f"{books.base}/assistant/threads/{thread}/text",
+            json={
+                "request_key": "pending-spaced",
+                "text": "چه کار‌هایی منتظر اقدام من است؟",
+            },
+        )
+    )
     assert corrected["operation"] == "pending_work"
     assert _ok(manager.get(corrected["result"]["path"])) == pending
     payload = {
@@ -179,26 +201,47 @@ def test_case_automation_rechecks_impact_and_records_one_assignment(books):  # n
     manager = books.manager
     draft = _created(manager.post(f"{books.base}/journals", json=books.draft("assign", "500")))
     work = f"{books.base}/finance-work"
-    case = _created(manager.post(work, json={
-        "request_key": "assign-case", "owner_membership_id": books.manager_membership,
-        "due_on": "2026-12-20", "note": "Review",
-        "source": {"kind": "journal_draft", "source_id": draft["id"]},
-    }))
+    case = _created(
+        manager.post(
+            work,
+            json={
+                "request_key": "assign-case",
+                "owner_membership_id": books.manager_membership,
+                "due_on": "2026-12-20",
+                "note": "Review",
+                "source": {"kind": "journal_draft", "source_id": draft["id"]},
+            },
+        )
+    )
     automation = f"{books.base}/finance-automation"
     now = datetime.now(UTC).isoformat()
     rules = {}
     for amount in ("600", "500"):
-        rules[amount] = _created(manager.post(automation, json={
-            "request_key": f"assign-{amount}", "first_run_at": now,
-            "action": {
-                "action": "case_assignment", "case_id": case["id"],
-                "owner_membership_id": books.manager_membership, "minimum_impact_irr": amount,
+        rules[amount] = _created(
+            manager.post(
+                automation,
+                json={
+                    "request_key": f"assign-{amount}",
+                    "first_run_at": now,
+                    "action": {
+                        "action": "case_assignment",
+                        "case_id": case["id"],
+                        "owner_membership_id": books.manager_membership,
+                        "minimum_impact_irr": amount,
+                    },
+                },
+            )
+        )
+    reminder = _created(
+        manager.post(
+            automation,
+            json={
+                "request_key": "reminder",
+                "first_run_at": now,
+                "action": {"action": "case_reminder", "case_id": case["id"]},
             },
-        }))
-    reminder = _created(manager.post(automation, json={
-        "request_key": "reminder", "first_run_at": now,
-        "action": {"action": "case_reminder", "case_id": case["id"]},
-    }))
+        )
+    )
     run_once(100)
     run_once(100)
     for amount, expected in (("600", "impact_condition_unmet"), ("500", "case_assigned")):
@@ -281,32 +324,53 @@ def test_delivery_uses_fixed_capture_and_scheduled_revocation(books):  # noqa: F
         assert run_once(100) == 0
     assert len(recorder.messages) == 1
     automation = f"{books.base}/finance-automation"
-    recurring = _created(manager.post(automation, json={
-        "request_key": "recurring-report",
-        "first_run_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
-        "interval_days": 7, "action": {
-            "action": "report_delivery", "report_id": report["id"], "version": report["version"],
-            "digest": report["digest"], "recipient_membership_id": books.manager_membership,
-            "channel": "email",
-        },
-    }))
+    recurring = _created(
+        manager.post(
+            automation,
+            json={
+                "request_key": "recurring-report",
+                "first_run_at": (datetime.now(UTC) + timedelta(days=2)).isoformat(),
+                "interval_days": 7,
+                "action": {
+                    "action": "report_delivery",
+                    "report_id": report["id"],
+                    "version": report["version"],
+                    "digest": report["digest"],
+                    "recipient_membership_id": books.manager_membership,
+                    "channel": "email",
+                },
+            },
+        )
+    )
     assert _ok(manager.get(f"{path}/schedules", params=filters)) == [recurring]
     assert _ok(manager.get(f"{automation}/{recurring['id']}/history")) == []
     stopped = _ok(manager.post(f"{automation}/{recurring['id']}/cancel", json={"version": 1}))
     assert not stopped["enabled"]
     assert _ok(manager.get(f"{path}/schedules", params=filters)) == [stopped]
 
+
 def test_delivery_retry_can_renew_after_unconfigured_checks(books):  # noqa: F811
     manager = books.manager
-    report = _created(manager.post(f"{books.base}/report-studio", json={
-        "request_key": "retry-report", "definition": {
-            "title": "Retry report", "source": "profit-and-loss", "period": {"fiscal_year": 1405},
-        },
-    }))
+    report = _created(
+        manager.post(
+            f"{books.base}/report-studio",
+            json={
+                "request_key": "retry-report",
+                "definition": {
+                    "title": "Retry report",
+                    "source": "profit-and-loss",
+                    "period": {"fiscal_year": 1405},
+                },
+            },
+        )
+    )
     path = f"{books.base}/report-deliveries"
     data = {
-        "report_id": report["id"], "report_version": report["version"], "digest": report["digest"],
-        "recipient_membership_id": books.manager_membership, "channel": "email",
+        "report_id": report["id"],
+        "report_version": report["version"],
+        "digest": report["digest"],
+        "recipient_membership_id": books.manager_membership,
+        "channel": "email",
     }
 
     class Recorder:
@@ -443,7 +507,10 @@ def test_assisted_reconciliation_abstains_and_prepares_only_reviewed_bank_fee(bo
     [("گزارش سود و زیان را نشان بده", "period"), ("پیش‌نویس فاکتور فروش را بساز", "order_id")],
 )
 def test_voice_is_private_and_requires_review_before_forwarding_an_intent(
-    books, monkeypatch, transcript, field,  # noqa: F811
+    books,
+    monkeypatch,
+    transcript,
+    field,  # noqa: F811
 ):
     from didban.settings import get_settings
 
@@ -722,15 +789,24 @@ def test_private_bot_financial_answer_rechecks_source_access(books, monkeypatch,
     assert report == _ok(manager.get(ready["result"]["path"]))
     assert report["topic"] == "collections" and report["status"] == "available"
     assert report["facts"][0]["amount_irr"] == "0"
-    pending_invoice = _ok(manager.post(f"{thread}/text", headers=headers, json={
-        **chat, "request_key": "invoice-text", "text": "پیش‌نویس فاکتور فروش",
-    }))
+    pending_invoice = _ok(
+        manager.post(
+            f"{thread}/text",
+            headers=headers,
+            json={
+                **chat,
+                "request_key": "invoice-text",
+                "text": "پیش‌نویس فاکتور فروش",
+            },
+        )
+    )
     assert pending_invoice["operation"] == "draft_invoice"
     assert pending_invoice["required_field"] == "order_id"
     app_thread = f"{books.base}/assistant/threads/{thread_id}"
     assert _ok(manager.get(app_thread))[-1] == pending_invoice
     _ok(
-        books.admin.put(
+        change_access(
+            books.admin,
             f"{books.base}/members/{books.manager_membership}/permissions/sales/view",
             json={"version": 1, "effect": "deny"},
         )
@@ -757,7 +833,7 @@ def test_manufacturing_explanation_preserves_verified_zero_with_missing_producti
             f"{base}/members",
             json={
                 "email": "manager@example.com",
-                "role": "finance_manager",
+                "profile_ids": ["finance_manager"],
             },
         )
     )

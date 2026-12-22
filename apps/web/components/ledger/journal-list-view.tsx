@@ -70,15 +70,6 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
                     <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند</ButtonLink>
                   ))}
                 />
-                <WorkbookImportButton
-                  kind="opening-balances"
-                  label="ورود مانده افتتاحیه از اکسل"
-                  title="ورود مانده‌های افتتاحیه از اکسل"
-                  onConfirmed={result.reload}
-                  renderResult={(item) => item.effects.map((effect) => (
-                    <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>
-                  ))}
-                />
               </>
             ) : null}
             {canExport && !periodLoading && !result.loading && !result.error && searchText.trim() === search ? (

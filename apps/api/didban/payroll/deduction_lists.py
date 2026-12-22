@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime
 
 from sqlalchemy import and_, case, cast, func, select
 from sqlalchemy.orm import Session
@@ -15,7 +16,7 @@ from didban.ledger.journal_references import branch_visible, require_branch
 from didban.payroll import remittances
 from didban.persistence.journal_models import Journal, JournalLine, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
-from didban.persistence.models import FiscalMonth
+from didban.persistence.models import Branch, FiscalMonth
 from didban.persistence.payroll_models import (
     PayrollDeductionList,
     PayrollDeductionListApproval,
@@ -147,6 +148,39 @@ def history(
         ).order_by(row.created_at.desc(), row.id).offset(offset).limit(limit)
     ).all()
     return [(saved, approved) for saved, approved in records]
+
+
+@dataclass(frozen=True)
+class ListSummary:
+    id: uuid.UUID
+    fiscal_month: int
+    branch_id: uuid.UUID | None
+    branch_name: str | None
+    liability_irr: str
+    created_at: datetime
+    approved_at: datetime | None
+
+
+def list_summaries(
+    session: Session, access: CompanyAccess, fiscal_year: int, kind: remittances.Kind,
+) -> list[ListSummary]:
+    access.require("payroll", "view")
+    row, approval = PayrollDeductionList, PayrollDeductionListApproval
+    query = select(
+        row.id, row.fiscal_month, row.branch_id, Branch.name,
+        row.snapshot["totals"]["liability_irr"].astext, row.created_at, approval.approved_at,
+    ).outerjoin(approval, and_(
+        approval.company_id == row.company_id, approval.list_id == row.id,
+    )).outerjoin(Branch, and_(
+        Branch.company_id == row.company_id, Branch.id == row.branch_id,
+    )).where(
+        row.company_id == access.company_id, row.fiscal_year == fiscal_year, row.kind == kind,
+    )
+    if access.branch_scope != "all":
+        query = query.where(row.branch_id.in_(access.branch_ids))
+    return [ListSummary(*values) for values in session.execute(
+        query.order_by(row.created_at.desc(), row.id)
+    )]
 
 
 def save(

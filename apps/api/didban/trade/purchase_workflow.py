@@ -51,7 +51,7 @@ def list_workflow(
     limit: int,
     offset: int,
 ) -> list[PurchaseWorkflowRow]:
-    access.require("purchasing", "view")
+    access.require("purchase_workflow", "view")
     order, line, approval = TradeOrder, TradeOrderLine, PurchaseOrderApproval
     request, policy = PurchaseRequisition, InventoryReplenishmentPolicy
     received = received_quantities_query(access.company_id).subquery()

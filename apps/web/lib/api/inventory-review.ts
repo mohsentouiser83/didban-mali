@@ -4,7 +4,7 @@ import type { Journal } from './journals';
 export type ReviewPosting = { journal: Journal };
 export type CountLineInput = { item_id:string; lot_id:string|null; stock_state:'available'|'quarantined'; counted_quantity:string; reason:string|null };
 export type CountInput = { warehouse_id:string; branch_id:string|null; count_date:string; reference:string; lines:CountLineInput[] };
-export type Count = Omit<CountInput,'lines'> & { id:string; version:number; status:string; ledger_based:boolean; lines:(CountLineInput&{position:number;expected_quantity:string;difference_quantity:string})[] };
+export type Count = Omit<CountInput,'lines'> & { number?:string|null; id:string; version:number; status:string; ledger_based:boolean; lines:(CountLineInput&{position:number;expected_quantity:string;difference_quantity:string})[] };
 export type CountVariance = { position:number; difference_quantity:string; valuation_status:string; value_irr:string|null; limitation:string|null; layers:{layer_id:string; quantity:string; value_irr:string}[] };
 export type SurplusValuation = { position:number; value_irr:string; evidence:string };
 export type ShortagePosting = { count_version:number; version:number; digest:string; status:'draft'|'posted'; journal_id:string; value_irr:string; income_account_id:string|null; surplus_value_irr:string; surpluses:(SurplusValuation&{quantity:string;reason:string|null;inventory_account_id:string})[]; shortages:{position:number; quantity:string; value_irr:string; reason:string|null}[] };
@@ -12,7 +12,7 @@ export type ValuationInput = { item_id:string; warehouse_id:string|null; action_
 export type Valuation = ValuationInput&{id:string;status:string;version:number;journal_id:string|null};
 export type ConsignmentInput = { item_id:string;warehouse_id:string;owner_id:string;quantity:string;reference:string };
 export type Consignment = ConsignmentInput&{id:string;status:string};
-export type ConsignmentMovement = {id:string;direction:'in'|'out';quantity:string;value_irr:string;document_date:string;lot_id:string|null};
+export type ConsignmentMovement = {number?:string|null;id:string;direction:'in'|'out';quantity:string;value_irr:string;document_date:string;lot_id:string|null};
 const root=(id:string)=>`/api/companies/${id}/stage2`;
 const list=(id:string,kind:string,offset:number)=>`${root(id)}/${kind}?limit=26&offset=${offset}`;
 const posting=(id:string,kind:string,record:string)=>`${root(id)}/${kind}/${record}/posting`;

@@ -4,17 +4,18 @@ import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 
 import { StandardReportPanel } from '@/components/reports/standard-report-panel';
-import { Button, ButtonLink } from '@/components/ui/button';
-import { FormMessage, TextField } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { CompactSelect } from '@/components/ui/selection';
-import { WorkflowLinks } from '@/components/ui/workflow-links';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
+import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useReportRange } from '@/components/workspace/workspace-report-date';
@@ -52,7 +53,6 @@ function LedgerReports({report}: {report?: string}) {
   const view = report ?? 'trial-balance';
   const router = useRouter();
   const params = useSearchParams();
-  const [search,setSearch] = useState('');
   const isLedgerView = Object.hasOwn(reportLabels, view);
   const catalog = useResource(`standard-report-catalog:${id}`, (signal) => standardReportsApi.catalog(id, signal));
   const linkedAccount = params.get('account_id');
@@ -87,6 +87,17 @@ function LedgerReports({report}: {report?: string}) {
   );
   const active = view === 'trial-balance' ? trial : view === 'journal-ledger' ? activity : dimensions;
   const data = active.data;
+  const accountOptions = (accounts.data ?? []).map(row => ({ id: row.id, label: `${row.code} · ${row.title}` }));
+  const branchOptions = (options ?? []).map(row => ({ id: row.id, label: `${row.code} · ${row.name}` }));
+  const accountLabel = (id: string) => accountOptions.find(row => row.id === id)?.label ?? id;
+  const branchLabel = (id: string | null) => id ? branchOptions.find(row => row.id === id)?.label ?? id : 'بدون شعبه';
+  const branchFilter = { value: branch ? branchLabel(branch) : '', options: [...new Set([...branchOptions.map(row => row.label), ...(branch ? [branchLabel(branch)] : [])])],
+    onChange: (label: string) => { setBranch(branchOptions.find(row => row.label === label)?.id ?? (branch && label === branchLabel(branch) ? branch : '')); setPage(0); } };
+  const activityColumnFilters: NonNullable<ComponentProps<typeof Table>['serverFilters']> = {
+    2: { value: account ? accountLabel(account.id) : '', options: [...new Set([...accountOptions.map(row => row.label), ...(account ? [accountLabel(account.id)] : [])])],
+      onChange: label => { const selected = accountOptions.find(row => row.label === label); setAccount(selected ?? (account && label === accountLabel(account.id) ? account : undefined)); setPage(0); } },
+  };
+  if (branchFilter.options.length) activityColumnFilters[3] = branchFilter;
   const exportFilters = !filters ? null : ledgerQuery(
     filters,
     view === 'journal-ledger' ? activityFilters : { ...branchFilters, ...(view === 'dimension-balances' ? { dimension } : {}) },
@@ -99,67 +110,28 @@ function LedgerReports({report}: {report?: string}) {
 
   const reportOptions = Object.entries({...reportLabels, ...catalog.data});
   const base = `/companies/${id}/reports`;
-  if (!report) return <>
-    <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها"/>
-    {catalog.loading ? <SkeletonRows /> : catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button onClick={catalog.reload}>تلاش مجدد</Button>}/> : null}
-    <Panel className="space-y-4">
-      <TextField id="report-search" label="جست‌وجوی گزارش" value={search} onChange={event=>setSearch(event.target.value)} />
-      {(() => {
-        const analytical = new Set(['dimension-balances', 'item-margins', 'branch-performance', 'purchase-budget']);
-        const options = reportOptions.filter(([, label]) => label.includes(search.trim())).map(([value, label]) => ({
-          value, label, href: `${base}/standard/${value}${explicit ? '?' + new URLSearchParams(explicit) : ''}`,
-        }));
-        const accountingLinks = options.filter(row => !analytical.has(row.value));
-        const analysisLinks = [...options.filter(row => analytical.has(row.value)),
-          ...[{value: 'financial-review', label: 'تحلیل مالی', href: `${base}/financial-review`},
-              {value: 'studio', label: 'گزارش‌ها و داشبوردهای سفارشی', href: `${base}/studio`}].filter(row => row.label.includes(search.trim()))];
-        return accountingLinks.length || analysisLinks.length ? <>
-          {accountingLinks.length > 0 && <section className="space-y-2"><h2 className="font-medium">گزارش‌های حسابداری</h2><WorkflowLinks label="گزارش‌های حسابداری" links={accountingLinks}/></section>}
-          {analysisLinks.length > 0 && <section className="space-y-2"><h2 className="font-medium">گزارش‌های تحلیلی</h2><WorkflowLinks label="گزارش‌های تحلیلی" links={analysisLinks}/></section>}
-        </> : <EmptyState title="گزارشی مطابق جست‌وجو یافت نشد."/>;
-      })()}
-    </Panel>
-  </>;
 
   return (
     <>
       <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title={reportOptions.find(([value])=>value===view)?.[1] ?? "گزارش"}
         actions={<>
-        <ButtonLink href={explicit ? `${base}?${new URLSearchParams(explicit)}` : base}>فهرست گزارش‌ها</ButtonLink>
         {view === 'dimension-balances' ? <CompactSelect className="w-full sm:w-48" id="report-dimension" label="بُعد تحلیلی" value={dimension}
           options={Object.entries(dimensionLabels).map(([value, label]) => ({ value, label }))}
           onChange={(event) => setDimension(event.target.value as LedgerDimension)} /> : null}
-        {view === 'journal-ledger' && accounts.data?.length ? (
-          <CompactSelect className="w-full sm:w-48" id="report-account" label="حساب دفتر" value={account?.id ?? ''}
-            options={[{ value: '', label: 'همهٔ حساب‌ها' }, ...accounts.data.map((item) => ({
-              value: item.id, label: `${item.code} · ${item.title}`,
-            }))]}
-            onChange={(event) => {
-              const next = accounts.data?.find((item) => item.id === event.target.value);
-              setAccount(next ? { id: next.id, label: next.title } : undefined);
-              setPage(0);
-            }} />
-        ) : null}
-        {options?.length ? (
+        {view !== 'journal-ledger' && !(view === 'dimension-balances' && dimension === 'branch') && options?.length ? (
           <CompactSelect className="w-full sm:w-48" id="report-branch" label="شعبه" value={branch}
             options={[{ value: '', label: 'همهٔ شعبه‌های مجاز' }, ...options.map(({ id: value, name: label }) => ({ value, label }))]}
             onChange={(event) => { setBranch(event.target.value); setPage(0); }} />
         ) : null}
 
-          {isLedgerView && can('reports', 'export') && data?.rows.length && exportFilters ? <>
-            <TableDownloadLinks path={`/api/companies/${id}/exports/${view}`} query={new URLSearchParams(exportFilters)} label="گزارش"/>
-          </> : null}
         </>} />
         {catalog.loading ? <p role="status" className="text-xs text-muted">در حال دریافت فهرست گزارش‌ها</p> : null}
         {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
       {!isLedgerView ? (catalog.data && Object.hasOwn(catalog.data, view) ? <StandardReportPanel kind={view} query={requestKey} /> : !catalog.loading && !catalog.error ? <ErrorState message="گزارش قابل دسترسی نیست."/> : null) : (
-      <Panel className="flex flex-col gap-3" aria-label={reportLabels[view as View]} aria-busy={active.loading}>
-        {account && view === 'journal-ledger' ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-medium">{account.label || accounts.data?.find(row=>row.id===account.id)?.title}</h2>
-            <Button variant="secondary" onClick={() => { setAccount(undefined); setPage(0); }}>همهٔ حساب‌ها</Button>
-          </div>
-        ) : null}
+      <TableToolbarScope><Panel className="flex flex-col gap-3" aria-label={reportLabels[view as View]} aria-busy={active.loading}>
+        {can('reports', 'export') && !active.loading && !active.error && data?.rows.length && exportFilters ? <TableExchange>
+          <TableDownloadLinks path={`/api/companies/${id}/exports/${view}`} query={new URLSearchParams(exportFilters)} label="گزارش"/>
+        </TableExchange> : null}
         {data ? (
           <p className="text-sm text-muted">
             <time dateTime={data.start_date}>{formatDate(data.start_date)}</time> تا <time dateTime={data.end_date}>{formatDate(data.end_date)}</time>
@@ -175,9 +147,9 @@ function LedgerReports({report}: {report?: string}) {
             {view === 'trial-balance' && trial.data ? <TrialTable rows={trial.data.rows} unit={trial.data.display_unit}
               onAccount={(next) => { const query=new URLSearchParams(params.toString());query.set('account_id',next.id);if(branch)query.set('branch_id',branch);else query.delete('branch_id');router.push(`${base}/standard/journal-ledger?${query}`); }} /> : null}
             {view === 'journal-ledger' && activity.data ? <ActivityTable rows={activity.data.rows.slice(0, PAGE_SIZE)}
-              unit={activity.data.display_unit} companyPath={can('journals', 'view') ? `/companies/${id}/journals` : undefined} /> : null}
+              unit={activity.data.display_unit} branchLabel={branchLabel} serverFilters={activityColumnFilters} companyPath={can('journals', 'view') ? `/companies/${id}/journals` : undefined} /> : null}
             {view === 'dimension-balances' && dimensions.data ? <DimensionsTable rows={dimensions.data.rows}
-              unit={dimensions.data.display_unit} dimension={dimension} /> : null}
+              unit={dimensions.data.display_unit} dimension={dimension} serverFilters={dimension === 'branch' && branchFilter.options.length ? {0: branchFilter} : undefined} /> : null}
           </>
         )}
         {view === 'journal-ledger' && activity.data && (page || activity.data.rows.length > PAGE_SIZE) ? (
@@ -187,14 +159,10 @@ function LedgerReports({report}: {report?: string}) {
             <Button disabled={activity.data.rows.length <= PAGE_SIZE} variant="secondary" onClick={() => setPage((value) => value + 1)}>بعدی</Button>
           </nav>
         ) : null}
-      </Panel>
+      </Panel></TableToolbarScope>
       )}
     </>
   );
-}
-
-function AmountCell({ amount, unit }: { amount: string; unit: DisplayUnit }) {
-  return <TD className="whitespace-nowrap text-end">{formatJournalAmount(amount, unit)}</TD>;
 }
 
 function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: DisplayUnit; onAccount: (account: Account) => void }) {
@@ -205,23 +173,23 @@ function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: D
       <tbody>{rows.map((row) => (
         <TR key={row.account_id}>
           <TD className="min-w-40">
-            <Button variant="soft" className="my-0.5 h-auto py-1 text-start" onClick={() => onAccount({ id: row.account_id, label: row.account_title })}>
+            <TableDataButton className="my-0.5 h-auto py-1 text-start" onClick={() => onAccount({ id: row.account_id, label: row.account_title })}>
               {row.account_title} <bdi className="font-mono text-xs">{row.account_code}</bdi>
-            </Button>
+            </TableDataButton>
             {row.is_memorandum ? <p className="text-xs text-muted">انتظامی</p> : null}
           </TD>
           {[row.opening_debit_irr, row.opening_credit_irr, row.debit_irr, row.credit_irr, row.closing_debit_irr, row.closing_credit_irr]
-            .map((amount, index) => <AmountCell key={index} amount={amount} unit={unit} />)}
+            .map((amount, index) => <TD key={index} className="whitespace-nowrap text-end">{formatJournalAmount(amount, unit)}</TD>)}
         </TR>
       ))}</tbody>
     </Table>
   );
 }
 
-function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[]; unit: DisplayUnit; companyPath?: string }) {
+function ActivityTable({ rows, unit, companyPath, branchLabel, serverFilters }: { rows: LedgerActivityRow[]; unit: DisplayUnit; companyPath?: string; branchLabel: (id: string | null) => string; serverFilters: ComponentProps<typeof Table>['serverFilters'] }) {
   return (
-    <Table stickyFirstColumn caption={`دفتر و گردش حساب به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
-      <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH>حساب</TH><TH>بدهکار</TH><TH>بستانکار</TH><TH>شرح</TH></tr></THead>
+    <Table stickyFirstColumn serverFilters={serverFilters} caption={`دفتر و گردش حساب به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
+      <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH type="options">حساب</TH><TH type="options">شعبه</TH><TH>بدهکار</TH><TH>بستانکار</TH><TH>شرح</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={`${row.journal_id}:${row.position}`}>
           <TD className="whitespace-nowrap">
@@ -230,9 +198,10 @@ function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[];
             <span className="block text-xs text-muted">{kindLabel[row.kind]}</span>
           </TD>
           <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>
-          <TD className="min-w-32">{row.account_title} <bdi className="block font-mono text-xs text-muted">{row.account_code}</bdi></TD>
-          <AmountCell amount={row.side === 'debit' ? row.amount_irr : '0'} unit={unit} />
-          <AmountCell amount={row.side === 'credit' ? row.amount_irr : '0'} unit={unit} />
+          <TD className="min-w-32" value={`${row.account_code} · ${row.account_title}`}>{row.account_title} <bdi className="block font-mono text-xs text-muted">{row.account_code}</bdi></TD>
+          <TD>{branchLabel(row.branch_id)}</TD>
+          <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.side === 'debit' ? row.amount_irr : '0', unit)}</TD>
+          <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.side === 'credit' ? row.amount_irr : '0', unit)}</TD>
           <TD className="min-w-32 wrap-anywhere">{row.description}</TD>
         </TR>
       ))}</tbody>
@@ -240,15 +209,15 @@ function ActivityTable({ rows, unit, companyPath }: { rows: LedgerActivityRow[];
   );
 }
 
-function DimensionsTable({ rows, unit, dimension }: { rows: LedgerDimensionRow[]; unit: DisplayUnit; dimension: LedgerDimension }) {
+function DimensionsTable({ rows, unit, dimension, serverFilters }: { rows: LedgerDimensionRow[]; unit: DisplayUnit; dimension: LedgerDimension; serverFilters?: ComponentProps<typeof Table>['serverFilters'] }) {
   return (
-    <Table stickyFirstColumn caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
+    <Table stickyFirstColumn serverFilters={serverFilters} caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>{dimensionLabels[dimension]}</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={row.dimension_id ?? 'unallocated'}>
           <TD>{row.dimension_label ?? 'تخصیص‌نیافته'}</TD>
-          <AmountCell amount={row.debit_irr} unit={unit} />
-          <AmountCell amount={row.credit_irr} unit={unit} />
+          <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.debit_irr, unit)}</TD>
+          <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.credit_irr, unit)}</TD>
         </TR>
       ))}</tbody>
     </Table>

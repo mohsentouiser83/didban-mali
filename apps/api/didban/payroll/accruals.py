@@ -303,7 +303,7 @@ def _record(slip: PayrollSlip, journal: journals.JournalRecord | None) -> Paysli
 def get(
     session: Session, access: CompanyAccess, employee_id: uuid.UUID, year: int, month: int
 ) -> PayslipRecord:
-    access.require("payroll", "view")
+    access.require("payslips", "view")
     slip = _slip(session, access, employee_id, year, month)
     if slip is None:
         raise NotFoundError("payslip draft not found")
@@ -319,7 +319,7 @@ def prepare(
     review: Preparation,
 ) -> PayslipRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "create")
+    access.require("payslips", "create")
     personnel.lock_employee(session, access, employee_id)
     remittances.lock_month(session, access.company_id, year, month)
     worker = personnel.employee(session, access, employee_id, write=True)
@@ -396,8 +396,8 @@ def post(
     digest: str,
 ) -> PayslipRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "approve")
-    access.require("payroll", "post")
+    access.require("payslips", "approve")
+    access.require("payslips", "post")
     access.require("journals", "approve")
     access.require("journals", "post")
     personnel.lock_employee(session, access, employee_id)

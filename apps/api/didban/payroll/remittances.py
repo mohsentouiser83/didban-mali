@@ -185,7 +185,7 @@ def _plan(
 ) -> tuple[DraftInput, dict[str, object]]:
     from didban.payroll import accruals, personnel  # noqa: PLC0415
 
-    access.require("payroll", "view")
+    access.require("payroll_remittances", "view")
     access.require("treasury", "view")
     require_branch(session, access, values.branch_id)
     amount = int(personnel.rial(values.amount_irr, "amount_irr", positive=True))
@@ -250,7 +250,7 @@ def create(
     from didban.ledger import journals  # noqa: PLC0415
 
     access = lock_current_membership(session, access)
-    access.require("payroll", "create")
+    access.require("payroll_remittances", "create")
     access.require("treasury", "create")
     key = required_text(request_key, "idempotency_key", maximum=120)
     lock_month(session, access.company_id, values.year, values.month)
@@ -283,8 +283,8 @@ def create(
 def lock_effect(session: Session, access: CompanyAccess, operation: dict | None) -> None:
     if not managed(operation):
         return
-    access.require("payroll", "approve")
-    access.require("payroll", "post")
+    access.require("payroll_remittances", "approve")
+    access.require("payroll_remittances", "post")
     access.require("treasury", "approve")
     lock_month(session, access.company_id, operation["year"], operation["month"])
 

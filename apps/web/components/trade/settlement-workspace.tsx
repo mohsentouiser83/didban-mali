@@ -18,6 +18,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useToast } from '@/components/ui/toast';
@@ -48,21 +49,22 @@ export function SettlementWorkspace({ direction, initialCheckId, initialSettleme
   const initialCheck = useResource(checkContext && creating && can('treasury','view') && can('treasury','create') && can('settlements','create') ? `settlement-check:${id}:${checkContext}` : null,
     (signal) => creditInstrumentsApi.check(id, checkContext!, signal));
   const active = selected ?? (!dismissedInitial && initialSettlementId ? list.data?.find((row) => row.id === initialSettlementId) : undefined);
-  const title = direction === 'receipt' ? 'دریافت از مشتری' : 'پرداخت به تأمین‌کننده';
+  const title = direction === 'receipt' ? 'اسناد دریافت' : 'اسناد پرداخت';
+  const createLabel = direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت';
   const refresh = (item: Settlement) => { setSelected(item); list.reload(); };
 
   return <>
     <PageHeader icon={<ReceiptIcon size={24} />} title={title} actions={<>
-      {can('settlements', 'create') ? <Button onClick={() => {setCheckContext(undefined);setCreating(true);}}>ثبت دریافت یا پرداخت</Button> : null}
+      {can('settlements', 'create') ? <Button onClick={() => {setCheckContext(undefined);setCreating(true);}}>{createLabel}</Button> : null}
     </>} />
     <TableToolbarScope><Panel className="grid gap-3">
       {can('settlements', 'import') && <TableExchange>
         <WorkbookImportButton kind="settlement-drafts" title="ورود پیش‌نویس دریافت و پرداخت" label="ورود پیش‌نویس از اکسل" onConfirmed={list.reload} />
       </TableExchange>}
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} /> : <Table stickyFirstColumn caption={title} emptyContent={<EmptyState icon={<ReceiptIcon size={40} weight="duotone" />} title="دریافت یا پرداختی ثبت نشده است" />}><THead><tr><TH>طرف حساب</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>روش</TH><TH>وضعیت</TH><TH>سند</TH></tr></THead><tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
-          <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.counterparty_name}</Button></TD><TD>{formatDate(item.settlement_date)}</TD>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} /> : <Table stickyFirstColumn caption={title} emptyContent={<EmptyState icon={<ReceiptIcon size={40} weight="duotone" />} title={direction === 'receipt' ? 'دریافتی ثبت نشده است' : 'پرداختی ثبت نشده است'} />}><THead><tr><TH>طرف حساب</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>روش</TH><TH>وضعیت</TH><TH>سند</TH></tr></THead><tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
+          <TD><TableDataButton onClick={() => setSelected(item)}>{item.counterparty_name}</TableDataButton></TD><TD>{formatDate(item.settlement_date)}</TD>
           <TD>{money(item.amount_irr)}</TD><TD>{item.instrument_name}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge></TD>
-          <TD>{item.journal_number ?? '—'}</TD>
+          <TD><bdi dir="ltr">{item.number ?? item.journal_number ?? '—'}</bdi></TD>
         </TR>) : null}</tbody></Table>}
     </Panel></TableToolbarScope>
         {creating && initialCheck.loading ? <Panel><SkeletonRows rows={2}/></Panel> : null}
@@ -120,7 +122,7 @@ export function CreateSettlement({ direction, initialCheck, onClose, onCreated, 
     if (item) onCreated?.(item);
   }
 
-  return <Dialog open title={submitDraft ? "پاسخ به سؤال دستیار" : "ثبت اولیه دریافت یا پرداخت"} placement={submitDraft ? "center" : "end"} onClose={() => { if (!busy) onClose(); }}
+  return <Dialog open title={submitDraft ? "پاسخ به سؤال دستیار" : direction === "receipt" ? "ثبت اولیه دریافت" : "ثبت اولیه پرداخت"} placement={submitDraft ? "center" : "end"} onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} busyLabel="در حال ثبت" onClick={() => void save()}>ثبت اولیه</Button>}>
     <div className="flex flex-col gap-4">
       <TextField id="settlement-create-settlement_date" label="تاریخ (شمسی)" calendar required value={date} onChange={(e) => {setDate(e.target.value);setRate(null);}} error={fieldErrors.settlement_date} />
@@ -192,7 +194,7 @@ function SettlementDetails({ item, onClose, onUpdated }: { item: Settlement; onC
     <div className="flex flex-col gap-4">
       <Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge>
       <p>{formatDate(item.settlement_date)} · {money(item.amount_irr)} · {item.instrument_name}</p>
-      <p className="text-sm">{item.reference}</p>{item.currency_code&&item.original_amount?<p>{formatOrderQuantity(item.original_amount)} {item.currency_code} · نرخ {item.settlement_rate_irr}</p>:null}
+      <p className="text-sm">{item.reference}{item.number && <> · <bdi dir="ltr">{item.number}</bdi></>}</p>{item.currency_code&&item.original_amount?<p>{formatOrderQuantity(item.original_amount)} {item.currency_code} · نرخ {item.settlement_rate_irr}</p>:null}
       {item.journal_id ? <ButtonLink href={`/companies/${id}/journals/${item.journal_id}`}>مشاهدهٔ سند حسابداری</ButtonLink> : null}
       {canPrepare ? <>
         <TextField id="settlement-review-evidence" label="مدرک یا توضیح تخصیص" required value={evidence} onChange={(e) => setEvidence(e.target.value)} error={fieldErrors.evidence} />
@@ -205,7 +207,7 @@ function SettlementDetails({ item, onClose, onUpdated }: { item: Settlement; onC
       </> : null}
       {item.entries.length ? <>
         <p>نسخهٔ {toPersianDigits(String(item.version))} · تخصیص {money(item.allocated_irr)} · پیش‌دریافت یا پیش‌پرداخت {money(item.advance_irr)}</p>
-        <Table caption="آرتیکل‌های سند"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{item.entries.map((entry,i) => <TR key={i}><TD>{entry.account_title}</TD><TD>{entry.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(entry.amount_irr)}</TD></TR>)}</tbody></Table>
+        <Table caption="ردیف‌های سند"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{item.entries.map((entry,i) => <TR key={i}><TD>{entry.account_title}</TD><TD>{entry.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(entry.amount_irr)}</TD></TR>)}</tbody></Table>
         {canPost && item.status === 'draft' ? <Button busy={busy} disabled={reviewDirty} busyLabel="در حال ثبت" onClick={() => void post()}>تأیید نسخه و ثبت قطعی</Button> : null}
       </> : null}
       {item.status==='posted'&&Number(item.advance_irr??0)>0?(item.purchase_order_id||item.sales_order_id?<AdvanceApplicationsPanel settlement={item} onUpdated={onUpdated}/>:<p className="text-sm text-muted">پیش‌پرداخت یا پیش‌دریافت بدون سفارش مرتبط ثبت شده است. برای تخصیص به فاکتور، گردش اصلاح و ثبت با سفارش مرتبط را بررسی کنید.</p>):null}
@@ -216,7 +218,7 @@ function SettlementDetails({ item, onClose, onUpdated }: { item: Settlement; onC
         <Button busy={busy} onClick={() => void prepareReversal()}>آماده‌سازی برگشت</Button>
       </> : reverse && reversal ? <>
         <p>نسخهٔ {toPersianDigits(String(reversal.version))} · جمع بدهکار {money(reversal.total_debit_irr)} · جمع بستانکار {money(reversal.total_credit_irr)}</p>
-        <Table caption="آرتیکل‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{reversal.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(line.amount_irr)}</TD></TR>)}</tbody></Table>
+        <Table caption="ردیف‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{reversal.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{money(line.amount_irr)}</TD></TR>)}</tbody></Table>
         {canPost ? <Button busy={busy} onClick={() => void postReversal()}>تأیید و ثبت برگشت</Button> : null}
       </> : null}
       <FormMessage>{formError}</FormMessage>

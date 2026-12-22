@@ -1,9 +1,6 @@
-import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
-import { EmptyState } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { amountKeys, type StudioDefinition } from '@/lib/api/report-studio';
 import type { StandardReport } from '@/lib/api/standard-reports';
@@ -16,7 +13,7 @@ import type { StudioEvidenceSelection } from './report-studio-evidence';
 import { StudioPivot, dimensionLabel } from './report-studio-pivot';
 import { ReportTable } from './standard-report-panel';
 
-export function StudioResult({ report, definition, capture, onEvidence }: { report: StandardReport; definition: StudioDefinition; capture?: StudioChartCapture; onEvidence?: (selection: StudioEvidenceSelection) => void }) {
+export function StudioResult({ report, definition, capture, onEvidence, actions }: { actions?: React.ReactNode; report: StandardReport; definition: StudioDefinition; capture?: StudioChartCapture; onEvidence?: (selection: StudioEvidenceSelection) => void }) {
   const { company, can } = useCompany();
   const journalPath = can('journals', 'view') ? `/companies/${company.company_id}/journals` : undefined;
   const columns = gridColumns(definition.widgets);
@@ -37,10 +34,10 @@ export function StudioResult({ report, definition, capture, onEvidence }: { repo
           return <section key={index} aria-label={section.label} className="min-w-0 p-1 lg:[grid-column:var(--widget-column)] lg:[grid-row:var(--widget-row)]" style={{ '--widget-column': placement.gridColumn, '--widget-row': placement.gridRow ?? 'auto' } as React.CSSProperties}>
             <div className={`h-full min-w-0 rounded-panel bg-canvas p-3 space-y-2 ${widget.placement?.row_span === 3 ? 'lg:min-h-[640px]' : widget.placement?.row_span === 2 ? 'lg:min-h-[480px]' : ''}`}>
             <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{section.label}</h3>{onEvidence ? <Button variant="secondary" onClick={() => onEvidence({ widget: index })}>شواهد بخش</Button> : null}</div>
-            {widget.chart !== 'table' ? <StudioChart companyId={company.company_id} definition={definition} report={report} index={index} capture={capture} onEvidence={onEvidence} /> : widget?.pivot_by && section.rows.length ? <StudioPivot section={section} columns={columns} amountIndices={indices} unit={report.basis.display_unit} groupBy={widget.group_by} pivotBy={widget.pivot_by} onEvidence={onEvidence ? (group, pivot) => onEvidence({ widget: index, group, pivot }) : undefined} /> : <ReportTable report={{ ...report, title: section.label, columns, sections: [{ ...section, rows: section.rows.map((row) => ({ ...row, label: dimensionLabel(row.label, widget?.group_by ?? null) })) }] }} journalPath={journalPath} amountIndices={indices} />}
+            {widget.chart !== 'table' ? <StudioChart companyId={company.company_id} definition={definition} report={report} index={index} capture={capture} onEvidence={onEvidence} /> : widget?.pivot_by && section.rows.length ? <StudioPivot actions={actions} section={section} columns={columns} amountIndices={indices} unit={report.basis.display_unit} groupBy={widget.group_by} pivotBy={widget.pivot_by} onEvidence={onEvidence ? (group, pivot) => onEvidence({ widget: index, group, pivot }) : undefined} /> : <ReportTable actions={actions} report={{ ...report, title: section.label, columns, sections: [{ ...section, rows: section.rows.map((row) => ({ ...row, label: dimensionLabel(row.label, widget?.group_by ?? null) })) }] }} journalPath={journalPath} amountIndices={indices} />}
           </div></section>;
         })}</div>
-      ) : report.sections.some((section) => section.rows.length) ? <ReportTable report={report} journalPath={journalPath} /> : <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داده‌ای برای این تنظیمات وجود ندارد" />}
+      ) : <ReportTable report={report} journalPath={journalPath} actions={actions} />}
       <dl className="space-y-1 text-xs text-muted">
         <div><dt>نسخهٔ سیاست</dt><dd><bdi>{report.policy_version}</bdi></dd></div>
         <div><dt>نسخهٔ منبع</dt><dd className="wrap-anywhere"><bdi>{report.source_version}</bdi></dd></div>

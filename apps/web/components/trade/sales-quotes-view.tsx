@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -34,7 +35,7 @@ export function SalesQuotesView() {
   return <>
     <PageHeader icon={<TagIcon size={24}/>} title="پیش‌فاکتورهای فروش" actions={<>{can('sales','create')?<ButtonLink variant="primary" href={`${path}/quotes/new`}>پیش‌فاکتور جدید</ButtonLink>:null}</>}/>
     <Panel className="flex flex-col gap-3">
-      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیش‌فاکتورهای فروش" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone"/>} title="پیش‌فاکتوری ثبت نشده است"/>}><THead><tr><TH>مشتری</TH><TH>تاریخ پیش‌فاکتور</TH><TH>اعتبار تا</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>{quotes.data?.length ? quotes.data.slice(0,25).map((quote)=><TR key={quote.id}><TD>{parties.data?.find((party)=>party.id===quote.customer_id)?.name ?? quote.customer_id}</TD><TD>{formatDate(quote.quoted_on)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{quote.order_id?'تبدیل به سفارش':'پیش‌فاکتور'}</TD><TD><Button variant="ghost" onClick={()=>setSelected(quote)}>جزئیات</Button></TD></TR>) : null}</tbody></Table>}
+      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="پیش‌فاکتورهای فروش" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone"/>} title="پیش‌فاکتوری ثبت نشده است"/>}><THead><tr><TH>مشتری</TH><TH>شماره پیش‌فاکتور</TH><TH>تاریخ پیش‌فاکتور</TH><TH>اعتبار تا</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{quotes.data?.length ? quotes.data.slice(0,25).map((quote)=><TR key={quote.id}><TD>{parties.data?.find((party)=>party.id===quote.customer_id)?.name ?? quote.customer_id}</TD><TD><bdi dir="ltr">{quote.number ?? '—'}</bdi></TD><TD>{formatDate(quote.quoted_on)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{quote.order_id?'تبدیل به سفارش':'پیش‌فاکتور'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${quote.number??quote.id}`} actions={[{ id: 'details', label: "جزئیات", onSelect: ()=>setSelected(quote) }]}/></TD></TR>) : null}</tbody></Table>}
       {page>0||(quotes.data?.length??0)>25?<nav aria-label="صفحه‌های پیش‌فاکتور" className="flex justify-between"><Button variant="secondary" disabled={!page} onClick={()=>setPage(page-1)}>قبلی</Button><Button variant="secondary" disabled={(quotes.data?.length??0)<=25} onClick={()=>setPage(page+1)}>بعدی</Button></nav>:null}
     </Panel>
     {initialQuote&&!active&&initial.loading?<SkeletonRows rows={2}/>:initialQuote&&!active&&initial.error?<ErrorState message={errorMessage(initial.error)}/>:null}

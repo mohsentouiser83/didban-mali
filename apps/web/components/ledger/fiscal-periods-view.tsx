@@ -18,6 +18,7 @@ import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
@@ -118,14 +119,14 @@ export function FiscalPeriodsView() {
                 <TH>وضعیت</TH>
                 <TH>آغاز دوره</TH>
                 <TH>پایان دوره</TH>
-                <TH><span className="sr-only">عملیات</span></TH>
+                <TH className="w-px"><span className="sr-only">عملیات</span></TH>
               </tr>
             </THead>
             <tbody>
               {!(data.periods.length === 0) ? data.periods.map((period) => (
                 <TR key={period.fiscal_year}>
                   <TD className="font-medium tabular-nums">
-                    {can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view') ? <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/periods/${period.fiscal_year}`}>{yearLabel(period.fiscal_year)} · پایان دوره</ButtonLink> : yearLabel(period.fiscal_year)}
+                    {can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view') ? <TableDataLink href={`/companies/${companyId}/settings/periods/${period.fiscal_year}`}>{yearLabel(period.fiscal_year)} · پایان دوره</TableDataLink> : yearLabel(period.fiscal_year)}
                     {period.fiscal_year === data.current_fiscal_year ? (
                       <span className="ms-2 text-xs text-muted">جاری</span>
                     ) : null}
@@ -133,7 +134,7 @@ export function FiscalPeriodsView() {
                   <TD>{periodStatus(period)}</TD>
                   <TD className="whitespace-nowrap">{formatDate(period.start_date)}</TD>
                   <TD className="whitespace-nowrap">{formatDate(period.end_date)}</TD>
-                  <TD className="text-end">
+                  <TD className="text-end w-px whitespace-nowrap">
                     <RowActions label={`عملیات دورهٔ ${yearLabel(period.fiscal_year)}`} actions={actionsFor(period)} />
                   </TD>
                 </TR>

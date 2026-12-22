@@ -34,14 +34,14 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
   const [cancel,setCancel]=useState(false),[replace,setReplace]=useState(false),[event,setEvent]=useState<CheckEventKind|null>(null);
   const base=`/companies/${id}/treasury`;
   const bank=presentment.data?.payload.instrument_id??books.data?.find(book=>book.id===row?.checkbook_id)?.bank_account_id;
-  const settlePath=`/companies/${id}/${row?.direction==='receipt'?'sales':'purchases'}/settlements`;
+  const settlePath=`/companies/${id}/treasury/${row?.direction==='receipt'?'receipts':'payments'}`;
   const create=can('treasury','create');
   const eventReady=(!row?.checkbook_id||Boolean(bank))&&(!row?.presentment_id||Boolean(bank));
   return <>
-    <PageHeader title="جزئیات چک" icon={<MoneyIcon size={24}/>} actions={<ButtonLink href={`${base}/checks`}>چک‌ها</ButtonLink>}/>
+    <PageHeader title="جزئیات چک" icon={<MoneyIcon size={24}/>}/>
     {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
       <Panel className="grid gap-4">
-        <div className="flex items-center justify-between gap-2"><PanelTitle>{row.reference}</PanelTitle><CheckStatusBadge status={row.status}/></div>
+        <div className="flex items-center justify-between gap-2"><PanelTitle>{row.reference}{row.number && <> · <bdi dir="ltr">{row.number}</bdi></>}</PanelTitle><CheckStatusBadge status={row.status}/></div>
         <dl className="grid gap-3 sm:grid-cols-3">
           {[[ 'نوع',row.direction==='receipt'?'دریافتی':'پرداختی'],['طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ چک',formatDate(row.instrument_date)],['سررسید',formatDate(row.due_date)],['شعبه',refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'سطح شرکت'], ...(row.leaf_number?[['شماره برگ',String(row.leaf_number)]]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
         </dl>
@@ -50,7 +50,7 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
         <div className="flex flex-wrap gap-2">
           {row.replaces_check_id&&<ButtonLink href={`${base}/checks/${row.replaces_check_id}`}>چک اصلی</ButtonLink>}
           {row.opening_journal_id&&can('journals','view')&&<ButtonLink href={`/companies/${id}/journals/${row.opening_journal_id}`}>سند افتتاحیه</ButtonLink>}
-          {can('settlements','view')&&((row.status==='registered'&&can('settlements','create')&&create)||row.settlement_id)&&<ButtonLink href={`${settlePath}?${row.settlement_id?`settlement=${row.settlement_id}`:`check=${row.id}`}`}>{row.settlement_id?'مشاهدهٔ تسویه مرتبط':'ثبت دریافت یا پرداخت چک'}</ButtonLink>}
+          {can('settlements','view')&&can('counterparties','view')&&can(row.direction==='receipt'?'sales':'purchasing','view')&&((row.status==='registered'&&can('settlements','create')&&create)||row.settlement_id)&&<ButtonLink href={`${settlePath}?${row.settlement_id?`settlement=${row.settlement_id}`:`check=${row.id}`}`}>{row.settlement_id?'مشاهدهٔ تسویه مرتبط':'ثبت دریافت یا پرداخت چک'}</ButtonLink>}
           {row.status==='registered'&&can('treasury','approve')&&<Button variant="destructive" onClick={()=>setCancel(true)}>ابطال چک</Button>}
           {create&&(row.status==='returned'||row.status==='cancelled')&&<Button onClick={()=>setReplace(true)}>ثبت جایگزین</Button>}
           {create&&eventReady&&row.direction==='receipt'&&row.status==='outstanding'&&<Button onClick={()=>setEvent('check_presentment')}>واگذاری به بانک</Button>}

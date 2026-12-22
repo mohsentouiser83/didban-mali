@@ -39,8 +39,10 @@ from didban.ledger.journal_inputs import (
     POLICY_VERSION,
     DraftInput,
     DraftKind,
+    ManualDraftKind,
     ReplacementInput,
     digest,
+    line_amount,
     line_totals,
     money,
     optional_text,
@@ -72,7 +74,6 @@ from didban.persistence.models import (
     FiscalMonth,
     FiscalPeriod,
     Membership,
-    PermissionOverride,
     User,
     WorkbookImport,
 )
@@ -82,13 +83,18 @@ from didban.persistence.reconciliation_models import (
 )
 from didban.persistence.settlement_models import (
     OpeningInvoice,
+    Settlement,
     SettlementAllocation,
     SettlementPosting,
 )
+from didban.persistence.stage2_models import InventoryStocktake
+from didban.persistence.trade_document_models import TradeDocument
+from didban.persistence.trade_models import TradeOrder
 from didban.persistence.treasury_models import (
     TreasuryChannelReceipt,
     TreasuryChannelReceiptVoid,
     TreasuryDocument,
+    TreasuryTransfer,
 )
 from didban.settlement import adjustments
 from didban.trade import sales_commissions
@@ -846,6 +852,11 @@ def _create_draft(
     if saved is not None:
         return _record(session, access, saved)
     normal = _prepare(session, access, kind, draft)
+    if kind == "opening":
+        fiscal_carryforward.opening_slot(session, access.company_id, normal.fiscal_year)
+        fiscal_carryforward.require_unreserved_opening(
+            session, access.company_id, normal.fiscal_year,
+        )
     prepared = replace(
         normal, operation=operation, is_confidential=normal.is_confidential or confidential,
     )
@@ -867,12 +878,43 @@ def create_draft(
     access: CompanyAccess,
     *,
     request_key: str,
-    kind: DraftKind,
+    kind: ManualDraftKind,
     draft: DraftInput,
 ) -> JournalRecord:
     access = _write_access(session, access, "create")
     return _create_draft(
         session, access, request_key=request_key, kind=kind, draft=draft, source_id=None
+    )
+
+
+def _require_balanced_opening(balances: DraftInput) -> None:
+    debit, credit = line_totals(
+        (line.side, line_amount(line, f"lines.{index}.amount"))
+        for index, line in enumerate(balances.lines)
+    )
+    if debit != credit:
+        raise InvalidInputError("opening balances must balance", field_name="lines")
+
+
+def create_initial_opening(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    fiscal_year: int,
+    request_key: str,
+    balances: DraftInput,
+) -> JournalRecord:
+    access = _write_access(session, access, "create")
+    period = fiscal_carryforward.period_for_year(session, access.company_id, fiscal_year)
+    if balances.document_date is not None and balances.document_date != period.start_date:
+        raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
+    _require_balanced_opening(balances)
+    draft = replace(
+        balances, document_date=period.start_date,
+        description=balances.description or "مانده‌های افتتاحیه اولیه",
+    )
+    return _create_draft(
+        session, access, request_key=request_key, kind="opening", draft=draft,
     )
 
 
@@ -1703,7 +1745,13 @@ def validate_import_draft(
 ) -> None:
     for action in ("import", "create"):
         access.require("journals", action)
+    if kind == "opening":
+        _require_balanced_opening(draft)
     prepared = _prepare(session, access, kind, draft)
+    if kind == "opening":
+        fiscal_carryforward.require_unreserved_opening(
+            session, access.company_id, prepared.fiscal_year,
+        )
     if prepared.is_confidential:
         access.require("payroll", "view")
 
@@ -1719,6 +1767,8 @@ def create_import_draft(
     operation: dict[str, object] | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "import", "create")
+    if kind == "opening":
+        _require_balanced_opening(draft)
     return _create_draft(
         session,
         access,
@@ -2400,6 +2450,76 @@ def update_correction(
     return _save_edit(session, access, journal, prepared)
 
 
+def _number_posted_source(  # noqa: PLR0911, PLR0912 - distinct document source types
+    session: Session, access: CompanyAccess, journal: Journal, revision: JournalVersion,
+) -> str | None:
+    if journal.reverses_id is not None or journal.replaces_id is not None:
+        return None
+    direct = (
+        ("purchase_receipt", journal.purchase_receipt_id),
+        ("sales_dispatch", journal.sales_dispatch_id),
+        ("sales_invoice", journal.sales_invoice_id),
+        ("purchase_return", journal.purchase_return_id),
+        ("sales_return", journal.sales_return_id),
+        ("purchase_cost", journal.purchase_cost_id),
+        ("advance_application", journal.advance_application_id),
+        ("payroll_slip", journal.payroll_slip_id),
+        ("payroll_payment", journal.payroll_payment_id),
+        ("fixed_asset_depreciation", journal.fixed_asset_depreciation_id),
+        ("fixed_asset_retirement", journal.fixed_asset_retirement_id),
+    )
+    for kind, source_id in direct:
+        if source_id is not None:
+            return company_settings.issue_document_number(
+                session, access, kind, source_id, revision.document_date
+            )
+    for kind, source_id, model, date_field in (
+        ("stocktake", journal.stocktake_id, InventoryStocktake, "count_date"),
+        ("treasury_transfer", journal.treasury_dispatch_id, TreasuryTransfer, "transfer_date"),
+    ):
+        if source_id is not None:
+            source = session.get(model, source_id)
+            if source is None:
+                raise RuntimeError("numbered document source is missing")
+            return company_settings.issue_document_number(
+                session, access, kind, source_id, getattr(source, date_field)
+            )
+    if journal.purchase_invoice_id is not None:
+        invoice = session.get(TradeDocument, journal.purchase_invoice_id)
+        order = session.get(TradeOrder, invoice.order_id) if invoice else None
+        kind = ("service_purchase_invoice" if order is not None and order.is_service
+                else "purchase_invoice")
+        return company_settings.issue_document_number(
+            session, access, kind, journal.purchase_invoice_id, revision.document_date
+        )
+    if journal.settlement_id is not None:
+        settlement = session.get(Settlement, journal.settlement_id)
+        if settlement is None:
+            raise RuntimeError("settlement source is missing")
+        kind = "customer_receipt" if settlement.direction == "receipt" else "supplier_payment"
+        return company_settings.issue_document_number(
+            session, access, kind, settlement.id, revision.document_date
+        )
+    if journal.treasury_document_id is not None:
+        document = session.get(TreasuryDocument, journal.treasury_document_id)
+        if document is None:
+            raise RuntimeError("treasury source is missing")
+        return company_settings.issue_document_number(
+            session, access, document.kind, document.id, revision.document_date
+        )
+    if journal.treasury_receipt_id is not None:
+        return company_settings.document_number(
+            session, access.company_id, "treasury_transfer", journal.treasury_receipt_id
+        )
+    # Managed workflows may have several distinct posting events for one asset or loan.
+    workflow = (revision.operation or {}).get("workflow")
+    if workflow in company_settings.NUMBERED_TYPES:
+        return company_settings.issue_document_number(
+            session, access, workflow, journal.id, revision.document_date
+        )
+    return None
+
+
 def _post_header(
     session: Session,
     access: CompanyAccess,
@@ -2415,9 +2535,11 @@ def _post_header(
         session, access, year=revision.fiscal_year, day=revision.document_date,
         sequence=number.sequence,
     )
+    source_number = _number_posted_source(session, access, journal, revision)
     journal.number = number.text
     journal.sequence = number.sequence
-    journal.approval = {"version": revision.version, "digest": revision.digest, **approval}
+    journal.approval = {"version": revision.version, "digest": revision.digest, **approval,
+                        **({"source_number": source_number} if source_number else {})}
     journal.posted_period_version = period.version
     journal.posted_month_version = month.version
     journal.posted_by = access.actor.user_id
@@ -2724,12 +2846,16 @@ def post(
 
     sources = {}
     for action in ("approve", "post"):
-        override = session.get(PermissionOverride, (access.membership_id, "journals", action))
-        sources[action] = "member_override" if override is not None else "role_default"
+        sources[action] = access.permission_provenance.get(
+            ("journals", action), {"source": "access_profile"},
+        )["source"]
     approval: dict[str, object] = {
         "membership_id": str(access.membership_id),
-        "role": access.role,
         "permission_sources": sources,
+        "permission_provenance": {
+            action: access.permission_provenance.get(("journals", action), {})
+            for action in ("approve", "post")
+        },
         "settings_version": settings.version,
         "separate_posting_approval": settings.separate_posting_approval,
         **_posting_currency_evidence(session, revision, original),

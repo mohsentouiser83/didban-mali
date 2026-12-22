@@ -41,7 +41,7 @@ CaseRecord = tuple[FiscalCloseCase, FiscalCloseCaseEvent]
 
 def _require_access(access: CompanyAccess, action: str) -> None:
     fiscal_carryforward.require_access(access)
-    access.require("reconciliation", action)
+    access.require("fiscal_close_cases", action)
 
 
 def _require_owner(session: Session, access: CompanyAccess, owner: uuid.UUID) -> None:

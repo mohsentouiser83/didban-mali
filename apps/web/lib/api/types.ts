@@ -1,9 +1,8 @@
 // Wire types for the access API. They mirror the server schemas exactly.
 
-export type Role = 'finance_manager' | 'advisor' | 'owner' | 'viewer';
+export type LegacyRole = 'finance_manager' | 'advisor' | 'owner' | 'viewer';
 export type CompanyProfile = 'commercial' | 'manufacturing';
 export type BranchScope = 'all' | 'selected';
-export type OverrideEffect = 'allow' | 'deny';
 
 export type User = {
   user_id: string;
@@ -16,7 +15,7 @@ export type Company = {
   company_id: string;
   name: string;
   profile: CompanyProfile;
-  role: Role | null;
+  is_member: boolean;
 };
 
 export type Me = { user: User; companies: Company[] };
@@ -26,7 +25,8 @@ export type Permission = { module: string; action: string };
 export type CompanyAccess = {
   company_id: string;
   membership_id: string | null;
-  role: Role | null;
+  profile_ids: string[];
+  profile_names: string[];
   branch_scope: BranchScope;
   branch_ids: string[];
   is_installation_admin: boolean;
@@ -34,7 +34,6 @@ export type CompanyAccess = {
 };
 
 export type Catalog = {
-  roles: Role[];
   modules: { module: string; actions: string[] }[];
 };
 
@@ -46,12 +45,19 @@ export type Branch = {
   version: number;
 };
 
+export type AccessProfile = {
+  id: string;
+  name: string;
+  version: number;
+  permissions: [string, string][];
+};
+
 export type Member = {
   membership_id: string;
   user_id: string;
   email: string;
   display_name: string;
-  role: Role;
+  profile_names: string[];
   branch_scope: BranchScope;
   is_active: boolean;
   version: number;
@@ -60,8 +66,8 @@ export type Member = {
 export type PermissionEntry = {
   module: string;
   action: string;
-  role_default: boolean;
-  override: OverrideEffect | null;
+  profile_grant: boolean;
+  profile_names: string[];
   effective: boolean;
 };
 
@@ -69,6 +75,7 @@ export type MemberDetail = {
   member: Member;
   branch_ids: string[];
   permissions: PermissionEntry[];
+  profile_ids: string[];
 };
 
 export type AuditEvent = {

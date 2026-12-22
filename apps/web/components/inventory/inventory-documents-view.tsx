@@ -4,13 +4,14 @@ import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useInventoryDocuments } from '@/hooks/use-inventory-documents';
 import { errorMessage } from '@/lib/api/messages';
@@ -47,13 +48,13 @@ export function InventoryDocumentsView({direction,embedded=false}: {direction: I
         options: options.map(option => option.label),
         onChange: label => { setType(options.find(option => option.label === label)?.value ?? ''); setPage(0); },
       } }}>
-        <THead><tr><TH>نوع سند</TH><TH>تاریخ</TH><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مرجع سند</TH><TH>عملیات</TH></tr></THead>
+        <THead><tr><TH>نوع سند</TH><TH>تاریخ</TH><TH>کالا</TH><TH>انبار</TH><TH>مقدار</TH><TH>ارزش (ریال)</TH><TH>مرجع سند</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{!loading && !error && records.data?.slice(0,25).map(row => <TR key={row.id}>
           <TD><Badge tone="primary">{row.document_type === 'other' ? types.other : inventoryDocumentLabels[row.document_type]}</Badge></TD>
           <TD>{formatDate(row.document_date)}</TD><TD>{itemLabel(row.item_id)}</TD><TD>{warehouseLabel(row.warehouse_id)}</TD>
           <TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>
           <TD><span dir="ltr" aria-label={row.source_document_id}>{row.source_document_id.slice(0,8)}</span></TD>
-          <TD>{row.journal_id && can('journals','view') ? <ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>سند حسابداری</ButtonLink> : '—'}</TD>
+          <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${itemLabel(row.item_id)} ${formatDate(row.document_date)}`} actions={[...(row.journal_id && can('journals','view') ? [{ id: 'journal', label: "سند حسابداری", href: `/companies/${id}/journals/${row.journal_id}` }] : [])]}/></TD>
         </TR>)}</tbody>
       </Table>
       <InventoryPagination page={page} count={records.data?.length ?? 0} onPage={setPage}/>

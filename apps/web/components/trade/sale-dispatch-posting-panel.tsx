@@ -27,6 +27,6 @@ function SaleDispatchPostingContent({ scope, dispatch, listPage, onPosted }: Pro
       amount={(posting) => posting.revenue_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => saleDispatchPostingApi.post(scope, dispatch.id, approval)}
       renderPreparation={(form) => <SaleDispatchPreparationForm scope={scope} dispatchId={dispatch.id} listPage={listPage} {...form} />}
-      renderReview={(posting) => <SaleDispatchPostingReview posting={posting} scope={scope} listPage={listPage} />} />
+      renderReview={(posting, exports) => <SaleDispatchPostingReview posting={posting} exports={exports} scope={scope} listPage={listPage} />} />
   );
 }

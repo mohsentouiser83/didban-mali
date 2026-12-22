@@ -106,6 +106,7 @@ class CreateOrderRequest(BaseModel):
 
 
 class OrderSummaryOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -385,6 +386,7 @@ class AcceptQuoteRequest(BaseModel):
 
 
 class QuoteOut(BaseModel):
+    number: str | None = None
     id: uuid.UUID
     quoted_on: date
     valid_until: date
@@ -400,6 +402,7 @@ class QuoteOut(BaseModel):
         quote, conversion = record.quote, record.conversion
         return cls(
             id=quote.id,
+            number=record.number,
             quoted_on=quote.quoted_on,
             valid_until=quote.valid_until,
             branch_id=quote.branch_id,

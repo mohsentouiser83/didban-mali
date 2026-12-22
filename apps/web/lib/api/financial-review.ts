@@ -62,7 +62,6 @@ export type DiscountAssumptions = { quote_id: string; quote_digest: string; line
 type DiscountOption = { discount_percent: string; unit_price_irr: string; revenue_irr: string; discount_amount_irr: string; estimated_gross_margin_irr: string | null };
 export type DiscountComparison = { assumptions: DiscountAssumptions; item_id: string; quantity: string; baseline: DiscountOption; alternatives: DiscountOption[]; source_path: string; source_version: string; coverage_limits: string[] };
 export type JournalEvidence = { journal_id: string; journal_version: number; journal_digest: string; journal_number: string | null; document_date: string; position: number; account_code: string; account_title: string; side: string; amount_irr: string; opening: boolean };
-export type ModelUsage = { utc_day: string; reserved_attempts: number; limit: number | null; remaining_attempts: number | null };
 
 const root = (id: string) => `/api/companies/${id}/financial-review`;
 const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
@@ -78,5 +77,4 @@ export const financialReviewApi = {
   comparePromise: (id: string, asOf: string, invoiceId: string, version: string) => apiRequest<Forecast>(`${root(id)}/collections-priority/compare`, { method: 'POST', body: { as_of: asOf, invoice_id: invoiceId, source_version: version } }),
   replenish: (id: string, body: ReplenishmentAssumptions) => apiRequest<ReplenishmentComparison>(`${root(id)}/replenishment-scenarios`, { method: 'POST', body }),
   discounts: (id: string, body: DiscountAssumptions) => apiRequest<DiscountComparison>(`${root(id)}/discount-scenarios`, { method: 'POST', body }),
-  modelUsage: (id: string, day: string | null, signal?: AbortSignal) => apiRequest<ModelUsage>(`/api/companies/${id}/assistant/model-usage${day ? `?utc_day=${day}` : ''}`, { signal }),
 };

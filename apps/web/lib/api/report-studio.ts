@@ -29,9 +29,9 @@ export type StudioDefinition = {
   presentation: 'report' | 'dashboard';
   mode: 'fixed' | 'live';
   widgets: StudioWidget[];
-  default_for_roles: string[];
+  default_for_profiles: string[];
 };
-export type StudioSummary = { id: string; version: number; title: string; presentation: string; mode: string; role_default: boolean };
+export type StudioSummary = { id: string; version: number; title: string; presentation: string; mode: string; access_default: boolean; can_delete: boolean };
 export type StudioChartPoint = {
   label: string;
   series: string | null;
@@ -59,6 +59,7 @@ const versionPath = (id: string, reportId: string, version: number) => `${record
 
 export const studioApi = {
   list: (id: string, signal?: AbortSignal) => apiRequest<StudioSummary[]>(path(id), { signal }),
+  archive: (id: string, reportId: string, version: number) => apiRequest<boolean>(record(id, reportId) + "?version=" + version, { method: "DELETE" }),
   read: (id: string, reportId: string, version: number, signal?: AbortSignal) => apiRequest<StudioSaved>(versionPath(id, reportId, version), { signal }),
   previewDataset: (id: string, definition: StudioDefinition, index: number, signal?: AbortSignal) => apiRequest<StudioDataset>(`${path(id)}/preview/widgets/${index}/dataset`, { method: 'POST', body: definition, signal }),
   savedDataset: (id: string, reportId: string, version: number, index: number, signal?: AbortSignal) => apiRequest<StudioDataset>(`${versionPath(id, reportId, version)}/widgets/${index}/dataset`, { signal }),

@@ -246,7 +246,7 @@ def _evidence(session: Session, access: CompanyAccess, source: Source) -> Eviden
 
 
 def _authorize_evidence(session: Session, access: CompanyAccess, evidence: Evidence) -> None:
-    access.require("reports", "view")
+    access.require("finance_work_cases", "view")
     if access.branch_scope != "all" and (
         evidence.branch_scope is None or not access.branch_ids.issuperset(evidence.branch_scope)
     ):
@@ -270,7 +270,7 @@ def _owner(
             session,
             user_id=candidate.user_id,
             company_id=access.company_id,
-            module="reports",
+            module="finance_work_cases",
             action="view",
         )
         _authorize_evidence(session, member, evidence)
@@ -345,7 +345,7 @@ def list_cases(
     status: Status | None = None,
     kind: Kind | None = None,
 ) -> list[Case]:
-    access.require("reports", "view")
+    access.require("finance_work_cases", "view")
     if pending_for_member and access.membership_id is None:
         return []
     query = (
@@ -385,7 +385,7 @@ def _lock(session: Session, key: str) -> None:
 
 
 def preview(session: Session, access: CompanyAccess, source: Source) -> Evidence:
-    access.require("reports", "create")
+    access.require("finance_work_cases", "create")
     return _evidence(session, access, source)
 
 
@@ -400,7 +400,7 @@ def create(
     note: str,
     reviewed_source_version: str | None = None,
 ) -> Case:
-    access.require("reports", "create")
+    access.require("finance_work_cases", "create")
     _lock(session, f"finance-work:{access.company_id}:{access.actor.user_id}:{request_key}")
     values = (source.model_dump(mode="json"), owner_membership_id, due_on, note)
     token = digest(
@@ -461,7 +461,7 @@ def update(
     note: str,
     observed_irr: Decimal | None,
 ) -> Case:
-    access.require("reports", "edit")
+    access.require("finance_work_cases", "edit")
     _lock(session, f"finance-work:{access.company_id}:{case_id}")
     row, evidence = _find(session, access, case_id)
     current = _events(session, row)[0]

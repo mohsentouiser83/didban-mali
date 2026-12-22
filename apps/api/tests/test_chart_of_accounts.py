@@ -63,7 +63,7 @@ def world() -> World:
     roles = {"owner": "owner", "viewer": "viewer", "manager": "finance_manager"}
     with acting(admin, company.company_id) as (session, access):
         for name, role in roles.items():
-            access_service.add_member(session, access, email=f"{name}@example.com", role=role)
+            access_service.add_member(session, access, email=f"{name}@example.com", profile_ids=[role])
     return World(
         admin, users["owner"], users["viewer"], users["manager"], company.company_id
     )

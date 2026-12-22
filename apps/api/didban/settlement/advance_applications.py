@@ -61,7 +61,7 @@ def _settlement(
     settlement_id: uuid.UUID,
     direction: service.Direction,
 ) -> Settlement:
-    access.require("settlements", "view")
+    access.require("advance_applications", "view")
     access.require("journals", "view")
     source = service.scoped_settlement(session, access, settlement_id)
     if source.direction != direction or source.linked_order_id is None:
@@ -423,7 +423,7 @@ def create(
     request_key: str,
 ) -> ApplicationRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "create")
+    access.require("advance_applications", "create")
     access.require("journals", "create")
     service.lock_settlement(session, access.company_id, settlement_id)
     source = _settlement(session, access, settlement_id, direction)
@@ -486,7 +486,7 @@ def post(
     approved_digest: str,
 ) -> ApplicationRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "approve")
+    access.require("advance_applications", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     service.lock_settlement(session, access.company_id, settlement_id)

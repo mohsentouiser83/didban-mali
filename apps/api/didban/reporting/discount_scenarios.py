@@ -64,7 +64,7 @@ def _option(quantity: Decimal, price: Decimal, percent: Decimal, cost: Decimal |
 
 
 def compare(session: Session, access: CompanyAccess, inputs: Assumptions) -> Comparison:
-    access.require("reports", "view")
+    access.require("discount_scenarios", "view")
     quote = sales_quotes.get(session, access, inputs.quote_id).quote
     if quote.digest != inputs.quote_digest:
         raise ConflictError("use the reviewed quote version", field_name="quote_digest")

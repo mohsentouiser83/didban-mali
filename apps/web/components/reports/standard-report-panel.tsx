@@ -38,15 +38,13 @@ export function StandardReportPanel({ kind, query }: { kind: string; query: stri
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" busy={report.loading} onClick={report.reload}>به‌روزرسانی</Button>
-              {canExport && !report.loading && !report.error && <TableDownloadMenu options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: standardReportsApi.exportUrl(id, kind, query, data.source_version, format) }))} label="گزارش"/>}
             </div>
           </div>
           {report.loading ? <FormMessage tone="warning">در حال به‌روزرسانی؛ نتیجهٔ قبلی نمایش داده می‌شود.</FormMessage> : null}
           {report.error ? <FormMessage tone="warning">{errorMessage(report.error)} نتیجهٔ قبلی نمایش داده می‌شود.</FormMessage> : null}
           {data.coverage.map(({ code, description }) => <FormMessage key={code} tone="warning">{description}</FormMessage>)}
-          {data.sections.some((section) => section.rows.length) ? (
-            <ReportTable report={data} journalPath={can('journals', 'view') ? `/companies/${id}/journals` : undefined} />
-          ) : <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داده‌ای برای این بازه ثبت نشده است" />}
+          <ReportTable report={data} journalPath={can('journals', 'view') ? `/companies/${id}/journals` : undefined}
+            actions={canExport && !report.loading && !report.error && <TableDownloadMenu options={(['xlsx','pdf','csv'] as const).map(format => ({ format, href: standardReportsApi.exportUrl(id, kind, query, data.source_version, format) }))} label="گزارش"/>} />
           <dl className="grid gap-1 text-xs text-muted">
             <div className="flex flex-wrap gap-1"><dt>زمان تهیه</dt><dd>{formatDateTime(data.basis.calculated_at)}</dd></div>
             <div className="flex flex-wrap gap-1"><dt>نسخهٔ سیاست</dt><dd><bdi>{data.policy_version}</bdi></dd></div>
@@ -58,17 +56,17 @@ export function StandardReportPanel({ kind, query }: { kind: string; query: stri
   );
 }
 
-export function ReportTable({ report, journalPath, amountIndices = [0, 1, 2] }: { report: StandardReport; journalPath?: string; amountIndices?: number[] }) {
+export function ReportTable({ report, journalPath, amountIndices = [0, 1, 2], actions }: { report: StandardReport; journalPath?: string; amountIndices?: number[]; actions?: React.ReactNode }) {
   const rows = report.sections.flatMap((section) => section.rows);
   const hasReference = rows.some((row) => row.reference || row.journal_id);
   const hasDate = rows.some((row) => row.document_date || row.interval_end_date);
   const hasStatus = rows.some((row) => row.status);
   const columnCount = 1 + amountIndices.length + Number(hasReference) + Number(hasDate) + Number(hasStatus);
   return (
-    <Table stickyFirstColumn caption={`${report.title} به ${unitLabel[report.basis.display_unit]}`}>
+    <Table stickyFirstColumn interactive={false} actions={actions} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داده‌ای برای این بازه ثبت نشده است" />} caption={`${report.title} به ${unitLabel[report.basis.display_unit]}`}>
       <THead><tr><TH>شرح</TH>{hasReference && <TH>مرجع</TH>}{hasDate && <TH>تاریخ</TH>}{hasStatus && <TH>وضعیت</TH>}
         {amountIndices.map((index) => <TH key={index} className="text-end">{report.columns[index]}</TH>)}</tr></THead>
-      <tbody>{report.sections.map((section, sectionIndex) => (
+      <tbody>{rows.length > 0 && report.sections.map((section, sectionIndex) => (
         <ReportSection key={`${section.label}:${sectionIndex}`} section={section} report={report} journalPath={journalPath}
           hasReference={hasReference} hasDate={hasDate} hasStatus={hasStatus} columnCount={columnCount} amountIndices={amountIndices} />
       ))}</tbody>

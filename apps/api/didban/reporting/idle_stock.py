@@ -104,7 +104,7 @@ def read(
     offset: int,
     source_version: str | None = None,
 ) -> Report:
-    access.require("reports", "view")
+    access.require("idle_stock", "view")
     access.require("inventory", "view")
     profile = session.scalar(select(Company.profile).where(Company.id == access.company_id))
     if profile != "commercial" or (branch_id is not None and not access.can_see_branch(branch_id)):

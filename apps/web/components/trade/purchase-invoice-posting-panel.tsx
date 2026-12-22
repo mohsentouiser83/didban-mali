@@ -27,6 +27,6 @@ function PurchaseInvoicePostingContent({ scope, invoice, listPage, onPosted }: P
       amount={(posting) => posting.payable_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => purchaseInvoicePostingApi.post(scope, invoice.id, approval)}
       renderPreparation={(form) => <PurchaseInvoicePreparationForm scope={scope} invoiceId={invoice.id} invoice={invoice} listPage={listPage} {...form} />}
-      renderReview={(posting) => <PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={listPage} />} />
+      renderReview={(posting, exports) => <PurchaseInvoicePostingReview posting={posting} exports={exports} scope={scope} listPage={listPage} />} />
   );
 }

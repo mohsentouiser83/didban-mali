@@ -98,6 +98,7 @@ class SalesDispatchEntryOut(BaseModel):
 
 
 class SalesDispatchPostingOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     dispatch_id: uuid.UUID

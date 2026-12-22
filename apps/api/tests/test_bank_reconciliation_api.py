@@ -246,7 +246,7 @@ def _scoped_member(books: Books, branch: str):
             f"{books.base}/members",
             json={
                 "email": email,
-                "role": "advisor",
+                "profile_ids": ["advisor"],
                 "branch_scope": "selected",
                 "branch_ids": [branch],
             },

@@ -1,13 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -24,7 +26,7 @@ export function PurchaseShipmentsPanel({orderId}:{orderId:string}){
   const [adding,setAdding]=useState(false),[selected,setSelected]=useState<Shipment|null>(null);
   const shipments=useResource(`order-shipments:${id}:${orderId}`,(signal)=>purchaseOperationsApi.shipments(id,orderId,signal));
   return <Panel className="space-y-3" aria-label="محموله‌های خرید"><div className="flex justify-between gap-2"><PanelTitle>محموله و گمرک</PanelTitle>{can('purchasing','create')?<Button variant="secondary" onClick={()=>setAdding(true)}>ثبت محموله</Button>:null}</div>
-    {shipments.loading?<SkeletonRows/>:shipments.error?<ErrorState message={errorMessage(shipments.error)}/>:<Table caption="محموله‌های سفارش" emptyContent={<EmptyState title="محموله‌ای ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>حامل</TH><TH>سند حمل</TH><TH>تاریخ</TH><TH>عملیات</TH></tr></THead><tbody>{shipments.data?.length ? shipments.data.map((shipment)=><TR key={shipment.id}><TD>{shipment.reference}</TD><TD>{shipment.carrier}</TD><TD>{shipment.transport_reference}</TD><TD>{formatDate(shipment.opened_on)}</TD><TD><Button variant="ghost" onClick={()=>setSelected(shipment)}>رویداد‌ها</Button></TD></TR>) : null}</tbody></Table>}
+    {shipments.loading?<SkeletonRows/>:shipments.error?<ErrorState message={errorMessage(shipments.error)}/>:<Table caption="محموله‌های سفارش" emptyContent={<EmptyState title="محموله‌ای ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>حامل</TH><TH>سند حمل</TH><TH>تاریخ</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{shipments.data?.length ? shipments.data.map((shipment)=><TR key={shipment.id}><TD>{shipment.reference}{shipment.number && <> · <bdi dir="ltr">{shipment.number}</bdi></>}</TD><TD>{shipment.carrier}</TD><TD>{shipment.transport_reference}</TD><TD>{formatDate(shipment.opened_on)}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${shipment.reference}`} actions={[{ id: 'history', label: "رویداد‌ها", onSelect: ()=>setSelected(shipment) }]}/></TD></TR>) : null}</tbody></Table>}
     <DialogPresence>{adding?<ShipmentEditor orderId={orderId} onClose={()=>setAdding(false)} onSaved={(row)=>{setAdding(false);setSelected(row);shipments.reload();}}/>:null}</DialogPresence>
     <DialogPresence>{selected?<ShipmentEvents orderId={orderId} shipment={selected} onClose={()=>setSelected(null)} onUpdated={shipments.reload}/>:null}</DialogPresence>
   </Panel>;
@@ -44,7 +46,7 @@ function ShipmentEvents({orderId,shipment,onClose,onUpdated}:{orderId:string;shi
   const {busy,formError,fieldErrors,submit,reject}=useFormSubmit('shipment-event');
   async function append(){const occurred_on=journalDateToIso(date);if(!kind||!detail.data||!occurred_on||!reference.trim()||!evidence.trim()||(kind==='receipt_linked'&&!receipt))return reject({reference:'تاریخ و مستند رویداد را کامل کنید.'});const row=await submit(()=>purchaseOperationsApi.appendEvent(id,orderId,shipment.id,{version:detail.data!.version,kind,occurred_on,reference:reference.trim(),evidence:evidence.trim(),receipt_id:kind==='receipt_linked'?receipt:null}));if(row){detail.reload();onUpdated();setReference('');setEvidence('');setKind(null);setReceipt('');}}
   return <Dialog open placement="end" title={shipment.reference} onClose={()=>{if(!busy)onClose();}}><div className="space-y-4">
-    {detail.loading?<SkeletonRows/>:detail.error?<ErrorState message={errorMessage(detail.error)}/>:detail.data?<><p>{detail.data.evidence}</p><Table caption="رویداد‌های حمل و گمرک"><THead><tr><TH>رویداد</TH><TH>تاریخ</TH><TH>مرجع</TH><TH>مدرک</TH></tr></THead><tbody>{detail.data.events.map((row)=><TR key={row.version}><TD>{eventLabels[row.kind]}</TD><TD>{formatDate(row.occurred_on)}</TD><TD>{row.reference}</TD><TD>{row.evidence}{row.receipt_id?<ButtonLink href={`/companies/${id}/purchases/${orderId}/documents/movement/${row.receipt_id}`}>رسید انبار</ButtonLink>:null}</TD></TR>)}</tbody></Table></>:null}
+    {detail.loading?<SkeletonRows/>:detail.error?<ErrorState message={errorMessage(detail.error)}/>:detail.data?<><p>{detail.data.evidence}</p><Table caption="رویداد‌های حمل و گمرک"><THead><tr><TH>رویداد</TH><TH>تاریخ</TH><TH>مرجع</TH><TH>مدرک</TH></tr></THead><tbody>{detail.data.events.map((row)=><TR key={row.version}><TD>{eventLabels[row.kind]}</TD><TD>{formatDate(row.occurred_on)}</TD><TD>{row.reference}</TD><TD>{row.evidence}{row.receipt_id?<TableDataLink href={`/companies/${id}/purchases/${orderId}/documents/movement/${row.receipt_id}`}>رسید انبار</TableDataLink>:null}</TD></TR>)}</tbody></Table></>:null}
     {detail.data&&can('purchasing','create')&&!detail.data.events.some((row)=>row.kind==='cancelled')?<><div className="flex flex-wrap gap-2" role="group" aria-label="ثبت رویداد جدید">{Object.entries(eventLabels).map(([value,label])=><Button key={value} variant={kind===value?'soft':'secondary'} aria-pressed={kind===value} disabled={busy} onClick={()=>setKind(value as ShipmentEventKind)}>{label}</Button>)}</div>{kind&&<><TextField id="shipment-event-occurred_on" label="تاریخ (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.occurred_on}/><TextField id="shipment-event-reference" label="مرجع" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/><TextField id="shipment-event-evidence" label="مدرک" required value={evidence} onChange={(e)=>setEvidence(e.target.value)} error={fieldErrors.evidence}/>{kind==='receipt_linked'?<SelectField id="shipment-event-receipt_id" label="رسید ثبت‌شده" required value={receipt} placeholder="انتخاب" options={(receipts.data??[]).filter((row)=>row.status==='posted').map((row)=>({value:row.id,label:`${formatDate(row.document_date)} · ${row.warehouse_name}`}))} onChange={(e)=>setReceipt(e.target.value)} error={fieldErrors.receipt_id}/>:null}<FormMessage>{formError}</FormMessage><Button busy={busy} onClick={()=>void append()}>ثبت {eventLabels[kind]}</Button></>}</>:null}
   </div></Dialog>;
 }

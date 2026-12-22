@@ -1,6 +1,6 @@
 'use client';
 import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -20,7 +20,7 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
   const ready=!!iso&&(!cutoff||iso>cutoff);
   const comparison=useResource(permitted&&ready?`forecast-actuals:${id}:${snapshot}:${iso}`:null,signal=>liquidityApi.actuals(id,snapshot,iso!,signal));
   return <>
-    <PageHeader icon={<ChartLineIcon size={24}/>} title="مقایسه پیش‌بینی ذخیره‌شده با عملکرد" actions={<ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}/>
+    <PageHeader icon={<ChartLineIcon size={24}/>} title="مقایسه پیش‌بینی ذخیره‌شده با عملکرد"/>
     <Panel className="grid gap-3"><div className="text-sm break-all">شناسه پیش‌بینی <bdi>{snapshot}</bdi></div>{cutoff&&<p className="text-sm">تاریخ مبنا {formatDate(cutoff)}</p>}
       {!ready&&iso&&<p className="text-sm text-muted">برای مشاهده عملکرد، یک روز سپری‌شده پس از تاریخ مبنا را انتخاب کنید.</p>}
     </Panel>

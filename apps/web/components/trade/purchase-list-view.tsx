@@ -12,6 +12,8 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
+import { RowActions } from '@/components/ui/row-actions';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
@@ -58,7 +60,7 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
         value: status ? purchaseStatuses[status] : '', options: statuses.map(([, label]) => label),
         onChange: label => changeStatus(statuses.find(([, value]) => value === label)?.[0] ?? ''),
       } }} emptyContent={resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>} /> : <EmptyState icon={<Icon size={40} weight="duotone" />} title={status ? 'خریدی با این وضعیت وجود ندارد' : 'هنوز خریدی ثبت نشده است'} />}>
-        <THead><tr><TH>تأمین‌کننده / کالا</TH><TH>وضعیت</TH><TH>تاریخ</TH><TH className="text-end">مقدار درخواست</TH><TH className="text-end">جمع سفارش</TH></tr></THead>
+        <THead><tr><TH>تأمین‌کننده / کالا</TH><TH>وضعیت</TH><TH>تاریخ</TH><TH className="text-end">مقدار درخواست</TH><TH className="text-end">جمع سفارش</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{!resource.error && rows.map(row => {
           const name = row.counterparty_name ?? items.data?.find(item => item.id === row.item_id)?.name ?? row.item_id ?? '—';
           const warehouse = warehouses.data?.find(entry => entry.id === row.warehouse_id)?.name ?? row.warehouse_id;
@@ -66,14 +68,14 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
             <TD value={name}>
               {row.order_id ? <Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
                 href={purchaseListPath(`${path}/${row.order_id}`, page, status)}>{name}</Link> :
-                <Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>{name}</Button>}
+                <TableDataButton onClick={() => setSelected(row.requisition_id)}>{name}</TableDataButton>}
               {warehouse && <div className="text-xs text-muted">{warehouse}</div>}
-              {row.order_id && row.requisition_id && <div><Button variant="ghost" onClick={() => setSelected(row.requisition_id)}>درخواست اولیه</Button></div>}
             </TD>
             <TD><Badge tone={statusTones[row.status]}>{purchaseStatuses[row.status]}</Badge></TD>
             <TD className="whitespace-nowrap">{formatDate(row.order_date)}</TD>
             <TD className="text-end whitespace-nowrap">{row.quantity === null ? '—' : formatOrderQuantity(row.quantity)}</TD>
             <TD className="text-end whitespace-nowrap">{row.subtotal_irr === null ? '—' : formatOrderAmount(row.subtotal_irr)}</TD>
+            <TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${name}`} actions={row.order_id && row.requisition_id ? [{id:'requisition',label:'درخواست اولیه',onSelect:()=>setSelected(row.requisition_id)}] : []}/></TD>
           </TR>;
         })}</tbody>
       </Table>

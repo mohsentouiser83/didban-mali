@@ -8,6 +8,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -42,10 +43,10 @@ export function PurchaseTransitArrivalsPanel({scope, posting}: {scope: TradePost
       {can('inventory','create') && can('journals','create') && !!records.data && remaining.some(line => line.rest > 0) ? <Button id="purchase-transit-open" onClick={() => setAdding(true)}>ثبت تحویل فیزیکی</Button> : null}
     </div>
     {records.data ? <div className="space-y-1 text-sm">{remaining.map(row => <p key={row.line.receipt_line_id}>{row.line.item_name} · ماندهٔ تحویل {formatOrderQuantity(row.quantity)} {row.line.unit}</p>)}</div> : null}
-    {records.loading ? <SkeletonRows/> : records.error ? <ErrorState message={errorMessage(records.error)} /> : <Table caption="سوابق تحویل کالای در راه" emptyContent={<EmptyState title="تحویل فیزیکی ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>مقدار</TH><TH>بها</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead><tbody>
+    {records.loading ? <SkeletonRows/> : records.error ? <ErrorState message={errorMessage(records.error)} /> : <Table caption="سوابق تحویل کالای در راه" emptyContent={<EmptyState title="تحویل فیزیکی ثبت نشده است." />}><THead><tr><TH>کالا</TH><TH>مقدار</TH><TH>بها</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>
         {records.data?.length ? records.data.map(row => <TR key={row.journal.id}><TD>{posting.lines.find(line => line.receipt_line_id === row.receipt_line_id)?.item_name}</TD>
           <TD>{formatOrderQuantity(row.quantity)}</TD><TD>{formatOrderAmount(row.value_irr)}</TD>
-          <TD>{row.journal.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</TD><TD><Button id={`purchase-transit-review-${row.journal.id}`} variant="ghost" onClick={() => setSelected(row)}>بازبینی</Button></TD></TR>) : null}
+          <TD>{row.journal.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${posting.lines.find(line=>line.receipt_line_id===row.receipt_line_id)?.item_name??row.journal.id}`} triggerId={`purchase-transit-review-${row.journal.id}`} actions={[{ id: 'review', label: "بازبینی", onSelect: () => setSelected(row) }]}/></TD></TR>) : null}
       </tbody></Table>}
     <DialogPresence>{adding ? <ArrivalForm scope={scope} posting={posting} onClose={() => setAdding(false)} onSaved={update}/> : null}</DialogPresence>
     <DialogPresence>{selected ? <ArrivalReview key={selected.journal.id} scope={scope} posting={posting} row={selected} onClose={() => {setSelected(null); window.setTimeout(() => (document.getElementById(`purchase-transit-review-${selected.journal.id}`) ?? document.getElementById("purchase-transit-open"))?.focus(), 0);}} onSaved={update}/> : null}</DialogPresence>

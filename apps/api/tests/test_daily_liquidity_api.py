@@ -9,6 +9,7 @@ from pytest import MonkeyPatch
 
 from didban.treasury import forecast_history
 from tests import test_settlements_api as settlements
+from tests.access_helpers import change_access
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_sales_dispatch_posting_api import _sale_order
 from tests.test_sales_invoice_posting_api import _invoice, _post_delivery, _review, _stock
@@ -128,7 +129,8 @@ def test_cash_rolls_a_confirmed_count_forward_using_posted_movements(
 
 
 def test_saved_forecast_compares_cash_against_the_frozen_instrument_scope(
-    sales_books: TradeDrafts, monkeypatch: MonkeyPatch,
+    sales_books: TradeDrafts,
+    monkeypatch: MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(forecast_history, "_today", lambda: date(2026, 12, 17))
     books = sales_books
@@ -137,17 +139,37 @@ def test_saved_forecast_compares_cash_against_the_frozen_instrument_scope(
     root = f"{books.base}/liquidity"
     _cash_journal(books, box, "450", "cash before saved forecast")
     _created(client.post(f"{root}/balances/{box}/verify", json=_verification(0, "450", "50")))
-    snapshot = _created(_submit(client, f"{root}/forecast/snapshots", {
-        "as_of": _CUTOFF,
-    }, "freeze-forecast"))
+    snapshot = _created(
+        _submit(
+            client,
+            f"{root}/forecast/snapshots",
+            {
+                "as_of": _CUTOFF,
+            },
+            "freeze-forecast",
+        )
+    )
     assert snapshot["opening_irr"] == "400"
     _cash_journal(books, box, "25", "unexpected cash after forecast", day="2026-12-16")
-    assert _created(_submit(client, f"{root}/forecast/snapshots", {
-        "as_of": _CUTOFF,
-    }, "freeze-forecast")) == snapshot
-    result = _ok(client.get(
-        f"{root}/forecast/snapshots/{snapshot['id']}/actuals", params={"through": "2026-12-16"},
-    ))
+    assert (
+        _created(
+            _submit(
+                client,
+                f"{root}/forecast/snapshots",
+                {
+                    "as_of": _CUTOFF,
+                },
+                "freeze-forecast",
+            )
+        )
+        == snapshot
+    )
+    result = _ok(
+        client.get(
+            f"{root}/forecast/snapshots/{snapshot['id']}/actuals",
+            params={"through": "2026-12-16"},
+        )
+    )
     assert result["forecast"] == snapshot
     [day] = result["days"]
     assert (day["projected_closing_irr"], day["actual_closing_irr"]) == ("400", "425")
@@ -279,7 +301,9 @@ def test_explanation_links_floor_and_negative_cash_to_posted_obligation(
     }
     assert journals == _ok(manager.get(f"{books.base}/journals"))
     [member] = [
-        row for row in _ok(admin.get(f"{books.base}/members")) if row["role"] == "finance_manager"
+        row
+        for row in _ok(admin.get(f"{books.base}/members"))
+        if "مدیر مالی" in row["profile_names"]
     ]
     work = f"{books.base}/finance-work"
     case = _created(
@@ -299,7 +323,8 @@ def test_explanation_links_floor_and_negative_cash_to_posted_obligation(
     assert _ok(manager.get(history))[0]["status"] == "open"
     permissions = f"{books.base}/members/{member['membership_id']}/permissions"
     _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{permissions}/purchasing/view",
             json={"version": member["version"], "effect": "deny"},
         )

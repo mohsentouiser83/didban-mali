@@ -10,7 +10,7 @@ export function normalizeNavigationSearch(value: string): string {
   return value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').toLowerCase();
 }
 
-export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company_users' | 'files_sources' | 'automation_ai' | 'connections';
+export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company' | 'users' | 'files_sources' | 'connections';
 
 export type SettingsEntry = {
   id: string;
@@ -28,23 +28,13 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
   { id: 'accounting', label: 'حسابداری' },
   { id: 'master_data', label: 'اطلاعات پایه' },
   { id: 'analytical_dimensions', label: 'ابعاد تحلیلی' },
-  { id: 'company_users', label: 'شرکت و کاربران' },
+  { id: 'company', label: 'شرکت' },
+  { id: 'users', label: 'کاربران' },
   { id: 'files_sources', label: 'فایل‌ها و منابع' },
-  { id: 'automation_ai', label: 'خودکارسازی و هوش مصنوعی' },
   { id: 'connections', label: 'اتصالات' },
 ];
 
 export const settingsEntries: SettingsEntry[] = [
-  {
-    id: 'model-usage', category: 'automation_ai', label: 'سهمیهٔ هوش مصنوعی',
-    description: 'مصرف و سهمیهٔ روزانه', keywords: ['هوش مصنوعی', 'مدل', 'مصرف', 'سهمیه'],
-    permission: ['company_settings', 'view'], path: 'settings/model-usage', allBranches: true, installationAdmin: true,
-  },
-  {
-    id: 'finance-automation', category: 'automation_ai', label: 'خودکارسازی مالی',
-    description: 'برنامه‌های تکرار‌شونده، ارجاع کار، یادآوری و تاریخچهٔ اجرا', keywords: ['اتوماسیون', 'قاعده', 'یادآوری', 'تأیید', 'زمان‌بندی'],
-    permission: ['reports', 'view'], path: 'settings/finance-automation',
-  },
   {
     id: 'messenger-connections', category: 'connections', label: 'اتصالات پیام‌رسان',
     description: 'اتصال شخصی تلگرام و بله به شرکت', keywords: ['پیام‌رسان', 'تلگرام', 'بله', 'ربات', 'کد اتصال'],
@@ -99,6 +89,12 @@ export const settingsEntries: SettingsEntry[] = [
     path: 'settings/periods',
   },
   {
+    id: 'opening-balances', category: 'accounting', label: 'مانده‌های افتتاحیه اولیه',
+    description: 'ورود یا انتقال مانده‌های اولیه و تولید سند افتتاحیه',
+    keywords: ['افتتاحیه', 'مانده اولیه', 'مهاجرت', 'تراز افتتاحیه'],
+    permission: ['journals', 'create'], path: 'settings/opening-balances',
+  },
+  {
     id: 'vat-rules', category: 'accounting', label: 'نرخ‌ها و معافیت‌های ارزش افزوده',
     description: 'قواعد مؤثر مالیاتی خرید و فروش و نسخه‌های تأییدشده',
     keywords: ['مالیات', 'ارزش افزوده', 'نرخ', 'معافیت'],
@@ -115,7 +111,7 @@ export const settingsEntries: SettingsEntry[] = [
   },
   {
     id: 'company-profile',
-    category: 'company_users',
+    category: 'company',
     label: 'مشخصات شرکت',
     description: 'هویت حقوقی و مالیاتی، نشانی، واحد نمایش مبلغ و آغاز سال مالی',
     keywords: ['تنظیمات شرکت', 'شرکت', 'شناسه ملی', 'کد اقتصادی', 'سال مالی', 'ریال', 'تومان', 'نشانی', 'هویت'],
@@ -124,16 +120,16 @@ export const settingsEntries: SettingsEntry[] = [
   },
   {
     id: 'numbering',
-    category: 'company_users',
+    category: 'company',
     label: 'شماره‌گذاری اسناد',
     description: 'پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی',
     keywords: ['شماره', 'سریال', 'پیشوند', 'فاکتور', 'سند', 'سال مالی'],
-    permission: ['company_settings', 'view'],
+    permission: ['document_numbering', 'view'],
     path: 'settings/numbering',
   },
   {
     id: 'document-templates',
-    category: 'company_users',
+    category: 'company',
     label: 'سربرگ و قالب اسناد',
     description: 'عنوان، لوگو، هویت مالیاتی و پانویس اسناد چاپی',
     keywords: ['قالب', 'سربرگ', 'چاپ', 'لوگو', 'پانویس', 'فاکتور', 'PDF'],
@@ -142,7 +138,7 @@ export const settingsEntries: SettingsEntry[] = [
   },
   {
     id: 'tax-units',
-    category: 'company_users',
+    category: 'company',
     label: 'واحد‌های مالیاتی شعبه',
     description: 'کد شعبهٔ مالیاتی و نشانی شعبه‌هایی که جداگانه ثبت شده‌اند',
     keywords: ['مالیات', 'کد شعبه', 'شعبه مالیاتی', 'سامانه مودیان', 'نشانی'],
@@ -150,17 +146,26 @@ export const settingsEntries: SettingsEntry[] = [
     path: 'settings/tax-units',
   },
   {
+    id: 'access-profiles',
+    category: 'users',
+    label: 'تعریف دسترسی‌ها',
+    description: 'تعریف مجوز موجودیت‌ها و عملیات برای تخصیص به اعضا',
+    keywords: ['مجوز', 'دسترسی'],
+    permission: ['members', 'view'],
+    path: 'settings/access-profiles',
+  },
+  {
     id: 'members',
-    category: 'company_users',
-    label: 'اعضا و دسترسی‌ها',
-    description: 'نقش، دامنهٔ شعبه و مجوز‌های هر عضو',
-    keywords: ['کاربر', 'نقش', 'مجوز', 'دسترسی', 'عضو'],
+    category: 'users',
+    label: 'تعریف کاربران',
+    description: 'تعریف کاربران شرکت و تخصیص دسترسی‌های تعریف‌شده',
+    keywords: ['کاربر', 'مجوز', 'دسترسی', 'عضو'],
     permission: ['members', 'view'],
     path: 'settings/members',
   },
   {
     id: 'branches',
-    category: 'company_users',
+    category: 'company',
     label: 'شعبه‌ها',
     description: 'شعبه‌های شرکت و وضعیت فعال بودن آن‌ها',
     keywords: ['شعبه', 'نمایندگی', 'فروشگاه'],
@@ -169,7 +174,7 @@ export const settingsEntries: SettingsEntry[] = [
   },
   {
     id: 'access-audit',
-    category: 'company_users',
+    category: 'users',
     label: 'سابقهٔ تغییر دسترسی',
     description: 'چه کسی و چه زمانی عضویت یا مجوزی را تغییر داد',
     keywords: ['ممیزی', 'سابقه', 'تاریخچه', 'لاگ'],
@@ -194,8 +199,6 @@ export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string,
   return !!access && (!entry.permission || can(...entry.permission)) && (!entry.allBranches || access?.branch_scope === 'all') && (!entry.installationAdmin || access?.is_installation_admin === true);
 }
 
-export const accountingConfiguration = [findSettingsEntry('chart-of-accounts'), findSettingsEntry('account-roles')];
-export const companyConfiguration = ['company-profile', 'numbering', 'document-templates', 'tax-units'].map(findSettingsEntry);
 
 export function visibleSettingsCategories(can: (module: string, action: string) => boolean, access?: CompanyAccess) {
   return settingsCategories.map(category => ({

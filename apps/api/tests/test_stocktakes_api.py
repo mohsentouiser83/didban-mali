@@ -208,7 +208,7 @@ def test_count_access_is_scoped_by_branch_company_and_action(
                 f"{books.base}/members",
                 json={
                     "email": f"{user}@example.com",
-                    "role": role,
+                    "profile_ids": [role],
                     "branch_scope": "selected",
                     "branch_ids": [branch],
                 },

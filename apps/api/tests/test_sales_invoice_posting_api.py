@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from tests import test_sales_dispatch_posting_api
+from tests.access_helpers import change_access
 from tests.test_access_api import _login, _member, _user
 from tests.test_purchase_receipt_posting_api import (
     _CLEARING_ACCOUNT,
@@ -130,21 +131,31 @@ def _check_exact_permission(
     member = _member(admin, books.company, "sales-invoice-approver", "finance_manager")["member"]
     approver = _login("sales-invoice-approver@example.com")
     permission = f"{books.base}/members/{member['membership_id']}/permissions/sales/approve"
-    denied = _ok(admin.put(permission, json={"version": member["version"], "effect": "deny"}))
+    denied = _ok(
+        change_access(admin, permission, json={"version": member["version"], "effect": "deny"})
+    )
     assert approver.post(f"{path}/post", json=_approval(revised)).status_code == 403
     restored = _ok(
-        admin.put(permission, json={"version": denied["member"]["version"], "effect": "inherit"})
+        change_access(
+            admin, permission, json={"version": denied["member"]["version"], "effect": "inherit"}
+        )
     )
     inventory = f"{books.base}/members/{member['membership_id']}/permissions/inventory/view"
     denied = _ok(
-        admin.put(inventory, json={"version": restored["member"]["version"], "effect": "deny"})
+        change_access(
+            admin, inventory, json={"version": restored["member"]["version"], "effect": "deny"}
+        )
     )
     assert approver.get(path).status_code == 403
     assert (
         approver.put(path, json=_review("SALE-200", version=revised["version"])).status_code == 403
     )
     assert approver.post(f"{path}/post", json=_approval(revised)).status_code == 403
-    _ok(admin.put(inventory, json={"version": denied["member"]["version"], "effect": "inherit"}))
+    _ok(
+        change_access(
+            admin, inventory, json={"version": denied["member"]["version"], "effect": "inherit"}
+        )
+    )
     return approver
 
 
@@ -188,7 +199,7 @@ def _check_posting_exports(
     member = _member(admin, books.company, "posting-export-reviewer", "finance_manager")["member"]
     reviewer = _login("posting-export-reviewer@example.com")
     permission = f"{books.base}/members/{member['membership_id']}/permissions/journals/export"
-    _ok(admin.put(permission, json={"version": member["version"], "effect": "deny"}))
+    _ok(change_access(admin, permission, json={"version": member["version"], "effect": "deny"}))
     assert reviewer.get(path).status_code == 200
     assert reviewer.get(f"{export}/entries", params=version_params).status_code == 403
     requested_matches = books.manager.get(f"{export.removesuffix('/posting')}/matches")
@@ -210,6 +221,8 @@ def test_sale_invoice_clears_historical_dispatches_and_posts_receivable_once(
 ) -> None:
     books = sales_books
     manager = books.manager
+    _ok(manager.put(f"{books.base}/number-series/sales_invoice/1405",
+                    json={"version": 0, "prefix": "INV", "digits": 4}))
     _stock(books, "4", "800")
     documents, order_line, customer = _sale_order(books, "invoice-history", "3")
     first_path, first = _post_delivery(
@@ -254,6 +267,10 @@ def test_sale_invoice_clears_historical_dispatches_and_posts_receivable_once(
     posted = _ok(first_response)
     assert _ok(replay) == posted == _ok(manager.get(path))
     assert posted["invoice_id"] == invoice["id"]
+    assert _ok(manager.get(generic))["source_number"] == "INV-1405-0001"
+    numbering = _ok(manager.get(f"{books.base}/number-series?fiscal_year=1405"))
+    invoice_series = next(row for row in numbering if row["document_type"] == "sales_invoice")
+    assert invoice_series["locked"] and invoice_series["last_number"] == 1
     assert posted["status"] == "posted"
     assert posted["receivable_irr"] == posted["outstanding_irr"] == "500"
     assert posted["due_date"] == _DUE_DATE
@@ -970,18 +987,26 @@ def test_direct_sales_invoice_then_separately_approved_dispatch(sales_books: Tra
         "branch_id": books.north,
         "warehouse_id": books.warehouse,
         "counterparty_id": source["counterparty_id"],
-        "lines": [{"item_id": source["lines"][0]["item_id"], "quantity": "1",
-                   "unit_price_irr": "400"}],
+        "lines": [
+            {"item_id": source["lines"][0]["item_id"], "quantity": "1", "unit_price_irr": "400"}
+        ],
     }
     created = _created(_submit(manager, direct, body, "direct-sale"))
     assert _created(_submit(manager, direct, body, "direct-sale")) == created
     invoice = created["invoice"]
     [line] = invoice["lines"]
     documents = f"{base}/trade/sale/orders/{created['order_id']}/documents"
-    movement = _created(_submit(manager, f"{documents}/movement", {
-        **_document(books.warehouse, _line(line["order_line_id"], "1", (line["id"], "1"))),
-        "document_date": _DISPATCH_DATE,
-    }, "direct-sale-dispatch"))
+    movement = _created(
+        _submit(
+            manager,
+            f"{documents}/movement",
+            {
+                **_document(books.warehouse, _line(line["order_line_id"], "1", (line["id"], "1"))),
+                "document_date": _DISPATCH_DATE,
+            },
+            "direct-sale-dispatch",
+        )
+    )
     dispatch_path = f"{documents}/movement/{movement['id']}/posting"
     draft = _ok(manager.put(dispatch_path, json=_evidence()))
     assert draft["status"] == "draft" and invoice["status"] == "draft"

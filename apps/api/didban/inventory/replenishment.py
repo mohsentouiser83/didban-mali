@@ -116,7 +116,7 @@ def save_policy(
     session: Session, access: CompanyAccess, value: PolicyInput, *, importing: bool = False,
 ) -> InventoryReplenishmentPolicy:
     access = lock_current_membership(session, access)
-    access.require("inventory", "import" if importing else "edit")
+    access.require("replenishment", "import" if importing else "edit")
     if not 0 <= value.lead_time_days <= (date.max - datetime.now(UTC).date()).days:
         raise InvalidInputError("lead time is out of range", field_name="lead_time_days")
     warehouse = get_active_warehouse(session, access, value.warehouse_id)
@@ -214,7 +214,7 @@ def save_policy(
 def require_policy_access(
     session: Session, access: CompanyAccess, policy_id: uuid.UUID,
 ) -> None:
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     policy = session.scalar(
         select(InventoryReplenishmentPolicy).where(
             InventoryReplenishmentPolicy.company_id == access.company_id,
@@ -266,7 +266,7 @@ def policies(
     offset: int,
     item_id: uuid.UUID | None = None,
 ) -> tuple[InventoryReplenishmentPolicy, ...]:
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     query = _policy_scope(access, warehouse_id)
     if item_id is not None:
         query = query.where(InventoryReplenishmentPolicy.item_id == item_id)
@@ -329,7 +329,7 @@ def planning(
     policy_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
 ) -> tuple[PlanningRow, ...]:
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     policy = InventoryReplenishmentPolicy
     balances = stock_balance_query(access, StockFilters(warehouse_id=warehouse_id)).subquery()
     stock = balances.c
@@ -445,7 +445,7 @@ def transfer_preview(
     order_date: date,
 ) -> tuple[TransferSuggestion, ...]:
     """Propose transfers from available stock above the source's minimum."""
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     if item_id is None:
         scope = _policy_scope(access, None).subquery()
         item_ids = session.scalars(
@@ -533,7 +533,7 @@ def review_plan(
     order_date: date,
 ) -> PlanningRow:
     """Take the same stock lock as receipts, transfers and reservation changes."""
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     policy = InventoryReplenishmentPolicy
     key = session.execute(
         _policy_scope(access, None)

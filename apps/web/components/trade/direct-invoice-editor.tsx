@@ -1,15 +1,16 @@
 'use client';
 
+import { TabContent } from '@/components/ui/section-tabs';
+
 import {useState} from 'react';
 import {useRouter} from 'next/navigation';
 import {Button,ButtonLink} from '@/components/ui/button';
 import {PageHeader} from '@/components/ui/page-header';
 import {Panel,PanelTitle} from '@/components/ui/panel';
-import {SelectField} from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import {TextField,FormMessage} from '@/components/ui/field';
 import {AmountField} from '@/components/ui/amount-field';
 import {EmptyState,ErrorState,SkeletonRows} from '@/components/ui/states';
-import {ViewTabs} from '@/components/ui/choice-field';
 import {useCompany} from '@/components/workspace/company-access-provider';
 import {useResource} from '@/hooks/use-resource';
 import {useFormSubmit,type FieldErrors} from '@/hooks/use-form-submit';
@@ -40,7 +41,7 @@ export function DirectInvoiceEditor({kind}:{kind:OrderKind}){
   return <>
     <PageHeader icon={<Icon size={24}/>} title={`فاکتور ${label} جدید`} actions={<ButtonLink href={`${base}/invoices`}>فهرست فاکتورها</ButtonLink>}/>
     <ViewTabs label="روش ثبت فاکتور" value={mode} options={[{value:'new',label:'فاکتور جدید'},...(can('inventory','view')?[{value:'existing' as const,label:kind==='purchase'?'از رسید موجود':'از حواله موجود'}]:[])]} onChange={setMode}/>
-    {mode==='existing'?<ExistingMovementPicker kind={kind}/>:<NewInvoiceForm kind={kind}/>}
+    <TabContent value={mode}>{mode==='existing'?<ExistingMovementPicker kind={kind}/>:<NewInvoiceForm kind={kind}/>}</TabContent>
   </>;
 }
 

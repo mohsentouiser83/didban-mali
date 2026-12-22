@@ -145,7 +145,7 @@ def read(
     *,
     cash: liquidity.CashPosition | None = None,
 ) -> DecisionReadiness:
-    access.require("reports", "view")
+    access.require("data_readiness", "view")
     prefix = f"/api/companies/{access.company_id}"
     invoice_findings, limitations = _invoice_findings(session, access, as_of, prefix)
     if cash is None and all(access.can(module, "view") for module in CashModules):

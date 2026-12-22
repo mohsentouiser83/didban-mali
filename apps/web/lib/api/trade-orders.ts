@@ -15,6 +15,7 @@ export type OrderLine = OrderLineInput & {
 };
 
 export type OrderSummary = {
+  number?: string | null;
   id: string;
   kind: OrderKind;
   order_date: string;

@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from didban.access import service
-from didban.access.permissions import CATALOG, ROLES, Role
+from didban.access.permissions import CATALOG
 from didban.access.service import Actor, CompanyAccess
 from didban.http.errors import ApiError
 from didban.http.security import (
@@ -63,7 +63,7 @@ class CompanyOut(_Out):
     company_id: uuid.UUID
     name: str
     profile: str
-    role: Role | None
+    is_member: bool
 
 
 class MeOut(BaseModel):
@@ -91,7 +91,8 @@ class PermissionOut(BaseModel):
 class AccessOut(BaseModel):
     company_id: uuid.UUID
     membership_id: uuid.UUID | None
-    role: Role | None
+    profile_ids: list[str]
+    profile_names: list[str]
     branch_scope: str
     branch_ids: list[uuid.UUID]
     is_installation_admin: bool
@@ -104,7 +105,6 @@ class CatalogModuleOut(BaseModel):
 
 
 class CatalogOut(BaseModel):
-    roles: list[str]
     modules: list[CatalogModuleOut]
 
 
@@ -132,7 +132,7 @@ class MemberOut(_Out):
     user_id: uuid.UUID
     email: str
     display_name: str
-    role: Role
+    profile_names: list[str]
     branch_scope: str
     is_active: bool
     version: int
@@ -141,35 +141,61 @@ class MemberOut(_Out):
 class PermissionEntryOut(_Out):
     module: str
     action: str
-    role_default: bool
-    override: str | None
+    profile_grant: bool
     effective: bool
+    profile_names: list[str]
 
 
 class MemberDetailOut(_Out):
     member: MemberOut
     branch_ids: list[uuid.UUID]
     permissions: list[PermissionEntryOut]
+    profile_ids: list[str]
+
+
+class AccessProfileOut(_Out):
+    id: str
+    name: str
+    permissions: list[tuple[str, str]]
+    version: int
+
+
+class AccessProfileRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    permissions: list[tuple[str, str]] = Field(max_length=2000)
+
+
+class UpdateAccessProfileRequest(AccessProfileRequest):
+    version: int = Field(ge=1)
+
+
+class AssignProfilesRequest(BaseModel):
+    version: int = Field(ge=1)
+    profile_ids: list[str] = Field(max_length=100)
+
+
+class NewMemberUserRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=120)
+    passphrase: str = Field(min_length=1, max_length=256)
 
 
 class AddMemberRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: str = Field(min_length=3, max_length=254)
-    role: Role
     branch_scope: Literal["all", "selected"] = "all"
     branch_ids: list[uuid.UUID] = Field(default_factory=list, max_length=500)
+    profile_ids: list[str] = Field(default_factory=list, max_length=100)
+    new_user: NewMemberUserRequest | None = None
 
 
 class UpdateMemberRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     version: int = Field(ge=1)
-    role: Role | None = None
     branch_scope: Literal["all", "selected"] | None = None
     branch_ids: list[uuid.UUID] | None = Field(default=None, max_length=500)
     is_active: bool | None = None
-
-
-class OverrideRequest(BaseModel):
-    version: int = Field(ge=1)
-    effect: Literal["allow", "deny", "inherit"]
 
 
 class AuditOut(_Out):
@@ -300,7 +326,6 @@ def create_company(body: CreateCompanyRequest, actor: CurrentActor) -> CompanyOu
 @admin_router.get("/permissions/catalog", response_model=CatalogOut)
 def permission_catalog(_actor: CurrentActor) -> CatalogOut:
     return CatalogOut(
-        roles=list(ROLES),
         modules=[
             CatalogModuleOut(module=module, actions=sorted(actions))
             for module, actions in CATALOG.items()
@@ -319,7 +344,8 @@ def my_access(company_id: uuid.UUID, actor: CurrentActor) -> AccessOut:
         return AccessOut(
             company_id=access.company_id,
             membership_id=access.membership_id,
-            role=access.role,
+            profile_ids=list(access.profile_ids),
+            profile_names=list(access.profile_names),
             branch_scope=access.branch_scope,
             branch_ids=sorted(access.branch_ids),
             is_installation_admin=actor.is_installation_admin,
@@ -370,14 +396,25 @@ def list_members(company_id: uuid.UUID, actor: CurrentActor) -> list[MemberOut]:
 def add_member(
     company_id: uuid.UUID, body: AddMemberRequest, actor: CurrentActor
 ) -> MemberDetailOut:
-    with company_scope(actor, company_id) as (session, access):
+    with transaction() as session:
+        if body.new_user is not None:
+            service.create_user(
+                session,
+                actor,
+                email=body.email,
+                display_name=body.new_user.display_name,
+                passphrase=body.new_user.passphrase,
+            )
+            # Persist the installation audit before entering company scope.
+            session.flush()
+        access = service.load_access(session, actor, company_id)
         detail = service.add_member(
             session,
             access,
             email=body.email,
-            role=body.role,
             branch_scope=body.branch_scope,
             branch_ids=body.branch_ids,
+            profile_ids=body.profile_ids,
         )
         return MemberDetailOut.model_validate(detail)
 
@@ -403,7 +440,6 @@ def update_member(
             access,
             membership_id,
             version=body.version,
-            role=body.role,
             branch_scope=body.branch_scope,
             branch_ids=body.branch_ids,
             is_active=body.is_active,
@@ -411,28 +447,67 @@ def update_member(
         return MemberDetailOut.model_validate(detail)
 
 
-@company_router.put(
-    "/members/{membership_id}/permissions/{module}/{action}", response_model=MemberDetailOut
-)
-def set_member_permission(
+@company_router.get("/access-profiles", response_model=list[AccessProfileOut])
+def list_access_profiles(company_id: uuid.UUID, actor: CurrentActor) -> list[AccessProfileOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            AccessProfileOut.model_validate(profile)
+            for profile in service.list_access_profiles(session, access)
+        ]
+
+
+@company_router.post("/access-profiles", response_model=AccessProfileOut, status_code=201)
+def create_access_profile(
+    company_id: uuid.UUID,
+    body: AccessProfileRequest,
+    actor: CurrentActor,
+) -> AccessProfileOut:
+    with company_scope(actor, company_id) as (session, access):
+        profile = service.save_access_profile(
+            session,
+            access,
+            name=body.name,
+            permissions=body.permissions,
+        )
+        return AccessProfileOut.model_validate(profile)
+
+
+@company_router.put("/access-profiles/{profile_id}", response_model=AccessProfileOut)
+def update_access_profile(
+    company_id: uuid.UUID,
+    profile_id: str,
+    body: UpdateAccessProfileRequest,
+    actor: CurrentActor,
+) -> AccessProfileOut:
+    with company_scope(actor, company_id) as (session, access):
+        profile = service.save_access_profile(
+            session,
+            access,
+            profile_id=profile_id,
+            version=body.version,
+            name=body.name,
+            permissions=body.permissions,
+        )
+        return AccessProfileOut.model_validate(profile)
+
+
+@company_router.put("/members/{membership_id}/access-profiles", response_model=MemberDetailOut)
+def assign_access_profiles(
     company_id: uuid.UUID,
     membership_id: uuid.UUID,
-    module: str,
-    action: str,
-    body: OverrideRequest,
+    body: AssignProfilesRequest,
     actor: CurrentActor,
 ) -> MemberDetailOut:
     with company_scope(actor, company_id) as (session, access):
-        detail = service.set_override(
-            session,
-            access,
-            membership_id,
-            version=body.version,
-            module=module,
-            action=action,
-            effect=body.effect,
+        return MemberDetailOut.model_validate(
+            service.assign_access_profiles(
+                session,
+                access,
+                membership_id,
+                version=body.version,
+                profile_ids=body.profile_ids,
+            )
         )
-        return MemberDetailOut.model_validate(detail)
 
 
 @company_router.get("/access-audit", response_model=list[AuditOut])

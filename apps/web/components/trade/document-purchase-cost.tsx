@@ -6,6 +6,7 @@ import { DialogPresence } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, THead, TH, TR, TD } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
 import { useResource } from '@/hooks/use-resource';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { errorMessage } from '@/lib/api/messages';
@@ -33,7 +34,7 @@ export function DocumentPurchaseCost({ scope, document }: { scope: TradePostingS
     </div>
     {creating && <CostEditor inline sourceDocument={document.id} initialBranch={document.branch_id} onClose={() => setCreating(false)} onSaved={cost => { setCreating(false); setReview(cost); records.reload(); }}/>}
     <Table caption="هزینه‌های مرتبط با این سند" emptyContent={records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>}/>:<EmptyState title="هزینه‌ای برای این سند ثبت نشده است."/>}>
-      <THead><tr><TH>مرجع هزینه</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(!records.loading&&!records.error?records.data:undefined)?.slice(0,25).map(row=><TR key={row.id}><TD><Button variant="ghost" onClick={()=>setReview(row)}>{row.reference}</Button></TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD><Badge tone={row.status==='posted'?'success':'neutral'}>{row.status==='posted'?'ثبت قطعی':row.status==='draft'?'پیش‌نویس':'آماده‌نشده'}</Badge></TD></TR>)}</tbody>
+      <THead><tr><TH>مرجع هزینه</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(!records.loading&&!records.error?records.data:undefined)?.slice(0,25).map(row=><TR key={row.id}><TD><TableDataButton onClick={()=>setReview(row)}>{row.reference}</TableDataButton></TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD><Badge tone={row.status==='posted'?'success':'neutral'}>{row.status==='posted'?'ثبت قطعی':row.status==='draft'?'پیش‌نویس':'آماده‌نشده'}</Badge></TD></TR>)}</tbody>
     </Table>
     {(page>0||(records.data?.length??0)>25)&&<nav className="flex justify-between"><Button variant="secondary" disabled={page===0||records.loading} onClick={()=>setPage(value=>value-1)}>قبلی</Button><Button variant="secondary" disabled={records.loading||(records.data?.length??0)<=25} onClick={()=>setPage(value=>value+1)}>بعدی</Button></nav>}
 

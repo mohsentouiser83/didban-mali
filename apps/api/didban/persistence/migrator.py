@@ -125,7 +125,10 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT, UPDATE ON branches TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON memberships TO {quoted}",
         f"GRANT SELECT, INSERT, DELETE ON membership_branches TO {quoted}",
-        f"GRANT SELECT, INSERT, UPDATE, DELETE ON permission_overrides TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON access_profiles TO {quoted}",
+        f"GRANT SELECT, INSERT, DELETE ON membership_profiles TO {quoted}",
+        f"REVOKE INSERT, UPDATE, DELETE ON permission_overrides FROM {quoted}",
+        f"GRANT SELECT ON permission_overrides TO {quoted}",
         # The access audit trail is append-only for the application role.
         f"GRANT SELECT, INSERT ON access_audit_events TO {quoted}",
         f"GRANT EXECUTE ON FUNCTION didban_user_companies(uuid) TO {quoted}",
@@ -134,6 +137,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON company_settings_versions TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON branch_tax_units TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON document_number_series TO {quoted}",
+        f"GRANT SELECT, INSERT ON issued_document_numbers TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON document_templates TO {quoted}",
         # The chart's template origin is fixed evidence once recorded.
         f"GRANT SELECT, INSERT ON company_charts TO {quoted}",
@@ -162,6 +166,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON customer_payment_promises TO {quoted}",
         f"GRANT SELECT, INSERT ON studio_reports, studio_report_versions, "
         f"studio_report_approvals TO {quoted}",
+        f"GRANT UPDATE (archived_at, archived_by) ON studio_reports TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_months TO {quoted}",
         f"GRANT UPDATE (is_closed, version, updated_at) ON fiscal_months TO {quoted}",
         f"GRANT SELECT, INSERT ON fiscal_month_events TO {quoted}",

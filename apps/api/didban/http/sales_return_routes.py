@@ -51,6 +51,7 @@ class PostSalesReturnRequest(BaseModel):
 
 
 class SalesReturnOut(BaseModel):
+    number: str | None = None
     id: uuid.UUID
     invoice_id: uuid.UUID
     invoice_line_id: uuid.UUID
@@ -104,6 +105,7 @@ class SalesReturnOut(BaseModel):
             return_version=source.version,
             journal_id=journal.id if journal else None,
             journal_number=journal.journal.number if journal else None,
+            number=(journal.journal.approval or {}).get("source_number") if journal else None,
             version=journal.version if journal else None,
             digest=journal.digest if journal else None,
             receivable_reduction_irr=operation.get("receivable_reduction_irr"),

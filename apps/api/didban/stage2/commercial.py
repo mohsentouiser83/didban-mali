@@ -129,7 +129,7 @@ def create_lot(
     expires_on: date | None,
     serials: list[str],
 ) -> InventoryLotSerial:
-    access.require("inventory", "create")
+    access.require("stock_lots", "create")
     if not _text(lot_code, "lot_code", 60):
         raise InvalidInputError("lot code required", field_name="lot_code")
     if expires_on and expires_on < date.today():
@@ -174,7 +174,7 @@ def create_consign(
     reference: str,
 ) -> InventoryConsignment:
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("consignments", "create")
     if not quantity.is_finite() or not 0 < quantity < Decimal("1e18"):
         raise InvalidInputError("quantity must be positive", field_name="quantity")
     warehouse = documents.get_active_warehouse(session, access, warehouse_id)
@@ -204,7 +204,7 @@ def create_consign(
 def list_contracts(
     session: Session, access: CompanyAccess, counterparty_id: uuid.UUID | None = None,
 ) -> list[CommercialContract]:
-    access.require("sales", "view")
+    access.require("commercial_contracts", "view")
     if counterparty_id is not None:
         master_data.require_reference(
             session, access, record_id=counterparty_id, kind="counterparty",
@@ -225,7 +225,7 @@ def list_contracts(
 def list_prices(
     session: Session, access: CompanyAccess, item_id: uuid.UUID | None = None,
 ) -> list[CommercialPriceRule]:
-    access.require("sales", "view")
+    access.require("price_rules", "view")
     if item_id is not None:
         master_data.require_reference(session, access, record_id=item_id, kind="item",
                                       field_name="item_id", allow_inactive=True)
@@ -249,7 +249,7 @@ def list_prices(
 def list_credit_limits(
     session: Session, access: CompanyAccess, counterparty_id: uuid.UUID | None = None,
 ) -> list[CommercialCreditLimit]:
-    access.require("sales", "view")
+    access.require("customer_credit", "view")
     if counterparty_id is not None:
         master_data.require_reference(
             session, access, record_id=counterparty_id, kind="counterparty",
@@ -278,7 +278,7 @@ def create_contract(
     terms: dict,
 ) -> CommercialContract:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "create")
+    access.require("commercial_contracts", "create")
     master_data.require_reference(
         session,
         access,
@@ -340,7 +340,7 @@ def create_price_rule(
     contract_id: uuid.UUID | None = None,
 ) -> CommercialPriceRule:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "create")
+    access.require("price_rules", "create")
     require_branch(session, access, branch_id, lock=True)
     if sales_channel_id is not None:
         master_data.require_reference(session, access, record_id=sales_channel_id,
@@ -391,7 +391,7 @@ def create_credit_limit(
     valid_to: date | None,
 ) -> CommercialCreditLimit:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve")
+    access.require("customer_credit", "approve")
     master_data.require_reference(
         session,
         access,
@@ -430,7 +430,7 @@ def create_credit_limit(
 def list_credit_group_limits(
     session: Session, access: CompanyAccess
 ) -> list[CommercialCreditLimit]:
-    access.require("sales", "view")
+    access.require("customer_credit", "view")
     if access.branch_scope != "all":
         raise PermissionDeniedError("company-wide credit groups require all branches")
     return list(session.scalars(select(CommercialCreditLimit).where(
@@ -444,7 +444,7 @@ def create_credit_group_limit(
     valid_from: date, valid_to: date | None,
 ) -> CommercialCreditLimit:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve")
+    access.require("customer_credit", "approve")
     if access.branch_scope != "all":
         raise PermissionDeniedError("company-wide credit groups require all branches")
     group = _text(credit_group, "credit_group", 40)
@@ -484,7 +484,7 @@ def credit_snapshot(
     counterparty_id: uuid.UUID,
     as_of: date,
 ) -> tuple[CommercialCreditLimit | None, Decimal, Decimal, Decimal | None, Decimal, Decimal | None]:
-    access.require("sales", "view")
+    access.require("customer_credit", "view")
     master_data.require_reference(
         session,
         access,
@@ -511,7 +511,7 @@ def credit_snapshot(
 def list_replenishment(
     session: Session, access: CompanyAccess, *, warehouse_id: uuid.UUID | None = None
 ) -> list[ReplenishmentSuggestion]:
-    access.require("inventory", "view")
+    access.require("replenishment", "view")
     if access.branch_scope != "all":
         # Historical rows record no branch at creation, and warehouses can change branches.
         return []

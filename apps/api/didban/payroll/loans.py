@@ -124,7 +124,7 @@ def register(
     values: LoanInput,
 ) -> EmployeeLoan:
     access = lock_current_membership(session, access)
-    access.require("payroll", "create")
+    access.require("employee_loans", "create")
     personnel.lock_employee(session, access, employee_id)
     worker = personnel.employee(session, access, employee_id, write=True)
     key = required_text(request_key, "idempotency_key", maximum=160)
@@ -438,7 +438,7 @@ def prepare(
     values: EventInput,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "create")
+    access.require("employee_loans", "create")
     access.require("journals", "create")
     if values.kind != "salary_offset":
         access.require("treasury", "create")
@@ -497,8 +497,8 @@ def post(
     approved_digest: str,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("payroll", "approve")
-    access.require("payroll", "post")
+    access.require("employee_loans", "approve")
+    access.require("employee_loans", "post")
     personnel.lock_employee(session, access, employee_id)
     loan = _loan(session, access, employee_id, loan_id)
     review = _journal(session, access, loan, journal_id)

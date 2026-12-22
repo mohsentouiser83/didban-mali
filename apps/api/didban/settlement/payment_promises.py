@@ -130,7 +130,7 @@ def revise(
     revision: Revision,
 ) -> Promise:
     access = lock_current_membership(session, access)
-    access.require("settlements", "edit")
+    access.require("payment_promises", "edit")
     today = datetime.now(TEHRAN).date()
     balance = service.invoice_balance(
         session, access, "receipt", invoice_id, as_of=today, lock=True

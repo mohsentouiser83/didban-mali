@@ -12,6 +12,7 @@ export type CheckInput = {
   replaces_check_id?: string | null;
 };
 export type TreasuryCheck = CheckInput & {
+  number?: string | null;
   id: string; status: CheckStatus; settlement_id: string | null; presentment_id: string | null; clearance_id: string | null;
   cancellation_reason: string | null; opening_journal_id: string | null;
 };

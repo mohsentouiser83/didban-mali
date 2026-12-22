@@ -1,5 +1,6 @@
 'use client';
-import { ViewTabs } from '@/components/ui/choice-field';
+
+import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 
 import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { useState } from 'react';
@@ -9,9 +10,10 @@ import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField, TextAreaField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -56,24 +58,26 @@ export function ExchangeView(){
   function change(){setDraft(null);clearErrors();}
   return <>
     <PageHeader title="ارز و تسعیر مانده‌ها" icon={<CurrencyCircleDollarIcon size={24}/>}/>
-    {can('company_settings','view')&&<RatesPanel/>}
-    {options.length>0&&<Panel className="grid gap-4">
-      <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
-      <div className="grid gap-3 sm:grid-cols-3">
+    <SectionTabs label="عملیات ارز" sections={[
+      { value: "rates", label: "نرخ ارز", content: can('company_settings','view')&&<RatesPanel/> },
+      { value: "revaluation", label: "تسعیر مانده‌ها", content: options.length>0&&<Panel className="grid gap-4">
+        <PanelTitle>تسعیر مانده ارزی در تاریخ پایان دوره</PanelTitle>
+        <div className="grid gap-3 sm:grid-cols-3">
         <ViewTabs className="sm:col-span-full" label="نوع مانده" value={kind} options={options} onChange={value=>{setKind(value as RevaluationKind);change();}}/>
         <TextField id="fx-revaluation-date" label="تاریخ مبنا (شمسی)" calendar ltr value={date} onChange={event=>{setDate(event.target.value);change();}} error={!iso?'تاریخ معتبر وارد کنید.':undefined}/>
         {branches.data?.length?<SelectField id="fx-revaluation-branch" label="شعبه" value={branch} options={[{value:'',label:'سطح شرکت'},...branches.data.map(row=>({value:row.id,label:row.name}))]} onChange={event=>{setBranch(event.target.value);change();}}/>:null}
-      </div>
-      {preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
+        </div>
+        <TabContent value={kind} className="grid gap-4">{preview.loading?<SkeletonRows/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:preview.data&&<>
         {preview.data.limitations.length>0&&<ul className="grid gap-2 rounded-control bg-warning-soft p-3 text-warning text-sm">{preview.data.limitations.map(value=><li key={value}>{limitation(value)}</li>)}</ul>}
-        {kind==='invoices'?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40} weight="duotone"/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`}><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.supplier_credit?'مطالبه از تأمین‌کننده':row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</ButtonLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
+        {kind==='invoices'?<Table stickyFirstColumn caption="مانده‌های ارزی مطالبات و بدهی‌ها" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40} weight="duotone"/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[700px]"><THead><tr><TH>مبنا</TH><TH>مانده ارز</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل (ریال)</TH><TH>ارزش پس از تسعیر (ریال)</TH><TH>تفاوت</TH></tr></THead><tbody>{rows.map((row,index)=><TR key={`${row.invoice_id}:${index}`}><TD><TableDataLink href={`/companies/${id}/journals/${row.invoice_journal_id}`}>{row.supplier_credit?'مطالبه از تأمین‌کننده':row.customer_credit?'اعتبار مشتری':row.direction==='receipt'?'مطالبه':'بدهی'}</TableDataLink></TD><TD>{toPersianDigits(row.original_open)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount(row.delta_irr)}</TD></TR>)}</tbody></Table>:
         <Table stickyFirstColumn caption="مانده بانک و صندوق ارزی" emptyContent={<EmptyState icon={<CurrencyCircleDollarIcon size={40} weight="duotone"/>} title="مانده ارزی قابل تسعیر یافت نشد"/>} className="[&_table]:min-w-[680px]"><THead><tr><TH>حساب</TH><TH>مانده ارزی</TH><TH>نرخ و نسخه</TH><TH>ارزش قبل</TH><TH>ارزش پس از تسعیر</TH><TH>تفاوت</TH></tr></THead><tbody>{positions.map((row,index)=><TR key={`${row.instrument_id}:${index}`}><TD>{[...(instruments.data??[]),...(cash.data??[])].find(x=>x.id===row.instrument_id)?.name??'—'}</TD><TD>{toPersianDigits(row.original_balance)} <bdi>{row.currency_code}</bdi></TD><TD>{formatOrderAmount(row.rate_irr)}<p className="text-xs text-muted">{row.rate_source} · نسخه {toPersianDigits(String(row.rate_version))}</p></TD><TD>{formatOrderAmount(row.before_irr)}</TD><TD>{formatOrderAmount(row.after_irr)}</TD><TD>{formatOrderAmount((BigInt(row.after_irr)-BigInt(row.before_irr)).toString())}</TD></TR>)}</tbody></Table>}
         {!hasChanges&&!preview.data.limitations.length&&<p className="text-sm text-muted">تعدیلی برای این مبنا لازم نیست.</p>}
         {canPrepare&&<Button className="justify-self-start" busy={busy} onClick={prepare}>آماده‌سازی پیش‌نویس تسعیر</Button>}
         <FormMessage>{formError}</FormMessage>
-      </>}
-      {draft&&<div className="grid gap-3 rounded-panel bg-canvas p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
-    </Panel>}
+        </>}
+        {draft&&<div className="grid gap-3 rounded-panel bg-canvas p-4"><h3 className="font-medium">پیش‌نویس سند تسعیر</h3><JournalPostingReview journal={draft}/></div>}
+        </TabContent></Panel> }
+    ]}/>
   </>;
 }
 

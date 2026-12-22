@@ -268,7 +268,7 @@ def _source_document(
 
 def create(session: Session, access: CompanyAccess, *, values: CostInput) -> CostRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("purchase_costs", "create")
     require_branch(session, access, values.branch_id, lock=True)
     if values.source_document_id:
         document = _source_document(session, access, values.source_document_id)
@@ -371,7 +371,7 @@ def prepare(
     session: Session, access: CompanyAccess, *, cost_id: uuid.UUID, review: PreparationInput
 ) -> CostRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("purchase_costs", "create")
     cost = _scoped(session, access, cost_id)
     _lock_cost(session, cost)
     require_branch(session, access, cost.branch_id, lock=True)
@@ -424,7 +424,7 @@ def post(
     approved_digest: str,
 ) -> CostRecord:
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("purchase_costs", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     cost = _scoped(session, access, cost_id)
@@ -478,7 +478,7 @@ def list_costs(
     session: Session, access: CompanyAccess, limit: int, offset: int,
     source_document_id: uuid.UUID | None = None,
 ) -> list[CostRecord]:
-    access.require("inventory", "view")
+    access.require("purchase_costs", "view")
     query = select(PurchaseCostDocument).where(PurchaseCostDocument.company_id == access.company_id)
     if source_document_id:
         source = _source_document(session, access, source_document_id)
@@ -504,7 +504,7 @@ def list_costs(
 
 
 def get(session: Session, access: CompanyAccess, cost_id: uuid.UUID) -> CostRecord:
-    access.require("inventory", "view")
+    access.require("purchase_costs", "view")
     return record(session, access, _scoped(session, access, cost_id))
 
 

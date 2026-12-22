@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from pytest import MonkeyPatch
 
 from tests import test_access_api
+from tests.access_helpers import change_access
 from tests.test_access_api import PASSPHRASE, _client, _company, _login, _member, _user
 
 admin = test_access_api.admin
@@ -40,7 +41,7 @@ def test_branch_export_is_independent_and_keeps_scope(admin: TestClient) -> None
         f"{admin_alpha}/members",
         json={
             "email": "manager@example.com",
-            "role": "finance_manager",
+            "profile_ids": ["finance_manager"],
             "branch_scope": "selected",
             "branch_ids": [north.json()["id"]],
         },
@@ -56,13 +57,13 @@ def test_branch_export_is_independent_and_keeps_scope(admin: TestClient) -> None
     assert _rows(manager, export)[1:] == [("001", "North", "فعال")]
 
     override = f"{admin_alpha}/members/{viewer_member['membership_id']}/permissions/branches"
-    granted = admin.put(f"{override}/export", json={"version": 1, "effect": "allow"})
+    granted = change_access(admin, f"{override}/export", json={"version": 1, "effect": "allow"})
     assert granted.status_code == 200, granted.text
-    denied = admin.put(f"{override}/view", json={"version": 2, "effect": "deny"})
+    denied = change_access(admin, f"{override}/view", json={"version": 2, "effect": "deny"})
     assert denied.status_code == 200, denied.text
     assert viewer.get(f"{admin_alpha}/branches").status_code == 403
     assert [row[0] for row in _rows(viewer, export)[1:]] == ["001", "002"]
-    revoked = admin.put(f"{override}/export", json={"version": 3, "effect": "deny"})
+    revoked = change_access(admin, f"{override}/export", json={"version": 3, "effect": "deny"})
     assert revoked.status_code == 200, revoked.text
     assert viewer.get(export).status_code == 403
 
@@ -108,7 +109,9 @@ def test_settings_exports_reuse_selected_year_and_membership(admin: TestClient) 
     permissions = _rows(
         manager, f"{exported}/member-permissions", membership_id=membership["membership_id"]
     )
-    assert ("periods", "export", "بله", "بله", "پیش‌فرض نقش") in permissions
+    assert ("periods", "export", "بله", "بله", "مدیر مالی") in permissions
+    profiles = _rows(manager, f"{exported}/access-profiles")
+    assert {row[0] for row in profiles[1:]} == {"مدیر مالی", "مالک", "مشاور مالی", "مشاهده‌گر"}
     hidden = manager.get(
         f"{exported}/member-permissions", params={"membership_id": other_member["membership_id"]}
     )

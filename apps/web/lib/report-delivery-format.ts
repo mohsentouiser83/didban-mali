@@ -1,5 +1,4 @@
 import type { Delivery, DeliveryChannel, DeliveryRecipient, DeliveryStatus } from '@/lib/api/report-delivery';
-import { roleLabels } from '@/lib/access-labels';
 import { journalDateToIso, latinDigits } from '@/lib/journal-format';
 
 export const channelLabels: Record<DeliveryChannel, string> = { email: 'ایمیل', telegram: 'تلگرام', bale: 'بله' };
@@ -31,7 +30,7 @@ export function deliveryStatus(item: Delivery) {
   return item.revoked ? { label: 'لغو‌شده', tone: 'neutral' as const } : item.retry_pending ? { label: 'تلاش مجدد در صف', tone: 'primary' as const } : deliveryStatusLabels[item.status] ?? { label: 'وضعیت نامشخص', tone: 'warning' as const };
 }
 export function deliveryReason(reason: string | null) { return reason ? reasons[reason] ?? 'سرویس ارسال این وضعیت را گزارش کرده است.' : null; }
-export function recipientLabel(recipient: DeliveryRecipient) { return `${recipient.display_name} · ${roleLabels[recipient.role]}`; }
+export function recipientLabel(recipient: DeliveryRecipient) { return recipient.display_name; }
 export const canRetryDelivery = (row: Delivery) => !row.revoked && !row.retry_pending && (row.status === 'retryable' || row.status === 'renewal_required');
 export const canRevokeDelivery = (row: Delivery) => !row.revoked && !['in_flight', 'accepted', 'inquiry_required'].includes(row.status);
 

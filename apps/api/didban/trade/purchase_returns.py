@@ -102,7 +102,7 @@ class _Plan:
 
 
 def _require_view(access: CompanyAccess) -> None:
-    access.require("purchasing", "view")
+    access.require("purchase_returns", "view")
     access.require("journals", "view")
 
 
@@ -233,7 +233,7 @@ def create(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "create")
+    access.require("purchase_returns", "create")
     payable, invoice = _invoice(session, access, value.invoice_id)
     if invoice.warehouse_id is not None:
         access.require("inventory", "create")
@@ -1277,7 +1277,7 @@ def prepare(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "create")
+    access.require("purchase_returns", "create")
     row, line = _scoped(session, access, return_id)
     if row.warehouse_id is None:
         if disposition != _NO_LANDED_DISPOSITION:
@@ -1376,7 +1376,7 @@ def post(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("purchasing", "approve")
+    access.require("purchase_returns", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     row, line = _scoped(session, access, return_id)

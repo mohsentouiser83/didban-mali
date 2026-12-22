@@ -259,7 +259,7 @@ def prepare(
     values: RetirementInput,
 ) -> RetirementRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "create")
+    access.require("asset_retirement", "create")
     row = register.asset(session, access, asset_id)
     register.lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     item = _entry(session, row)
@@ -291,7 +291,7 @@ def prepare(
         )
         session.add(item)
     else:
-        access.require("fixed_assets", "edit")
+        access.require("asset_retirement", "edit")
         existing = journals.fixed_asset_retirement_detail(session, access, item.id)
         if existing.journal.posted_at is not None:
             raise ConflictError("asset retirement is already posted")
@@ -323,7 +323,7 @@ def post(
     digest: str,
 ) -> RetirementRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "approve")
+    access.require("asset_retirement", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     row = register.asset(session, access, asset_id)

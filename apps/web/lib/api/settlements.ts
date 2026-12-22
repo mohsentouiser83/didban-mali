@@ -7,6 +7,7 @@ export type SettlementInstrumentKind = 'cash_box' | 'bank_account' | 'check' | '
 export type SettlementCheck = {id:string;direction:Direction;counterparty_id:string;branch_id:string|null;reference:string;instrument_date:string;amount_irr:string;status:string};
 export type SettlementChannel = {id:string;branch_id:string|null;name:string};
 export type Settlement = {
+  number?: string | null;
   id: string; direction: Direction; settlement_date: string; counterparty_id: string; counterparty_name: string; purchase_order_id?:string|null; sales_order_id?:string|null;
   instrument_name: string; amount_irr: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_irr?:string|null; reference: string; status: 'unprepared' | 'draft' | 'posted' | 'reversed';
   journal_id: string | null; journal_number: string | null; version: number | null; digest: string | null;

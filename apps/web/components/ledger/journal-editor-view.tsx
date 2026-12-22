@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
+import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { VersionReview } from '@/components/ui/version-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
@@ -22,13 +23,14 @@ import { adjustmentLabels, PeriodAdjustmentFields } from './period-adjustment-fi
 import type { ChartAccount } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
+import type { FiscalPeriod } from '@/lib/api/periods';
 import { journalsApi, periodAdjustmentsApi, type Journal } from '@/lib/api/journals';
 import { masterDataKind, type MasterKind, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
 
-type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean; initialKind?: "manual"|"opening"|"closing"; adjustmentKind?: import("@/lib/api/journals").PeriodAdjustmentKind };
+type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean; openingPeriod?: FiscalPeriod; adjustmentKind?: import("@/lib/api/journals").PeriodAdjustmentKind };
 type Options = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
 const treatmentOptions = [
   { value: '', label: 'تعدیلات سنواتی (پیش‌فرض)' },
@@ -42,7 +44,7 @@ export function JournalEditorView(props: Props) {
   return <Editor {...props} options={options.data} />;
 }
 
-function Editor({ journal, correction = false, adjustment = false, adjustmentKind, initialKind, options }: Props & { options: Options }) {
+function Editor({ journal, correction = false, adjustment = false, adjustmentKind, openingPeriod, options }: Props & { options: Options }) {
   const { company, access, can } = useCompany();
   const router = useRouter();
   const request = useRef<string>(null);
@@ -50,7 +52,7 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
   const [newer, setNewer] = useState<Journal>();
   const unit = options.displayUnit ?? journal?.display_unit ?? 'IRR';
   const base = `/companies/${company.company_id}/journals`;
-  const editor = useJournalEditor(journal, unit, correction, initialKind);
+  const editor = useJournalEditor(journal, unit, correction, openingPeriod ? 'opening' : 'manual', openingPeriod?.start_date);
   const adjusting = !correction && (adjustment || !!journal?.adjustment);
   const adjustmentEditor = usePeriodAdjustment(adjusting,journal?.adjustment,editor.branch,adjustmentKind);
   const branches = options.branches.map(({ id, code, name }) => ({ value: id, label: `${name} · ${code}` }));
@@ -60,16 +62,20 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
     branches.push({ value: editor.branch, label: 'شعبهٔ ثبت‌شده' });
   }
 
-  const title = correction
+  const title = openingPeriod ? 'مانده‌های افتتاحیه اولیه' : correction
     ? (editor.editingCorrection ? 'ویرایش اصلاح سند' : 'اصلاح سند')
     : adjusting ? (journal?'ویرایش تعدیل دوره':adjustmentLabels[adjustmentEditor.kind]) : journal ? 'ویرایش پیش‌نویس سند' : `ثبت سند ${kindLabel[editor.kind]}`;
-  const back = journal ? `${base}/${journal.id}` : adjusting ? `/companies/${company.company_id}/journals/adjustments` : base;
+  const back = openingPeriod ? `/companies/${company.company_id}/settings/periods` : journal ? `${base}/${journal.id}` : adjusting ? `/companies/${company.company_id}/journals/adjustments` : base;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (newer) return;
     const values = editor.validate(options.accounts, branchRequired);
     if (!values) return;
+    if (openingPeriod && editor.totals.difference !== '0') {
+      editor.reject({ lines: 'جمع مانده‌های بدهکار و بستانکار باید برابر باشد.' });
+      return;
+    }
     const reviewed = adjusting ? adjustmentEditor.validate(values.document_date) : null;
     if (reviewed && !reviewed.value) { editor.reject(reviewed.errors); return; }
     const saved = await editor.submit(async () => {
@@ -89,9 +95,15 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             : journalsApi.correct(id, journal, { ...correctionBody, request_key: request.current }));
         }
         if (reviewed?.value) return await (journal ? periodAdjustmentsApi.update(id,journal.id,{...values,version:baseVersion,adjustment:reviewed.value}) : periodAdjustmentsApi.create(id,{...values,adjustment:reviewed.value}));
+        if (openingPeriod) {
+          const { branch_id, description, lines } = values;
+          return await journalsApi.createInitialOpening(id, openingPeriod.fiscal_year, {
+            branch_id, description, lines, request_key: request.current,
+          });
+        }
         return await (journal
           ? journalsApi.update(id, journal.id, { ...values, version: baseVersion })
-          : journalsApi.create(id, { ...values, kind: editor.kind, request_key: request.current }));
+          : journalsApi.create(id, { ...values, kind: 'manual', request_key: request.current }));
       } catch (error) {
         if (journal && (!correction || editor.editingCorrection) && isApiError(error) && error.field === 'version') {
           const latest = await journalsApi.get(id, journal.id).catch(() => undefined);
@@ -106,11 +118,21 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
   return (
     <>
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title={title}
-        actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />
+        actions={<>
+          {openingPeriod && can('journals', 'import') && <WorkbookImportButton
+            kind="opening-balances" title="ورود مانده‌های افتتاحیه از اکسل" label="ورود از اکسل" showLabel
+            onConfirmed={item => { const effect = item.effects.find(row => row.resource === 'journal'); if (effect) router.push(`${base}/${effect.id}`); }}
+            renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>)}
+          />}
+          <ButtonLink href={back}>بازگشت</ButtonLink>
+        </>} />
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
         <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
-          <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
-            value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />
+          {openingPeriod ? <div className="grid gap-1">
+            <span className="text-sm text-muted">تاریخ افتتاحیه</span>
+            <p className="font-medium tabular-nums">{formatDate(openingPeriod.start_date)}</p>
+          </div> : <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
+            value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />}
           {!correction ? (
             <SelectField id="journal-branch_id" label="شعبه" required={branchRequired} disabled={adjusting&&!!journal}
               placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
@@ -120,7 +142,7 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             <div className="sm:col-span-2">
               <TextAreaField id="journal-reason" label="دلیل اصلاح" required maxLength={500}
                 value={editor.reason} onChange={(event) => editor.setReason(event.target.value)} error={editor.fieldErrors.reason} />
-              <SelectField id="journal-prior_year_treatment" label="اثر آرتیکل‌های درآمد و هزینهٔ سال قبل"
+              <SelectField id="journal-prior_year_treatment" label="اثر ردیف‌های درآمد و هزینهٔ سال قبل"
                 value={editor.treatment} options={treatmentOptions} error={editor.fieldErrors.prior_year_treatment}
                 aria-describedby="journal-treatment-help"
                 onChange={(event) => editor.setTreatment(event.target.value === 'current_profit_loss' ? 'current_profit_loss' : '')} />
@@ -138,7 +160,7 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
           ) : null}
           {!correction || editor.withReplacement ? (
             <div className="sm:col-span-2">
-              <TextAreaField id="journal-description" label={correction ? 'شرح سند جایگزین' : 'شرح سند'} maxLength={500}
+              <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند'} maxLength={500}
                 value={editor.description} onChange={(event) => editor.setDescription(event.target.value)}
                 error={editor.fieldErrors.description} />
             </div>
@@ -146,8 +168,9 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
         </Panel>
         {adjusting && <PeriodAdjustmentFields editor={adjustmentEditor} errors={editor.fieldErrors} editing={!!journal}/>}
         {!correction || editor.withReplacement ? (
-          <Panel className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
-            <PanelTitle id="journal-lines-title">آرتیکل‌ها</PanelTitle>
+          <Panel id="journal-lines" tabIndex={-1} aria-describedby={editor.fieldErrors.lines ? "journal-lines-error" : undefined} className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
+            <PanelTitle id="journal-lines-title">{openingPeriod ? 'مانده حساب‌ها' : 'ردیف‌ها'}</PanelTitle>
+            {openingPeriod && <p className="text-sm text-muted">مانده‌های ابتدای سال یا سیستم قبلی را وارد کنید. پس از تراز مانده‌ها، سند افتتاحیه برای تأیید ساخته می‌شود.</p>}
             {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
             {options.accounts.length === 0 && !journal ? (
               <FormMessage tone="warning">
@@ -159,11 +182,12 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             ) : null}
             <ol className="flex flex-col gap-3">
               {editor.lines.map((line, index) => (
-                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} />
+                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} />
               ))}
             </ol>
             <Button className="self-start" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
-              onClick={editor.addLine} disabled={editor.lines.length >= 500}>افزودن آرتیکل</Button>
+              onClick={editor.addLine} disabled={editor.lines.length >= 500}>{openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف'}</Button>
+            <div id="journal-lines-error"><FormMessage>{editor.fieldErrors.lines}</FormMessage></div>
             <JournalTotals debit={editor.totals.debit} credit={editor.totals.credit} difference={editor.totals.difference} unit={unit} />
           </Panel>
         ) : null}
@@ -188,7 +212,7 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
         ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
         <div className="flex flex-wrap justify-end gap-2">
           <ButtonLink href={back}>انصراف</ButtonLink>
-          <Button type="submit" busy={editor.busy} disabled={Boolean(newer)} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>
+          <Button type="submit" busy={editor.busy} disabled={Boolean(newer)} busyLabel="در حال ذخیره">{openingPeriod ? 'تولید پیش‌نویس افتتاحیه' : 'ذخیرهٔ پیش‌نویس'}</Button>
         </div>
       </form>
     </>
@@ -202,18 +226,20 @@ function recordOptions(items: MasterRecord[], code: string | null | undefined, b
   return [{ value: '', label: 'تخصیص داده نشده' }, ...options];
 }
 
-function JournalLineFields({ line, index, editor, options, journal }: {
+function JournalLineFields({ line, index, editor, options, journal, opening }: {
   line: JournalEditor['lines'][number];
   index: number;
   editor: JournalEditor;
   options: Options;
   journal?: Journal;
+  opening: boolean;
 }) {
   const prefix = `lines.${line.key}`;
   const errors = editor.fieldErrors;
   const account = options.accounts.find(({ id }) => id === line.account_id);
   const change = (values: Partial<typeof line>) => editor.changeLine(line.key, values);
   const number = toPersianDigits(String(index + 1));
+  const lineLabel = opening ? 'مانده' : 'ردیف';
   const accounts = options.accounts.map((item) => ({ value: item.id, label: `${item.code} · ${item.title}` }));
   if (line.account_id && !account) {
     const historical = [...journal?.lines ?? [], ...journal?.replacement?.lines ?? []].find(({ account_id }) => account_id === line.account_id);
@@ -241,11 +267,16 @@ function JournalLineFields({ line, index, editor, options, journal }: {
   return (
     <li className="rounded-control border border-border p-3 sm:p-4">
       <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <legend className="px-2 text-sm font-medium">آرتیکل {number}</legend>
+        <legend className="px-2 text-sm font-medium">{lineLabel} {number}</legend>
         <SelectField id={`journal-${prefix}.account_id`} label="حساب معین" placeholder="انتخاب حساب معین" required
           value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
-          onChange={(event) => change({ account_id: event.target.value, detail1_id: null, detail2_id: null })} />
-        <SelectField id={`journal-${prefix}.side`} label="طرف حسابداری" value={line.side}
+          onChange={(event) => {
+            const selected = options.accounts.find(item => item.id === event.target.value);
+            const balance = selected?.normal_balance;
+            change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
+              ...(opening && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });
+          }} />
+        <SelectField id={`journal-${prefix}.side`} label={opening ? "ماهیت مانده" : "طرف حسابداری"} value={line.side}
           options={[{ value: 'debit', label: 'بدهکار' }, { value: 'credit', label: 'بستانکار' }]}
           onChange={(event) => change({ side: event.target.value === 'credit' ? 'credit' : 'debit' })} />
         <AmountField id={`journal-${prefix}.amount`} label={`مبلغ (${line.unit === 'toman' ? 'تومان' : 'ریال'})`} required
@@ -260,11 +291,11 @@ function JournalLineFields({ line, index, editor, options, journal }: {
             value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], editor.branch)}
             error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
         ) : null)}
-        <TextField id={`journal-${prefix}.description`} label="شرح آرتیکل" maxLength={500} value={line.description ?? ''}
+        <TextField id={`journal-${prefix}.description`} label={opening ? "شرح مانده" : "شرح ردیف"} maxLength={500} value={line.description ?? ''}
           onChange={(event) => change({ description: event.target.value })} error={errors[`${prefix}.description`]} />
         {editor.lines.length > 2 ? (
           <Button className="self-end justify-self-end" variant="destructive" icon={<TrashIcon size={17} aria-hidden />}
-            aria-label={`حذف آرتیکل ${number}`} onClick={() => editor.removeLine(line.key)}>حذف آرتیکل</Button>
+            aria-label={`حذف ${lineLabel} ${number}`} onClick={() => editor.removeLine(line.key)}>حذف {lineLabel}</Button>
         ) : null}
       </fieldset>
     </li>

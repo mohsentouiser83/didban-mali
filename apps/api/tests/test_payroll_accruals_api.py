@@ -7,6 +7,7 @@ from io import BytesIO
 
 from openpyxl import load_workbook
 
+from tests.access_helpers import change_access
 from tests.test_access_api import _login, _member, _user
 from tests.test_journals_api import _PERIOD, Books, _created, _ok, _post, books
 from tests.test_trade_documents_api import _reject
@@ -171,6 +172,23 @@ def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
     _member(books.admin, books.base.rsplit("/", 1)[-1], "payroll-viewer", "viewer")
     viewer = _login("payroll-viewer@example.com")
     assert viewer.get(payslip).status_code == 403
+    summaries = f"{books.base}/payroll/deduction-lists/{_PERIOD}/insurance/summaries"
+    assert viewer.get(summaries).status_code == 403
+    branch = _created(manager.post(f"{books.base}/branches", json={"name": "Scoped", "code": "SC"}))
+    _user(books.admin, "scoped-payroll")
+    _created(
+        books.admin.post(
+            f"{books.base}/members",
+            json={
+                "email": "scoped-payroll@example.com",
+                "profile_ids": ["finance_manager"],
+                "branch_scope": "selected",
+                "branch_ids": [branch["id"]],
+            },
+        )
+    )
+    scoped = _login("scoped-payroll@example.com")
+    assert _ok(scoped.get(summaries)) == []
     assert viewer.get(f"{books.base}/journals/{corrected['id']}").status_code == 404
 
 
@@ -178,22 +196,33 @@ def _check_remittance(books: Books) -> None:
     manager = books.manager
     remittances = f"{books.base}/payroll/remittances"
     remittance = {
-        "year": _PERIOD, "month": 1, "kind": "insurance", "paid_on": "2026-04-22",
-        "instrument_kind": "cash_box", "instrument_id": books.cash_box_id, "amount_irr": "110",
-        "reference": "Reviewed insurer payment", "evidence": "Payment acknowledgement",
+        "year": _PERIOD,
+        "month": 1,
+        "kind": "insurance",
+        "paid_on": "2026-04-22",
+        "instrument_kind": "cash_box",
+        "instrument_id": books.cash_box_id,
+        "amount_irr": "110",
+        "reference": "Reviewed insurer payment",
+        "evidence": "Payment acknowledgement",
     }
     key = {"Idempotency-Key": "insurance-remittance"}
     prepared = _created(manager.post(remittances, json=remittance, headers=key))
     assert books.owner.get(f"{remittances}/{prepared['journal']['id']}").status_code == 403
     paid = _ok(_post(books, prepared["journal"]))
     assert {(row["account_code"], row["side"], row["amount_irr"]) for row in paid["lines"]} == {
-        ("30203", "debit", "110"), ("10101", "credit", "110"),
+        ("30203", "debit", "110"),
+        ("10101", "credit", "110"),
     }
     assert _ok(_post(books, prepared["journal"])) == paid
-    _reject(manager.post(
-        remittances, json={**remittance, "amount_irr": "61"},
-        headers={"Idempotency-Key": "insurance-over-capacity"},
-    ), "amount_irr")
+    _reject(
+        manager.post(
+            remittances,
+            json={**remittance, "amount_irr": "61"},
+            headers={"Idempotency-Key": "insurance-over-capacity"},
+        ),
+        "amount_irr",
+    )
 
 
 def _check_deduction_lists(books: Books) -> None:
@@ -219,6 +248,20 @@ def _check_deduction_lists(books: Books) -> None:
         assert _ok(manager.get(saved)) == approved
         assert _ok(manager.get(target)) == [approved]
         assert _ok(manager.get(target, params={"offset": 1})) == []
+        summaries = f"{root}/{_PERIOD}/{kind}/summaries"
+        assert _ok(manager.get(summaries)) == [
+            {
+                "id": approved["id"],
+                "fiscal_month": 1,
+                "branch_id": None,
+                "branch_name": None,
+                "liability_irr": expected,
+                "created_at": approved["created_at"],
+                "approved_at": approved["approved_at"],
+            }
+        ]
+        assert books.owner.get(summaries).status_code == 403
+        assert manager.get(summaries.replace(books.base, books.other)).status_code == 404
         assert books.owner.get(target).status_code == 403
         response = manager.get(workbook)
         assert response.status_code == 200
@@ -235,35 +278,65 @@ def test_final_payslip_applies_the_employees_posted_severance_provision(books: B
     client, base = books.manager, books.base
     employee = _employee_path(books)
     employee_id = employee.rsplit("/", 1)[-1]
-    _created(client.post(f"{employee}/agreements", json={
-        **_agreement(0, "2026-04-01"), "effective_through": "2026-04-10",
-    }))
+    _created(
+        client.post(
+            f"{employee}/agreements",
+            json={
+                **_agreement(0, "2026-04-01"),
+                "effective_through": "2026-04-10",
+            },
+        )
+    )
     accrual = books.draft("provision for employee", "80")
-    accrual.update(document_date="2026-04-02", lines=[
-        {"account_id": books.chart["80203"], "side": "debit", "amount": "80", "unit": "rial"},
-        {"account_id": books.chart["40201"], "side": "credit", "amount": "80", "unit": "rial",
-         "detail1_id": employee_id},
-    ])
+    accrual.update(
+        document_date="2026-04-02",
+        lines=[
+            {"account_id": books.chart["80203"], "side": "debit", "amount": "80", "unit": "rial"},
+            {
+                "account_id": books.chart["40201"],
+                "side": "credit",
+                "amount": "80",
+                "unit": "rial",
+                "detail1_id": employee_id,
+            },
+        ],
+    )
     _ok(_post(books, _created(client.post(f"{base}/journals", json=accrual))))
     path = f"{employee}/payslips/{_PERIOD}/1"
     body = {
-        "version": None, "components": {"base_wage_irr": "300", "severance_irr": "100"},
+        "version": None,
+        "components": {"base_wage_irr": "300", "severance_irr": "100"},
         "attendance_evidence": "Reviewed final attendance",
         "rates_evidence": "Reviewed final amounts",
-        "termination": {"agreement_version": 1, "last_work_day": "2026-04-10",
-                        "provision_irr": "80", "evidence": "Signed final settlement"},
+        "termination": {
+            "agreement_version": 1,
+            "last_work_day": "2026-04-10",
+            "provision_irr": "80",
+            "evidence": "Signed final settlement",
+        },
     }
-    _reject(client.put(path, json={
-        **body, "termination": {**body["termination"], "provision_irr": "81"},
-    }), "provision_irr")
+    _reject(
+        client.put(
+            path,
+            json={
+                **body,
+                "termination": {**body["termination"], "provision_irr": "81"},
+            },
+        ),
+        "provision_irr",
+    )
     draft = _ok(client.put(path, json=body))
     assert draft["evidence"]["termination"]["last_work_day"] == "2026-04-10"
     approval = {key: draft["journal"][key] for key in ("version", "digest")}
     posted = _ok(client.post(f"{path}/post", json=approval))
-    assert {(line["account_code"], line["side"], line["amount_irr"])
-            for line in posted["journal"]["lines"]} == {
-        ("80201", "debit", "300"), ("40201", "debit", "80"),
-        ("80203", "debit", "20"), ("30204", "credit", "400"),
+    assert {
+        (line["account_code"], line["side"], line["amount_irr"])
+        for line in posted["journal"]["lines"]
+    } == {
+        ("80201", "debit", "300"),
+        ("40201", "debit", "80"),
+        ("80203", "debit", "20"),
+        ("30204", "credit", "400"),
     }
 
 
@@ -345,7 +418,8 @@ def test_payroll_disbursements_apply_once_and_cannot_exceed_net_salary(books: Bo
     response = manager.get(export_path)
     assert response.status_code == 200 and response.content.startswith(b"PK")
     _ok(
-        books.admin.put(
+        change_access(
+            books.admin,
             f"{books.base}/members/{books.manager_membership}/permissions/payroll/export",
             json={"version": 1, "effect": "deny"},
         )

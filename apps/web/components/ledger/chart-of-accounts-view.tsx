@@ -136,7 +136,7 @@ export function ChartOfAccountsView() {
                   <TH>تفصیلی ۱</TH>
                   <TH>تفصیلی ۲</TH>
                   <TH>وضعیت</TH>
-                  {canEdit || canDelete ? <TH><span className="sr-only">عملیات ردیف</span></TH> : null}
+                  {canEdit || canDelete ? <TH className="w-px"><span className="sr-only">عملیات ردیف</span></TH> : null}
                 </tr>
               </THead>
               <tbody>
@@ -167,7 +167,7 @@ export function ChartOfAccountsView() {
                         </div>
                       </TD>
                       {canEdit || canDelete ? (
-                        <TD className="text-end">
+                        <TD className="text-end w-px whitespace-nowrap">
                           <RowActions label={`عملیات ${account.title}، ${account.code}`} actions={actions(account)} />
                         </TD>
                       ) : null}

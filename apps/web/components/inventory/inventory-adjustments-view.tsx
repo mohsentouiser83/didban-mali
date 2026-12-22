@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { Dialog, DialogPresence } from '@/components/ui/dialog';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { adjustmentAmount, adjustmentDate, adjustmentId, adjustmentLabels, adjustmentStatus, adjustmentType, useInventoryAdjustments, type Adjustment, type AdjustmentType } from '@/hooks/use-inventory-adjustments';
@@ -51,8 +52,8 @@ export function InventoryAdjustmentsView(){
         options: choices.map(option => option.label),
         onChange: label => setType(choices.find(option => option.label === label)?.value ?? ''),
       } }} emptyContent={records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>}/>:<EmptyState title={type ? "تعدیلی مطابق فیلتر یافت نشد." : "تعدیلی ثبت نشده است."}/>}>
-        <THead><tr><TH>نوع سند</TH><TH>مرجع / کالا</TH><TH>تاریخ</TH><TH>مبلغ (ریال)</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead>
-        <tbody>{!records.loading&&!records.error&&rows.map(row=><TR key={`${row.kind}:${adjustmentId(row)}`}><TD value={adjustmentLabels[adjustmentType(row)]}><Badge tone="primary">{adjustmentLabels[adjustmentType(row)]}</Badge></TD><TD>{reference(row)}</TD><TD>{formatDate(adjustmentDate(row))}</TD><TD>{formatOrderAmount(adjustmentAmount(row))}</TD><TD><Badge tone={adjustmentStatus(row)==='posted'?'success':'neutral'}>{statusLabels[adjustmentStatus(row)]??adjustmentStatus(row)}</Badge></TD><TD><Button variant="ghost" onClick={()=>setSelected(row)}>بازبینی</Button></TD></TR>)}</tbody>
+        <THead><tr><TH>نوع سند</TH><TH>مرجع / کالا</TH><TH>تاریخ</TH><TH>مبلغ (ریال)</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+        <tbody>{!records.loading&&!records.error&&rows.map(row=><TR key={`${row.kind}:${adjustmentId(row)}`}><TD value={adjustmentLabels[adjustmentType(row)]}><Badge tone="primary">{adjustmentLabels[adjustmentType(row)]}</Badge></TD><TD>{reference(row)}</TD><TD>{formatDate(adjustmentDate(row))}</TD><TD>{formatOrderAmount(adjustmentAmount(row))}</TD><TD><Badge tone={adjustmentStatus(row)==='posted'?'success':'neutral'}>{statusLabels[adjustmentStatus(row)]??adjustmentStatus(row)}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${adjustmentId(row)}`} actions={[{ id: 'review', label: "بازبینی", onSelect: ()=>setSelected(row) }]}/></TD></TR>)}</tbody>
       </Table>
     </Panel>
     <Dialog open={choosing} title="نوع تعدیل" onClose={()=>setChoosing(false)}>

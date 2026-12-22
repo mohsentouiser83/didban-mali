@@ -150,7 +150,7 @@ def inventory_reconciliation(
     offset: int = 0,
     limit: int = 100,
 ) -> InventoryReconciliation:
-    access.require("reconciliation", "view")
+    access.require("inventory_reconciliation", "view")
     access.require("reports", "view")
     access.require("inventory", "view")
     if branch_id is not None:

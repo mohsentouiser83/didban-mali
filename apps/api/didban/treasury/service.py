@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import (
@@ -140,6 +141,7 @@ class TransferRecord:
     replaces_transfer_id: uuid.UUID | None
     posted_reversal_id: uuid.UUID | None
     created_at: datetime
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -354,7 +356,7 @@ def create(
     session: Session, access: CompanyAccess, *, request_key: str, values: TransferInput
 ) -> TransferRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_transfers", "create")
     for field_name, kind in (
         ("source_kind", values.source_kind),
         ("destination_kind", values.destination_kind),
@@ -512,7 +514,7 @@ def prepare(
     review: PreparationInput,
 ) -> TransferRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_transfers", "create")
     access.require("journals", "create")
     _lock_transfer(session, access.company_id, transfer_id)
     transfer = _scoped_transfer(session, access, transfer_id)
@@ -559,7 +561,7 @@ def post(
     approved_digest: str,
 ) -> TransferRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("treasury_transfers", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     _lock_transfer(session, access.company_id, transfer_id)
@@ -692,16 +694,19 @@ def _record(session: Session, access: CompanyAccess, transfer: TreasuryTransfer)
         replaces_transfer_id=transfer.replaces_transfer_id,
         posted_reversal_id=reversal,
         created_at=transfer.created_at,
+        number=numbering.document_number(
+            session, access.company_id, "treasury_transfer", transfer.id
+        ),
     )
 
 
 def get(session: Session, access: CompanyAccess, transfer_id: uuid.UUID) -> TransferRecord:
-    access.require("treasury", "view")
+    access.require("treasury_transfers", "view")
     return _record(session, access, _scoped_transfer(session, access, transfer_id))
 
 
 def list_transfers(session: Session, access: CompanyAccess) -> list[TransferRecord]:
-    access.require("treasury", "view")
+    access.require("treasury_transfers", "view")
     rows = session.scalars(
         select(TreasuryTransfer)
         .where(TreasuryTransfer.company_id == access.company_id)
@@ -758,7 +763,7 @@ def _reversal(
 def list_reversals(
     session: Session, access: CompanyAccess, transfer_id: uuid.UUID
 ) -> list[ReversalRecord]:
-    access.require("treasury", "view")
+    access.require("treasury_transfers", "view")
     access.require("journals", "view")
     _scoped_transfer(session, access, transfer_id)
     pairs = session.scalars(
@@ -775,7 +780,7 @@ def list_reversals(
 def get_reversal(
     session: Session, access: CompanyAccess, transfer_id: uuid.UUID, reversal_id: uuid.UUID
 ) -> ReversalRecord:
-    access.require("treasury", "view")
+    access.require("treasury_transfers", "view")
     return _reversal_record(session, access, _reversal(session, access, transfer_id, reversal_id))
 
 
@@ -789,7 +794,7 @@ def prepare_reversal(
     reason: str,
 ) -> ReversalRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_transfers", "create")
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
     clean_reason = required_text(reason, "reason", maximum=MAX_EVIDENCE_LENGTH)
     session.execute(
@@ -855,7 +860,7 @@ def post_reversal(
     receipt: ReversalApproval,
 ) -> ReversalRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("treasury_transfers", "approve")
     _lock_transfer(session, access.company_id, transfer_id)
     pair = _reversal(session, access, transfer_id, reversal_id)
     saved = _posted_reversal(session, access.company_id, transfer_id)

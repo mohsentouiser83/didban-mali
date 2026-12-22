@@ -11,11 +11,13 @@ import { tradeDocumentPath } from '@/lib/trade-documents';
 import { formatOrderAmount, formatOrderQuantity, withOrderListPage } from '@/lib/trade-orders';
 
 import { PostingJournalEntries } from './posting-journal-entries';
+import type { PostingExportActions } from './document-posting-panel';
 
-export function SaleDispatchPostingReview({ posting, scope, listPage }: {
+export function SaleDispatchPostingReview({ posting, scope, listPage, exports }: {
   posting: SaleDispatchPosting;
   scope: TradePostingScope;
   listPage: number;
+  exports?: PostingExportActions;
 }) {
   const { can } = useCompany();
   const posted = posting.status === 'posted';
@@ -57,7 +59,7 @@ export function SaleDispatchPostingReview({ posting, scope, listPage }: {
         </div>
       </dl>
       <PanelTitle>اقلام حواله و لایه‌های FIFO</PanelTitle>
-      <Table caption="مقدار تحویل، مبلغ فروش و بهای لایه‌های موجودی">
+      <Table actions={<>{exports?.lines}{exports?.layers}{!invoiceMatches.length && exports?.matches}</>} caption="مقدار تحویل، مبلغ فروش و بهای لایه‌های موجودی">
         <THead><tr><TH>کالا</TH><TH>مقدار تحویل</TH><TH className="text-end">درآمد</TH><TH className="text-end">بهای کل</TH><TH>لایه‌های FIFO</TH></tr></THead>
         <tbody>
           {posting.lines.map((line) => (
@@ -83,7 +85,7 @@ export function SaleDispatchPostingReview({ posting, scope, listPage }: {
       {invoiceMatches.length ? (
         <>
           <PanelTitle>فاکتور‌های ثبت‌شدهٔ پیش از تحویل</PanelTitle>
-          <Table caption="مقدار تحویل و مبلغ ایفای تعهد هر فاکتور فروش ثبت‌شده">
+          <Table actions={exports?.matches} caption="مقدار تحویل و مبلغ ایفای تعهد هر فاکتور فروش ثبت‌شده">
             <THead><tr><TH>کالا</TH><TH>فاکتور فروش</TH><TH>مقدار تحویل</TH><TH className="text-end">مبلغ ایفای تعهد</TH></tr></THead>
             <tbody>
               {invoiceMatches.map((match) => (
@@ -104,7 +106,7 @@ export function SaleDispatchPostingReview({ posting, scope, listPage }: {
         </>
       ) : null}
       {posting.margin_review?<><PanelTitle>کنترل حاشیه سود</PanelTitle><Table caption="حاشیه سود و حداقل مصوب"><THead><tr><TH>کالا</TH><TH>حاشیه سود</TH><TH>حداقل حاشیه واحد</TH><TH>وضعیت</TH></tr></THead><tbody>{posting.margin_review.lines.map((line)=><TR key={line.dispatch_line_id}><TD>{posting.lines.find((row)=>row.dispatch_line_id===line.dispatch_line_id)?.item_name??line.dispatch_line_id}</TD><TD>{formatOrderAmount(line.margin_irr)}</TD><TD>{formatOrderAmount(line.unit_margin_floor_irr)}</TD><TD>{line.below_floor?'کمتر از حداقل':'مجاز'}</TD></TR>)}</tbody></Table>{posting.margin_review.exception_reason?<p>{posting.margin_review.exception_reason}</p>:null}</>:null}
-      <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری حواله" />
+      <PostingJournalEntries entries={posting.entries} actions={exports?.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری حواله" />
     </div>
   );
 }

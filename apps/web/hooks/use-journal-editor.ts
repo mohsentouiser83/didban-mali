@@ -13,7 +13,7 @@ type EditorKind = 'manual' | 'opening' | 'closing' | 'template';
 const blankLine = (key: number, side: JournalSide, unit: Line['unit']): Line =>
   ({ key, account_id: '', side, amount: '', unit });
 
-export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual") {
+export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual", initialDate?: string) {
   const editingCorrection = journal?.kind === 'reversal';
   const fallbackUnit = unit === 'IRT' ? 'toman' : 'rial';
   const initialLines = editingCorrection ? journal.replacement?.lines : journal?.lines;
@@ -22,7 +22,7 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     : [blankLine(0, 'debit', fallbackUnit), blankLine(1, 'credit', fallbackUnit)]);
   const [nextKey, setNextKey] = useState(lines.length);
   const kind: EditorKind = journal?.kind === 'opening' || journal?.kind === 'closing' || journal?.kind === 'template' ? journal.kind : initialKind;
-  const [date, setDate] = useState(() => journalDateInput(!correction || editingCorrection ? journal?.document_date : undefined));
+  const [date, setDate] = useState(() => journalDateInput(!correction || editingCorrection ? journal?.document_date ?? initialDate : undefined));
   const [description, setDescription] = useState(editingCorrection ? journal.replacement?.description ?? '' : journal?.description ?? '');
   const [reason, setReason] = useState(editingCorrection ? journal.correction_reason ?? journal.description : '');
   // D28: empty means the server default (prior period adjustments for a prior-year correction).

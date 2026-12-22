@@ -14,12 +14,12 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
-from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest, required_text
 from didban.ledger.journal_references import branch_visible, require_branch
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal, JournalVersion
-from didban.persistence.models import FiscalPeriod, PermissionOverride
+from didban.persistence.models import FiscalPeriod
 from didban.persistence.purchase_budget_models import (
     PurchaseBudget,
     PurchaseBudgetApproval,
@@ -361,6 +361,30 @@ def versions(
     return list(session.execute(query).tuples())
 
 
+def register_versions(
+    session: Session, access: CompanyAccess, fiscal_year: int,
+) -> list[tuple[Scope, list[VersionRecord]]]:
+    access.require("budgets", "view")
+    query = select(PurchaseBudget).where(
+        PurchaseBudget.company_id == access.company_id,
+        PurchaseBudget.fiscal_year == fiscal_year,
+    )
+    if access.branch_scope != "all":
+        query = query.where(PurchaseBudget.branch_id.in_(access.branch_ids))
+    result = []
+    for budget in session.scalars(query.order_by(PurchaseBudget.id)):
+        scope = Scope(fiscal_year, budget.branch_id, budget.project_id, budget.cost_center_id)
+        try:
+            _require_scope(session, access, scope, allow_inactive=True)
+        except (PermissionDeniedError, NotFoundError, InvalidInputError):
+            continue
+        records = list(session.execute(
+            _versions(budget).order_by(PurchaseBudgetVersion.version.desc())
+        ).tuples())
+        result.append((scope, records))
+    return result
+
+
 def _usage(
     session: Session,
     period: FiscalPeriod,
@@ -601,7 +625,9 @@ def decide_order(
         )
 
     if overruns:
-        override = session.get(PermissionOverride, (access.membership_id, "budgets", "approve"))
+        provenance = access.permission_provenance.get(
+            ("budgets", "approve"), {"source": "access_profile"},
+        )
         for review in overruns:
             record_audit(
                 session,
@@ -613,8 +639,8 @@ def decide_order(
                     "budget_version": review.budget_version,
                     "budget_digest": review.version_digest,
                     "membership_id": str(access.membership_id),
-                    "role": access.role,
-                    "permission_source": "member_override" if override else "role_default",
+                    "permission_source": provenance["source"],
+                    "permission_provenance": provenance,
                 },
             )
 

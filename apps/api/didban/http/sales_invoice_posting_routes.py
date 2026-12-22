@@ -130,6 +130,7 @@ class SalesInvoicePostingEntryOut(BaseModel):
 
 
 class SalesInvoicePostingOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     invoice_id: uuid.UUID

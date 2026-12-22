@@ -120,7 +120,7 @@ def _options(
 
 
 def compare(session: Session, access: CompanyAccess, inputs: Assumptions) -> Comparison:
-    access.require("reports", "view")
+    access.require("replenishment_analysis", "view")
     access.require("inventory", "view")
     access.require("purchasing", "view")
     profile = session.scalar(select(Company.profile).where(Company.id == access.company_id))

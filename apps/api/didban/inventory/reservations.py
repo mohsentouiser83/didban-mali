@@ -94,7 +94,7 @@ def create(
     session: Session, access: CompanyAccess, *, value: ReservationInput
 ) -> InventoryReservation:
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_reservations", "create")
     require_branch(session, access, value.branch_id)
     order = orders.order_detail(session, access, kind="sale", order_id=value.order_id)
     line = next((line for line in order.lines if line.id == value.order_line_id), None)
@@ -136,7 +136,7 @@ def create(
 def get(
     session: Session, access: CompanyAccess, reservation_id: uuid.UUID
 ) -> InventoryReservation:
-    access.require("inventory", "view")
+    access.require("stock_reservations", "view")
     reservation = session.scalar(
         select(InventoryReservation).where(
             InventoryReservation.company_id == access.company_id,
@@ -152,7 +152,7 @@ def get(
 def list_for_order(
     session: Session, access: CompanyAccess, order_id: uuid.UUID,
 ) -> list[InventoryReservation]:
-    access.require("inventory", "view")
+    access.require("stock_reservations", "view")
     orders.get_order(session, access, kind="sale", order_id=order_id)
     query = select(InventoryReservation).where(
         InventoryReservation.company_id == access.company_id,
@@ -172,7 +172,7 @@ def release(
     version: int,
 ) -> InventoryReservation:
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "edit")
+    access.require("stock_reservations", "edit")
     get(session, access, reservation_id)
     query = select(InventoryReservation).where(
         InventoryReservation.company_id == access.company_id,
@@ -273,7 +273,7 @@ def consume_for_order_line(
 def sellable_quantity(
     session: Session, access: CompanyAccess, *, value: ReservationInput
 ) -> Decimal:
-    access.require("inventory", "view")
+    access.require("stock_reservations", "view")
     require_branch(session, access, value.branch_id)
     return unreserved_quantity(session, access.company_id, value.position)
 

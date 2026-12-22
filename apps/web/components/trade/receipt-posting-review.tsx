@@ -5,8 +5,9 @@ import { toPersianDigits } from '@/lib/format';
 import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
 
 import { PostingJournalEntries } from './posting-journal-entries';
+import type { PostingExportActions } from './document-posting-panel';
 
-export function ReceiptPostingReview({ posting }: { posting: ReceiptPosting }) {
+export function ReceiptPostingReview({ posting, exports }: { posting: ReceiptPosting; exports?: PostingExportActions }) {
   const posted = posting.status === 'posted';
   return (
     <div className="min-w-0 space-y-4">
@@ -22,7 +23,7 @@ export function ReceiptPostingReview({ posting }: { posting: ReceiptPosting }) {
         </div>
       </dl>
       <PanelTitle>{posting.in_transit ? 'بهای اقلام کالای در راه' : posted ? 'لایه‌های ورودی انبار' : 'بهای اقلام رسید'}</PanelTitle>
-      <Table caption={posted ? 'مقدار و بهای لایه‌های ورودی انبار از این رسید' : 'مقدار و بهای کل اقلام رسید'}>
+      <Table actions={exports?.lines} caption={posted ? 'مقدار و بهای لایه‌های ورودی انبار از این رسید' : 'مقدار و بهای کل اقلام رسید'}>
         <THead><tr><TH>کالا</TH><TH>مقدار رسید</TH><TH className="text-end">بهای کل ردیف</TH></tr></THead>
         <tbody>
           {posting.lines.map((line) => (
@@ -34,7 +35,7 @@ export function ReceiptPostingReview({ posting }: { posting: ReceiptPosting }) {
           ))}
         </tbody>
       </Table>
-      <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری رسید" />
+      <PostingJournalEntries entries={posting.entries} actions={exports?.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری رسید" />
     </div>
   );
 }

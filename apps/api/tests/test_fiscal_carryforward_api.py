@@ -63,13 +63,40 @@ def _post_opening_after_year_lock(books: journals.Books, next_opening: dict) -> 
     return carried, lock
 
 
+def test_manual_closing_is_rejected(books: journals.Books) -> None:
+    draft = books.draft("manual-close", "100")
+    draft["kind"] = "closing"
+    response = books.manager.post(f"{books.base}/journals", json=draft)
+    assert response.status_code == 422
+
+
+def test_initial_balance_entry_cannot_supersede_carryforward(books: journals.Books) -> None:
+    manager, base = books.manager, books.base
+    _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
+    opening = _created(journals._create_journal(
+        manager, base, books.draft("migration", "100", opening=True),
+    ))
+    _ok(_post(books, opening))
+    expense = _created(manager.post(f"{base}/journals", json=books.draft("expense", "90")))
+    _ok(_post(books, expense))
+    _ok(_post(books, _close_draft(books, "close-for-carryforward")))
+    body = books.draft("another-opening", "20", opening=True)
+    response = manager.post(f"{base}/journals/opening-balances/1406", json={
+        key: value for key, value in body.items() if key not in {"kind", "document_date"}
+    })
+    assert response.status_code == 409
+    assert response.json()["error"]["message"] == (
+        "this fiscal year's opening is reserved for its approved carryforward"
+    )
+
+
 def test_approved_close_generates_one_opening_and_preserves_audited_reopen(
     books: journals.Books,
 ) -> None:
     manager, base = books.manager, books.base
     _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
     opening = _created(
-        manager.post(f"{base}/journals", json=books.draft("migration", "100", opening=True))
+        journals._create_journal(manager, base, books.draft("migration", "100", opening=True))
     )
     _ok(_post(books, opening))
     expense = _created(manager.post(f"{base}/journals", json=books.draft("expense", "90")))
@@ -277,7 +304,7 @@ def test_one_fiscal_opening_preserves_the_branch_of_each_balance(books: journals
     assert branch_trial["10101"]["opening_credit_irr"] == "70"
     _user(books.admin, "branch-viewer")
     _created(books.admin.post(f"{base}/members", json={
-        "email": "branch-viewer@example.com", "role": "viewer",
+        "email": "branch-viewer@example.com", "profile_ids": ["viewer"],
         "branch_scope": "selected", "branch_ids": [branch_id],
     }))
     viewer = _login("branch-viewer@example.com")

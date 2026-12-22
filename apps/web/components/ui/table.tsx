@@ -28,7 +28,7 @@ import { OverlayPresence } from './overlay-presence';
 import { Popover } from './popover';
 import { SearchInput, TextField } from './field';
 import { CheckboxField, SelectField } from './selection';
-import { TableExchangeSlot, TableToolButton, TableToolGroup, useTableExchangeScope } from './table-tools';
+import { TableExchangeSlot, TableToolButton, TableToolGroup, TableToolbarScope, useTableExchangeScope } from './table-tools';
 import { columnType, compareTableValues, elements, matchesColumn, normalizeTableText, tableText, type ColumnFilter, type ColumnType, type TableTreeNode, numericTableValue } from './table-data';
 
 type ServerFilter = { value: string; options: string[]; onChange: (value: string) => void } | { condition: ColumnFilter; onConditionChange: (filter: ColumnFilter) => void; validate?: (filter: ColumnFilter) => string | undefined; exact?: boolean; maximumOnly?: boolean };
@@ -36,9 +36,16 @@ type ServerSearch = { value: string; onChange: (value: string) => void };
 type View = { hidden: number[]; pinned: number[]; order: number[]; widths: Record<number, number>; sort: { index: number; direction: 1 | -1 } | null };
 const initialView: View = { hidden: [], pinned: [], order: [], widths: {}, sort: null };
 
-export function Table({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false }: {
+type TableProps = {
   caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean;
-}) {
+};
+
+export function Table(props: TableProps) {
+  const scope = useTableExchangeScope();
+  return scope ? <TableContent {...props}/> : <TableToolbarScope><TableContent {...props}/></TableToolbarScope>;
+}
+
+function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false }: TableProps) {
   const exchangeScope = useTableExchangeScope();
   const sections = elements(children);
   const head = sections.find(section => section.type === THead || section.type === 'thead');
@@ -50,9 +57,11 @@ export function Table({ caption, children, className, stickyFirstColumn = false,
     const cells = elements(row.props.children);
     return (row.type === TR || row.type === 'tr') && cells.length === headers.length && cells.every(cell => (cell.type === TD || cell.type === 'td') && !cell.props.colSpan && !cell.props.rowSpan);
   });
-  if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-x-auto rounded-panel border border-border bg-surface', className)}>
-    {(actions || exchangeScope) && <div className={cn("border-b border-border p-3", !actions && "not-has-[button,a]:hidden")}><TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup></div>}
-    <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-canvas [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
+  if (!supported || !head || !body) return <div className={cn('relative min-w-0 overflow-hidden rounded-panel border border-border bg-surface', className)}>
+    {(actions || exchangeScope) && <div className={cn("flex justify-end border-b border-border p-3", !actions && "not-has-[button,a]:hidden")}><TableToolGroup>{actions}<TableExchangeSlot/></TableToolGroup></div>}
+    <div className="relative min-w-0 overflow-x-auto">
+      <table className={cn('w-full border-collapse text-sm tabular-nums', stickyFirstColumn && '[&_thead_th:first-child]:sticky [&_thead_th:first-child]:start-0 [&_thead_th:first-child]:bg-canvas [&_tbody_tr>:first-child]:sticky [&_tbody_tr>:first-child]:start-0 [&_tbody_tr>:first-child]:bg-surface')}><caption className="sr-only">{caption}</caption>{children}</table>
+    </div>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
   return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} />;

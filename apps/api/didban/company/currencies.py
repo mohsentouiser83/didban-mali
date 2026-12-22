@@ -42,7 +42,7 @@ def require_currency(session: Session, company_id: uuid.UUID, code: str) -> None
 def list_currencies(
     session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
 ) -> list[CompanyCurrency | FunctionalCurrency]:
-    access.require("company_settings", permission)
+    access.require("currencies", permission)
     configs = session.scalars(
         select(CompanyCurrency)
         .where(CompanyCurrency.company_id == access.company_id)
@@ -69,7 +69,7 @@ def set_currency(
     default_rate_source: str,
     version: int,
 ) -> CompanyCurrency:
-    access.require("company_settings", "edit")
+    access.require("currencies", "edit")
     code = currency_code(code, field_name="code")
     if code == "IRR":
         raise InvalidInputError("the functional currency is fixed", field_name="code")

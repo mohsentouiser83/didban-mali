@@ -52,6 +52,7 @@ export type NumberSeries = {
   last_number: number;
   version: number;
   locked: boolean;
+  configured: boolean;
   example: string;
 };
 

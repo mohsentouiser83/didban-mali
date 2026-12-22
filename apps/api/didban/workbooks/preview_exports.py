@@ -18,6 +18,7 @@ _ERROR_LABELS = {
     "duplicate": "ردیف تکراری",
     "required": "مقدار الزامی است",
     "invalid_value": "مقدار نامعتبر است",
+    "unbalanced_opening": "جمع مانده‌های بدهکار و بستانکار برابر نیست.",
     "text_required": "سلول باید متنی باشد",
     "unsupported_cell": "فرمول یا خطای اکسل",
     "too_long": "مقدار طولانی است",

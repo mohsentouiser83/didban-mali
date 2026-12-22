@@ -147,6 +147,7 @@ class PostingRecord:
     rate_source: str | None = None
     rate_version: str | None = None
     rate_effective_date: str | None = None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -609,6 +610,7 @@ def _posting_record(
         invoice_id=invoice_id,
         journal_id=record.id,
         journal_number=record.journal.number,
+        number=(record.journal.approval or {}).get("source_number"),
         version=record.version,
         digest=record.digest,
         status="posted" if posted else "draft",

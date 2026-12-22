@@ -93,7 +93,7 @@ def save(
     request_key: str,
 ) -> SavedForecast:
     _require_view(access)
-    access.require("treasury", "create")
+    access.require("cash_forecasts", "create")
     if as_of > _today():
         raise InvalidInputError("forecast cutoff cannot be in the future", field_name="as_of")
     key = required_text(request_key, "idempotency_key", maximum=120)

@@ -4,13 +4,14 @@ import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
-import { AutomationAction } from '@/components/finance-work/automation-form';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { FinanceRowActions } from '@/components/finance-work/finance-row-actions';
+import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
+import { TreasuryRegisterNavigation } from '@/components/treasury/treasury-register-navigation';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -42,6 +43,7 @@ export function OpenItemsView({ kind }: { kind: OrderKind }) {
 
   return <>
     <PageHeader icon={<ReceiptIcon size={24} weight="duotone" />} title={title} />
+    <TreasuryRegisterNavigation current={kind === 'sale' ? 'receivables' : 'payables'} />
     <TableToolbarScope><Panel className="flex flex-col gap-4">
       {can('settlements', 'import') && <TableExchange>
         <WorkbookImportButton kind="opening-invoices" title="ورود ماندهٔ ریالی صورت‌حساب‌های افتتاحیه" label="ورود ماندهٔ ریالی افتتاحیه" onConfirmed={result.reload} />
@@ -51,18 +53,19 @@ export function OpenItemsView({ kind }: { kind: OrderKind }) {
 
       <Table stickyFirstColumn caption={title} searchScope="all" actions={invoiceFilter ? <Button variant="soft" onClick={()=>setInvoiceFilter('')}>نمایش همهٔ صورت‌حساب‌ها</Button> : undefined} serverFilters={{ 0: { value: partyOptions.find(row=>row.id===party)?.label??'', options: partyOptions.map(row=>row.label), onChange: value=>setParty(partyOptions.find(row=>row.label===value)?.id??'') } }}
         emptyContent={result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<ReceiptIcon size={40} weight="duotone" />} title="مانده‌ای برای نمایش وجود ندارد" />}>
-          <THead><tr><TH type="options">طرف حساب</TH><TH>فاکتور</TH><TH>تاریخ فاکتور</TH><TH>سررسید</TH><TH>مبلغ</TH><TH>تسویه</TH><TH>اعتبار</TH><TH>ماندهٔ باز</TH><TH>روز تأخیر</TH><TH>گروه سنی</TH><TH>ماندهٔ ارزی</TH>{can('reports','create') && <TH>پیگیری</TH>}</tr></THead>
+          <THead><tr><TH type="options">طرف حساب</TH><TH>فاکتور</TH><TH>تاریخ فاکتور</TH><TH>سررسید</TH><TH>مبلغ</TH><TH>تسویه</TH><TH>اعتبار</TH><TH>ماندهٔ باز</TH><TH>روز تأخیر</TH><TH>گروه سنی</TH><TH>ماندهٔ ارزی</TH>{can('reports','create') && <TH className="w-px"><span className="sr-only">پیگیری</span></TH>}</tr></THead>
           <tbody>{rows.map((row) => <TR key={row.invoice_id}>
             <TD className="font-medium">{row.counterparty_name}</TD>
-            <TD>{row.order_id ? <ButtonLink href={`${tradeOrderPath(id, kind)}/${row.order_id}/documents/invoice/${row.invoice_id}`}>{row.invoice_reference}</ButtonLink> : <bdi>{row.invoice_reference}</bdi>}</TD>
+            <TD>{row.order_id ? <TableDataLink href={`${tradeOrderPath(id, kind)}/${row.order_id}/documents/invoice/${row.invoice_id}`}>{row.invoice_reference}</TableDataLink> : <bdi>{row.invoice_reference}</bdi>}</TD>
             <TD>{formatDate(row.invoice_date)}</TD><TD>{row.due_date ? formatDate(row.due_date) : 'نامشخص'}</TD>
             <TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.settled_irr)}</TD><TD>{formatOrderAmount(row.credited_irr)}</TD><TD>{formatOrderAmount(row.open_irr)}</TD>
             <TD>{row.days_overdue === null ? 'نامشخص' : toPersianDigits(String(row.days_overdue))}</TD><TD>{buckets[row.aging_bucket]??row.aging_bucket}</TD>
             <TD>{row.open_original_amount !== null && row.currency_code ? <bdi>{row.open_original_amount} {row.currency_code}</bdi> : '—'}</TD>
-            {can('reports','create') && <TD><div className="flex flex-wrap gap-1">
-              {row.open_irr !== '0' && (kind === 'sale' || (row.due_date && row.due_date <= asOf)) && <FinanceWorkAction key={asOf} source={{kind:kind==='sale'?(row.due_date&&row.due_date<=asOf?'collection_due':'collection_followup'):'payment_due',source_id:row.invoice_id,as_of:asOf}} label="ثبت پیگیری"/>}
-              {row.open_irr !== '0' && <AutomationAction context={{kind:'invoice',invoice:row,direction}}/>}
-            </div></TD>}
+            {can('reports','create') && <TD className="w-px whitespace-nowrap text-end"><FinanceRowActions key={asOf} label={`عملیات ${row.invoice_reference}`}
+              work={row.open_irr !== '0' && (kind === 'sale' || (row.due_date && row.due_date <= asOf))
+                ? {kind:kind==='sale'?(row.due_date&&row.due_date<=asOf?'collection_due':'collection_followup'):'payment_due',source_id:row.invoice_id,as_of:asOf} : undefined}
+              workLabel="ثبت پیگیری" automation={row.open_irr !== '0' ? {kind:'invoice',invoice:row,direction} : undefined} />
+            </TD>}
           </TR>)}</tbody>
         </Table>
     </Panel></TableToolbarScope>

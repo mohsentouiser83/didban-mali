@@ -13,6 +13,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
@@ -53,7 +54,7 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>برگشت‌ها</PanelTitle>
       {canCreate ? <Button variant="secondary" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
     {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id}>
-        <TD><Button variant="ghost" onClick={() => setSelected(item)}>{item.reference}</Button></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
+        <TD><TableDataButton onClick={() => setSelected(item)}>{item.reference}</TableDataButton></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
       </TR>) : null}</tbody></Table>}
     {requested&&requested!==dismissed&&!resource.loading&&!resource.error&&resource.data&&!resource.data.some(row=>row.id===requested)?<FormMessage>برگشت درخواستی در این فاکتور یافت نشد.</FormMessage>:null}
     <DialogPresence>{creating ? <ReturnForm scope={scope} invoice={invoice} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); update(item); }} /> : null}</DialogPresence>
@@ -116,7 +117,7 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
   const journal = useResource(record.journal_id ? `return-journal:${scope.companyId}:${record.journal_id}:${record.version}:${record.status}` : null, (signal) => journalsApi.get(scope.companyId,record.journal_id!,signal));
   const review = journal.data;
   const canPost = can(orderModule,'approve') && (services||can('inventory','approve')) && can('journals','approve') && can('journals','post');
-  return <Dialog open placement="end" title={record.reference} onClose={() => { if (!busy) onClose(); }}>
+  return <Dialog open placement="end" title={record.number ? `${record.reference} · ${record.number}` : record.reference} onClose={() => { if (!busy) onClose(); }}>
     <div className="flex flex-col gap-3">
       <p>مقدار برگشت: {formatOrderQuantity(record.quantity)} · {formatDate(record.document_date)}</p>
       {record.status !== 'posted' && can(orderModule,'create') && (services||can('inventory','create')) ? <>
@@ -153,7 +154,7 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
           ['کاهش مطالبات', record.receivable_reduction_irr], ['اعتبار مشتری', record.customer_credit_irr],
           ['بهای خروج موجودی', record.inventory_cost_irr], ['بهای برگشت خدمت', record.service_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr], ['هزینه جانبی اصلاح‌شده', record.linked_freight_expense_irr], ['مطالبه هزینه جانبی اصلاح‌شده', record.linked_freight_claim_irr], ['اختلاف بهای برگشت', record.price_difference_irr],
         ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <div key={label} className="rounded-control bg-canvas p-3"><dt>{label}</dt><dd>{formatOrderAmount(amount!)}</dd></div>)}</dl>
-        <Table caption="آرتیکل‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
+        <Table caption="ردیف‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
         {record.linked_cost_journals?.length?<LinkedCostJournalReviews rows={record.linked_cost_journals}/>:null}
         <ButtonLink href={`/companies/${scope.companyId}/journals/${review.id}`}>مشاهدهٔ سند</ButtonLink>
         {record.status !== 'posted' && canPost && !reviewDirty && record.digest === review.digest && record.version === review.version ? <Button busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.post(scope.companyId,scope.kind,record)); if (result) onUpdated(result); }}>تأیید نسخه و ثبت قطعی برگشت</Button> : null}

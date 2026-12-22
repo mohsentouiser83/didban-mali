@@ -1,6 +1,8 @@
 'use client';
-import { ViewTabs } from '@/components/ui/choice-field';
 
+import { TabContent } from '@/components/ui/section-tabs';
+
+import { ViewTabs } from '@/components/ui/selection';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useEffect, useState } from 'react';
@@ -83,10 +85,10 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
         <ViewTabs label="نمای تحویل گزارش" value={view} options={[{value:'history',label:'تاریخچهٔ تحویل'},{value:'schedules',label:'برنامه‌های تکرارشونده'}]} onChange={setView}/>
         <Button variant="secondary" busy={active.loading} onClick={refresh}>به‌روزرسانی</Button>
       </div>
-      {active.loading && !active.data ? <SkeletonRows rows={4} /> : active.error ? <ErrorState message={errorMessage(active.error)} action={<Button variant="secondary" onClick={active.reload}>تلاش مجدد</Button>} /> : view === 'history' ? <>
+      <TabContent value={view} className="space-y-4">{active.loading && !active.data ? <SkeletonRows rows={4} /> : active.error ? <ErrorState message={errorMessage(active.error)} action={<Button variant="secondary" onClick={active.reload}>تلاش مجدد</Button>} /> : view === 'history' ? <>
         <DeliveryHistory rows={history.data?.slice(0, PAGE_SIZE) ?? []} onAction={(item, kind) => setAction({ item, kind })} onCreate={()=>setCreating("now")} onDetail={setDetail} />
         {page > 0 || (history.data?.length ?? 0) > PAGE_SIZE ? <nav className="flex items-center justify-between gap-2" aria-label="صفحات تاریخچه"><Button variant="secondary" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>قبلی</Button><p className="text-sm text-muted">صفحهٔ {toPersianDigits(String(page + 1))}</p><Button variant="secondary" disabled={(history.data?.length ?? 0) <= PAGE_SIZE} onClick={() => setPage((value) => value + 1)}>بعدی</Button></nav> : null}
-      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCreate={can("reports","create")?()=>setCreating("recurring"):undefined} onCancel={setCancel} onHistory={setScheduleHistory} />}
+      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCreate={can("reports","create")?()=>setCreating("recurring"):undefined} onCancel={setCancel} onHistory={setScheduleHistory} />}</TabContent>
     </Panel>
     <DialogPresence>{creating ? <ReportDeliveryDialog companyId={id} saved={saved} recipients={recipients.data ?? []} mode={creating} onClose={() => setCreating(null)} onCreated={created} /> : null}</DialogPresence>
     <DialogPresence>{detail ? <DeliveryDetailsDialog companyId={id} item={detail} onClose={() => setDetail(undefined)} /> : null}</DialogPresence>

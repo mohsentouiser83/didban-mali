@@ -13,6 +13,7 @@ from didban.treasury.liquidity import TEHRAN
 from tests import test_purchase_receipt_posting_api as receipt_api
 from tests import test_purchase_return_posting_api as return_api
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.access_helpers import change_access
 from tests.test_access_api import _company, _login, _member, _user
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
@@ -29,7 +30,12 @@ def _budget(books: TradeDrafts) -> str:
 
 
 def _revision(
-    books: TradeDrafts, amount: str, *, prior: int = 0, policy: str = "block", **dimensions: str,
+    books: TradeDrafts,
+    amount: str,
+    *,
+    prior: int = 0,
+    policy: str = "block",
+    **dimensions: str,
 ) -> dict:
     return _ok(
         books.manager.post(
@@ -86,10 +92,14 @@ def test_overlapping_budget_dimensions_pin_each_policy_and_track_the_same_receip
     both = {**project, **center}
     branch_budget = _activate(books, _revision(books, "6000"))
     project_budget = _activate(
-        books, _revision(books, "1000", policy="allow_exception", **project), **project,
+        books,
+        _revision(books, "1000", policy="allow_exception", **project),
+        **project,
     )
     center_budget = _activate(
-        books, _revision(books, "1000", policy="allow_exception", **center), **center,
+        books,
+        _revision(books, "1000", policy="allow_exception", **center),
+        **center,
     )
     narrow_budget = _activate(books, _revision(books, "1400", **both), **both)
     docs, lines = _order(manager, books.base, "purchase", books.north, "dimensional", **both)
@@ -108,7 +118,9 @@ def test_overlapping_budget_dimensions_pin_each_policy_and_track_the_same_receip
     _reject(manager.post(f"{path}/approve", json=request), "exception_budget_digest", status=409)
     request["exception_budget_digest"] = review["exception_budget_digest"]
     new_center = _activate(
-        books, _revision(books, "1100", prior=1, policy="allow_exception", **center), **center,
+        books,
+        _revision(books, "1100", prior=1, policy="allow_exception", **center),
+        **center,
     )
     _reject(manager.post(f"{path}/approve", json=request), "exception_budget_digest", status=409)
     review = _ok(manager.get(f"{path}/approval"))
@@ -124,7 +136,9 @@ def test_overlapping_budget_dimensions_pin_each_policy_and_track_the_same_receip
     plain = books.documents.removesuffix("/documents")
     _ok(manager.post(f"{plain}/approve", json=_order_review(books, plain)))
     receipt, _, receipt_review = dispatch_api._receipt(
-        replace(books, documents=docs), "dimensional-budget", "2026-12-20",
+        replace(books, documents=docs),
+        "dimensional-budget",
+        "2026-12-20",
         (lines[0], "1.25", "300"),
     )
     _ok(manager.post(f"{receipt}/post", json=_approval(receipt_review)))
@@ -191,9 +205,7 @@ def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
     ) == (300, 300, 1110, 90, 1090)
 
     before_delivery = _ok(
-        manager.get(
-            f"{budget}/variance", params={"branch_id": books.north, "as_of": "2026-12-19"}
-        )
+        manager.get(f"{budget}/variance", params={"branch_id": books.north, "as_of": "2026-12-19"})
     )
     assert before_delivery["as_of"] == "2026-12-19"
     assert Decimal(before_delivery["actual_irr"]) == 0
@@ -225,6 +237,14 @@ def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
     scoped = _north_member(admin, books, "budget-viewer", "viewer")
     assert scoped.get(f"{budget}/variance", params={"branch_id": south}).status_code == 403
     assert scoped.get(f"{budget}/variance").status_code == 403
+    register = _ok(manager.get(f"{budget}/register"))
+    assert {
+        row["scope"]["branch_id"]: [version["version"] for version in row["versions"]]
+        for row in register
+    } == {books.north: [2, 1], south: [1]}
+    assert _ok(scoped.get(f"{budget}/register")) == [
+        row for row in register if row["scope"]["branch_id"] == books.north
+    ]
     other_company = _company(admin, "Unrelated company")
     assert (
         manager.get(f"/api/companies/{other_company}/budgets/purchases/1405/variance").status_code
@@ -239,8 +259,10 @@ def _check_monthly_purchase_budget(books: TradeDrafts) -> None:
         books.manager.get(
             f"{books.base}/financial-review/monthly",
             params={
-                "as_of": as_of.isoformat(), "start_date": "2026-12-13",
-                "end_date": as_of.isoformat(), "branch_id": books.north,
+                "as_of": as_of.isoformat(),
+                "start_date": "2026-12-13",
+                "end_date": as_of.isoformat(),
+                "branch_id": books.north,
             },
         )
     )
@@ -281,7 +303,8 @@ def test_simultaneous_approvals_and_exact_budget_overrun_permission(
     _user(admin, "budget-purchaser")
     member = _member(admin, books.company, "budget-purchaser", "finance_manager")["member"]
     _ok(
-        admin.put(
+        change_access(
+            admin,
             f"{books.base}/members/{member['membership_id']}/permissions/budgets/approve",
             json={"version": member["version"], "effect": "deny"},
         )

@@ -100,7 +100,7 @@ def _foreign_evidence(
 
 
 def get(session: Session, access: CompanyAccess, invoice_id: uuid.UUID) -> OpeningInvoice:
-    access.require("settlements", "view")
+    access.require("opening_invoices", "view")
     row = session.scalar(
         select(OpeningInvoice).where(
             OpeningInvoice.company_id == access.company_id,
@@ -115,7 +115,7 @@ def get(session: Session, access: CompanyAccess, invoice_id: uuid.UUID) -> Openi
 
 def register(session: Session, access: CompanyAccess, values: InvoiceInput) -> OpeningInvoice:
     access = lock_current_membership(session, access)
-    access.require("settlements", "import")
+    access.require("opening_invoices", "import")
     _require_direction(access, values.direction)
     source = journals.lock_opening_source(session, access, values.source_journal_id)
     branch_id = source.revision.branch_id

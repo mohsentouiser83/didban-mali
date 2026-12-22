@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from didban.http.app import create_app
+from tests.access_helpers import change_access
 
 _PASSPHRASE = "a local passphrase for posting tests"
 _PERIOD = 1405
@@ -29,6 +30,15 @@ def _created(response) -> dict:
 def _ok(response) -> dict:
     assert response.status_code == 200, response.text
     return response.json()
+
+
+def _create_journal(client: TestClient, base: str, body: dict):
+    if body["kind"] == "opening":
+        return client.post(
+            f"{base}/journals/opening-balances/{_PERIOD}",
+            json={key: value for key, value in body.items() if key != "kind"},
+        )
+    return client.post(f"{base}/journals", json=body)
 
 
 @dataclass
@@ -108,7 +118,9 @@ def books() -> Books:
                 json={"email": email, "display_name": name, "passphrase": _PASSPHRASE},
             )
         )
-        membership = _created(admin.post(f"{base}/members", json={"email": email, "role": role}))
+        membership = _created(
+            admin.post(f"{base}/members", json={"email": email, "profile_ids": [role]})
+        )
         if role == "finance_manager":
             manager_membership = membership["member"]["membership_id"]
         client = _client()
@@ -141,22 +153,46 @@ def test_foreign_manual_journal_requires_confirmation_and_preserves_rate_on_reve
     books: Books,
 ) -> None:
     base, manager = books.base, books.manager
-    _ok(manager.put(f"{base}/master-data/currencies/USD", json={
-        "name": "USD", "default_rate_source": "approved-source", "version": 0,
-    }))
+    _ok(
+        manager.put(
+            f"{base}/master-data/currencies/USD",
+            json={
+                "name": "USD",
+                "default_rate_source": "approved-source",
+                "version": 0,
+            },
+        )
+    )
     currency = f"{base}/fx-rates/USD"
     prior = "2026-04-02"
-    _created(manager.post(currency, json={
-        "effective_date": prior, "rate_irr": "500", "source": "approved-source",
-        "source_evidence": "Reviewed source sheet",
-    }))
-    cash = _created(manager.post(f"{base}/master-data/cash_box", json={
-        "code": "USD", "name": "USD cash", "currency_code": "USD",
-    }))
+    _created(
+        manager.post(
+            currency,
+            json={
+                "effective_date": prior,
+                "rate_irr": "500",
+                "source": "approved-source",
+                "source_evidence": "Reviewed source sheet",
+            },
+        )
+    )
+    cash = _created(
+        manager.post(
+            f"{base}/master-data/cash_box",
+            json={
+                "code": "USD",
+                "name": "USD cash",
+                "currency_code": "USD",
+            },
+        )
+    )
     request = books.draft("Foreign petty cash expense", "500")
     request.update(
-        currency_code="USD", rate_effective_date=prior, rate_version=1,
-        rate_irr="500", rate_source="approved-source",
+        currency_code="USD",
+        rate_effective_date=prior,
+        rate_version=1,
+        rate_irr="500",
+        rate_source="approved-source",
     )
     request["lines"][0]["detail1_id"] = cash["id"]
     for line in request["lines"]:
@@ -164,23 +200,38 @@ def test_foreign_manual_journal_requires_confirmation_and_preserves_rate_on_reve
     journals = f"{base}/journals"
     draft = _created(manager.post(journals, json=request))
     assert _post(books, draft).status_code == 422
-    _ok(manager.post(f"{currency}/confirm", json={
-        "target_date": _DOCUMENT_DATE, "rate_effective_date": prior, "rate_version": 1,
-        "source": "approved-source", "evidence": "Verified source", "reason": "No daily rate",
-    }))
+    _ok(
+        manager.post(
+            f"{currency}/confirm",
+            json={
+                "target_date": _DOCUMENT_DATE,
+                "rate_effective_date": prior,
+                "rate_version": 1,
+                "source": "approved-source",
+                "evidence": "Verified source",
+                "reason": "No daily rate",
+            },
+        )
+    )
     posted = _ok(_post(books, draft))
     assert posted["rate_confirmation_id"] and posted["rate_confirmed_by"]
     assert posted["currency_code"] == "USD"
     version = {"version": posted["version"], "digest": posted["digest"]}
-    reversal = _created(manager.post(f"{journals}/{posted['id']}/corrections", json={
-        **version, "request_key": "Reverse expense", "document_date": _CORRECTION_DATE,
-        "reason": "Duplicate expense evidence",
-    }))
+    reversal = _created(
+        manager.post(
+            f"{journals}/{posted['id']}/corrections",
+            json={
+                **version,
+                "request_key": "Reverse expense",
+                "document_date": _CORRECTION_DATE,
+                "reason": "Duplicate expense evidence",
+            },
+        )
+    )
     opposite = {"credit": "debit", "debit": "credit"}
-    assert [(row["currency_code"], row["amount_currency"], row["side"])
-            for row in reversal["lines"]] == [
-        ("USD", "1", opposite[row["side"]]) for row in posted["lines"]
-    ]
+    assert [
+        (row["currency_code"], row["amount_currency"], row["side"]) for row in reversal["lines"]
+    ] == [("USD", "1", opposite[row["side"]]) for row in posted["lines"]]
     corrected = _ok(_post(books, reversal))
     assert corrected["rate_confirmation_id"] == posted["rate_confirmation_id"]
     assert corrected["rate_effective_date"] == prior
@@ -189,9 +240,10 @@ def test_foreign_manual_journal_requires_confirmation_and_preserves_rate_on_reve
 def test_opening_post_correction_and_reports_reconcile_exact_amounts(books: Books) -> None:
     base, manager = books.base, books.manager
     opening = _created(
-        manager.post(
-            f"{base}/journals",
-            json=books.draft("imported opening", "123456789012345678901234.5", opening=True),
+        _create_journal(
+            manager,
+            base,
+            books.draft("imported opening", "123456789012345678901234.5", opening=True),
         )
     )
     assert opening["total_debit_irr"] == "1234567890123456789012345"
@@ -245,11 +297,13 @@ def test_opening_post_correction_and_reports_reconcile_exact_amounts(books: Book
     )
 
     permission = f"{base}/members/{books.manager_membership}/permissions/journals/post"
-    denied = _ok(books.admin.put(permission, json={"version": 1, "effect": "deny"}))
+    denied = _ok(change_access(books.admin, permission, json={"version": 1, "effect": "deny"}))
     assert _post(books, updated).status_code == 403
     _ok(
-        books.admin.put(
-            permission, json={"version": denied["member"]["version"], "effect": "inherit"}
+        change_access(
+            books.admin,
+            permission,
+            json={"version": denied["member"]["version"], "effect": "inherit"},
         )
     )
     posted = _ok(_post(books, updated))
@@ -401,7 +455,7 @@ def test_branch_and_confidential_posted_values_are_scoped(books: Books) -> None:
             f"{base}/members",
             json={
                 "email": "selected@example.com",
-                "role": "viewer",
+                "profile_ids": ["viewer"],
                 "branch_scope": "selected",
                 "branch_ids": [branch["id"]],
             },
@@ -519,14 +573,17 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
         assert result.status_code == 200
         filtered_rows = load_workbook(BytesIO(result.content), read_only=True).worksheets[0].values
         assert list(filtered_rows) == rows
-    assert [row["id"] for row in _ok(manager.get(
-        f"{base}/journals", params={"search": draft["provisional_number"]}
-    ))] == [draft["id"]]
+    assert [
+        row["id"]
+        for row in _ok(
+            manager.get(f"{base}/journals", params={"search": draft["provisional_number"]})
+        )
+    ] == [draft["id"]]
     assert _ok(manager.get(f"{base}/journals", params={"search": "%"})) == []
     assert manager.get(f"{books.other}/journals", params={"search": "approved"}).status_code == 404
 
     permission = f"{base}/members/{books.manager_membership}/permissions/journals/export"
-    _ok(books.admin.put(permission, json={"version": 1, "effect": "deny"}))
+    _ok(change_access(books.admin, permission, json={"version": 1, "effect": "deny"}))
     assert manager.get(export_path, params=filters).status_code == 403
     assert manager.get(export_path, params={**filters, "format": "pdf"}).status_code == 403
     assert (
@@ -590,22 +647,50 @@ def test_company_can_require_separate_preparer_and_poster(books: Books) -> None:
     _created(
         books.admin.post(
             "/api/users",
-            json={"email": "approver@example.com", "display_name": "approver",
-                  "passphrase": _PASSPHRASE},
+            json={
+                "email": "approver@example.com",
+                "display_name": "approver",
+                "passphrase": _PASSPHRASE,
+            },
         )
     )
     _created(
         books.admin.post(
-            f"{base}/members", json={"email": "approver@example.com", "role": "finance_manager"}
+            f"{base}/members",
+            json={"email": "approver@example.com", "profile_ids": ["finance_manager"]},
         )
     )
     approver = _client()
-    _ok(approver.post(
-        "/api/auth/login", json={"email": "approver@example.com", "passphrase": _PASSPHRASE}
-    ))
+    _ok(
+        approver.post(
+            "/api/auth/login", json={"email": "approver@example.com", "passphrase": _PASSPHRASE}
+        )
+    )
     posted = _ok(_post(books, draft, approver))
     assert posted["status"] == "posted"
     assert posted["posted_by"] != first["posted_by"]
+
+
+def test_initial_balance_entry_generates_balanced_opening_draft(books: Books) -> None:
+    manager, base = books.manager, books.base
+    input_body = books.draft("initial balance entry", "10.5", opening=True)
+    assert manager.post(f"{base}/journals", json=input_body).status_code == 422
+    body = {key: value for key, value in input_body.items() if key not in {"kind", "document_date"}}
+    path = f"{base}/journals/opening-balances/{_PERIOD}"
+    unbalanced = {**body, "lines": [body["lines"][0], {**body["lines"][1], "amount": "10"}]}
+    rejected = manager.post(path, json=unbalanced)
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["field"] == "lines"
+    assert manager.get(f"{base}/journals").json() == []
+
+    draft = _created(manager.post(path, json=body))
+    assert draft["document_date"] == _OPENING_DATE
+    assert draft["kind"] == "opening"
+    assert draft["status"] == "draft"
+    assert draft["number"] is None
+    assert draft["total_debit_irr"] == draft["total_credit_irr"] == "105"
+    assert _created(manager.post(path, json=body)) == draft
+    assert _ok(_post(books, draft))["status"] == "posted"
 
 
 def test_opening_journal_date_and_single_effective_opening(books: Books) -> None:
@@ -615,13 +700,12 @@ def test_opening_journal_date_and_single_effective_opening(books: Books) -> None
         **books.draft("late opening", "10", opening=True),
         "document_date": _DOCUMENT_DATE,
     }
-    rejected = manager.post(f"{base}/journals", json=misdated)
+    rejected = _create_journal(manager, base, misdated)
     assert rejected.status_code == 422
     assert rejected.json()["error"]["field"] == "document_date"
 
-    path = f"{base}/journals"
-    first = _created(manager.post(path, json=books.draft("opening a", "10", opening=True)))
-    second = _created(manager.post(path, json=books.draft("opening b", "20", opening=True)))
+    first = _created(_create_journal(manager, base, books.draft("opening a", "10", opening=True)))
+    second = _created(_create_journal(manager, base, books.draft("opening b", "20", opening=True)))
     first = _ok(_post(books, first))
     duplicate = _post(books, second)
     assert duplicate.status_code == 409
@@ -631,15 +715,24 @@ def test_opening_journal_date_and_single_effective_opening(books: Books) -> None
 
     moved = manager.post(
         f"{base}/journals/{first['id']}/corrections",
-        json={"request_key": "moved opening", "version": first["version"],
-              "digest": first["digest"], "document_date": _DOCUMENT_DATE, "reason": "wrong"},
+        json={
+            "request_key": "moved opening",
+            "version": first["version"],
+            "digest": first["digest"],
+            "document_date": _DOCUMENT_DATE,
+            "reason": "wrong",
+        },
     )
     assert moved.status_code == 422
     reversal = _created(
         manager.post(
             f"{base}/journals/{first['id']}/corrections",
-            json={"request_key": "undo opening", "version": first["version"],
-                  "digest": first["digest"], "reason": "wrong amounts"},
+            json={
+                "request_key": "undo opening",
+                "version": first["version"],
+                "digest": first["digest"],
+                "reason": "wrong amounts",
+            },
         )
     )
     assert reversal["document_date"] == _OPENING_DATE
@@ -651,9 +744,12 @@ def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> No
     """D28: income and expense lines of a prior-year correction move to 50302."""
     base, manager = books.base, books.manager
     _created(manager.post(f"{base}/periods", json={"fiscal_year": _PERIOD + 1}))
-    posted = _ok(_post(books, _created(
-        manager.post(f"{base}/journals", json=books.draft("last year expense", "40"))
-    )))
+    posted = _ok(
+        _post(
+            books,
+            _created(manager.post(f"{base}/journals", json=books.draft("last year expense", "40"))),
+        )
+    )
     correction = {
         "version": posted["version"],
         "digest": posted["digest"],
@@ -662,8 +758,13 @@ def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> No
     path = f"{base}/journals/{posted['id']}/corrections"
     same_year = manager.post(
         path,
-        json={**correction, "request_key": "same year", "document_date": _CORRECTION_DATE,
-              "prior_year_treatment": "current_profit_loss", "treatment_reason": "small"},
+        json={
+            **correction,
+            "request_key": "same year",
+            "document_date": _CORRECTION_DATE,
+            "prior_year_treatment": "current_profit_loss",
+            "treatment_reason": "small",
+        },
     )
     assert same_year.status_code == 422
     assert same_year.json()["error"]["field"] == "prior_year_treatment"
@@ -671,8 +772,11 @@ def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> No
     next_year = {**correction, "document_date": "2027-04-10"}
     unexplained = manager.post(
         path,
-        json={**next_year, "request_key": "no reason",
-              "prior_year_treatment": "current_profit_loss"},
+        json={
+            **next_year,
+            "request_key": "no reason",
+            "prior_year_treatment": "current_profit_loss",
+        },
     )
     assert unexplained.status_code == 422
     assert unexplained.json()["error"]["field"] == "treatment_reason"

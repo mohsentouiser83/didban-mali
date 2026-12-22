@@ -3,6 +3,7 @@ import type { LinkedCostJournal } from './trade-documents';
 import type { OrderKind } from './trade-orders';
 
 export type ReturnRecord = {
+  number?: string | null;
   id: string; invoice_id: string; invoice_line_id: string; quantity: string; reference: string; document_date: string;
   status: string; version: number | null; digest: string | null; journal_id: string | null; journal_number: string | null;
   payable_reduction_irr?: string | null; supplier_claim_irr?: string | null; inventory_cost_irr?: string | null; service_cost_irr?: string | null;

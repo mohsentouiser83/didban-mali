@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from didban.access import service
@@ -72,7 +72,7 @@ def world() -> World:
     with acting(admin, company.company_id) as (session, access):
         members = {
             name: service.add_member(
-                session, access, email=f"{name}@example.com", role=role
+                session, access, email=f"{name}@example.com", profile_ids=[role]
             ).member.membership_id
             for name, role in roles.items()
         }
@@ -175,7 +175,7 @@ def test_admin_without_membership_has_no_financial_authority(world: World) -> No
         assert not access.can("payroll", "view")
 
 
-def test_role_defaults_follow_financial_authority(world: World) -> None:
+def test_default_accesses_only_grant_configured_permissions(world: World) -> None:
     with acting(world.users["finance"], world.company_id) as (_s, access):
         assert access.can("journals", "post")
         assert access.can("reports", "approve")
@@ -189,172 +189,54 @@ def test_role_defaults_follow_financial_authority(world: World) -> None:
         assert not access.can("journals", "export")
 
 
-def test_member_override_takes_precedence(world: World) -> None:
-    membership = world.members["finance"]
-    version = _version(world.users["owner"], world.company_id, membership)
-    with acting(world.users["owner"], world.company_id) as (session, access):
-        detail = service.set_override(
-            session,
-            access,
-            membership,
-            version=version,
-            module="journals",
-            action="post",
-            effect="deny",
+def test_assignments_control_independent_authorities(world: World) -> None:
+    membership = world.members["viewer"]
+    with acting(world.admin, world.company_id) as (session, access):
+        report = service.save_access_profile(
+            session, access, name="Report approval", permissions=[("reports", "approve")]
         )
-    entry = next(p for p in detail.permissions if (p.module, p.action) == ("journals", "post"))
-    assert entry.role_default and entry.override == "deny" and not entry.effective
-    with acting(world.users["finance"], world.company_id) as (_s, access):
+        payroll = service.save_access_profile(
+            session, access, name="Payroll", permissions=[("payroll", "view")]
+        )
+        ids = [report.id, payroll.id]
+    with acting(world.users["owner"], world.company_id) as (session, access):
+        with pytest.raises(service.PermissionDeniedError):
+            service.assign_access_profiles(session, access, membership, version=1, profile_ids=ids)
+    with acting(world.admin, world.company_id) as (session, access):
+        detail = service.assign_access_profiles(
+            session, access, membership, version=1, profile_ids=ids
+        )
+    with acting(world.users["viewer"], world.company_id) as (_s, access):
+        assert access.can("reports", "approve") and access.can("payroll", "view")
         assert not access.can("journals", "post")
-        assert access.can("journals", "approve")
-
-
-def test_report_approval_is_granted_only_by_current_owner(world: World) -> None:
-    advisor = world.members["advisor"]
-    for actor in (world.users["finance"], world.admin):
-        version = _version(world.admin, world.company_id, advisor)
-        with (
-            pytest.raises(service.PermissionDeniedError),
-            acting(actor, world.company_id) as (
-                session,
-                access,
-            ),
-        ):
-            service.set_override(
-                session,
-                access,
-                advisor,
-                version=version,
-                module="reports",
-                action="approve",
-                effect="allow",
-            )
-    version = _version(world.admin, world.company_id, advisor)
-    with acting(world.users["owner"], world.company_id) as (session, access):
-        service.set_override(
-            session,
-            access,
-            advisor,
-            version=version,
-            module="reports",
-            action="approve",
-            effect="allow",
-        )
-    with acting(world.users["advisor"], world.company_id) as (_s, access):
-        assert access.can("reports", "approve")
     with acting(world.admin, world.company_id) as (session, access):
-        events = [e.event for e in service.list_audit(session, access)]
-    assert "member.permission_changed" in events
-
-
-def test_owner_cannot_grant_report_approval_to_self(world: World) -> None:
-    owner = world.members["owner"]
-    version = _version(world.admin, world.company_id, owner)
-    with (
-        pytest.raises(service.PermissionDeniedError),
-        acting(world.users["owner"], world.company_id) as (session, access),
-    ):
-        service.set_override(
-            session,
-            access,
-            owner,
-            version=version,
-            module="reports",
-            action="approve",
-            effect="allow",
+        service.assign_access_profiles(
+            session, access, membership, version=detail.member.version, profile_ids=[]
         )
-
-
-def test_viewer_never_receives_payroll(world: World, owner_engine) -> None:
-    viewer = world.members["viewer"]
-    version = _version(world.admin, world.company_id, viewer)
-    with (
-        pytest.raises(service.InvalidInputError),
-        acting(world.admin, world.company_id) as (
-            session,
-            access,
-        ),
-    ):
-        service.set_override(
-            session,
-            access,
-            viewer,
-            version=version,
-            module="payroll",
-            action="view",
-            effect="allow",
-        )
-    with pytest.raises(IntegrityError), owner_engine.begin() as conn:
-        conn.execute(
-            text("SELECT set_config('didban.company_id', :c, true)"), {"c": str(world.company_id)}
-        )
-        conn.execute(
-            text(
-                "INSERT INTO permission_overrides"
-                " (company_id, membership_id, module, action, effect, granted_by)"
-                " VALUES (:c, :m, 'payroll', 'view', 'allow', :u)"
-            ),
-            {"c": world.company_id, "m": viewer, "u": world.admin.user_id},
-        )
-
-
-def test_role_change_to_viewer_removes_payroll_grant(world: World) -> None:
-    advisor = world.members["advisor"]
-    version = _version(world.admin, world.company_id, advisor)
-    with acting(world.admin, world.company_id) as (session, access):
-        service.set_override(
-            session,
-            access,
-            advisor,
-            version=version,
-            module="payroll",
-            action="view",
-            effect="allow",
-        )
-    version = _version(world.admin, world.company_id, advisor)
-    with acting(world.admin, world.company_id) as (session, access):
-        detail = service.update_member(session, access, advisor, version=version, role="viewer")
-    assert detail.member.role == "viewer"
-    payroll = [p for p in detail.permissions if p.module == "payroll"]
-    assert all(not p.effective and p.override is None for p in payroll)
-
-
-def test_privileged_roles_need_owner_or_admin(world: World) -> None:
-    viewer = world.members["viewer"]
-    version = _version(world.admin, world.company_id, viewer)
-    with (
-        pytest.raises(service.PermissionDeniedError),
-        acting(world.users["finance"], world.company_id) as (session, access),
-    ):
-        service.update_member(session, access, viewer, version=version, role="finance_manager")
-    with acting(world.users["owner"], world.company_id) as (session, access):
-        detail = service.update_member(session, access, viewer, version=version, role="advisor")
-    assert detail.member.role == "advisor"
+    with acting(world.users["viewer"], world.company_id) as (_s, access):
+        assert not access.permissions
 
 
 def test_members_cannot_change_their_own_access(world: World) -> None:
-    owner = world.members["owner"]
-    version = _version(world.admin, world.company_id, owner)
+    member = world.members["owner"]
     with (
         pytest.raises(service.PermissionDeniedError),
         acting(world.users["owner"], world.company_id) as (session, access),
     ):
-        service.update_member(session, access, owner, version=version, role="finance_manager")
+        service.assign_access_profiles(
+            session, access, member, version=1, profile_ids=["finance_manager"]
+        )
 
 
 def test_stale_version_is_rejected(world: World) -> None:
-    viewer = world.members["viewer"]
-    version = _version(world.admin, world.company_id, viewer)
+    member = world.members["viewer"]
     with acting(world.admin, world.company_id) as (session, access):
-        service.update_member(session, access, viewer, version=version, role="advisor")
+        service.assign_access_profiles(session, access, member, version=1, profile_ids=["advisor"])
     with (
         pytest.raises(service.ConflictError),
-        acting(world.admin, world.company_id) as (
-            session,
-            access,
-        ),
+        acting(world.admin, world.company_id) as (session, access),
     ):
-        service.update_member(session, access, viewer, version=version, role="owner")
+        service.assign_access_profiles(session, access, member, version=1, profile_ids=["owner"])
 
 
 def test_branch_scope_limits_visible_branches(world: World) -> None:

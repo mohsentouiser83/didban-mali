@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { MembersView } from '@/components/access/members-view';
 import { RequirePermission } from '@/components/workspace/require-permission';
 
-export const metadata: Metadata = { title: 'اعضا و دسترسی‌ها' };
+export const metadata: Metadata = { title: 'تعریف کاربران' };
 
 export default function MembersPage() {
   return (

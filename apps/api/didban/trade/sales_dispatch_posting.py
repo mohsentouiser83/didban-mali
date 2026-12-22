@@ -196,6 +196,7 @@ class PostingRecord:
     lines: list[_LineEvidence]
     entries: tuple[EntryRecord, ...]
     margin_review: MarginReview | None = None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -645,6 +646,7 @@ def _posting_record(
         dispatch_id=dispatch_id,
         journal_id=record.id,
         journal_number=record.journal.number,
+        number=(record.journal.approval or {}).get("source_number"),
         version=record.version,
         digest=record.digest,
         status="posted" if posted else "draft",

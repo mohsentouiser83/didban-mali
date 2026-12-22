@@ -55,6 +55,7 @@ def order_list(session: Session, access: CompanyAccess, kind: orders.OrderKind) 
                 record.version,
                 record.id,
                 record.branch_id,
+                record.number,
             )
             for record in records
         ),
@@ -66,6 +67,7 @@ def order_list(session: Session, access: CompanyAccess, kind: orders.OrderKind) 
             "نسخه",
             "شناسهٔ سفارش",
             "شناسهٔ شعبه",
+            "شماره سفارش",
         ),
         display_unit=unit,
     )
@@ -130,7 +132,7 @@ def document_list(
         warehouse_id=warehouse_id,
     )
     return ExportTable(
-        ("تاریخ میلادی", "انبار", "وضعیت", "نسخه", "شناسهٔ مدرک", "شناسهٔ شعبه"),
+        ("تاریخ میلادی", "انبار", "وضعیت", "نسخه", "شناسهٔ مدرک", "شناسهٔ شعبه", "شماره مدرک"),
         (
             (
                 row.document_date,
@@ -139,6 +141,7 @@ def document_list(
                 row.version,
                 row.id,
                 row.branch_id,
+                row.number,
             )
             for row in records
         ),

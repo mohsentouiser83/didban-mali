@@ -54,7 +54,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
                 <TH>کد</TH>
                 <TH>نام ارز</TH>
                 <TH>منبع پیش‌فرض نرخ</TH>
-                {canEdit ? <TH><span className="sr-only">عملیات ردیف</span></TH> : null}
+                {canEdit ? <TH className="w-px"><span className="sr-only">عملیات ردیف</span></TH> : null}
               </tr>
             </THead>
             <tbody>
@@ -64,7 +64,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
                   <TD className="min-w-32 font-medium">{currency.name}</TD>
                   <TD>{currency.default_rate_source ?? 'ارز مبنا'}</TD>
                   {canEdit ? (
-                    <TD className="text-end">
+                    <TD className="text-end w-px whitespace-nowrap">
                       {currency.version > 0 ? (
                         <RowActions label={`عملیات ${currency.name}`} actions={[{
                           id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,

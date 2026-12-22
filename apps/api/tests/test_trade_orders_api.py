@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 
 from tests import test_access_api
+from tests.access_helpers import change_access
 from tests.test_access_api import _company, _login, _member, _user
 
 admin = test_access_api.admin
@@ -122,7 +123,7 @@ def test_purchase_and_sale_drafts_enforce_current_scope_and_validate_references(
         f"/api/companies/{company}/members",
         json={
             "email": "selected@example.com",
-            "role": "finance_manager",
+            "profile_ids": ["finance_manager"],
             "branch_scope": "selected",
             "branch_ids": [north],
         },
@@ -173,7 +174,8 @@ def test_purchase_and_sale_drafts_enforce_current_scope_and_validate_references(
     }
 
     membership_id = scoped.json()["member"]["membership_id"]
-    revoked = admin.put(
+    revoked = change_access(
+        admin,
         f"{base}/members/{membership_id}/permissions/sales/create",
         json={"version": 1, "effect": "deny"},
     )
@@ -203,7 +205,8 @@ def _assert_revoked_view_excludes_audit(
     order_id: str,
     version: int,
 ) -> None:
-    denied_view = admin.put(
+    denied_view = change_access(
+        admin,
         f"{base}/members/{membership_id}/permissions/sales/view",
         json={"version": version, "effect": "deny"},
     )

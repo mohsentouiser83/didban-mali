@@ -158,6 +158,7 @@ class PostingRecord:
     discount_evidence: str | None = None
     receivable_original_amount: str | None = None
     vat_irr: str | None = None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -843,6 +844,7 @@ def _posting_record(
         invoice_id=invoice_id,
         journal_id=record.id,
         journal_number=record.journal.number,
+        number=(record.journal.approval or {}).get("source_number"),
         version=record.version,
         digest=record.digest,
         status="posted" if posted else "draft",
@@ -888,7 +890,7 @@ def prepare(
     review: PreparationInput,
 ) -> PostingRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "create")
+    access.require("sales_invoices", "create")
     access.require("journals", "create")
     order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
     documents.lock_order_documents(session, access.company_id, order.id)
@@ -1058,7 +1060,7 @@ def post(
     approved_digest: str,
 ) -> PostingRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve")
+    access.require("sales_invoices", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     order, invoice = _invoice_source(session, access, order_id, invoice_id, write=True)
@@ -1071,7 +1073,7 @@ def post(
     evidence = _evidence(record)
     discount = _discount_review(evidence)
     if discount is not None:
-        access.require("sales", "approve_discount")
+        access.require("sales_invoices", "approve_discount")
     if record.journal.posted_at is not None:
         return _posting_record(session, invoice.id, record)
     if invoice.currency_code is not None and invoice.currency_code != "IRR":

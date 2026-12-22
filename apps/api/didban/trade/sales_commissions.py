@@ -72,7 +72,7 @@ def set_term(
     values: TermInput,
 ) -> SalesCommissionTerm:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve_commission")
+    access.require("sales_commissions", "approve_commission")
     if access.branch_scope != "all":
         raise InvalidInputError(
             "company-wide contract terms require all-branch scope",
@@ -345,7 +345,7 @@ def prepare(
     basis_digest: str,
 ) -> journals.JournalRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "create")
+    access.require("sales_commissions", "create")
     documents.lock_order_documents(session, access.company_id, order_id)
     material, draft = _plan(session, access, order_id, invoice_id, cutoff)
     if draft is None or digest((material, asdict(draft))) != basis_digest:
@@ -369,7 +369,7 @@ def post(
     approved_digest: str,
 ) -> journals.JournalRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve_commission")
+    access.require("sales_commissions", "approve_commission")
     documents.lock_order_documents(session, access.company_id, order_id)
     review = journals.journal_detail(session, access, journal_id)
     saved = review.revision.operation

@@ -72,7 +72,7 @@ def create(
     evidence: dict,
 ) -> InventoryValuationAction:
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_allowances", "create")
     branch_id = _branch(session, access, warehouse_id)
     master_data.require_reference(
         session,
@@ -107,7 +107,7 @@ def create(
 def list_actions(
     session: Session, access: CompanyAccess, limit: int, offset: int,
 ) -> list[InventoryValuationAction]:
-    access.require("inventory", "view")
+    access.require("stock_allowances", "view")
     query = select(InventoryValuationAction).where(
         InventoryValuationAction.company_id == access.company_id,
     )
@@ -125,7 +125,7 @@ def get(
     *,
     lock: bool = False,
 ) -> InventoryValuationAction:
-    access.require("inventory", "view")
+    access.require("stock_allowances", "view")
     query = select(InventoryValuationAction).where(
         InventoryValuationAction.company_id == access.company_id,
         InventoryValuationAction.id == action_id,
@@ -284,7 +284,7 @@ def prepare(
     from didban.ledger import journals  # noqa: PLC0415
 
     access = orders.lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("stock_allowances", "create")
     action = get(session, access, action_id, lock=True)
     if action.version != version:
         raise ConflictError("inventory valuation version changed", field_name="version")
@@ -315,7 +315,7 @@ def before_post(
 ) -> InventoryValuationAction | None:
     if not managed(operation):
         return None
-    access.require("inventory", "approve")
+    access.require("stock_allowances", "approve")
     action = get(session, access, uuid.UUID(operation["action_id"]), lock=True)
     if action.journal_id != journal_id or action.status != "draft":
         raise ConflictError("prepare the current valuation action before posting")

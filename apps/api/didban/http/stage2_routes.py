@@ -11,6 +11,7 @@ from fastapi import APIRouter, Header, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import NotFoundError
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest, JournalOut, journal_out
@@ -63,6 +64,7 @@ class ConsignmentMovementRequest(BaseModel):
 
 
 class ConsignmentMovementOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -358,7 +360,10 @@ def consignment_movements(
 ) -> list[ConsignmentMovementOut]:
     with company_scope(actor, company_id) as (session, access):
         return [
-            ConsignmentMovementOut.model_validate(row)
+            ConsignmentMovementOut.model_validate(row).model_copy(update={"number":
+                numbering.document_number(session, company_id,
+                    "consignment_receipt" if row.direction == "in" else "consignment_dispatch",
+                    row.id)})
             for row in consignments.history(session, access, consignment_id)
         ]
 
@@ -370,9 +375,13 @@ def post_consignment_movement(
     request_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
 ) -> ConsignmentMovementOut:
     with company_scope(actor, company_id) as (session, access):
-        return ConsignmentMovementOut.model_validate(consignments.post(
+        row = consignments.post(
             session, access, consignment_id, request_key=request_key, **body.model_dump(),
-        ))
+        )
+        return ConsignmentMovementOut.model_validate(row).model_copy(update={"number":
+            numbering.document_number(session, company_id,
+                "consignment_receipt" if row.direction == "in" else "consignment_dispatch",
+                    row.id)})
 
 
 @router.post("/valuation-actions")

@@ -62,6 +62,7 @@ def check_register(
             "شناسهٔ وصول",
             "مدرک",
             "دلیل ابطال",
+            "شماره داخلی چک",
         ),
         (
             (
@@ -82,6 +83,7 @@ def check_register(
                 row.clearance_id,
                 row.evidence,
                 row.cancellation_reason,
+                row.number,
             )
             for row in rows
         ),

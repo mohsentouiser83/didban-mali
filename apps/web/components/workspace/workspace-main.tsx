@@ -2,8 +2,10 @@
 
 import { usePathname } from 'next/navigation';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { areTreasuryTabRoutes } from '@/lib/treasury-navigation';
 
-const revealClass = 'motion-safe:animate-page-reveal';
+const pageReveal = 'motion-safe:animate-page-reveal';
+const tabReveal = 'motion-safe:animate-content-reveal';
 
 export function WorkspaceMain({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -13,10 +15,11 @@ export function WorkspaceMain({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const main = mainRef.current;
     if (!main || previousPath.current === pathname) return;
+    const revealClass = areTreasuryTabRoutes(previousPath.current, pathname) ? tabReveal : pageReveal;
     previousPath.current = pathname;
 
     // Restart the shared CSS animation without remounting persistent layouts or forms.
-    main.classList.remove(revealClass);
+    main.classList.remove(pageReveal, tabReveal);
     void getComputedStyle(main).animationName;
     main.classList.add(revealClass);
   }, [pathname]);

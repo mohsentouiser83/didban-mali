@@ -40,7 +40,7 @@ def company(tmp_path, monkeypatch) -> Iterator[tuple[TestClient, str]]:
     assert created.status_code == 201, created.text
     base = f"/api/companies/{created.json()['company_id']}"
     assert admin.post(
-        f"{base}/members", json={"email": identity["email"], "role": "finance_manager"},
+        f"{base}/members", json={"email": identity["email"], "profile_ids": ["finance_manager"]},
     ).status_code == 201
     manager = TestClient(create_app(), headers=HEADERS)
     assert manager.post("/api/auth/login", json=identity).status_code == 200
@@ -52,7 +52,8 @@ def company(tmp_path, monkeypatch) -> Iterator[tuple[TestClient, str]]:
 
 
 def _filled_template(
-    client: TestClient, imports: str, *, duplicate: bool = False, external: bool = False
+    client: TestClient, imports: str, *, duplicate: bool = False, external: bool = False,
+    unbalanced: bool = False
 ) -> bytes:
     response = client.get(f"{imports}/template")
     assert response.status_code == 200, response.text
@@ -69,7 +70,7 @@ def _filled_template(
     }
     credit = {
         **common, "account_code": CREDIT_ACCOUNT, "side": "بستانکار",
-        "amount": "1002".translate(PERSIAN_DIGITS), "unit": "ریال",
+        "amount": ("1001" if unbalanced else "1002").translate(PERSIAN_DIGITS), "unit": "ریال",
     }
     for row in (debit, credit, debit) if duplicate else (debit, credit):
         sheet.append([row.get(key) for key in keys])
@@ -178,4 +179,16 @@ def test_opening_preview_marks_identical_source_rows(company: tuple[TestClient, 
     assert [row["duplicate"] for row in ready["rows"]] == [True, False, True]
     rejected = client.post(f"{entry}/confirm", json={"version": ready["version"]})
     assert rejected.status_code == 422
+    assert client.get(f"{base}/journals").json() == []
+
+
+def test_opening_preview_rejects_unbalanced_initial_balances(
+    company: tuple[TestClient, str],
+) -> None:
+    client, base = company
+    imports = f"{base}/imports/opening-balances"
+    entry = _upload(client, imports, _filled_template(client, imports, unbalanced=True))
+    ready = client.get(entry).json()
+    assert ready["rows"][0]["errors"] == [{"field": None, "code": "unbalanced_opening"}]
+    assert client.post(f"{entry}/confirm", json={"version": ready["version"]}).status_code == 422
     assert client.get(f"{base}/journals").json() == []

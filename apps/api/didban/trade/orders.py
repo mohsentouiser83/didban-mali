@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from didban.access.permissions import TRADE_ORDER_DRAFT_CREATED, TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess, load_access, record_audit
 from didban.company import master_data
+from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import digest, money, required_text
@@ -93,6 +94,7 @@ class OrderSummary:
     workbook_reference: str | None = None
     project_id: uuid.UUID | None = None
     cost_center_id: uuid.UUID | None = None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -125,10 +127,12 @@ def _scope_orders(access: CompanyAccess, kind: OrderKind) -> Select[tuple[TradeO
 
 
 def _summary(
-    order: TradeOrder, subtotal: Decimal, *, approved: bool, show_channel: bool
+    session: Session, order: TradeOrder, subtotal: Decimal, *, approved: bool, show_channel: bool
 ) -> OrderSummary:
     return OrderSummary(
         id=order.id,
+        number=company_settings.document_number(session, order.company_id,
+            "purchase_order" if order.kind == "purchase" else "sales_order", order.id),
         kind=order.kind,
         order_date=order.order_date,
         branch_id=order.branch_id,
@@ -181,7 +185,8 @@ def list_orders(
         .limit(limit)
     )
     return [
-        _summary(order, amount, approved=is_approved, show_channel=access.can("dimensions", "view"))
+        _summary(session, order, amount, approved=is_approved,
+                 show_channel=access.can("dimensions", "view"))
         for order, amount, is_approved in session.execute(query)
     ]
 
@@ -222,7 +227,7 @@ def _record(session: Session, access: CompanyAccess, order: TradeOrder) -> Order
             )
     return OrderRecord(
         _summary(
-            order,
+            session, order,
             subtotal,
             approved=(
                 purchase_approval(session, order) is not None

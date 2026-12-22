@@ -11,11 +11,13 @@ import { saleInvoiceBillingTimingLabels, tradeDocumentPath } from '@/lib/trade-d
 import { formatOrderAmount, formatOrderQuantity, withOrderListPage } from '@/lib/trade-orders';
 
 import { PostingJournalEntries } from './posting-journal-entries';
+import type { PostingExportActions } from './document-posting-panel';
 
-export function SaleInvoicePostingReview({ posting, scope, listPage }: {
+export function SaleInvoicePostingReview({ posting, scope, listPage, exports }: {
   posting: SaleInvoicePosting;
   scope: TradePostingScope;
   listPage: number;
+  exports?: PostingExportActions;
 }) {
   const { can } = useCompany();
   const billingTiming = posting.billing_timing ?? 'after_delivery';
@@ -56,7 +58,7 @@ export function SaleInvoicePostingReview({ posting, scope, listPage }: {
         </div>
       </dl>
       <PanelTitle>{beforeDelivery ? 'اقلام تعهد تحویل' : 'اقلام فاکتور و تطبیق حواله‌ها'}</PanelTitle>
-      <Table caption={beforeDelivery ? 'مقدار و مبلغ اقلام فاکتور پیش از تحویل' : 'مقدار و مبلغ فاکتور و انتقال از دارایی قرارداد به حساب دریافتنی'}>
+      <Table actions={<>{exports?.lines}{exports?.matches}</>} caption={beforeDelivery ? 'مقدار و مبلغ اقلام فاکتور پیش از تحویل' : 'مقدار و مبلغ فاکتور و انتقال از دارایی قرارداد به حساب دریافتنی'}>
         <THead><tr><TH>کالا</TH><TH>مقدار</TH><TH className="text-end">تخفیف ردیف</TH><TH className="text-end">سهم تخفیف فاکتور</TH><TH className="text-end">مبلغ خالص</TH>{beforeDelivery ? null : <TH>مقدار و مبلغ تطبیق حواله</TH>}</tr></THead>
         <tbody>
           {posting.lines.map((line) => (
@@ -83,7 +85,7 @@ export function SaleInvoicePostingReview({ posting, scope, listPage }: {
           ))}
         </tbody>
       </Table>
-      <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری فاکتور فروش" />
+      <PostingJournalEntries entries={posting.entries} actions={exports?.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری فاکتور فروش" />
     </div>
   );
 }

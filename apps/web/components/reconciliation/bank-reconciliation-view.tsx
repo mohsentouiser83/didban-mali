@@ -4,7 +4,6 @@ import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { FiscalComparisonLink } from './reconciliation-reports-view';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,6 +11,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
@@ -62,7 +62,6 @@ export function BankReconciliationView() {
     <PageHeader icon={<BankIcon size={24} weight="duotone" />} title="مغایرت‌گیری بانکی"
       actions={<>{createAction}</>} />
     <TableToolbarScope><Panel className="flex flex-col gap-4">
-      <FiscalComparisonLink/>
       <TableExchange>{can('reconciliation', 'import') && <WorkbookImportButton kind="bank-statements" title="ورود صورت‌حساب" onConfirmed={records.reload} />}</TableExchange>
       {can('reconciliation','export') && (!through || iso) && !records.loading && !records.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/reconciliation/bank-lines`} query={query}/></TableExchange>}
       {Boolean(accounts.error) && <ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>} />}
@@ -72,13 +71,13 @@ export function BankReconciliationView() {
           1: { condition: { query: through, operator: 'max' }, maximumOnly: true, onConditionChange: filter => setThrough(filter.query), validate: filter => filter.query && !journalDateToIso(filter.query) ? 'تاریخ معتبر وارد کنید.' : undefined },
           6: { value: status ? labels[status as BankLineStatus] : '', options: Object.values(labels), onChange: value => setStatus(Object.entries(labels).find(([, label]) => label === value)?.[0] ?? '') },
         }} emptyContent={records.loading ? <SkeletonRows /> : records.error ? <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> : <EmptyState icon={<BankIcon size={40} weight="duotone" />} title={account || status || through ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'} action={createAction}/> }>
-          <THead><tr><TH type="options">حساب بانکی</TH><TH type="date">تاریخ</TH><TH>شناسه و شرح</TH><TH>مبلغ</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH>بررسی</TH></tr></THead>
+          <THead><tr><TH type="options">حساب بانکی</TH><TH type="date">تاریخ</TH><TH>شناسه و شرح</TH><TH>مبلغ</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">بررسی</span></TH></tr></THead>
           <tbody>{(records.data ?? []).map((row) => <TR key={row.id}>
             <TD>{name(row.bank_account_id)}</TD><TD>{formatDate(row.value_date)}</TD>
             <TD><div>{row.description}</div><bdi className="text-xs text-muted">{row.external_id}</bdi></TD>
             <TD>{formatOrderAmount(row.amount_irr)}</TD><TD>{formatOrderAmount(row.matched_irr)}</TD>
             <TD>{formatOrderAmount(row.remaining_irr)}</TD><TD value={labels[row.status]}><BankLineBadge status={row.status} /></TD>
-            <TD><Button variant="ghost" onClick={() => setSelected(row)}>جزئیات</Button></TD>
+            <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${name(row.bank_account_id)} ${row.description}`} actions={[{ id: 'details', label: "جزئیات", onSelect: () => setSelected(row) }]}/></TD>
           </TR>)}</tbody>
         </Table>
     </Panel></TableToolbarScope>

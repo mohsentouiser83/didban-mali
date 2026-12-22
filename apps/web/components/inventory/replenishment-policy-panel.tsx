@@ -1,6 +1,8 @@
 'use client';
 import { TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { RowActions } from '@/components/ui/row-actions';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
@@ -35,7 +37,7 @@ export function ReplenishmentPolicyPanel({ items, warehouses, itemId, onChanged 
       </div>
     </div>
     {result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : (result.data??[]).some(row=>!itemId||row.item_id===itemId) ?
-      <Table stickyFirstColumn searchScope="all" caption="حداقل و حداکثر موجودی"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>حداقل</TH><TH>حداکثر</TH><TH>زمان تأمین (روز)</TH><TH>وضعیت</TH>{can('inventory','edit') ? <TH>عملیات</TH>:null}</tr></THead><tbody>{(result.data??[]).filter(row=>!itemId||row.item_id===itemId).map((policy)=><TR key={policy.id}><TD>{items.find((x)=>x.id===policy.item_id)?.name ?? policy.item_id}</TD><TD>{warehouses.find((x)=>x.id===policy.warehouse_id)?.name ?? policy.warehouse_id}</TD><TD>{formatOrderQuantity(policy.minimum_quantity)}</TD><TD>{formatOrderQuantity(policy.maximum_quantity)}</TD><TD>{policy.lead_time_days}</TD><TD>{policy.enabled?'فعال':'غیرفعال'}</TD>{can('inventory','edit')?<TD><Button variant="ghost" onClick={()=>setEditing(policy)}>ویرایش</Button></TD>:null}</TR>)}</tbody></Table> : <p className="text-sm text-muted">سیاست تأمینی تعریف نشده است.</p>}
+      <Table stickyFirstColumn searchScope="all" caption="حداقل و حداکثر موجودی"><THead><tr><TH>کالا</TH><TH>انبار</TH><TH>حداقل</TH><TH>حداکثر</TH><TH>زمان تأمین (روز)</TH><TH>وضعیت</TH>{can('inventory','edit') ? <TH className="w-px"><span className="sr-only">عملیات</span></TH>:null}</tr></THead><tbody>{(result.data??[]).filter(row=>!itemId||row.item_id===itemId).map((policy)=><TR key={policy.id}><TD>{items.find((x)=>x.id===policy.item_id)?.name ?? policy.item_id}</TD><TD>{warehouses.find((x)=>x.id===policy.warehouse_id)?.name ?? policy.warehouse_id}</TD><TD>{formatOrderQuantity(policy.minimum_quantity)}</TD><TD>{formatOrderQuantity(policy.maximum_quantity)}</TD><TD>{policy.lead_time_days}</TD><TD>{policy.enabled?'فعال':'غیرفعال'}</TD>{can('inventory','edit')?<TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${items.find(item => item.id === policy.item_id)?.name ?? policy.item_id}، ${warehouses.find(warehouse => warehouse.id === policy.warehouse_id)?.name ?? policy.warehouse_id}`} actions={[{id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />, onSelect: () => setEditing(policy)}]} /></TD>:null}</TR>)}</tbody></Table> : <p className="text-sm text-muted">سیاست تأمینی تعریف نشده است.</p>}
     <DialogPresence>{editing ? <PolicyEditor policy={editing === 'new' ? null : editing} itemId={itemId} items={items} warehouses={warehouses} onClose={()=>setEditing(null)} onSaved={()=>{setEditing(null);result.reload();onChanged();}} /> : null}</DialogPresence>
   </Panel></TableToolbarScope>;
 }

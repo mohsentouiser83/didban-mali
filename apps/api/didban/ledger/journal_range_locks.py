@@ -37,7 +37,7 @@ def _rows(access: CompanyAccess):
 
 
 def list_ranges(session: Session, access: CompanyAccess) -> list[RangeRecord]:
-    access.require("periods", "view")
+    access.require("journal_range_locks", "view")
     return [
         RangeRecord(lock, reopen)
         for lock, reopen in session.execute(

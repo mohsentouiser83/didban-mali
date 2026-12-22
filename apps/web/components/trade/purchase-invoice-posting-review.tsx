@@ -9,11 +9,13 @@ import { formatOrderAmount, formatOrderQuantity, withOrderListPage } from '@/lib
 
 import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { PostingJournalEntries } from './posting-journal-entries';
+import type { PostingExportActions } from './document-posting-panel';
 
-export function PurchaseInvoicePostingReview({ posting, scope, listPage, services = false }: {
+export function PurchaseInvoicePostingReview({ posting, scope, listPage, exports, services = false }: {
   posting: PurchaseInvoicePosting;
   scope: TradePostingScope;
   listPage: number;
+  exports?: PostingExportActions;
   services?: boolean;
 }) {
   const receiptPath = tradeDocumentPath({ ...scope, kind: 'purchase', documentType: 'movement' });
@@ -40,7 +42,7 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage, service
         </div>
       </dl>
       <PanelTitle>{services ? "اقلام خدمات" : "اقلام فاکتور و تطبیق رسید‌ها"}</PanelTitle>
-      <Table caption={services ? "اقلام و مبلغ خدمات" : "مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده"}>
+      <Table actions={<>{exports?.lines}{exports?.matches}</>} caption={services ? "اقلام و مبلغ خدمات" : "مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده"}>
         <THead><tr><TH>{services ? "خدمت" : "کالا"}</TH><TH>مقدار</TH><TH className="text-end">مبلغ خالص</TH>{!services && <TH>مقدار و مبلغ تطبیق رسید</TH>}</tr></THead>
         <tbody>
           {posting.lines.map((line) => (
@@ -65,7 +67,7 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage, service
           ))}
         </tbody>
       </Table>
-      <PostingJournalEntries entries={posting.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری فاکتور خرید" />
+      <PostingJournalEntries entries={posting.entries} actions={exports?.entries} caption="بدهکار و بستانکار نسخهٔ سند حسابداری فاکتور خرید" />
       {posting.linked_cost_journals?.length ? <LinkedCostJournalReviews rows={posting.linked_cost_journals}/> : null}
     </div>
   );

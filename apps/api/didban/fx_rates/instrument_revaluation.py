@@ -273,7 +273,7 @@ def prepare(
     from didban.ledger import journals  # noqa: PLC0415
 
     access = lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("instrument_revaluation", "create")
     result, draft = _plan(session, access, day, branch_id, lock=True)
     if draft is None or result.digest != basis_digest:
         raise ConflictError("review the current instrument revaluation basis", field_name="digest")
@@ -305,7 +305,7 @@ def lock_posting(
     reversal = original is not None and managed(original.revision.operation)
     if revaluation or reversal:
         _require_view(access)
-        access.require("treasury", "approve")
+        access.require("instrument_revaluation", "approve")
     identifiers = {
         value for line in record.lines + record.replacement_lines
         for value in (line.detail1_id, line.detail2_id) if value is not None

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
 from didban.company import currencies, master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.fx_rates import carrying
 from didban.fx_rates import service as fx_rates
@@ -216,6 +217,7 @@ class SettlementRecord:
     entries: tuple[EntryRecord, ...]
     posted_at: datetime | None
     created_at: datetime
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1544,6 +1546,11 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
         status = "draft" if journal is not None else "unprepared"
     return SettlementRecord(
         id=settlement.id,
+        number=numbering.document_number(
+            session, access.company_id,
+            "customer_receipt" if settlement.direction == "receipt" else "supplier_payment",
+            settlement.id,
+        ),
         direction=cast(Direction, settlement.direction),
         settlement_date=settlement.settlement_date,
         branch_id=settlement.branch_id,

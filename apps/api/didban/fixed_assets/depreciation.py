@@ -323,7 +323,7 @@ def prepare(
     version: int | None,
 ) -> DepreciationRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "create")
+    access.require("asset_depreciation", "create")
     row = register.asset(session, access, asset_id)
     register.lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     period = _period(session, access, year, month)
@@ -365,7 +365,7 @@ def post(
     digest: str,
 ) -> DepreciationRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "approve")
+    access.require("asset_depreciation", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     row = register.asset(session, access, asset_id)

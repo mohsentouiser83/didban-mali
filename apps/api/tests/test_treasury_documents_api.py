@@ -8,6 +8,7 @@ from tests.test_journals_api import (
     _CORRECTION_DATE,
     _DOCUMENT_DATE,
     Books,
+    _create_journal,
     _created,
     _ok,
     _post,
@@ -91,9 +92,8 @@ def _journal(books: Books, reference: str, debit_account_id: str, amount: str) -
 
 def test_count_reconciles_cash_book_and_requires_the_exact_adjustment(books: Books) -> None:
     opening = _created(
-        books.manager.post(
-            f"{books.base}/journals",
-            json=books.draft("opening treasury cash", "100", opening=True),
+        _create_journal(
+            books.manager, books.base, books.draft("opening treasury cash", "100", opening=True),
         )
     )
     _ok(_post(books, opening))

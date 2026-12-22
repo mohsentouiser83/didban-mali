@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from didban.worker.runner import run_once
+from tests.access_helpers import change_access
 from tests.test_access_api import _login, _member, _user
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 
@@ -24,7 +25,7 @@ def test_bot_company_choices_require_same_active_identity_and_pairing(books, mon
             f"{second}/members",
             json={
                 "email": "manager@example.com",
-                "role": "finance_manager",
+                "profile_ids": ["finance_manager"],
             },
         )
     )
@@ -43,7 +44,7 @@ def test_bot_company_choices_require_same_active_identity_and_pairing(books, mon
             f"{third_base}/members",
             json={
                 "email": "owner@example.com",
-                "role": "owner",
+                "profile_ids": ["owner"],
             },
         )
     )
@@ -103,7 +104,7 @@ def _routing_payload(draft, due, tiers):
     }
 
 
-def test_approval_routing_applies_the_amount_tier_and_rechecks_role_without_posting(books):  # noqa: F811
+def test_approval_routing_applies_the_amount_tier_and_rechecks_permissions_without_posting(books):  # noqa: F811
     manager = books.manager
     _user(books.admin, "routing-reviewer")
     reviewer_id = _member(
@@ -116,12 +117,10 @@ def test_approval_routing_applies_the_amount_tier_and_rechecks_role_without_post
     tiers = [
         {
             "minimum_debit_irr": "0",
-            "approver_role": "finance_manager",
             "approver_membership_id": books.manager_membership,
         },
         {
             "minimum_debit_irr": "750",
-            "approver_role": "finance_manager",
             "approver_membership_id": reviewer_id,
         },
     ]
@@ -148,7 +147,7 @@ def test_approval_routing_applies_the_amount_tier_and_rechecks_role_without_post
     future = _routing_payload(other, now - timedelta(seconds=1), tiers)
     blocked = _created(manager.post(automation, json=future))
     permission = f"{books.base}/members/{reviewer_id}/permissions/journals/approve"
-    _ok(books.admin.put(permission, json={"version": 1, "effect": "deny"}))
+    _ok(change_access(books.admin, permission, json={"version": 1, "effect": "deny"}))
     assert run_once(100) >= 1
     [result] = _ok(manager.get(f"{automation}/{blocked['id']}/history"))
     assert result["status"] == "blocked" and result["record_id"] is None

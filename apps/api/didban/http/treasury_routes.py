@@ -140,6 +140,7 @@ class StageOut(BaseModel):
 
 
 class TransferOut(BaseModel):
+    number: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

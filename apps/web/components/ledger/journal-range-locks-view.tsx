@@ -11,6 +11,7 @@ import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
@@ -30,13 +31,13 @@ export function JournalRangeLocksView() {
     {years.error && <ErrorState message={errorMessage(years.error)} action={<Button onClick={years.reload}>تلاش مجدد</Button>}/>}
     <Panel className="space-y-3">
       <Table stickyFirstColumn caption="قفل بازه اسناد حسابداری" emptyContent={rows.loading ? <SkeletonRows/> : rows.error ? <ErrorState message={errorMessage(rows.error)} action={<Button onClick={rows.reload}>تلاش مجدد</Button>}/> : <EmptyState title="بازه‌ای بسته نشده است."/>}>
-        <THead><tr><TH>سال مالی</TH><TH>بازه تاریخ</TH><TH>بازه شماره</TH><TH>علت و زمان بستن</TH><TH>وضعیت</TH><TH>عملیات</TH></tr></THead>
+        <THead><tr><TH>سال مالی</TH><TH>بازه تاریخ</TH><TH>بازه شماره</TH><TH>علت و زمان بستن</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{(!rows.loading && !rows.error ? rows.data : undefined)?.map(row => <TR key={row.id}>
           <TD>{toPersianDigits(String(row.fiscal_year))}</TD><TD>{row.start_date ? `${formatDate(row.start_date)} تا ${formatDate(row.end_date!)}` : '—'}</TD>
           <TD>{row.start_sequence !== null ? `${toPersianDigits(String(row.start_sequence))} تا ${toPersianDigits(String(row.end_sequence))}` : '—'}</TD>
           <TD>{row.reason}<p className="text-xs text-muted">{formatDateTime(row.created_at)}</p></TD>
           <TD><Badge tone={row.reopened_at ? 'neutral' : 'warning'}>{row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}</Badge>{row.reopened_at && <p className="text-xs text-muted">{row.reopen_reason} · {formatDateTime(row.reopened_at)}</p>}</TD>
-          <TD>{allowed && !row.reopened_at && <Button variant="secondary" onClick={() => setDialog(row)}>بازگشایی</Button>}</TD>
+          <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات قفل سال ${toPersianDigits(String(row.fiscal_year))}`} actions={[...(allowed && !row.reopened_at ? [{ id: 'reopen', label: "بازگشایی", onSelect: () => setDialog(row) }] : [])]}/></TD>
         </TR>)}</tbody>
       </Table>
     </Panel>

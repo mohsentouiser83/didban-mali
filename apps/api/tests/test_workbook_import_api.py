@@ -16,6 +16,7 @@ from didban.http.app import create_app
 from didban.tax import fiscal_comparisons
 from didban.workbooks.workbook import MEDIA_TYPE
 from didban.worker.runner import run_once
+from tests.access_helpers import change_access
 
 PASSPHRASE = "a local passphrase for workbook tests"
 
@@ -67,7 +68,9 @@ def companies(
         )
         assert user.status_code == 201, user.text
         base = second if name == "other" else first
-        member = admin.post(f"{base}/members", json={"email": f"{name}@example.com", "role": role})
+        member = admin.post(
+            f"{base}/members", json={"email": f"{name}@example.com", "profile_ids": [role]}
+        )
         assert member.status_code == 201, member.text
     return first, second, _login("manager"), _login("viewer"), _login("other")
 
@@ -115,25 +118,36 @@ def _confirm(client: TestClient, path: str, preview: dict) -> dict:
 
 @pytest.mark.parametrize("mode", ("standard", "external"))
 def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
-    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    mode: str,
 ) -> None:
     base, _, manager, viewer, other = companies
     assert manager.post(f"{base}/periods", json={"fiscal_year": 1403}).status_code == 201
-    project = manager.post(f"{base}/master-data/project", json={
-        "code": "PROJECT", "name": "Equipment renewal",
-    })
+    project = manager.post(
+        f"{base}/master-data/project",
+        json={
+            "code": "PROJECT",
+            "name": "Equipment renewal",
+        },
+    )
     assert project.status_code == 201
     identifier = project.json()["id"]
     row = {
-        "fiscal_year": "1403", "project_id": identifier, "previous_version": "0",
-        "limit_irr": "٣٥٠٠", "overrun_policy": "allow_exception", "evidence": "Approved plan basis",
+        "fiscal_year": "1403",
+        "project_id": identifier,
+        "previous_version": "0",
+        "limit_irr": "٣٥٠٠",
+        "overrun_policy": "allow_exception",
+        "evidence": "Approved plan basis",
     }
     admin = _login("admin")
     member = next(
-        entry for entry in admin.get(f"{base}/members").json()
+        entry
+        for entry in admin.get(f"{base}/members").json()
         if entry["email"] == "manager@example.com"
     )
-    override = admin.put(
+    override = change_access(
+        admin,
         f"{base}/members/{member['membership_id']}/permissions/budgets/create",
         json={"effect": "deny", "version": member["version"]},
     )
@@ -151,9 +165,13 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
     if mode == "external":
         source = f"{path}/{preview['id']}"
         mapping = {"sheet": "Budget input", "columns": {key: i for i, key in enumerate(row, 1)}}
-        assert manager.put(
-            f"{source}/mapping", json={"version": preview["version"], **mapping},
-        ).status_code == 202
+        assert (
+            manager.put(
+                f"{source}/mapping",
+                json={"version": preview["version"], **mapping},
+            ).status_code
+            == 202
+        )
         assert run_once(10) == 1
         preview = manager.get(source).json()
     assert preview["status"] == "ready" and preview["rows"][0]["errors"] == []
@@ -162,14 +180,15 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
     assert manager.get(f"{budget}/versions", params=params).status_code == 404
     confirmed = _confirm(manager, path, preview)
     assert _confirm(manager, path, preview) == confirmed
-    effect, = confirmed["effects"]
+    (effect,) = confirmed["effects"]
     response = manager.get(f"{budget}/versions", params=params)
     assert response.status_code == 200
-    revision, = response.json()
+    (revision,) = response.json()
     assert revision["budget_id"] == effect["id"] and revision["limit_irr"] == "3500"
     assert revision["approval"] is None
     approved = manager.post(
-        f"{budget}/approve", params=params,
+        f"{budget}/approve",
+        params=params,
         json={key: revision[key] for key in ("version", "digest")},
     )
     assert approved.status_code == 200 and approved.json()["approval"] is not None
@@ -177,27 +196,47 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
     assert manager.get(evidence).content == content
     assert other.get(evidence).status_code == 404
     assert viewer.get(evidence).content == content
-    assert viewer.post(f"{path}/{preview['id']}/confirm", json={
-        "version": preview["version"],
-    }).status_code == 403
+    assert (
+        viewer.post(
+            f"{path}/{preview['id']}/confirm",
+            json={
+                "version": preview["version"],
+            },
+        ).status_code
+        == 403
+    )
 
 
 @pytest.mark.parametrize("mode", ("standard", "external"))
 def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
-    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    mode: str,
 ) -> None:
     base, _, manager, viewer, other = companies
-    party = manager.post(f"{base}/master-data/counterparty", json={
-        "code": "BUYER", "name": "Buyer",
-    })
-    cash = manager.post(f"{base}/master-data/cash_box", json={
-        "code": "CASH", "name": "Cash", "currency_code": "IRR",
-    })
+    party = manager.post(
+        f"{base}/master-data/counterparty",
+        json={
+            "code": "BUYER",
+            "name": "Buyer",
+        },
+    )
+    cash = manager.post(
+        f"{base}/master-data/cash_box",
+        json={
+            "code": "CASH",
+            "name": "Cash",
+            "currency_code": "IRR",
+        },
+    )
     assert party.status_code == cash.status_code == 201
     row = {
-        "reference": "Reviewed source", "direction": "receipt", "date": "2026-04-04",
-        "counterparty_id": party.json()["id"], "instrument_kind": "cash_box",
-        "instrument_id": cash.json()["id"], "amount_irr": "۱۲۰",
+        "reference": "Reviewed source",
+        "direction": "receipt",
+        "date": "2026-04-04",
+        "counterparty_id": party.json()["id"],
+        "instrument_kind": "cash_box",
+        "instrument_id": cash.json()["id"],
+        "amount_irr": "۱۲۰",
     }
     path = f"{base}/imports/settlement-drafts"
     if mode == "standard":
@@ -212,11 +251,16 @@ def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
     if mode == "external":
         source = f"{path}/{preview['id']}"
         mapping = {
-            "sheet": "Settlement records", "columns": {key: i for i, key in enumerate(row, 1)},
+            "sheet": "Settlement records",
+            "columns": {key: i for i, key in enumerate(row, 1)},
         }
-        assert manager.put(
-            f"{source}/mapping", json={"version": preview["version"], **mapping},
-        ).status_code == 202
+        assert (
+            manager.put(
+                f"{source}/mapping",
+                json={"version": preview["version"], **mapping},
+            ).status_code
+            == 202
+        )
         assert run_once(10) == 1
         preview = manager.get(source).json()
     assert preview["rows"][0]["errors"] == []
@@ -224,7 +268,7 @@ def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
     assert manager.get(root).json() == []
     confirmed = _confirm(manager, path, preview)
     assert _confirm(manager, path, preview) == confirmed
-    effect, = confirmed["effects"]
+    (effect,) = confirmed["effects"]
     record = manager.get(f"{root}/{effect['id']}").json()
     assert record["status"] == "unprepared" and record["amount_irr"] == "120"
     assert manager.get(f"{base}/journals").json() == []
@@ -233,26 +277,45 @@ def test_settlement_workbook_creates_unprepared_drafts_with_source_evidence(
     source = f"{path}/{preview['id']}/source"
     assert manager.get(source).content == content
     assert other.get(source).status_code == 404
-    assert viewer.post(f"{path}/{preview['id']}/confirm", json={
-        "version": preview["version"],
-    }).status_code == 403
+    assert (
+        viewer.post(
+            f"{path}/{preview['id']}/confirm",
+            json={
+                "version": preview["version"],
+            },
+        ).status_code
+        == 403
+    )
 
 
 @pytest.mark.parametrize("mode", ("standard", "external"))
 def test_replenishment_workbook_preserves_exact_quantity_and_version(
-    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    mode: str,
 ) -> None:
     base, _, manager, viewer, other = companies
-    item = manager.post(f"{base}/master-data/item", json={
-        "code": "REORDER", "name": "Reorder item", "unit": "kg",
-    })
-    warehouse = manager.post(f"{base}/master-data/warehouse", json={
-        "code": "STOCK", "name": "Stock",
-    })
+    item = manager.post(
+        f"{base}/master-data/item",
+        json={
+            "code": "REORDER",
+            "name": "Reorder item",
+            "unit": "kg",
+        },
+    )
+    warehouse = manager.post(
+        f"{base}/master-data/warehouse",
+        json={
+            "code": "STOCK",
+            "name": "Stock",
+        },
+    )
     assert item.status_code == warehouse.status_code == 201
     row = {
-        "item_id": item.json()["id"], "warehouse_id": warehouse.json()["id"],
-        "minimum_quantity": "1.25", "maximum_quantity": "3.75", "lead_time_days": "3",
+        "item_id": item.json()["id"],
+        "warehouse_id": warehouse.json()["id"],
+        "minimum_quantity": "1.25",
+        "maximum_quantity": "3.75",
+        "lead_time_days": "3",
     }
     path = f"{base}/imports/replenishment-policies"
     if mode == "standard":
@@ -267,9 +330,13 @@ def test_replenishment_workbook_preserves_exact_quantity_and_version(
     if mode == "external":
         source = f"{path}/{preview['id']}"
         mapping = {"sheet": "Stock rules", "columns": {key: i for i, key in enumerate(row, 1)}}
-        assert manager.put(
-            f"{source}/mapping", json={"version": preview["version"], **mapping},
-        ).status_code == 202
+        assert (
+            manager.put(
+                f"{source}/mapping",
+                json={"version": preview["version"], **mapping},
+            ).status_code
+            == 202
+        )
         assert run_once(10) == 1
         preview = manager.get(source).json()
     assert preview["rows"][0]["errors"] == []
@@ -281,9 +348,19 @@ def test_replenishment_workbook_preserves_exact_quantity_and_version(
     [policy] = manager.get(policies).json()
     assert policy["id"] == effect["id"] and policy["version"] == 1
     assert (policy["minimum_quantity"], policy["maximum_quantity"]) == ("1.250000", "3.750000")
-    [invalid] = _upload(manager, path, _standard(manager, path, {
-        **row, "version": "2", "maximum_quantity": "6",
-    }))["rows"]
+    [invalid] = _upload(
+        manager,
+        path,
+        _standard(
+            manager,
+            path,
+            {
+                **row,
+                "version": "2",
+                "maximum_quantity": "6",
+            },
+        ),
+    )["rows"]
     assert invalid["errors"] == [{"field": "version", "code": "conflict"}]
     evidence = f"{path}/{preview['id']}/source"
     assert viewer.get(evidence).content == content
@@ -308,35 +385,54 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
     path = f"{base}/imports/{target}"
     orders = f"{base}/trade/{kind}/orders"
     counterparty = manager.post(
-        f"{base}/master-data/counterparty", json={"code": "SUP", "name": "Supplier"},
+        f"{base}/master-data/counterparty",
+        json={"code": "SUP", "name": "Supplier"},
     ).json()["id"]
     item = manager.post(
-        f"{base}/master-data/item", json={"code": "ITEM", "name": "Goods", "unit": "kg"},
+        f"{base}/master-data/item",
+        json={"code": "ITEM", "name": "Goods", "unit": "kg"},
     ).json()["id"]
     branch = manager.post(f"{base}/branches", json={"code": "01", "name": "Main"}).json()["id"]
     other_branch = manager.post(
-        f"{base}/branches", json={"code": "02", "name": "Other"},
+        f"{base}/branches",
+        json={"code": "02", "name": "Other"},
     ).json()["id"]
     row = {
-        "order_reference": "ORDER-001", "line_number": "2", "date": "2026-04-04",
-        "counterparty_id": counterparty, "branch_code": "01", "item_id": item,
-        "quantity": "1.25", "unit_price_irr": "3.2",
+        "order_reference": "ORDER-001",
+        "line_number": "2",
+        "date": "2026-04-04",
+        "counterparty_id": counterparty,
+        "branch_code": "01",
+        "item_id": item,
+        "quantity": "1.25",
+        "unit_price_irr": "3.2",
     }
     earlier = {**row, "line_number": "1", "quantity": "2"}
     admin = _login("admin")
     member = next(
-        entry for entry in admin.get(f"{base}/members").json()
+        entry
+        for entry in admin.get(f"{base}/members").json()
         if entry["email"] == "manager@example.com"
     )
-    denied = admin.put(
+    denied = change_access(
+        admin,
         f"{base}/members/{member['membership_id']}/permissions/{module}/create",
         json={"effect": "deny", "version": member["version"]},
     )
     assert denied.status_code == 200, denied.text
-    assert manager.post(orders, json={
-        "order_date": row["date"], "counterparty_id": counterparty,
-        "branch_id": branch, "lines": [{"item_id": item, "quantity": "1", "unit_price_irr": "1"}],
-    }, headers={"Idempotency-Key": "manual"}).status_code == 403
+    assert (
+        manager.post(
+            orders,
+            json={
+                "order_date": row["date"],
+                "counterparty_id": counterparty,
+                "branch_id": branch,
+                "lines": [{"item_id": item, "quantity": "1", "unit_price_irr": "1"}],
+            },
+            headers={"Idempotency-Key": "manual"},
+        ).status_code
+        == 403
+    )
 
     content = _standard(manager, path, row, earlier)
     if mode == "external":
@@ -351,9 +447,13 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
         assert preview["status"] == "needs_mapping"
         detail = f"{path}/{preview['id']}"
         mapping = {"sheet": "Orders", "columns": {key: i for i, key in enumerate(row, 1)}}
-        assert manager.put(
-            f"{detail}/mapping", json={"version": preview["version"], **mapping},
-        ).status_code == 202
+        assert (
+            manager.put(
+                f"{detail}/mapping",
+                json={"version": preview["version"], **mapping},
+            ).status_code
+            == 202
+        )
         assert run_once(10) == 1
         preview = manager.get(detail).json()
     assert preview["status"] == "ready" and [line["errors"] for line in preview["rows"]] == [[], []]
@@ -364,7 +464,8 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
     assert line["status"] == "draft" and line["subtotal_irr"] == "10.4"
     assert [entry["quantity"] for entry in line["lines"]] == ["2", "1.25"]
     assert (line["workbook_import_id"], line["workbook_import_version"]) == (
-        preview["id"], preview["version"],
+        preview["id"],
+        preview["version"],
     )
     assert line["workbook_reference"] == "ORDER-001"
     assert manager.get(f"{base}/journals").json() == []
@@ -373,23 +474,35 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
     assert (
         other.get(source).status_code,
         viewer.post(
-            f"{path}/{preview['id']}/confirm", json={"version": preview["version"]},
+            f"{path}/{preview['id']}/confirm",
+            json={"version": preview["version"]},
         ).status_code,
     ) == (404, 403)
 
     duplicate = _upload(manager, path, _standard(manager, path, {**row, "quantity": "9"}))
     assert duplicate["rows"][0]["errors"] == [{"field": "order_reference", "code": "duplicate"}]
-    malformed = _upload(manager, path, _standard(
-        manager, path, {**row, "order_reference": "BAD", "quantity": "-1"},
-    ))
+    malformed = _upload(
+        manager,
+        path,
+        _standard(
+            manager,
+            path,
+            {**row, "order_reference": "BAD", "quantity": "-1"},
+        ),
+    )
     assert malformed["rows"][0]["errors"] == [{"field": "quantity", "code": "invalid_value"}]
-    changed = admin.patch(f"{base}/members/{member['membership_id']}", json={
-        "version": member["version"] + 1, "branch_scope": "selected",
-        "branch_ids": [other_branch],
-    })
+    changed = admin.patch(
+        f"{base}/members/{member['membership_id']}",
+        json={
+            "version": member["version"] + 1,
+            "branch_scope": "selected",
+            "branch_ids": [other_branch],
+        },
+    )
     assert changed.status_code == 200, changed.text
     assert (
-        manager.get(source).status_code, manager.get(f"{path}/{preview['id']}").status_code,
+        manager.get(source).status_code,
+        manager.get(f"{path}/{preview['id']}").status_code,
     ) == (404, 404)
 
 
@@ -468,9 +581,13 @@ def test_fiscal_workbook_records_source_observations_without_posting(
     }
     bad = _upload(manager, path, _standard(manager, path, {**fields, "gross_irr": "1101"}))
     assert bad["rows"][0]["errors"] == [{"field": "gross_irr", "code": "invalid_value"}]
-    assert manager.post(
-        f"{path}/{bad['id']}/confirm", json={"version": bad["version"]},
-    ).status_code == 422
+    assert (
+        manager.post(
+            f"{path}/{bad['id']}/confirm",
+            json={"version": bad["version"]},
+        ).status_code
+        == 422
+    )
     assert manager.get(comparisons, params={"direction": "sale"}).json() == []
 
     original_compare = fiscal_comparisons.compare
@@ -479,9 +596,10 @@ def test_fiscal_workbook_records_source_observations_without_posting(
     def compare(session, access, value):
         if value.source_row == 2:
             with owner_engine.begin() as competing:
-                available = competing.scalar(text(
-                    "SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"
-                ), {"key": f"fiscal-comparison:{access.company_id}:row:{value.source_sha256}:3"})
+                available = competing.scalar(
+                    text("SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"fiscal-comparison:{access.company_id}:row:{value.source_sha256}:3"},
+                )
             lock_checks.append(available)
         return original_compare(session, access, value)
 
@@ -518,32 +636,57 @@ def test_payroll_workbooks_preserve_confidentiality_and_versioned_evidence(compa
 
     agreements = f"{base}/imports/employment-agreements"
     row = {
-        "employee_id": worker["id"], "previous_version": "0", "reference": "AG-01",
-        "signed_on": "2026-04-04", "effective_from": "2026-04-04", "job_title": "Fixture",
-        "workplace": "Test office", "wage_basis": "monthly", "base_wage_irr": "5000",
-        "working_terms": "Reviewed agreement", "evidence": "Sample archive",
+        "employee_id": worker["id"],
+        "previous_version": "0",
+        "reference": "AG-01",
+        "signed_on": "2026-04-04",
+        "effective_from": "2026-04-04",
+        "job_title": "Fixture",
+        "workplace": "Test office",
+        "wage_basis": "monthly",
+        "base_wage_irr": "5000",
+        "working_terms": "Reviewed agreement",
+        "evidence": "Sample archive",
     }
     agreement = _upload(manager, agreements, _standard(manager, agreements, row))
     assert agreement["rows"][0]["errors"] == []
     assert manager.get(f"{employee}/agreements").json() == []
     assert _confirm(manager, agreements, agreement)["effects"][0]["version"] == 1
     assert manager.get(f"{employee}/agreements").json()[0]["reference"] == "AG-01"
-    stale = _upload(manager, agreements, _standard(
-        manager, agreements, {**row, "reference": "AG-02"},
-    ))
+    stale = _upload(
+        manager,
+        agreements,
+        _standard(
+            manager,
+            agreements,
+            {**row, "reference": "AG-02"},
+        ),
+    )
     assert stale["rows"][0]["errors"] == [{"field": "version", "code": "conflict"}]
 
     attendance = f"{base}/imports/payroll-attendance"
-    external = _standard(manager, attendance, {
-        "employee_id": worker["id"], "previous_version": "0", "work_date": "2026-04-05",
-        "regular_minutes": "420", "overtime_minutes": "15", "evidence": "Signed time record",
-    })
+    external = _standard(
+        manager,
+        attendance,
+        {
+            "employee_id": worker["id"],
+            "previous_version": "0",
+            "work_date": "2026-04-05",
+            "regular_minutes": "420",
+            "overtime_minutes": "15",
+            "evidence": "Signed time record",
+        },
+    )
     proposal = _upload(manager, attendance, external, mode="external")
     assert proposal["status"] == "needs_mapping"
     path = f"{attendance}/{proposal['id']}"
-    assert manager.put(
-        f"{path}/mapping", json={"version": proposal["version"], **proposal["mapping"]},
-    ).status_code == 202
+    assert (
+        manager.put(
+            f"{path}/mapping",
+            json={"version": proposal["version"], **proposal["mapping"]},
+        ).status_code
+        == 202
+    )
     assert run_once(10) == 1
     ready = manager.get(path).json()
     assert ready["rows"][0]["errors"] == []
@@ -556,9 +699,7 @@ def _bank_statement_fields(
 ) -> dict[str, str]:
     bank = manager.post(
         f"{base}/master-data/bank_account",
-        json={
-            "code": "TEST", "name": "Test bank", "currency_code": "IRR", "branch_id": branch_id
-        },
+        json={"code": "TEST", "name": "Test bank", "currency_code": "IRR", "branch_id": branch_id},
     )
     assert bank.status_code == 201, bank.text
     return {
@@ -649,9 +790,8 @@ def test_bank_workbook_rechecks_duplicates_and_applies_all_rows_atomically(
 
     manual = manager.post(
         lines,
-        json={
-            k: v for k, v in deposit.items() if k not in {"date", "calendar", "amount_irr"}
-        } | {"value_date": "2026-04-04", "amount_irr": "1000"},
+        json={k: v for k, v in deposit.items() if k not in {"date", "calendar", "amount_irr"}}
+        | {"value_date": "2026-04-04", "amount_irr": "1000"},
         headers={"Idempotency-Key": "manual-bank-line"},
     )
     assert manual.status_code == 201, manual.text
@@ -717,13 +857,15 @@ def test_external_workbook_requires_explicit_review_and_flags_duplicate_rows(
 
 @pytest.mark.parametrize("mode", ("standard", "external"))
 def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
-    companies: tuple[str, str, TestClient, TestClient, TestClient], mode: str,
+    companies: tuple[str, str, TestClient, TestClient, TestClient],
+    mode: str,
 ) -> None:
     base, _, manager, viewer, other = companies
     assert manager.post(f"{base}/periods", json={"fiscal_year": 1403}).status_code == 201
     chart = f"{base}/imports/chart"
     chart_file = _standard(
-        manager, chart,
+        manager,
+        chart,
         {"code": "1", "title": "Assets", "level": "group"},
         {"code": "101", "title": "Assets", "level": "general"},
         {"code": "10101", "title": "Cash", "level": "subsidiary", "normal_balance": "debit"},
@@ -734,11 +876,18 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     _confirm(manager, chart, _upload(manager, chart, chart_file))
     path = f"{base}/imports/manual-journals"
     debit = {
-        "date": "2024-05-01", "account_code": "10101", "side": "debit", "amount": "125.1",
-        "unit": "toman", "journal_description": "Reviewed deposit",
+        "date": "2024-05-01",
+        "account_code": "10101",
+        "side": "debit",
+        "amount": "125.1",
+        "unit": "toman",
+        "journal_description": "Reviewed deposit",
     }
     credit = {
-        "date": "2024-05-01", "account_code": "30101", "side": "credit", "amount": "1251",
+        "date": "2024-05-01",
+        "account_code": "30101",
+        "side": "credit",
+        "amount": "1251",
         "unit": "rial",
     }
     if mode == "standard":
@@ -754,9 +903,13 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     if mode == "external":
         source = f"{path}/{preview['id']}"
         mapping = {"sheet": "Deposits", "columns": {key: i for i, key in enumerate(debit, 1)}}
-        assert manager.put(
-            f"{source}/mapping", json={"version": preview["version"], **mapping},
-        ).status_code == 202
+        assert (
+            manager.put(
+                f"{source}/mapping",
+                json={"version": preview["version"], **mapping},
+            ).status_code
+            == 202
+        )
         assert run_once(10) == 1
         preview = manager.get(source).json()
     assert preview["status"] == "ready"
@@ -768,7 +921,9 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     journal_path = f"{base}/journals/{effect['id']}"
     draft = manager.get(journal_path).json()
     assert (draft["kind"], draft["status"], draft["source_id"]) == (
-        "manual", "draft", preview["id"],
+        "manual",
+        "draft",
+        preview["id"],
     )
     assert draft["source_kind"] == "manual-journals"
     assert draft["description"] == "Reviewed deposit"
@@ -782,9 +937,13 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     assert other.get(evidence).status_code == 404
     invalid = _upload(manager, path, _standard(manager, path, debit, {**credit, "amount": "1252"}))
     assert invalid["rows"][0]["errors"]
-    assert manager.post(
-        f"{path}/{invalid['id']}/confirm", json={"version": invalid["version"]},
-    ).status_code == 422
+    assert (
+        manager.post(
+            f"{path}/{invalid['id']}/confirm",
+            json={"version": invalid["version"]},
+        ).status_code
+        == 422
+    )
 
 
 def test_opening_import_is_a_balanced_draft_with_exact_line_amounts_and_evidence(
@@ -864,7 +1023,8 @@ def test_opening_import_is_a_balanced_draft_with_exact_line_amounts_and_evidence
     finally:
         workbook.close()
     assert [row[headers.index("مبلغ")] for row in (first, second)] == [
-        "12345678901234567.8", "123456789012345678"
+        "12345678901234567.8",
+        "123456789012345678",
     ]
     pdf = manager.get(export, params={**params, "format": "pdf"})
     assert pdf.status_code == 200, pdf.text[:150]
@@ -887,10 +1047,15 @@ def test_invalid_workbook_is_rejected_by_worker_with_an_actionable_state(
         ).status_code
         == 415
     )
-    assert manager.post(
-        path, params={"filename": "items.xlsx"}, content=b"not a workbook",
-        headers={"Content-Type": MEDIA_TYPE},
-    ).status_code == 422
+    assert (
+        manager.post(
+            path,
+            params={"filename": "items.xlsx"},
+            content=b"not a workbook",
+            headers={"Content-Type": MEDIA_TYPE},
+        ).status_code
+        == 422
+    )
     valid = manager.get(f"{path}/template")
     malformed = BytesIO()
     with ZipFile(BytesIO(valid.content)) as original, ZipFile(malformed, "w") as rewritten:
@@ -1063,7 +1228,9 @@ def test_worker_uses_model_headers_and_preserves_review_on_budget_exhaustion(
     proposal = manager.get(detail).json()
     assert proposal["status"] == "needs_mapping" and proposal["rows"] == []
     expected_mapping = {
-        "sheet": "private sheet", "header_row": 2, "columns": {"name": 1, "code": 2, "unit": 3},
+        "sheet": "private sheet",
+        "header_row": 2,
+        "columns": {"name": 1, "code": 2, "unit": 3},
     }
     if valid_suggestion:
         assert proposal["mapping_source"] == "model"
@@ -1125,12 +1292,16 @@ def test_reupload_retries_failed_worker_only_after_import_authority_returns(
     queued = manager.post(path, **upload).json()
     assert queued["status"] == "processing"
     assert (
-        admin.put(permission, json={"effect": "deny", "version": member["version"]}).status_code
+        change_access(
+            admin, permission, json={"effect": "deny", "version": member["version"]}
+        ).status_code
         == 200
     )
     assert run_once(10) == 1
     assert manager.post(path, **upload).status_code == 403
-    restored = admin.put(permission, json={"effect": "allow", "version": member["version"] + 1})
+    restored = change_access(
+        admin, permission, json={"effect": "allow", "version": member["version"] + 1}
+    )
     assert restored.status_code == 200, restored.text
     failed = manager.get(f"{path}/{queued['id']}").json()
     assert failed["status"] == "failed" and failed["error"] == "access_revoked"
@@ -1143,9 +1314,12 @@ def test_reupload_retries_failed_worker_only_after_import_authority_returns(
 def test_warehouse_workbook_preserves_storage_location_parent(companies) -> None:
     base, _, manager, _, _ = companies
     path = f"{base}/imports/warehouses"
-    content = _standard(manager, path,
-                        {"code": "BIN", "name": "Bin", "parent_warehouse_code": "ROOT"},
-                        {"code": "ROOT", "name": "Root warehouse"})
+    content = _standard(
+        manager,
+        path,
+        {"code": "BIN", "name": "Bin", "parent_warehouse_code": "ROOT"},
+        {"code": "ROOT", "name": "Root warehouse"},
+    )
     preview = _upload(manager, path, content)
     assert preview["status"] == "ready"
     _confirm(manager, path, preview)

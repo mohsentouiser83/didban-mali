@@ -5,16 +5,23 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from itertools import combinations
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    TypeAdapter,
+    model_validator,
+)
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from didban.access.permissions import Role
-from didban.access.service import CompanyAccess
+from didban.access.service import CompanyAccess, list_access_profiles
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger.journal_inputs import digest
 from didban.ledger.journal_references import require_branch
@@ -150,21 +157,26 @@ class Definition(_Input):
     presentation: Literal["report", "dashboard"] = "report"
     mode: Literal["fixed", "live"] = "fixed"
     widgets: list[Widget] = Field(default_factory=list, max_length=32)
-    default_for_roles: list[Role] = Field(default_factory=list, max_length=4)
+    default_for_profiles: list[str] = Field(
+        default_factory=list,
+        max_length=100,
+        validation_alias=AliasChoices("default_for_profiles", "default_for_roles"),
+    )
 
     @model_validator(mode="after")
     def shared_defaults(self) -> Definition:
-        self.default_for_roles = sorted(set(self.default_for_roles))
-        if self.default_for_roles and (
+        self.default_for_profiles = sorted(set(self.default_for_profiles))
+        if self.default_for_profiles and (
             self.presentation != "dashboard" or self.visibility != "shared"
         ):
-            raise ValueError("role defaults apply to shared dashboards")
+            raise ValueError("access defaults apply to shared dashboards")
         placed = [widget.placement for widget in self.widgets if widget.placement is not None]
         if any(left.overlaps(right) for left, right in combinations(placed, 2)):
             raise ValueError("widget placements must not overlap")
         if self.period.branch_id is not None and any(
             branch != self.period.branch_id
-            for widget in self.widgets for branch in widget.branch_regions
+            for widget in self.widgets
+            for branch in widget.branch_regions
         ):
             raise ValueError("map regions must cover only the selected branch")
         return self
@@ -187,7 +199,8 @@ class Summary:
     title: str
     presentation: str
     mode: str
-    role_default: bool
+    access_default: bool
+    can_delete: bool
 
 
 def _matches(row: ReportRow, widget: Widget) -> bool:
@@ -288,7 +301,8 @@ def _load_sources(
 
 
 def _project(
-    sources: dict[standard.Kind, standard.Report], definition: Definition,
+    sources: dict[standard.Kind, standard.Report],
+    definition: Definition,
 ) -> standard.Report:
     report = sources[definition.source]
     widgets = definition.widgets
@@ -299,7 +313,8 @@ def _project(
         source = sources[widget.source or definition.source]
         rows = (
             widget_rows(source.sections[widget.section].rows, widget)
-            if widget.section < len(source.sections) else []
+            if widget.section < len(source.sections)
+            else []
         )
         sections.append(Section(widget.title, rows))
         widget_sources.append(
@@ -308,7 +323,9 @@ def _project(
     payload = _definition_payload(definition)
     if len(sources) == 1:
         return replace(
-            report, title=definition.title, sections=sections,
+            report,
+            title=definition.title,
+            sections=sections,
             source_version=digest((report.source_version, payload)),
         )
     versions = {kind: source.source_version for kind, source in sources.items()}
@@ -336,9 +353,9 @@ def _version(
     report_id: uuid.UUID,
     version: int | None,
 ) -> tuple[StudioReport, StudioReportVersion, Definition]:
-    access.require("reports", "view")
+    access.require("report_studio", "view")
     current = session.get(StudioReport, (access.company_id, report_id))
-    if current is None:
+    if current is None or (current.archived_at is not None and version is None):
         raise NotFoundError("saved report not found")
     query = (
         select(StudioReportVersion)
@@ -400,7 +417,7 @@ def _saved(
     export: bool = False,
 ) -> Saved:
     if export:
-        access.require("reports", "export")
+        access.require("report_studio", "export")
     _authorize_capture(access, row, definition, export=export)
     approval = session.get(StudioReportApproval, (access.company_id, row.report_id, row.version))
     report = (
@@ -444,8 +461,11 @@ def _capture(
     version: int,
     definition: Definition,
 ) -> Saved:
-    if definition.default_for_roles:
+    if definition.default_for_profiles:
         access.require("members", "edit")
+        available = {profile.id for profile in list_access_profiles(session, access)}
+        if not set(definition.default_for_profiles) <= available:
+            raise InvalidInputError("unknown access profile", field_name="default_for_profiles")
     sources = _load_sources(session, access, definition)
     report = _project(sources, definition)
     captured = {
@@ -455,7 +475,8 @@ def _capture(
     if len(sources) > 1:
         captured["widget_sources"] = {
             kind: _RESULT.dump_python(source, mode="json")
-            for kind, source in sources.items() if kind != definition.source
+            for kind, source in sources.items()
+            if kind != definition.source
         }
     payload = _definition_payload(definition)
     effective_branch = definition.period.branch_id
@@ -483,7 +504,7 @@ def _capture(
 def create(
     session: Session, access: CompanyAccess, request_key: str, definition: Definition
 ) -> Saved:
-    access.require("reports", "create")
+    access.require("report_studio", "create")
     _lock(session, f"studio:{access.company_id}:{access.actor.user_id}:{request_key}")
     previous = session.scalar(
         select(StudioReport).where(
@@ -519,7 +540,7 @@ def revise(
     version: int,
     definition: Definition,
 ) -> Saved:
-    access.require("reports", "edit")
+    access.require("report_studio", "edit")
     _lock(session, f"studio:{access.company_id}:{report_id}")
     current, latest, _ = _version(session, access, report_id, None)
     if current.owner_id != access.actor.user_id:
@@ -536,7 +557,7 @@ def approve(
     version: int,
     confirmation: str,
 ) -> Saved:
-    access.require("reports", "approve")
+    access.require("report_studio", "approve")
     if access.membership_id is None:
         raise PermissionDeniedError("report approval requires company membership")
     _lock(session, f"studio:{access.company_id}:{report_id}")
@@ -559,8 +580,25 @@ def approve(
     return replace(saved, approved_by=access.actor.user_id)
 
 
+def archive(session: Session, access: CompanyAccess, report_id: uuid.UUID, version: int) -> bool:
+    access.require("report_studio", "delete")
+    _lock(session, f"studio:{access.company_id}:{report_id}")
+    current, row, definition = _version(session, access, report_id, version)
+    if current.owner_id != access.actor.user_id:
+        raise PermissionDeniedError("only the report owner can archive its definition")
+    _authorize_capture(access, row, definition)
+    if current.archived_at is not None:
+        return True
+    _, latest, _ = _version(session, access, report_id, None)
+    if latest.version != version:
+        raise ConflictError("review the current report version", field_name="version")
+    current.archived_at = datetime.now(UTC)
+    current.archived_by = access.actor.user_id
+    return True
+
+
 def list_reports(session: Session, access: CompanyAccess) -> list[Summary]:
-    access.require("reports", "view")
+    access.require("report_studio", "view")
     latest = (
         select(StudioReportVersion)
         .where(StudioReportVersion.company_id == access.company_id)
@@ -571,6 +609,7 @@ def list_reports(session: Session, access: CompanyAccess) -> list[Summary]:
     query = (
         select(
             StudioReport.id,
+            StudioReport.owner_id,
             latest.c.version,
             latest.c.definition,
             latest.c.captured_branches,
@@ -592,13 +631,15 @@ def list_reports(session: Session, access: CompanyAccess) -> list[Summary]:
         )
         .where(
             StudioReport.company_id == access.company_id,
+            StudioReport.archived_at.is_(None),
             (StudioReport.owner_id == access.actor.user_id)
             | (latest.c.definition["visibility"].astext == "shared"),
         )
         .order_by(StudioReport.created_at.desc(), StudioReport.id)
     )
     visible = []
-    for report_id, version, data, branches, payroll, approved_by in session.execute(query):
+    for result in session.execute(query):
+        report_id, owner_id, version, data, branches, payroll, approved_by = result
         if access.branch_scope != "all" and (
             branches is None or not access.branch_ids.issuperset(branches)
         ):
@@ -619,7 +660,12 @@ def list_reports(session: Session, access: CompanyAccess) -> list[Summary]:
                 data["title"],
                 data["presentation"],
                 data["mode"],
-                approved_by is not None and access.role in data.get("default_for_roles", []),
+                approved_by is not None
+                and bool(
+                    set(access.profile_ids)
+                    & set(data.get("default_for_profiles", data.get("default_for_roles", [])))
+                ),
+                owner_id == access.actor.user_id and access.can("report_studio", "delete"),
             )
         )
     return visible
@@ -642,7 +688,8 @@ def widget_source(
         source = standard.run(session, access, kind, definition.period.filters())
         return source, widget
     captured = (
-        row.snapshot.get("source") if kind == definition.source
+        row.snapshot.get("source")
+        if kind == definition.source
         else row.snapshot.get("widget_sources", {}).get(kind)
     )
     if captured is None:

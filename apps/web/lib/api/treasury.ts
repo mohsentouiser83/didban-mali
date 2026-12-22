@@ -25,6 +25,7 @@ export type TransferInput = {
   replaces_transfer_id?: string | null;
 };
 export type TreasuryTransfer = TransferInput & {
+  number?: string | null;
   id: string;
   source_name: string;
   destination_name: string;

@@ -21,10 +21,10 @@ from didban.ledger.journal_inputs import (
     MAX_TEXT,
     MIN_LINES,
     DraftInput,
-    DraftKind,
     InputUnit,
     JournalKind,
     LineInput,
+    ManualDraftKind,
     ReplacementInput,
     Side,
     money,
@@ -122,7 +122,11 @@ class UpdateAdjustmentRequest(CreateAdjustmentRequest):
 
 class CreateJournalRequest(DraftRequest):
     request_key: Key
-    kind: DraftKind
+    kind: ManualDraftKind
+
+
+class OpeningBalancesRequest(DraftRequest):
+    request_key: Key
 
 
 class CopyAsTemplateRequest(_In):
@@ -222,6 +226,7 @@ class JournalOut(ReplacementOut):
     id: uuid.UUID
     provisional_number: str
     number: str | None
+    source_number: str | None = None
     version: int
     digest: str
     status: JournalStatus
@@ -370,6 +375,7 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         id=journal.id,
         provisional_number=f"D-{journal.id}",
         number=journal.number if posted_revision else None,
+        source_number=approval.get("source_number"),
         version=revision.version,
         digest=revision.digest,
         status="posted" if posted_revision else "draft",
@@ -490,6 +496,23 @@ def create_journal(
                 draft=body.draft(),
             )
         )
+
+
+@router.post(
+    "/opening-balances/{fiscal_year}", response_model=JournalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_initial_opening(
+    company_id: uuid.UUID,
+    fiscal_year: Annotated[int, Path(ge=1300, le=1700)],
+    body: OpeningBalancesRequest,
+    actor: CurrentActor,
+) -> JournalOut:
+    with company_scope(actor, company_id) as (session, access):
+        return journal_out(journals.create_initial_opening(
+            session, access, fiscal_year=fiscal_year,
+            request_key=body.request_key, balances=body.draft(),
+        ))
 
 
 @router.get("/{journal_id}", response_model=JournalOut)

@@ -9,6 +9,14 @@ const config: NextConfig = {
     turbopackFileSystemCacheForDev: true,
     turbopackMemoryEviction: 'auto',
   },
+  async redirects() {
+    return [
+      { source: '/companies/:companyId/sales/settlements', destination: '/companies/:companyId/treasury/receipts', permanent: false },
+      { source: '/companies/:companyId/purchases/settlements', destination: '/companies/:companyId/treasury/payments', permanent: false },
+      { source: '/companies/:companyId/sales/open-items', destination: '/companies/:companyId/treasury/receivables', permanent: false },
+      { source: '/companies/:companyId/purchases/open-items', destination: '/companies/:companyId/treasury/payables', permanent: false },
+    ];
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${apiUrl}/api/:path*` }];
   },

@@ -69,7 +69,7 @@ def test_invoice_and_voice_share_a_reserved_attempt_limit(books, monkeypatch):  
             f"{books.other}/members",
             json={
                 "email": "manager@example.com",
-                "role": "finance_manager",
+                "profile_ids": ["finance_manager"],
             },
         )
     )

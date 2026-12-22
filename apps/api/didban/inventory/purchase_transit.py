@@ -202,7 +202,7 @@ def _records(session: Session, access: CompanyAccess, receipt_id: uuid.UUID):
 def list_arrivals(
     session: Session, access: CompanyAccess, order_id: uuid.UUID, receipt_id: uuid.UUID
 ):
-    access.require("inventory", "view")
+    access.require("purchase_transit", "view")
     receipt_posting._receipt_source(session, access, order_id, receipt_id)
     return [
         journals.journal_detail(session, access, journal.id)
@@ -236,7 +236,7 @@ def prepare(
     value: ArrivalInput,
 ):
     access = lock_current_membership(session, access)
-    access.require("inventory", "create")
+    access.require("purchase_transit", "create")
     _lock(session, access, receipt_id)
     if _already_posted(session, access, receipt_id, value.arrival_id):
         raise ConflictError("arrival already posted")
@@ -260,7 +260,7 @@ def post(
     approved_digest: str,
 ):
     access = lock_current_membership(session, access)
-    access.require("inventory", "approve")
+    access.require("purchase_transit", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")
     receipt_posting._receipt_source(session, access, order_id, receipt_id)

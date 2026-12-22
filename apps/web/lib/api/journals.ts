@@ -61,6 +61,7 @@ export type Journal = {
   id: string;
   provisional_number: string;
   number: string | null;
+  source_number?: string | null;
   version: number;
   digest: string;
   status: JournalStatus;
@@ -174,8 +175,10 @@ export const journalsApi = {
   },
   get: (id: string, journal: string, signal?: AbortSignal) =>
     apiRequest<Journal>(record(id, journal), { signal }),
-  create: (id: string, body: JournalInput & { request_key: string; kind: 'manual' | 'opening' | 'closing' | 'template' }) =>
+  create: (id: string, body: JournalInput & { request_key: string; kind: 'manual' | 'template' }) =>
     apiRequest<Journal>(journals(id), { method: 'POST', body }),
+  createInitialOpening: (id: string, fiscalYear: number, body: Omit<JournalInput, 'document_date'> & { request_key: string }) =>
+    apiRequest<Journal>(`${journals(id)}/opening-balances/${fiscalYear}`, { method: 'POST', body }),
   update: (id: string, journal: string, body: JournalInput & { version: number }) =>
     apiRequest<Journal>(record(id, journal), { method: 'PUT', body }),
   copyAsTemplate: (id: string, journal: string, requestKey: string) =>

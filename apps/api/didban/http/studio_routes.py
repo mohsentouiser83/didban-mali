@@ -135,6 +135,15 @@ def revise(
     )
 
 
+@router.delete("/{report_id}")
+def archive(
+    company_id: uuid.UUID, actor: CurrentActor, report_id: uuid.UUID,
+    version: Annotated[int, Query(ge=1)],
+) -> bool:
+    with company_scope(actor, company_id) as (session, access):
+        return studio.archive(session, access, report_id, version)
+
+
 @router.get("/{report_id}/versions/{version}")
 def read_version(
     company_id: uuid.UUID,

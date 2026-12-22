@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
@@ -18,19 +19,14 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
 from didban.access import passphrase as pw
+from didban.access.entities import expand_legacy_permissions, parent_module
 from didban.access.permissions import (
     CATALOG,
-    OWNER_GRANTED_REPORT_APPROVAL_ROLES,
+    DEFAULT_ACCESSES,
     PAYROLL_MODULE,
-    PRIVILEGED_ROLES,
-    REPORT_APPROVAL,
-    ROLE_DEFAULTS,
     TRADE_ORDER_DRAFT_CREATED,
     TRADE_ORDER_MODULES,
     Permission,
-    Role,
-    effective_permissions,
-    is_role,
     is_supported,
 )
 from didban.errors import (
@@ -42,13 +38,14 @@ from didban.errors import (
 from didban.persistence.database import set_company_scope
 from didban.persistence.models import (
     AccessAuditEvent,
+    AccessProfile,
     AuthSession,
     Branch,
     Company,
     Membership,
     MembershipBranch,
+    MembershipProfile,
     Organization,
-    PermissionOverride,
     User,
 )
 from didban.settings import get_settings
@@ -65,7 +62,7 @@ BRANCH_SCOPES: Final = ("all", "selected")
 
 # Installation administration covers managing companies and access. Downloads
 # are granted independently through an explicit company membership.
-ADMIN_PERMISSIONS: Final[frozenset[Permission]] = frozenset(
+ADMIN_PERMISSIONS: Final[frozenset[Permission]] = expand_legacy_permissions(
     (module, action)
     for module in ("members", "branches", "company_settings")
     for action in CATALOG[module]
@@ -94,13 +91,21 @@ class CompanyAccess:
     company_id: uuid.UUID
     actor: Actor
     membership_id: uuid.UUID | None
-    role: Role | None
     branch_scope: str
     branch_ids: frozenset[uuid.UUID]
     permissions: frozenset[Permission]
+    permission_provenance: dict[Permission, dict[str, Any]] = field(default_factory=dict)
+    entity_permissions_configured: bool = False
+    profile_ids: tuple[str, ...] = ()
+    profile_names: tuple[str, ...] = ()
 
     def can(self, module: str, action: str) -> bool:
-        return (module, action) in self.permissions
+        if parent_module(module) == PAYROLL_MODULE and module != PAYROLL_MODULE:
+            if ("payroll", "view") not in self.permissions:
+                return False
+        if self.entity_permissions_configured:
+            return (module, action) in self.permissions
+        return (module, action) in expand_legacy_permissions(self.permissions)
 
     def require(self, module: str, action: str) -> None:
         if not self.can(module, action):
@@ -128,7 +133,7 @@ class CompanySummary:
     company_id: uuid.UUID
     name: str
     profile: str
-    role: Role | None
+    is_member: bool
 
 
 @dataclass(frozen=True)
@@ -137,19 +142,19 @@ class MemberSummary:
     user_id: uuid.UUID
     email: str
     display_name: str
-    role: Role
     branch_scope: str
     is_active: bool
     version: int
+    profile_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class PermissionEntry:
     module: str
     action: str
-    role_default: bool
-    override: str | None
+    profile_grant: bool
     effective: bool
+    profile_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -157,6 +162,7 @@ class MemberDetail:
     member: MemberSummary
     branch_ids: tuple[uuid.UUID, ...]
     permissions: tuple[PermissionEntry, ...] = field(default_factory=tuple)
+    profile_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -256,13 +262,13 @@ def _require_admin(actor: Actor) -> None:
         raise PermissionDeniedError("installation administrator required")
 
 
-def _summary(membership: Membership, user: User) -> MemberSummary:
+def _summary(membership: Membership, user: User, profile_names: tuple[str, ...]) -> MemberSummary:
     return MemberSummary(
         membership_id=membership.id,
         user_id=user.id,
         email=user.email,
         display_name=user.display_name,
-        role=membership.role,  # type: ignore[arg-type]
+        profile_names=profile_names,
         branch_scope=membership.branch_scope,
         is_active=membership.is_active,
         version=membership.version,
@@ -472,6 +478,7 @@ def create_company(session: Session, actor: Actor, *, name: str, profile: str) -
     session.add(company)
     session.flush()
     set_company_scope(session, company.id)
+    _initialize_profiles(session, company.id)
     _audit(
         session,
         event="company.created",
@@ -479,22 +486,22 @@ def create_company(session: Session, actor: Actor, *, name: str, profile: str) -
         actor_id=actor.user_id,
         detail={"name": company.name, "profile": profile},
     )
-    return CompanySummary(company.id, company.name, company.profile, None)
+    return CompanySummary(company.id, company.name, company.profile, False)
 
 
 def list_companies(session: Session, actor: Actor) -> list[CompanySummary]:
     """Companies for the switcher: active memberships, or every active company for admins."""
     rows = session.execute(
-        text("SELECT company_id, name, profile, role FROM didban_user_companies(:user_id)"),
+        text("SELECT company_id, name, profile FROM didban_user_companies(:user_id)"),
         {"user_id": actor.user_id},
     ).all()
-    roles: dict[uuid.UUID, Role] = {row.company_id: row.role for row in rows}
+    member_companies = {row.company_id for row in rows}
     if not actor.is_installation_admin:
-        return [CompanySummary(r.company_id, r.name, r.profile, r.role) for r in rows]
+        return [CompanySummary(r.company_id, r.name, r.profile, True) for r in rows]
     companies = session.scalars(
         select(Company).where(Company.status == "active").order_by(Company.name, Company.id)
     )
-    return [CompanySummary(c.id, c.name, c.profile, roles.get(c.id)) for c in companies]
+    return [CompanySummary(c.id, c.name, c.profile, c.id in member_companies) for c in companies]
 
 
 def load_access(session: Session, actor: Actor, company_id: uuid.UUID) -> CompanyAccess:
@@ -519,29 +526,34 @@ def load_access(session: Session, actor: Actor, company_id: uuid.UUID) -> Compan
             company_id=company_id,
             actor=actor,
             membership_id=None,
-            role=None,
             branch_scope="all",
             branch_ids=frozenset(),
             permissions=admin_extra,
+            entity_permissions_configured=True,
         )
-    role: Role = membership.role  # type: ignore[assignment]
-    overrides = session.execute(
-        select(
-            PermissionOverride.module, PermissionOverride.action, PermissionOverride.effect
-        ).where(PermissionOverride.membership_id == membership.id)
-    ).all()
     branch_ids = session.scalars(
         select(MembershipBranch.branch_id).where(MembershipBranch.membership_id == membership.id)
     ).all()
-    permissions = effective_permissions(role, [(o.module, o.action, o.effect) for o in overrides])
+    profiles, permissions = _member_permissions(session, membership)
+    provenance = {}
+    for permission in permissions:
+        granted_by = [
+            {"id": profile.id, "name": profile.name, "version": profile.version}
+            for profile in profiles
+            if list(permission) in profile.permissions
+        ]
+        provenance[permission] = {"source": "access_profile", "profiles": granted_by}
     return CompanyAccess(
         company_id=company_id,
         actor=actor,
         membership_id=membership.id,
-        role=role,
+        profile_ids=tuple(profile.id for profile in profiles),
+        profile_names=tuple(profile.name for profile in profiles),
         branch_scope=membership.branch_scope,
         branch_ids=frozenset(branch_ids),
         permissions=permissions | admin_extra,
+        permission_provenance=provenance,
+        entity_permissions_configured=True,
     )
 
 
@@ -650,7 +662,20 @@ def list_members(
         .where(Membership.company_id == access.company_id)
         .order_by(User.display_name, Membership.id)
     ).all()
-    return [_summary(m, u) for m, u in rows]
+    names_by_member: dict[uuid.UUID, list[str]] = {}
+    profile_rows = session.execute(
+        select(MembershipProfile.membership_id, AccessProfile.name)
+        .join(
+            AccessProfile,
+            (AccessProfile.company_id == MembershipProfile.company_id)
+            & (AccessProfile.id == MembershipProfile.profile_id),
+        )
+        .where(MembershipProfile.company_id == access.company_id)
+        .order_by(MembershipProfile.membership_id, AccessProfile.id)
+    )
+    for membership_id, name in profile_rows:
+        names_by_member.setdefault(membership_id, []).append(name)
+    return [_summary(m, u, tuple(names_by_member.get(m.id, []))) for m, u in rows]
 
 
 def _membership(
@@ -671,7 +696,10 @@ def _membership(
 
 
 def get_member(
-    session: Session, access: CompanyAccess, membership_id: uuid.UUID, *,
+    session: Session,
+    access: CompanyAccess,
+    membership_id: uuid.UUID,
+    *,
     permission: Literal["view", "export"] = "view",
 ) -> MemberDetail:
     access.require("members", permission)
@@ -680,25 +708,17 @@ def get_member(
 
 
 def _detail(session: Session, membership: Membership, user: User) -> MemberDetail:
-    role: Role = membership.role  # type: ignore[assignment]
-    overrides = {
-        (o.module, o.action): o.effect
-        for o in session.scalars(
-            select(PermissionOverride).where(PermissionOverride.membership_id == membership.id)
-        )
-    }
-    effective = effective_permissions(
-        role,
-        [(m, a, e) for (m, a), e in overrides.items()],  # type: ignore[misc]
-    )
-    defaults = ROLE_DEFAULTS[role]
+    profiles, effective = _member_permissions(session, membership)
+    defaults = {tuple(permission) for profile in profiles for permission in profile.permissions}
     entries = tuple(
         PermissionEntry(
             module=module,
             action=action,
-            role_default=(module, action) in defaults,
-            override=overrides.get((module, action)),
+            profile_grant=(module, action) in defaults,
             effective=(module, action) in effective,
+            profile_names=tuple(
+                profile.name for profile in profiles if [module, action] in profile.permissions
+            ),
         )
         for module, actions in CATALOG.items()
         for action in sorted(actions)
@@ -711,15 +731,11 @@ def _detail(session: Session, membership: Membership, user: User) -> MemberDetai
         )
     )
     return MemberDetail(
-        member=_summary(membership, user), branch_ids=branch_ids, permissions=entries
+        member=_summary(membership, user, tuple(profile.name for profile in profiles)),
+        branch_ids=branch_ids,
+        permissions=entries,
+        profile_ids=tuple(profile.id for profile in profiles),
     )
-
-
-def _check_role_assignment(access: CompanyAccess, role: str) -> None:
-    if role in PRIVILEGED_ROLES and not (
-        access.actor.is_installation_admin or access.role == "owner"
-    ):
-        raise PermissionDeniedError("only the company owner can assign this role")
 
 
 def _check_not_self(access: CompanyAccess, membership: Membership) -> None:
@@ -768,14 +784,12 @@ def add_member(
     access: CompanyAccess,
     *,
     email: str,
-    role: str,
     branch_scope: str = "all",
     branch_ids: list[uuid.UUID] | None = None,
+    profile_ids: list[str] | None = None,
 ) -> MemberDetail:
+    access = _lock_access_changes(session, access)
     access.require("members", "create")
-    if not is_role(role):
-        raise InvalidInputError("unsupported role", field_name="role")
-    _check_role_assignment(access, role)
     user = session.scalar(select(User).where(User.email == _normalize_email(email)))
     if user is None or not user.is_active:
         raise InvalidInputError("no active user with this email", field_name="email")
@@ -786,11 +800,12 @@ def add_member(
     ):
         raise ConflictError("this user is already a member", field_name="email")
     branches = _validated_branches(session, access, branch_scope, branch_ids or [])
+    selected = _validated_profiles(session, profile_ids or [])
+    _check_profile_grants(access, _profile_permissions(selected))
     membership = Membership(
         id=uuid.uuid4(),
         company_id=access.company_id,
         user_id=user.id,
-        role=role,
         branch_scope=branch_scope,
         is_active=True,
         version=1,
@@ -798,6 +813,7 @@ def add_member(
     session.add(membership)
     session.flush()
     _replace_branches(session, access, membership.id, branches)
+    _replace_profile_assignments(session, membership, selected)
     session.flush()
     _audit(
         session,
@@ -806,9 +822,10 @@ def add_member(
         actor_id=access.actor.user_id,
         subject_id=user.id,
         detail={
-            "role": role,
             "branch_scope": branch_scope,
             "branch_ids": [str(b) for b in branches],
+            "profile_ids": [profile.id for profile in selected],
+            "profiles": _profile_references(selected),
         },
     )
     return _detail(session, membership, user)
@@ -820,12 +837,12 @@ def update_member(
     membership_id: uuid.UUID,
     *,
     version: int,
-    role: str | None = None,
     branch_scope: str | None = None,
     branch_ids: list[uuid.UUID] | None = None,
     is_active: bool | None = None,
     now: datetime | None = None,
 ) -> MemberDetail:
+    access = _lock_access_changes(session, access)
     access.require("members", "delete" if is_active is False else "edit")
     membership, user = _membership(session, access, membership_id, lock=True)
     _check_not_self(access, membership)
@@ -839,30 +856,10 @@ def update_member(
         )
     )
     before = {
-        "role": membership.role,
         "branch_scope": membership.branch_scope,
         "branch_ids": [str(b) for b in current_branches],
         "is_active": membership.is_active,
     }
-    # Changing an owner or finance manager in any way needs the same authority as
-    # assigning that role.
-    _check_role_assignment(access, membership.role)
-
-    if role is not None and role != membership.role:
-        if not is_role(role):
-            raise InvalidInputError("unsupported role", field_name="role")
-        _check_role_assignment(access, role)
-        if role == "viewer":
-            session.execute(
-                delete(PermissionOverride).where(
-                    PermissionOverride.membership_id == membership.id,
-                    PermissionOverride.module == PAYROLL_MODULE,
-                    PermissionOverride.effect == "allow",
-                )
-            )
-            session.flush()
-        membership.role = role
-
     if branch_scope is not None or branch_ids is not None:
         scope = branch_scope or membership.branch_scope
         ids = branch_ids if branch_ids is not None else current_branches
@@ -872,6 +869,9 @@ def update_member(
             _replace_branches(session, access, membership.id, branches)
 
     if is_active is not None:
+        if is_active and not membership.is_active:
+            _, grants = _member_permissions(session, membership)
+            _check_profile_grants(access, grants)
         membership.is_active = is_active
 
     session.flush()
@@ -883,7 +883,6 @@ def update_member(
         )
     )
     after = {
-        "role": membership.role,
         "branch_scope": membership.branch_scope,
         "branch_ids": [str(b) for b in after_branches],
         "is_active": membership.is_active,
@@ -903,94 +902,298 @@ def update_member(
     return _detail(session, membership, user)
 
 
-OverrideEffect = Literal["allow", "deny", "inherit"]
-
-
-def _check_override_authority(
-    access: CompanyAccess, target_role: str, module: str, action: str, effect: str
-) -> None:
-    if target_role == "viewer" and module == PAYROLL_MODULE and effect == "allow":
-        raise InvalidInputError(
-            "the viewer role cannot receive payroll access", field_name="effect"
-        )
-    _check_role_assignment(access, target_role)
-    if (module, action) == REPORT_APPROVAL and target_role in OWNER_GRANTED_REPORT_APPROVAL_ROLES:
-        if access.role != "owner":
-            raise PermissionDeniedError(
-                "only the current company owner grants or revokes report approval"
-            )
-        return
-    # Members cannot grant authority they do not hold themselves.
-    if effect == "allow" and not access.actor.is_installation_admin:
-        if not access.can(module, action):
+def _check_profile_grants(access: CompanyAccess, grants: Iterable[Permission]) -> None:
+    for module, action in grants:
+        if not access.actor.is_installation_admin and not access.can(module, action):
             raise PermissionDeniedError("you cannot grant a permission you do not hold")
 
 
-def set_override(
+# --- Access profiles -----------------------------------------------------------
+
+_DEFAULT_PROFILE_NAMES = {
+    "finance_manager": "مدیر مالی",
+    "advisor": "مشاور مالی",
+    "owner": "مالک",
+    "viewer": "مشاهده‌گر",
+}
+
+
+def _initialize_profiles(session: Session, company_id: uuid.UUID) -> None:
+    for profile_id, permissions in DEFAULT_ACCESSES.items():
+        session.add(
+            AccessProfile(
+                company_id=company_id,
+                id=profile_id,
+                name=_DEFAULT_PROFILE_NAMES[profile_id],
+                permissions=[list(permission) for permission in sorted(permissions)],
+                version=1,
+            )
+        )
+
+
+def _profile_ids(session: Session, membership: Membership) -> tuple[str, ...]:
+    return tuple(
+        session.scalars(
+            select(MembershipProfile.profile_id)
+            .where(
+                MembershipProfile.membership_id == membership.id,
+            )
+            .order_by(MembershipProfile.profile_id)
+        )
+    )
+
+
+def _profiles(session: Session, ids: tuple[str, ...]) -> list[AccessProfile]:
+    return list(
+        session.scalars(
+            select(AccessProfile)
+            .where(
+                AccessProfile.id.in_(ids),
+            )
+            .order_by(AccessProfile.id)
+        )
+    )
+
+
+def _profile_references(profiles: list[AccessProfile]) -> list[dict[str, Any]]:
+    return [
+        {"id": profile.id, "name": profile.name, "version": profile.version} for profile in profiles
+    ]
+
+
+def _profile_permissions(
+    profiles: list[AccessProfile],
+) -> frozenset[Permission]:
+    granted = {
+        (module, action)
+        for profile in profiles
+        for module, action in profile.permissions
+        if is_supported(module, action)
+    }
+    if (PAYROLL_MODULE, "view") not in granted:
+        granted = {
+            permission
+            for permission in granted
+            if parent_module(permission[0]) != PAYROLL_MODULE or permission[0] == PAYROLL_MODULE
+        }
+    return frozenset(granted)
+
+
+def _member_permissions(
+    session: Session,
+    membership: Membership,
+) -> tuple[list[AccessProfile], frozenset[Permission]]:
+    profiles = _profiles(session, _profile_ids(session, membership))
+    return profiles, _profile_permissions(profiles)
+
+
+def _lock_access_changes(session: Session, access: CompanyAccess) -> CompanyAccess:
+    # Serialize profile and member changes in the same company.
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"access:{access.company_id}"},
+    )
+    session.flush()
+    session.expire_all()
+    return load_access(session, access.actor, access.company_id)
+
+
+def list_access_profiles(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    permission: Literal["view", "export"] = "view",
+) -> list[AccessProfile]:
+    access.require("members", permission)
+    return list(
+        session.scalars(select(AccessProfile).order_by(AccessProfile.name, AccessProfile.id))
+    )
+
+
+def _validated_profiles(session: Session, profile_ids: list[str]) -> list[AccessProfile]:
+    profiles = _profiles(session, tuple(sorted(set(profile_ids))))
+    if {profile.id for profile in profiles} != set(profile_ids):
+        raise InvalidInputError("unknown access profile", field_name="profile_ids")
+    return profiles
+
+
+def _replace_profile_assignments(
+    session: Session,
+    membership: Membership,
+    profiles: list[AccessProfile],
+) -> None:
+    session.execute(
+        delete(MembershipProfile).where(MembershipProfile.membership_id == membership.id)
+    )
+    for profile in profiles:
+        session.add(
+            MembershipProfile(
+                company_id=membership.company_id,
+                membership_id=membership.id,
+                profile_id=profile.id,
+            )
+        )
+
+
+def _validated_profile_permissions(permissions: list[Permission]) -> list[list[str]]:
+    if any(not is_supported(module, action) for module, action in permissions):
+        raise InvalidInputError("unsupported module or action", field_name="permissions")
+    return [list(permission) for permission in sorted(set(permissions))]
+
+
+def _check_permission_change(
+    access: CompanyAccess,
+    membership: Membership,
+    before: frozenset[Permission],
+    after: frozenset[Permission],
+) -> None:
+    if before == after:
+        return
+    _check_not_self(access, membership)
+    _check_profile_grants(access, after - before)
+
+
+def _check_profile_update(
+    session: Session,
+    access: CompanyAccess,
+    profile: AccessProfile,
+    grants: list[list[str]],
+    name: str,
+) -> None:
+    added = {tuple(permission) for permission in grants} - {
+        tuple(permission) for permission in profile.permissions
+    }
+    _check_profile_grants(access, added)
+    affected = session.scalars(
+        select(Membership).where(
+            Membership.id.in_(
+                select(MembershipProfile.membership_id).where(
+                    MembershipProfile.profile_id == profile.id
+                )
+            ),
+        )
+    ).all()
+    replacement = AccessProfile(
+        company_id=access.company_id,
+        id=profile.id,
+        name=name,
+        permissions=grants,
+        version=profile.version + 1,
+    )
+    for membership in affected:
+        profiles, old_effective = _member_permissions(session, membership)
+        resulting = [replacement if item.id == profile.id else item for item in profiles]
+        new_effective = _profile_permissions(resulting)
+        _check_permission_change(access, membership, old_effective, new_effective)
+        membership.version += 1
+        membership.updated_at = _now(None)
+
+
+def save_access_profile(
+    session: Session,
+    access: CompanyAccess,
+    *,
+    name: str,
+    permissions: list[Permission],
+    profile_id: str | None = None,
+    version: int | None = None,
+) -> AccessProfile:
+    access = _lock_access_changes(session, access)
+    access.require("members", "create" if profile_id is None else "edit")
+    name = _clean_text(name, field_name="name", max_length=120)
+    grants = _validated_profile_permissions(permissions)
+    if session.scalar(
+        select(AccessProfile.id).where(
+            AccessProfile.name == name,
+            AccessProfile.id != (profile_id or ""),
+        )
+    ):
+        raise InvalidInputError("profile name already exists", field_name="name")
+    if profile_id is None:
+        _check_profile_grants(access, (tuple(grant) for grant in grants))
+        profile = AccessProfile(
+            company_id=access.company_id,
+            id=str(uuid.uuid4()),
+            name=name,
+            permissions=grants,
+            version=1,
+        )
+        session.add(profile)
+        before = None
+    else:
+        profile = session.get(AccessProfile, (access.company_id, profile_id))
+        if profile is None:
+            raise NotFoundError("access profile not found")
+        if profile.version != version:
+            raise ConflictError("access profile was changed by someone else")
+        before = {
+            "name": profile.name,
+            "permissions": profile.permissions,
+            "version": profile.version,
+        }
+        if profile.name == name and profile.permissions == grants:
+            return profile
+        if profile.permissions != grants:
+            _check_profile_update(session, access, profile, grants, name)
+        profile.name = name
+        profile.permissions = grants
+        profile.version += 1
+    session.flush()
+    record_audit(
+        session,
+        access,
+        event="access_profile.saved",
+        detail={
+            "profile_id": profile.id,
+            "before": before,
+            "after": {
+                "name": profile.name,
+                "permissions": profile.permissions,
+                "version": profile.version,
+            },
+        },
+    )
+    return profile
+
+
+def assign_access_profiles(
     session: Session,
     access: CompanyAccess,
     membership_id: uuid.UUID,
     *,
     version: int,
-    module: str,
-    action: str,
-    effect: str,
-    now: datetime | None = None,
+    profile_ids: list[str],
 ) -> MemberDetail:
-    """Set one explicit member permission, or remove it with ``inherit``."""
+    access = _lock_access_changes(session, access)
     access.require("members", "edit")
-    if not is_supported(module, action):
-        raise InvalidInputError("unsupported module or action", field_name="action")
-    if effect not in ("allow", "deny", "inherit"):
-        raise InvalidInputError("unsupported effect", field_name="effect")
     membership, user = _membership(session, access, membership_id, lock=True)
     _check_not_self(access, membership)
     if membership.version != version:
         raise ConflictError("member was changed by someone else")
     if not membership.is_active:
         raise ConflictError("member is inactive")
-    _check_override_authority(access, membership.role, module, action, effect)
-
-    existing = session.get(PermissionOverride, (membership.id, module, action))
-    before = existing.effect if existing else None
-    after = None if effect == "inherit" else effect
-    if before == after:
+    ids = tuple(sorted(set(profile_ids)))
+    selected = _validated_profiles(session, profile_ids)
+    old_profiles, before = _member_permissions(session, membership)
+    if ids == _profile_ids(session, membership):
         return _detail(session, membership, user)
-
-    moment = _now(now)
-    if after is None:
-        session.delete(existing)
-    elif existing is None:
-        session.add(
-            PermissionOverride(
-                company_id=access.company_id,
-                membership_id=membership.id,
-                module=module,
-                action=action,
-                effect=after,
-                granted_by=access.actor.user_id,
-                granted_at=moment,
-            )
-        )
-    else:
-        existing.effect = after
-        existing.granted_by = access.actor.user_id
-        existing.granted_at = moment
+    after = _profile_permissions(selected)
+    _check_permission_change(access, membership, before, after)
+    _replace_profile_assignments(session, membership, selected)
     membership.version += 1
-    membership.updated_at = moment
+    membership.updated_at = _now(None)
     session.flush()
     _audit(
         session,
-        event="member.permission_changed",
+        event="member.profiles_changed",
         company_id=access.company_id,
         actor_id=access.actor.user_id,
         subject_id=user.id,
         detail={
-            "module": module,
-            "action": action,
-            "before": before,
-            "after": after,
-            "role": membership.role,
+            "before": [profile.id for profile in old_profiles],
+            "after": list(ids),
+            "before_profiles": _profile_references(old_profiles),
+            "after_profiles": _profile_references(selected),
         },
     )
     return _detail(session, membership, user)
@@ -1014,8 +1217,10 @@ def list_audit(
     ]
     visible_trade_event = AccessAuditEvent.detail["kind"].as_string().in_(trade_kinds)
     if access.branch_scope != "all":
-        visible_trade_event &= AccessAuditEvent.detail["branch_id"].as_string().in_(
-            str(branch_id) for branch_id in access.branch_ids
+        visible_trade_event &= (
+            AccessAuditEvent.detail["branch_id"]
+            .as_string()
+            .in_(str(branch_id) for branch_id in access.branch_ids)
         )
     query = (
         select(AccessAuditEvent, actor.email, subject.email)
@@ -1031,8 +1236,12 @@ def list_audit(
         query = query.limit(max(1, min(limit, 500)))
     return [
         AuditEntry(
-            event_id=event.id, event=event.event, actor_email=actor_email,
-            subject_email=subject_email, detail=event.detail, created_at=event.created_at,
+            event_id=event.id,
+            event=event.event,
+            actor_email=actor_email,
+            subject_email=subject_email,
+            detail=event.detail,
+            created_at=event.created_at,
         )
         for event, actor_email, subject_email in session.execute(query)
     ]

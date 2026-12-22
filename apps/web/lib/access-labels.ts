@@ -1,8 +1,8 @@
 // Persian labels for roles, modules, actions, and access audit events.
 
-import type { BranchScope, CompanyProfile, Role } from './api/types';
+import type { BranchScope, CompanyProfile, LegacyRole } from './api/types';
 
-export const roleLabels: Record<Role, string> = {
+export const roleLabels: Record<LegacyRole, string> = {
   finance_manager: 'مدیر مالی',
   advisor: 'مشاور مالی',
   owner: 'مالک',
@@ -20,6 +20,9 @@ export const branchScopeLabels: Record<BranchScope, string> = {
 };
 
 const moduleLabels: Record<string, string> = {
+  fixed_assets: 'دارایی‌های ثابت',
+  budgets: 'بودجه',
+  tax: 'مالیات',
   members: 'اعضا و دسترسی',
   branches: 'شعبه‌ها',
   company_settings: 'تنظیمات شرکت',
@@ -29,7 +32,8 @@ const moduleLabels: Record<string, string> = {
   purchasing: 'خرید',
   sales: 'فروش',
   inventory: 'موجودی انبار',
-  settlements: 'دریافت و پرداخت',
+  settlements: 'اسناد دریافت و پرداخت',
+  treasury: 'عملیات دریافت و پرداخت',
   reconciliation: 'مغایرت‌گیری',
   reports: 'گزارش‌ها',
   payroll: 'حقوق و دستمزد',
@@ -50,6 +54,8 @@ const actionLabels: Record<string, string> = {
   export: 'خروجی',
   approve: 'تأیید',
   post: 'ثبت قطعی',
+  approve_discount: 'تأیید تخفیف',
+  approve_commission: 'تأیید پورسانت',
 };
 
 const eventLabels: Record<string, string> = {
@@ -64,10 +70,14 @@ const eventLabels: Record<string, string> = {
   'member.added': 'افزودن عضو',
   'member.updated': 'تغییر عضویت',
   'member.permission_changed': 'تغییر مجوز',
+  'member.organizational_role_retired': 'حذف نقش سازمانی از عضویت',
+  'member.profiles_migrated': 'انتقال دسترسی‌ها',
+  'member.profiles_changed': 'تخصیص دسترسی',
+  'access_profile.saved': 'ذخیرهٔ دسترسی',
   'trade_order.draft_created': 'ایجاد پیش‌نویس سفارش',
 };
 
-export const ACTION_ORDER = ['view', 'create', 'edit', 'delete', 'import', 'export', 'approve', 'post'] as const;
+export const ACTION_ORDER = ['view', 'create', 'edit', 'delete', 'import', 'export', 'approve', 'post', 'approve_discount', 'approve_commission'] as const;
 
 export function moduleLabel(module: string): string {
   return moduleLabels[module] ?? module;

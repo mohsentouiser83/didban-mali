@@ -11,6 +11,7 @@ from sqlalchemy import Select, and_, func, select, text
 from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, required_text
 from didban.persistence.inventory_ledger_models import (
@@ -110,7 +111,7 @@ def create(
     request_key: str, values: ShipmentInput,
 ) -> PurchaseShipment:
     access = orders.lock_current_membership(session, access)
-    access.require("purchasing", "create")
+    access.require("purchase_shipments", "create")
     order = orders.get_order(session, access, kind="purchase", order_id=order_id)
     if orders.purchase_approval(session, order) is None:
         raise ConflictError("approve the purchase order before registering a shipment")
@@ -137,6 +138,9 @@ def create(
         request_key=key, request_digest=request_digest, created_by=access.actor.user_id,
     )
     session.add(shipment)
+    numbering.issue_document_number(
+        session, access, "purchase_shipment", shipment.id, shipment.opened_on
+    )
     session.flush()
     record_audit(session, access, event="purchase_shipment.created", detail={
         "order_id": str(order.id), "shipment_id": str(shipment.id),
@@ -253,7 +257,7 @@ def append_event(
     values: EventInput,
 ) -> PurchaseShipmentEvent:
     access = orders.lock_current_membership(session, access)
-    access.require("purchasing", "create")
+    access.require("purchase_shipments", "create")
     order = orders.get_order(session, access, kind="purchase", order_id=order_id)
     shipment = _shipment(session, order, shipment_id, lock=True)
     reference = required_text(values.reference, "reference", maximum=120)

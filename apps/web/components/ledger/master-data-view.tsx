@@ -14,7 +14,7 @@ import { useState, type FormEvent } from 'react';
 
 import { CounterpartyProfileDialog } from './counterparty-profile-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
@@ -23,6 +23,7 @@ import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { VersionReview } from '@/components/ui/version-review';
@@ -144,21 +145,21 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
                 {monetary ? <TH>ارز</TH> : null}
                 {kind === 'item' ? <TH>واحد پایه</TH> : null}
                 <TH>وضعیت</TH>
-                {showActions ? <TH><span className="sr-only">عملیات ردیف</span></TH> : null}
+                {showActions ? <TH className="w-px"><span className="sr-only">عملیات ردیف</span></TH> : null}
               </tr>
             </THead>
             <tbody>
               {records.data.length ? records.data.map((record) => (
                 <TR key={record.id}>
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
-                  <TD className="min-w-32 font-medium">{kind === 'employee' ? <ButtonLink variant="ghost" href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</ButtonLink> : record.name}</TD>
+                  <TD className="min-w-32 font-medium">{kind === 'employee' ? <TableDataLink href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</TableDataLink> : record.name}</TD>
                   {branched ? <TD>{record.branch_id ? names.get(record.branch_id) ?? '—' : 'سطح شرکت'}</TD> : null}
                   {kind==='warehouse'?<TD>{record.parent_warehouse_id?records.data?.find(row=>row.id===record.parent_warehouse_id)?.name??'—':'—'}</TD>:null}
                   {monetary ? <TD><bdi dir="ltr" className="font-mono">{record.currency_code}</bdi></TD> : null}
                   {kind === 'item' ? <TD>{record.unit} · {record.is_service ? 'خدمت' : 'کالا'}</TD> : null}
                   <TD>{record.is_active ? <Badge tone="success">فعال</Badge> : <Badge>بایگانی</Badge>}</TD>
                   {showActions ? (
-                    <TD className="text-end">
+                    <TD className="text-end w-px whitespace-nowrap">
                       <RowActions label={`عملیات ${record.name}`} actions={actions(record)} />
                     </TD>
                   ) : null}

@@ -29,7 +29,7 @@ function ReceiptPostingContent({ scope, receipt, onPosted }: Props) {
       amount={(posting) => posting.total_irr} canPrepare={canPrepare} canPost={canPost} onPosted={onPosted}
       submitApproval={(approval) => receiptPostingApi.post(scope, receipt.id, approval)}
       renderPreparation={(form) => <ReceiptPreparationForm scope={scope} receipt={receipt} {...form} />}
-      renderReview={(posting) => <ReceiptPostingReview posting={posting} />} />
+      renderReview={(posting, exports) => <ReceiptPostingReview posting={posting} exports={exports} />} />
     {resource.data?.status === "posted" && resource.data.in_transit && can("inventory", "view") ? <PurchaseTransitArrivalsPanel scope={scope} posting={resource.data}/> : null}
     </>
   );

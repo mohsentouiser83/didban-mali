@@ -88,7 +88,7 @@ class _Plan:
 
 
 def _require_view(access: CompanyAccess) -> None:
-    access.require("sales", "view")
+    access.require("sales_returns", "view")
     access.require("inventory", "view")
     access.require("journals", "view")
 
@@ -217,7 +217,7 @@ def create(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("sales", "create")
+    access.require("sales_returns", "create")
     access.require("inventory", "create")
     receivable, invoice = _invoice(session, access, value.invoice_id)
     require_branch(session, access, invoice.branch_id, lock=True)
@@ -755,7 +755,7 @@ def prepare(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("sales", "create")
+    access.require("sales_returns", "create")
     access.require("inventory", "create")
     row, line = _scoped(session, access, return_id)
     plan = _plan(session, access, row, line, customer_credit_account_id)
@@ -782,7 +782,7 @@ def post(
 ) -> ReturnRecord:
     access = orders.lock_current_membership(session, access)
     _require_view(access)
-    access.require("sales", "approve")
+    access.require("sales_returns", "approve")
     access.require("inventory", "approve")
     access.require("journals", "approve")
     access.require("journals", "post")

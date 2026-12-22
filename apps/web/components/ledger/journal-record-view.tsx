@@ -1,5 +1,7 @@
 'use client';
 
+import { SectionTabs } from '@/components/ui/section-tabs';
+
 import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
@@ -14,6 +16,7 @@ import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import { TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
 import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -135,7 +138,6 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
     <>
       <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="سند حسابداری"
         actions={<>
-          <ButtonLink href={path}>فهرست اسناد</ButtonLink>
           {!version && current.status === 'draft' && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') ? (
             <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
           ) : null}
@@ -162,6 +164,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
               <span className="text-sm text-muted">{tradeDocument ? tradeTitle : visible.adjustment ? adjustmentLabels[visible.adjustment.kind] : kindLabel[visible.kind]}</span>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-3">
+              {visible.source_number && <div><dt className="text-muted">شماره سند مبنا</dt><dd><bdi dir="ltr">{visible.source_number}</bdi></dd></div>}
               <div><dt className="text-muted">تاریخ سند</dt><dd>{formatDate(visible.document_date)}</dd></div>
               <div><dt className="text-muted">سال مالی</dt><dd>{toPersianDigits(String(visible.fiscal_year))}</dd></div>
               {visible.posted_at ? <div><dt className="text-muted">زمان ثبت قطعی</dt><dd>{formatDateTime(visible.posted_at)}</dd></div> : null}
@@ -206,17 +209,19 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
       </Panel>
       {version && history.loading ? <Panel><SkeletonRows /></Panel> : null}
       {version && history.error ? <Panel><ErrorState message={errorMessage(history.error)} /></Panel> : null}
-      {visible ? (
+      <SectionTabs label="جزئیات سند" sections={[
+        {value: 'lines', label: 'ردیف‌ها', content: visible ? (
         <>
-          <JournalLinesPanel title="آرتیکل‌های سند" lines={visible.lines}
+          <JournalLinesPanel title="ردیف‌های سند" lines={visible.lines}
             debit={visible.total_debit_irr} credit={visible.total_credit_irr} unit={visible.display_unit}
             actions={can('journals','export') && <TableDownloadLinks path={`/api/companies/${companyId}/exports/journals/${visible.id}/lines`} query={new URLSearchParams({version:String(visible.version)})}/>}/>
-          {visible.replacement ? <JournalLinesPanel title="آرتیکل‌های سند جایگزین"
+          {visible.replacement ? <JournalLinesPanel title="ردیف‌های سند جایگزین"
             description={visible.replacement.description} lines={visible.replacement.lines}
             debit={visible.replacement.total_debit_irr} credit={visible.replacement.total_credit_irr} unit={visible.display_unit} /> : null}
         </>
-      ) : null}
-      {closeEvidence.data && !version && <Panel className="grid gap-3"><PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle><p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p><CloseChecksTable checks={closeEvidence.data.controls}/></Panel>}
+      ) : null},
+        {value: 'evidence', label: 'شواهد اختتامیه', content: closeEvidence.data && !version && <Panel className="grid gap-3"><PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle><p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p><CloseChecksTable checks={closeEvidence.data.controls}/></Panel>}
+      ]}/>
       <DialogPresence>{approval ? (
         <ConfirmDialog open
           title="تأیید نسخه و ثبت قطعی"
@@ -226,9 +231,9 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
             {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
             {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
             <JournalTotals debit={approval.total_debit_irr} credit={approval.total_credit_irr} unit={approval.display_unit} />
-            <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="آرتیکل‌های نسخهٔ در حال تأیید" />
+            <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="ردیف‌های نسخهٔ در حال تأیید" />
             {approval.replacement ? <JournalLinesTable lines={approval.replacement.lines} unit={approval.display_unit}
-              caption="آرتیکل‌های سند جایگزین در حال تأیید" /> : null}
+              caption="ردیف‌های سند جایگزین در حال تأیید" /> : null}
             {stale ? <FormMessage tone="warning">پنجره را ببندید و نسخه و وضعیت تازهٔ سند را بازبینی کنید.</FormMessage> : null}
           </>}
           confirmLabel="تأیید و ثبت قطعی"
@@ -247,32 +252,34 @@ function JournalLinesPanel({ title, description, lines, debit, credit, unit, act
 }) {
   return (
     <Panel aria-label={title} className="flex flex-col gap-3">
-      <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{title}</PanelTitle>{actions && <div className="flex flex-wrap gap-2">{actions}</div>}</div>
+      <PanelTitle>{title}</PanelTitle>
       {description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{description}</p> : null}
-      <JournalLinesTable lines={lines} unit={unit} caption={title} />
+      <JournalLinesTable lines={lines} unit={unit} caption={title} actions={actions} />
       <JournalTotals debit={debit} credit={credit} unit={unit} />
     </Panel>
   );
 }
 
-function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; unit: DisplayUnit; caption: string }) {
+function JournalLinesTable({ lines, unit, caption, actions }: { lines: JournalLine[]; unit: DisplayUnit; caption: string; actions?: React.ReactNode }) {
   return (
-    <Table stickyFirstColumn caption={caption}>
-      <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
-      <tbody>
-        {lines.map((line, index) => (
-          <TR key={index}>
-            <TD className="min-w-36"><span>{line.account_title}</span> <bdi className="font-mono text-xs text-muted">{line.account_code}</bdi></TD>
-            <TD className="text-end">{line.side === 'debit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
-            <TD className="text-end">{line.side === 'credit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
-            <TD className="min-w-32 wrap-anywhere">
-              <p>{line.description}</p>
-              {[line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label]
-                .filter(Boolean).map((label, labelIndex) => <p key={labelIndex} className="text-xs text-muted">{label}</p>)}
-            </TD>
-          </TR>
-        ))}
-      </tbody>
-    </Table>
+    <TableToolbarScope>
+      <Table stickyFirstColumn caption={caption} searchScope="all" actions={actions}>
+        <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
+        <tbody>
+          {lines.map((line, index) => (
+            <TR key={index}>
+              <TD className="min-w-36"><span>{line.account_title}</span> <bdi className="font-mono text-xs text-muted">{line.account_code}</bdi></TD>
+              <TD className="text-end">{line.side === 'debit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
+              <TD className="text-end">{line.side === 'credit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
+              <TD className="min-w-32 wrap-anywhere">
+                <p>{line.description}</p>
+                {[line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label]
+                  .filter(Boolean).map((label, labelIndex) => <p key={labelIndex} className="text-xs text-muted">{label}</p>)}
+              </TD>
+            </TR>
+          ))}
+        </tbody>
+      </Table>
+    </TableToolbarScope>
   );
 }

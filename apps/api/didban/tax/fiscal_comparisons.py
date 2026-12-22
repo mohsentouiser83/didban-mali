@@ -83,7 +83,7 @@ def lock_source_rows(
 
 
 def _read_access(access: CompanyAccess, direction: OrderKind) -> None:
-    access.require("tax", "view")
+    access.require("fiscal_comparisons", "view")
     access.require(TRADE_ORDER_MODULES[direction], "view")
     access.require("journals", "view")
 
@@ -270,9 +270,9 @@ def compare(
 ) -> FiscalInvoiceComparison:
     access = lock_current_membership(session, access)
     _read_access(access, value.direction)
-    access.require("tax", "import")
+    access.require("fiscal_comparisons", "import")
     if value.invoice is not None:
-        access.require("tax", "approve")
+        access.require("fiscal_comparisons", "approve")
     require_branch(session, access, value.branch_id, allow_inactive=True)
     observed = _observed(value)
     request = digest({**asdict(value), "observation": observed})
@@ -347,7 +347,7 @@ def link_invoice(
     link: InvoiceLink,
 ) -> FiscalInvoiceComparison:
     access = lock_current_membership(session, access)
-    access.require("tax", "approve")
+    access.require("fiscal_comparisons", "approve")
     saved = get(session, access, comparison_id)
     if saved.subject != "original" or saved.version != 1 or saved.invoice_id is not None:
         raise ConflictError("select the unlinked original observation", field_name="comparison_id")
@@ -429,7 +429,7 @@ def get(
     access: CompanyAccess,
     comparison_id: uuid.UUID,
 ) -> FiscalInvoiceComparison:
-    access.require("tax", "view")
+    access.require("fiscal_comparisons", "view")
     row = session.get(FiscalInvoiceComparison, (access.company_id, comparison_id))
     if row is None:
         raise NotFoundError("fiscal comparison not found")

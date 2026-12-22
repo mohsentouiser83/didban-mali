@@ -3,14 +3,16 @@ import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { PageHeader } from '@/components/ui/page-header';
+import { TreasuryRegisterNavigation } from '@/components/treasury/treasury-register-navigation';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH,THead,TR } from '@/components/ui/table';
+import { TableDataButton } from '@/components/ui/table-data-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
@@ -45,7 +47,8 @@ function LiquidityForecast({ iso }: { iso: string }) {
     if(result)router.push(`${base}/forecast/snapshots/${result.id}?as_of=${result.as_of}`);
   }
   return <>
-    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<><ButtonLink href={base}>وضعیت نقدینگی</ButtonLink>{iso&&can('reports','view')&&<ButtonLink href={`/companies/${id}/reports/financial-review?view=readiness&as_of=${iso}`}>آمادگی داده‌ها</ButtonLink>}{forecast.data&&<><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</>}</>}/>
+    <PageHeader icon={<ChartLineIcon size={24}/>} title="پیش‌بینی نقدینگی ۳۰ روزه" actions={<>{forecast.data&&<><Button onClick={()=>setCreating(true)}>مقایسه سناریو</Button>{can('treasury','create')&&<Button variant="secondary" busy={saving} onClick={save}>ذخیره پیش‌بینی مبنا</Button>}</>}</>}/>
+    <TreasuryRegisterNavigation current={'liquidity/forecast'} />
     <FormMessage>{saveError}</FormMessage>
     {!permitted?<ErrorState message="دسترسی لازم برای مشاهده پیش‌بینی نقدینگی وجود ندارد."/>:forecast.loading?<SkeletonRows/>:forecast.error?<ErrorState message={errorMessage(forecast.error)} action={<Button onClick={forecast.reload}>تلاش مجدد</Button>}/>:forecast.data&&<>
       <CashSummary position={forecast.data.opening}/><Coverage limits={[...new Set([...forecast.data.baseline.coverage_limits,...forecast.data.unavailable_sources])]}/>
@@ -67,7 +70,7 @@ function ProjectionPanel({title,projection,onDay,onUnknown,action}:{title:string
     <div className="grid gap-3 sm:grid-cols-4">{[['مانده پایان افق',money(projection.closing_irr)],['کمترین مانده',dated(projection.lowest_balance)],['اولین کسری حداقل عملیاتی',dated(projection.first_floor_shortfall)],['اولین کسری وجه نقد',dated(projection.first_negative_cash)]].map(([label,value],index)=><div className="rounded-control bg-canvas p-3" key={index}><p className="text-sm text-muted">{label}</p><div className="mt-2 font-medium tabular-nums">{value}</div></div>)}</div>
     <Coverage limits={projection.coverage_limits}/>
     {projection.unknown_drivers.length>0&&<Button className="justify-self-start" variant="secondary" onClick={()=>onUnknown(projection.unknown_drivers)}>مشاهده جریان‌های نامشخص</Button>}
-    <Table stickyFirstColumn caption="پیش‌بینی روزانه (ریال)" className="[&_table]:min-w-[700px]"><THead><tr><TH>روز</TH><TH>ورودی معلوم</TH><TH>خروجی معلوم</TH><TH>مانده پایان روز</TH><TH>کسری حداقل عملیاتی</TH><TH>کسری وجه نقد</TH></tr></THead><tbody>{projection.days.map(day=><TR key={day.day}><TD><Button variant="ghost" onClick={()=>onDay(day)}>{formatDate(day.day)}</Button></TD><TD>{money(day.known_inflow_irr)}</TD><TD>{money(day.known_outflow_irr)}</TD><TD>{money(day.closing_irr)}</TD><TD>{money(day.operating_floor_shortfall_irr)}</TD><TD>{money(day.negative_cash_shortfall_irr)}</TD></TR>)}</tbody></Table>
+    <Table stickyFirstColumn caption="پیش‌بینی روزانه (ریال)" className="[&_table]:min-w-[700px]"><THead><tr><TH>روز</TH><TH>ورودی معلوم</TH><TH>خروجی معلوم</TH><TH>مانده پایان روز</TH><TH>کسری حداقل عملیاتی</TH><TH>کسری وجه نقد</TH></tr></THead><tbody>{projection.days.map(day=><TR key={day.day}><TD><TableDataButton onClick={()=>onDay(day)}>{formatDate(day.day)}</TableDataButton></TD><TD>{money(day.known_inflow_irr)}</TD><TD>{money(day.known_outflow_irr)}</TD><TD>{money(day.closing_irr)}</TD><TD>{money(day.operating_floor_shortfall_irr)}</TD><TD>{money(day.negative_cash_shortfall_irr)}</TD></TR>)}</tbody></Table>
   </Panel>;
 }
 function DriverTable({rows}:{rows:Driver[]}){

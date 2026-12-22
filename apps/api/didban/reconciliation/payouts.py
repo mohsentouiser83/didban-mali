@@ -69,7 +69,7 @@ def channel_payouts(
     limit: int = 100,
     payout_ids: set[uuid.UUID] | None = None,
 ) -> ChannelReconciliation:
-    access.require("reconciliation", "view")
+    access.require("payout_reconciliation", "view")
     access.require("treasury", "view")
     access.require("bank_accounts", "view")
     channels.get(session, access, channel_id)

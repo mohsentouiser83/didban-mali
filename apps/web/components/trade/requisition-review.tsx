@@ -4,7 +4,7 @@ import { AmountField } from '@/components/ui/amount-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, Radio } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -58,7 +58,7 @@ function RequisitionReviewContent({record,form,onUpdated}:{record:Requisition;fo
       <p>{formatOrderQuantity(record.quantity)} · {formatDate(record.order_date)} · {labels[record.status]}</p>
       {record.purchase_order_id?<ButtonLink href={`/companies/${id}/purchases/${record.purchase_order_id}`}>مشاهدهٔ سفارش خرید</ButtonLink>:null}
       {record.dismissal_reason?<p>{record.dismissal_reason}</p>:null}
-      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="مقایسه پیشنهاد تأمین‌کنندگان" emptyContent={<EmptyState title="پیشنهاد تأمین‌کننده ثبت نشده است." />}><THead><tr><TH>تأمین‌کننده</TH><TH>مرجع</TH><TH>قیمت واحد</TH><TH>جمع</TH><TH>اعتبار تا</TH><TH>انتخاب</TH></tr></THead><tbody>{quotes.data?.quotes.length ? quotes.data.quotes.map((quote)=><TR key={quote.id}><TD>{quote.supplier_name}</TD><TD>{quote.reference}</TD><TD>{formatOrderAmount(quote.unit_price_irr)}</TD><TD>{formatOrderAmount(quote.total_irr)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{canReview&&quote.date_status==='valid'?<Button variant={choice?.id===quote.id?'primary':'secondary'} onClick={()=>{setChoice(quote);setAction('convert_quote');}}>انتخاب</Button>:'—'}</TD></TR>) : null}</tbody></Table>}
+      {quotes.loading?<SkeletonRows/>:quotes.error?<ErrorState message={errorMessage(quotes.error)}/>:<Table stickyFirstColumn caption="مقایسه پیشنهاد تأمین‌کنندگان" emptyContent={<EmptyState title="پیشنهاد تأمین‌کننده ثبت نشده است." />}><THead><tr><TH>تأمین‌کننده</TH><TH>مرجع</TH><TH>قیمت واحد</TH><TH>جمع</TH><TH>اعتبار تا</TH><TH>انتخاب</TH></tr></THead><tbody>{quotes.data?.quotes.length ? quotes.data.quotes.map((quote)=><TR key={quote.id}><TD>{quote.supplier_name}</TD><TD>{quote.reference}{quote.number && <> · <bdi dir="ltr">{quote.number}</bdi></>}</TD><TD>{formatOrderAmount(quote.unit_price_irr)}</TD><TD>{formatOrderAmount(quote.total_irr)}</TD><TD>{formatDate(quote.valid_until)}</TD><TD>{canReview&&quote.date_status==='valid'?<label className="inline-flex min-h-11 items-center gap-2"><Radio name="requisition-supplier-quote" aria-label={`انتخاب پیشنهاد ${quote.supplier_name}`} checked={choice?.id===quote.id} onChange={()=>{setChoice(quote);setAction('convert_quote');}}/><span>انتخاب</span></label>:'—'}</TD></TR>) : null}</tbody></Table>}
       {record.status==='pending'&&can('purchasing','create')&&can('counterparties','view')?<Button variant="secondary" onClick={()=>setAddingQuote(true)}>ثبت پیشنهاد تأمین‌کننده</Button>:null}
       {canReview?<div className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="تصمیم درباره درخواست خرید">

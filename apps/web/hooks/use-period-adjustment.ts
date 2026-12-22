@@ -34,7 +34,7 @@ export function usePeriodAdjustment(enabled:boolean,initial:PeriodAdjustment|nul
     if(source&&(!selected.data||selected.data.status!=='posted'||selected.data.branch_id!==(branch||null)||selected.data.document_date>documentDate||selected.data.reversal_id))errors.source_journal_id='سند قطعی معتبر در همین شعبه انتخاب کنید.';
     if(kind==='prepayment_recognition'){
       if(!source)errors.source_journal_id='سند پیش‌پرداخت را انتخاب کنید.';
-      if(!position||!debitLines.some(line=>String(line.position)===position))errors.source_position='آرتیکل بدهکار پیش‌پرداخت را انتخاب کنید.';
+      if(!position||!debitLines.some(line=>String(line.position)===position))errors.source_position='ردیف بدهکار پیش‌پرداخت را انتخاب کنید.';
       if(start&&selected.data&&start<selected.data.document_date)errors.covered_from='پوشش تعدیل باید پس از تاریخ سند پیش‌پرداخت باشد.';
     }
     if(!start||!end||Object.keys(errors).length)return {value:null,errors};

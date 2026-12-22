@@ -16,7 +16,7 @@ from didban.workbooks import posting_exports, trade_exports
 router = APIRouter(prefix="/api/companies/{company_id}/exports", tags=["table exports"])
 _POSTING_TITLES = {
     "lines": "ردیف‌های بررسی ثبت",
-    "entries": "آرتیکل‌های سند حسابداری",
+    "entries": "ردیف‌های سند حسابداری",
     "matches": "تطبیق ردیف‌های بررسی ثبت",
     "layers": "لایه‌های بهای موجودی",
 }

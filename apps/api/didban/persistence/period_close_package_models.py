@@ -47,6 +47,6 @@ class PeriodClosePackageApproval(Base):
     approved_digest: Mapped[str] = mapped_column(String(64))
     approved_by: Mapped[uuid.UUID] = _uuid()
     membership_id: Mapped[uuid.UUID] = _uuid()
-    role: Mapped[str] = mapped_column(String(20))
+    role: Mapped[str | None] = mapped_column(String(20))
     permission_source: Mapped[str] = mapped_column(String(20))
     approved_at: Mapped[datetime] = _created()

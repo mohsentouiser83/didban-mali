@@ -1,11 +1,12 @@
 'use client';
+
+import { TabContent } from '@/components/ui/section-tabs';
 import { useState } from 'react';
 import { ReplenishmentPolicyPanel } from './replenishment-policy-panel';
 import { PriceRulesPanel } from '@/components/trade/price-management';
-import { ViewTabs } from '@/components/ui/choice-field';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -39,8 +40,8 @@ export function ItemProfileDialog({record,onClose}:{record:MasterRecord;onClose:
   async function saveBarcode(){if(!barcode.trim())return reject({barcode:'بارکد معتبر وارد کنید.'});const result=await submit(()=>masterApi.registerBarcode(id,record.id,{barcode:barcode.trim(),unit:barcodeUnit||null}));if(result){barcodes.reload();setBarcode('');}}
   return <Dialog open placement="end" title={`پرونده کالا · ${record.name}`} onClose={()=>{if(!busy)onClose();}}><div className="space-y-4">
     {options.length>1&&<ViewTabs label="بخش پرونده کالا" value={view??'inventory'} options={options} disabled={busy} onChange={setSelected}/>}
-    {view==='replenishment'&&(warehouses.loading?<SkeletonRows/>:warehouses.error?<ErrorState message={errorMessage(warehouses.error)}/>:<ReplenishmentPolicyPanel items={[record]} warehouses={warehouses.data??[]} itemId={record.id} onChanged={()=>{}}/>)}
+    <TabContent value={view??''} className="space-y-4">{view==='replenishment'&&(warehouses.loading?<SkeletonRows/>:warehouses.error?<ErrorState message={errorMessage(warehouses.error)}/>:<ReplenishmentPolicyPanel items={[record]} warehouses={warehouses.data??[]} itemId={record.id} onChanged={()=>{}}/>)}
     {view==='pricing'&&<PriceRulesPanel item={record}/>}
     {view==='inventory'&&<div className="space-y-3">{profile.loading?<SkeletonRows/>:profile.error?<ErrorState message={errorMessage(profile.error)}/>:profile.data?<><dl className="grid grid-cols-2 gap-3 text-sm"><div><dt>واحد پایه</dt><dd>{profile.data.base_unit}</dd></div><div><dt>رقم اعشار مقدار</dt><dd>{toPersianDigits(String(profile.data.quantity_scale))}</dd></div><div><dt>ردیابی بچ</dt><dd>{profile.data.tracks_lots?'فعال':'غیرفعال'}</dd></div><div><dt>ردیابی سریال</dt><dd>{profile.data.tracks_serials?'فعال':'غیرفعال'}</dd></div><div><dt>وزن واحد پایه</dt><dd>{profile.data.weight_per_base_unit?formatOrderQuantity(profile.data.weight_per_base_unit):'نامشخص'}</dd></div></dl>{can('inventory','edit')?<><TextField id="item-profile-weight_per_base_unit" label="وزن هر واحد پایه" value={weight} onChange={(e)=>setWeight(e.target.value)} error={fieldErrors.weight_per_base_unit}/><Button busy={busy} onClick={()=>void save()}>ثبت وزن</Button></>:null}</>:null}<section className="space-y-3"><h3 className="font-medium">تبدیل واحد‌ها</h3>{units.loading?<SkeletonRows/>:units.error?<ErrorState message={errorMessage(units.error)}/>:<Table caption="واحد‌های جایگزین" emptyContent={<EmptyState title="واحد جایگزینی ثبت نشده است." />}><THead><tr><TH>واحد</TH><TH>تعداد واحد پایه</TH></tr></THead><tbody>{units.data?.length ? units.data.map((row)=><TR key={row.unit}><TD>{row.unit}</TD><TD>{formatOrderQuantity(row.base_quantity)}</TD></TR>) : null}</tbody></Table>}{can('inventory','edit')?<><TextField id="item-profile-unit" label="واحد جایگزین" value={unit} onChange={(e)=>setUnit(e.target.value)} error={fieldErrors.unit}/><TextField id="item-profile-base_quantity" label="مقدار واحد پایه در هر واحد جایگزین" value={baseQuantity} onChange={(e)=>setBaseQuantity(e.target.value)} error={fieldErrors.base_quantity}/><Button busy={busy} onClick={()=>void saveUnit()}>ثبت تبدیل</Button></>:null}</section><section className="space-y-3"><h3 className="font-medium">بارکد‌ها</h3>{barcodes.loading?<SkeletonRows/>:barcodes.error?<ErrorState message={errorMessage(barcodes.error)}/>:<Table caption="بارکد‌های ثبت‌شده" emptyContent={<EmptyState title="بارکدی ثبت نشده است." />}><THead><tr><TH>بارکد</TH><TH>واحد</TH></tr></THead><tbody>{barcodes.data?.length ? barcodes.data.map((row)=><TR key={row.barcode}><TD><bdi dir="ltr">{row.barcode}</bdi></TD><TD>{row.unit??record.unit}</TD></TR>) : null}</tbody></Table>}{can('inventory','edit')?<><TextField id="item-profile-barcode" label="بارکد" ltr value={barcode} onChange={(e)=>setBarcode(e.target.value)} error={fieldErrors.barcode}/><SelectField id="item-profile-barcode-unit" label="واحد بارکد" value={barcodeUnit} options={[{value:'',label:record.unit??'واحد پایه'},...(units.data??[]).map((row)=>({value:row.unit,label:row.unit}))]} onChange={(e)=>setBarcodeUnit(e.target.value)}/><Button busy={busy} onClick={()=>void saveBarcode()}>ثبت بارکد</Button></>:null}</section><FormMessage>{formError}</FormMessage></div>}
-    </div></Dialog>;
+    </TabContent></div></Dialog>;
 }

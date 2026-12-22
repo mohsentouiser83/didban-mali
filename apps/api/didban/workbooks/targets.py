@@ -1279,6 +1279,9 @@ def _opening_invoices(
 
 
 def _journal_row_error(rows: list[Row], exc: AccessError) -> None:
+    if isinstance(exc, InvalidInputError) and str(exc) == "opening balances must balance":
+        rows[0] = replace(rows[0], errors=[RowError(None, "unbalanced_opening")])
+        return
     if isinstance(exc, ConflictError) and str(exc) == "fiscal period is closed":
         rows[0] = replace(rows[0], errors=[RowError("date", "fiscal_period_closed")])
         return

@@ -1,6 +1,6 @@
 import { apiRequest } from './client';
 export type ShipmentInput = { reference:string;carrier:string;transport_reference:string;opened_on:string;evidence:string };
-export type Shipment = ShipmentInput&{id:string;order_id:string;version:number};
+export type Shipment = ShipmentInput&{number?:string|null;id:string;order_id:string;version:number};
 export type ShipmentEventKind='dispatched'|'arrived'|'customs_filed'|'customs_cleared'|'receipt_linked'|'cancelled';
 export type ShipmentEvent={kind:ShipmentEventKind;occurred_on:string;reference:string;evidence:string;receipt_id:string|null;version:number};
 export type ShipmentDetail=Shipment&{events:ShipmentEvent[]};

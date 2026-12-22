@@ -15,6 +15,7 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import service as fx_rates
 from didban.inventory.ledger import current_profile
@@ -120,6 +121,7 @@ class DocumentRecord:
     rate_source: str | None
     created_at: datetime
     lines: tuple[LineRecord, ...]
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -195,7 +197,8 @@ def _visible_matches(
 
 
 def _document_record(
-    document: TradeDocument, lines: Sequence[LineRecord], *, status: DocumentStatus
+    document: TradeDocument, lines: Sequence[LineRecord], *,
+    status: DocumentStatus, number: str | None = None,
 ) -> DocumentRecord:
     return DocumentRecord(
         id=document.id,
@@ -218,6 +221,7 @@ def _document_record(
         rate_source=document.rate_source,
         created_at=document.created_at,
         lines=tuple(lines),
+        number=number,
     )
 
 
@@ -285,15 +289,15 @@ def _load_records(
         if document_type == "movement"
         else (Journal.purchase_invoice_id, Journal.sales_invoice_id)
     )
-    posted_query = select(*sources).where(
+    posted_query = select(*sources, Journal.approval).where(
         Journal.company_id == access.company_id,
         or_(*(source.in_(document_ids) for source in sources)),
         Journal.posted_at.is_not(None),
     )
     posted = {
-        source_id
-        for row in session.execute(posted_query)
-        for source_id in row
+        source_id: (approval or {}).get("source_number")
+        for first, second, approval in session.execute(posted_query)
+        for source_id in (first, second)
         if source_id is not None
     }
     withdrawn = (
@@ -312,6 +316,7 @@ def _load_records(
         _document_record(
             document,
             by_document[document.id],
+            number=posted.get(document.id),
             status="withdrawn"
             if document.id in withdrawn
             else "posted"
@@ -375,6 +380,7 @@ class RegisterRow:
     amount_irr: str | None
     currency_code: str | None = None
     original_amount: str | None = None
+    number: str | None = None
 
 
 def list_invoice_register(
@@ -497,6 +503,8 @@ def list_invoice_register(
                 money(return_amount) if return_amount is not None else None,
                 doc.currency_code,
                 money(return_original) if return_original is not None else None,
+                numbering.document_number(session, access.company_id,
+                    "purchase_return" if kind == "purchase" else "sales_return", row.id),
             )
             for doc, name, _, _, _, row, return_amount, return_original in rows
         ]
@@ -519,6 +527,7 @@ def list_invoice_register(
             money(amount) if amount is not None else None,
             doc.currency_code,
             money(original) if original is not None else None,
+            record.number,
         )
         for (doc, name, reference, amount, original), record in zip(rows, records, strict=True)
     ]

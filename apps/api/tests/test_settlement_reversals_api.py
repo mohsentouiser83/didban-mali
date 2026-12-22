@@ -249,7 +249,7 @@ def test_reversal_approval_requires_access_to_allocated_invoice_branch(
             f"{books.base}/members",
             json={
                 "email": "settlement-branch-manager@example.com",
-                "role": "finance_manager",
+                "profile_ids": ["finance_manager"],
                 "branch_scope": "selected",
                 "branch_ids": [other_branch],
             },

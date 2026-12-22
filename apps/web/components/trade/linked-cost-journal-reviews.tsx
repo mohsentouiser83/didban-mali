@@ -16,7 +16,7 @@ export function LinkedCostJournalReviews({rows}:{rows:LinkedCostJournal[]}) {
     <PanelTitle>اسناد مرتبط اصلاح بهای خرید</PanelTitle>
     {rows.map(row=><div key={row.journal_id} className="space-y-2">
       <p className="font-medium">{branches.data?.find(branch=>branch.id===row.branch_id)?.name??(row.branch_id?`شعبه ${row.branch_id.slice(0,8)}`:'بدون شعبه')} · نسخهٔ {toPersianDigits(String(row.version))}</p>
-      <PostingJournalEntries entries={row.entries} caption="آرتیکل‌های سند مرتبط اصلاح بها"/>
+      <PostingJournalEntries entries={row.entries} caption="ردیف‌های سند مرتبط اصلاح بها"/>
       <ButtonLink href={`/companies/${id}/journals/${row.journal_id}`}>مشاهدهٔ سند مرتبط</ButtonLink>
     </div>)}
   </section>;

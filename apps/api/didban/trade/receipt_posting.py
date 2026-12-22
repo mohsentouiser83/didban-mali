@@ -114,6 +114,7 @@ class PostingRecord:
     entries: tuple[EntryRecord, ...]
     posted_at: datetime | None
     in_transit: bool = False
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -349,6 +350,7 @@ def _posting_record(receipt_id: uuid.UUID, record: journals.JournalRecord) -> Po
         receipt_id=receipt_id,
         journal_id=record.id,
         journal_number=record.journal.number,
+        number=(record.journal.approval or {}).get("source_number"),
         version=record.version,
         digest=record.digest,
         status="posted" if record.journal.posted_at is not None else "draft",

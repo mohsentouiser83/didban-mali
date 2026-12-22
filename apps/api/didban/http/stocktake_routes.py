@@ -108,6 +108,7 @@ class CountLineOut(BaseModel):
 
 
 class CountOut(BaseModel):
+    number: str | None = None
     id: uuid.UUID
     company_id: uuid.UUID
     warehouse_id: uuid.UUID
@@ -193,6 +194,7 @@ def _count_out(record: stocktakes.CountRecord) -> CountOut:
     header = record.stocktake
     return CountOut(
         id=header.id,
+        number=record.number,
         company_id=header.company_id,
         warehouse_id=header.warehouse_id,
         branch_id=header.branch_id,

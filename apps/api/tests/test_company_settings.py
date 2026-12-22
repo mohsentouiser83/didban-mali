@@ -62,7 +62,9 @@ def world() -> World:
         company = access_service.create_company(session, admin, name="Alpha", profile="commercial")
     with acting(admin, company.company_id) as (session, access):
         for name in ("owner", "viewer"):
-            access_service.add_member(session, access, email=f"{name}@example.com", role=name)
+            access_service.add_member(
+                session, access, email=f"{name}@example.com", profile_ids=[name]
+            )
     return World(admin, users["owner"], users["viewer"], company.company_id)
 
 
@@ -249,6 +251,31 @@ def test_series_changes_until_the_first_number(world: World) -> None:
     assert (inherited.prefix, inherited.digits, inherited.version) == ("SJ", 4, 0)
     with pytest.raises(PermissionDeniedError):
         _set_series(world, 0, "SK", 4, 1406, world.viewer)
+
+
+
+def test_operational_numbers_are_independent_and_idempotent(world: World) -> None:
+    source_id = uuid.uuid4()
+    with acting(world.owner, world.company_id) as (session, access):
+        saved = service.update_series(session, access, "sales_invoice", 1405,
+                                      version=0, prefix="INV", digits=4)
+        assert saved.configured
+        first = service.issue_document_number(session, access, "sales_invoice", source_id, TODAY)
+        assert first == "INV-1405-0001"
+        assert service.issue_document_number(
+            session, access, "sales_invoice", source_id, TODAY
+        ) == first
+        assert service.issue_document_number(
+            session, access, "purchase_receipt", uuid.uuid4(), TODAY
+        ) == "GR-1405-000001"
+        assert service.document_number(
+            session, world.company_id, "sales_invoice", source_id
+        ) == first
+    with acting(world.owner, world.company_id) as (session, access):
+        series = {row.document_type: row for row in service.list_series(session, access, 1405)}
+        assert series["sales_invoice"].locked and series["sales_invoice"].last_number == 1
+        assert series["purchase_receipt"].last_number == 1
+        assert series["journal"].last_number == 0
 
 
 def _template(world: World, version: int, title: str, actor=None) -> service.TemplateView:

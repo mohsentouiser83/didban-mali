@@ -1,6 +1,5 @@
 import { apiRequest } from './client';
 import type { StudioSaved } from './report-studio';
-import type { Role } from './types';
 
 export type DeliveryChannel = 'email' | 'telegram' | 'bale';
 export type DeliveryStatus = 'queued' | 'in_flight' | 'accepted' | 'rejected' | 'retryable' | 'renewal_required' | 'inquiry_required';
@@ -10,7 +9,7 @@ export type Delivery = {
   recipient_name: string | null; provider_reason: string | null; created_at: string; revoked_at: string | null; retry_pending: boolean;
 };
 export type DeliveryEvent = { version: number; status: DeliveryStatus; reason: string | null; created_at: string };
-export type DeliveryRecipient = { membership_id: string; display_name: string; role: Role; email: string | null; channels: DeliveryChannel[] };
+export type DeliveryRecipient = { membership_id: string; display_name: string; email: string | null; channels: DeliveryChannel[] };
 export type DeliveryIntent = { recipient_membership_id: string; channel: DeliveryChannel; request_key: string; scheduled_for: string | null };
 export type DeliverySchedule = {
   id: string; version: number; enabled: boolean; first_run_at: string; interval_days: number | null;

@@ -81,10 +81,10 @@ export function AccountRolesView() {
           />} stickyFirstColumn searchScope="all" caption="هر عملیات و حساب معین پیش‌فرض آن">
               <THead>
                 <tr>
-                  <TH>عملیات</TH>
+                  <TH><span className="sr-only">عملیات</span></TH>
                   <TH>حساب معین</TH>
                   {canEdit ? (
-                    <TH>
+                    <TH className="w-px">
                       <span className="sr-only">عملیات ردیف</span>
                     </TH>
                   ) : null}
@@ -117,7 +117,7 @@ export function AccountRolesView() {
                         )}
                       </TD>
                       {canEdit ? (
-                        <TD className="text-end">
+                        <TD className="text-end w-px whitespace-nowrap">
                           <RowActions
                             label={`عملیات ${roleLabel(role.role)}`}
                             actions={[

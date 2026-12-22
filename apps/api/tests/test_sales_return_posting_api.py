@@ -9,7 +9,7 @@ import pytest
 
 from tests import test_sales_invoice_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
-from tests.test_journals_api import _OPENING_DATE
+from tests.test_journals_api import _OPENING_DATE, _create_journal
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 from tests.test_workbook_import_api import _confirm, _standard, _upload
@@ -433,7 +433,7 @@ def _check_credit_offset(
         row["code"]: row["id"] for row in _ok(client.get(f"{base}/chart-of-accounts/accounts"))
     }
     balanced = {"amount": "150", "unit": "rial"}
-    opening = _created(client.post(f"{base}/journals", json={
+    opening = _created(_create_journal(client, base, {
         "request_key": "opening-balance-for-offset", "kind": "opening",
         "branch_id": books.north, "document_date": _OPENING_DATE,
         "description": "Open item from previous system", "lines": [

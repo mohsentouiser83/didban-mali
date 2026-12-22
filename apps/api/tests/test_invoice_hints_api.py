@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from didban.integrations.contracts import InferenceResult, ProviderResult
 from didban.worker.runner import run_once
 from tests import test_daily_liquidity_api as cash_tests
+from tests.access_helpers import change_access
 from tests.test_purchase_receipt_posting_api import _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created
 
@@ -17,7 +18,8 @@ sales_books = cash_tests.sales_books
 
 
 def test_extracted_counterparty_account_and_duplicate_hints_are_source_bound(
-    sales_books: TradeDrafts, admin: TestClient,
+    sales_books: TradeDrafts,
+    admin: TestClient,
 ) -> None:
     source = sales_books
     manager = source.manager
@@ -25,16 +27,19 @@ def test_extracted_counterparty_account_and_duplicate_hints_are_source_bound(
     documents, order_line, customer = cash_tests._sale_order(source, "intake-hints", "1")
     invoice = cash_tests._sale_invoice(source, documents, order_line, "printed-sale", "2026-12-20")
     party = next(
-        row for row in _ok(manager.get(f"{source.base}/master-data/counterparty"))
+        row
+        for row in _ok(manager.get(f"{source.base}/master-data/counterparty"))
         if row["id"] == customer
     )
     trial = _trial(source)
     root = f"{source.base}/invoice-intake"
-    uploaded = _created(manager.post(
-        f"{root}/sources/sale",
-        headers={"Content-Type": "image/png"},
-        content=b"\x89PNG\r\n\x1a\nSynthetic image evidence",
-    ))
+    uploaded = _created(
+        manager.post(
+            f"{root}/sources/sale",
+            headers={"Content-Type": "image/png"},
+            content=b"\x89PNG\r\n\x1a\nSynthetic image evidence",
+        )
+    )
 
     evidence = [
         {"field": kind, "value": value, "evidence": quote, "page": 1}
@@ -69,9 +74,17 @@ def test_extracted_counterparty_account_and_duplicate_hints_are_source_bound(
 
     [member] = _ok(admin.get(f"{source.base}/members"))
     permissions = f"{source.base}/members/{member['membership_id']}/permissions"
-    _ok(admin.put(f"{permissions}/counterparties/view", json={"version": 1, "effect": "deny"}))
+    _ok(
+        change_access(
+            admin, f"{permissions}/counterparties/view", json={"version": 1, "effect": "deny"}
+        )
+    )
     restricted = _ok(manager.get(path))
     assert not restricted["counterparties"] and not restricted["possible_duplicates"]
     assert restricted["accounts"] == hints["accounts"]
-    _ok(admin.put(f"{permissions}/counterparties/view", json={"version": 2, "effect": "inherit"}))
+    _ok(
+        change_access(
+            admin, f"{permissions}/counterparties/view", json={"version": 2, "effect": "inherit"}
+        )
+    )
     assert _trial(source) == trial

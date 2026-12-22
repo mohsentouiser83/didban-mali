@@ -83,34 +83,107 @@
             "title": "Permissions",
             "type": "array"
           },
-          "role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "finance_manager",
-                  "advisor",
-                  "owner",
-                  "viewer"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Ids",
+            "type": "array"
+          },
+          "profile_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Names",
+            "type": "array"
           }
         },
         "required": [
           "company_id",
           "membership_id",
-          "role",
+          "profile_ids",
+          "profile_names",
           "branch_scope",
           "branch_ids",
           "is_installation_admin",
           "permissions"
         ],
         "title": "AccessOut",
+        "type": "object"
+      },
+      "AccessProfileOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "permissions",
+          "version"
+        ],
+        "title": "AccessProfileOut",
+        "type": "object"
+      },
+      "AccessProfileRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 2000,
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "title": "AccessProfileRequest",
         "type": "object"
       },
       "AccountActivationRequest": {
@@ -876,6 +949,7 @@
         "type": "object"
       },
       "AddMemberRequest": {
+        "additionalProperties": false,
         "properties": {
           "branch_ids": {
             "items": {
@@ -901,20 +975,27 @@
             "title": "Email",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "finance_manager",
-              "advisor",
-              "owner",
-              "viewer"
-            ],
-            "title": "Role",
-            "type": "string"
+          "new_user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewMemberUserRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Profile Ids",
+            "type": "array"
           }
         },
         "required": [
-          "email",
-          "role"
+          "email"
         ],
         "title": "AddMemberRequest",
         "type": "object"
@@ -2111,16 +2192,6 @@
             "title": "Approver Membership Id",
             "type": "string"
           },
-          "approver_role": {
-            "enum": [
-              "finance_manager",
-              "advisor",
-              "owner",
-              "viewer"
-            ],
-            "title": "Approver Role",
-            "type": "string"
-          },
           "minimum_debit_irr": {
             "pattern": "^(?:0|[1-9][0-9]{0,37})$",
             "title": "Minimum Debit Irr",
@@ -2129,7 +2200,6 @@
         },
         "required": [
           "minimum_debit_irr",
-          "approver_role",
           "approver_membership_id"
         ],
         "title": "ApprovalTier",
@@ -2616,6 +2686,29 @@
           "minimum_impact_irr"
         ],
         "title": "Assign",
+        "type": "object"
+      },
+      "AssignProfilesRequest": {
+        "properties": {
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Profile Ids",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "profile_ids"
+        ],
+        "title": "AssignProfilesRequest",
         "type": "object"
       },
       "AttendanceOut": {
@@ -4409,17 +4502,9 @@
             },
             "title": "Modules",
             "type": "array"
-          },
-          "roles": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Roles",
-            "type": "array"
           }
         },
         "required": [
-          "roles",
           "modules"
         ],
         "title": "CatalogOut",
@@ -5621,6 +5706,17 @@
               }
             ],
             "title": "Leaf Number"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "opening_journal_id": {
             "anyOf": [
@@ -6824,6 +6920,10 @@
             "title": "Company Id",
             "type": "string"
           },
+          "is_member": {
+            "title": "Is Member",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6831,30 +6931,13 @@
           "profile": {
             "title": "Profile",
             "type": "string"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "finance_manager",
-                  "advisor",
-                  "owner",
-                  "viewer"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
           }
         },
         "required": [
           "company_id",
           "name",
           "profile",
-          "role"
+          "is_member"
         ],
         "title": "CompanyOut",
         "type": "object"
@@ -7285,6 +7368,17 @@
               }
             ],
             "title": "Lot Id"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "owner_id": {
             "format": "uuid",
@@ -8275,6 +8369,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "posted_at": {
             "anyOf": [
               {
@@ -9120,8 +9225,6 @@
           "kind": {
             "enum": [
               "manual",
-              "opening",
-              "closing",
               "template"
             ],
             "title": "Kind",
@@ -10729,18 +10832,12 @@
       "Definition-Output": {
         "additionalProperties": false,
         "properties": {
-          "default_for_roles": {
+          "default_for_profiles": {
             "items": {
-              "enum": [
-                "finance_manager",
-                "advisor",
-                "owner",
-                "viewer"
-              ],
               "type": "string"
             },
-            "maxItems": 4,
-            "title": "Default For Roles",
+            "maxItems": 100,
+            "title": "Default For Profiles",
             "type": "array"
           },
           "mode": {
@@ -11593,6 +11690,17 @@
           "kind": {
             "title": "Kind",
             "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "payload": {
             "additionalProperties": true,
@@ -14408,6 +14516,17 @@
             "title": "Nonrecoverable Vat Line Ids",
             "type": "array"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "open_original_amount": {
             "anyOf": [
               {
@@ -15428,6 +15547,17 @@
               }
             ],
             "title": "Source Kind"
+          },
+          "source_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Number"
           },
           "status": {
             "enum": [
@@ -16817,6 +16947,74 @@
         "title": "ListOut",
         "type": "object"
       },
+      "ListSummary": {
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fiscal_month": {
+            "title": "Fiscal Month",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "liability_irr": {
+            "title": "Liability Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "fiscal_month",
+          "branch_id",
+          "branch_name",
+          "liability_irr",
+          "created_at",
+          "approved_at"
+        ],
+        "title": "ListSummary",
+        "type": "object"
+      },
       "Liveness": {
         "properties": {
           "status": {
@@ -18183,12 +18381,20 @@
             },
             "title": "Permissions",
             "type": "array"
+          },
+          "profile_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Ids",
+            "type": "array"
           }
         },
         "required": [
           "member",
           "branch_ids",
-          "permissions"
+          "permissions",
+          "profile_ids"
         ],
         "title": "MemberDetailOut",
         "type": "object"
@@ -18216,15 +18422,12 @@
             "title": "Membership Id",
             "type": "string"
           },
-          "role": {
-            "enum": [
-              "finance_manager",
-              "advisor",
-              "owner",
-              "viewer"
-            ],
-            "title": "Role",
-            "type": "string"
+          "profile_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Names",
+            "type": "array"
           },
           "user_id": {
             "format": "uuid",
@@ -18241,7 +18444,7 @@
           "user_id",
           "email",
           "display_name",
-          "role",
+          "profile_names",
           "branch_scope",
           "is_active",
           "version"
@@ -18448,6 +18651,28 @@
           "inbound"
         ],
         "title": "MovementPairOut",
+        "type": "object"
+      },
+      "NewMemberUserRequest": {
+        "properties": {
+          "display_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "passphrase": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Passphrase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "display_name",
+          "passphrase"
+        ],
+        "title": "NewMemberUserRequest",
         "type": "object"
       },
       "ObservationIn": {
@@ -18884,6 +19109,123 @@
         "title": "OpenQuestion",
         "type": "object"
       },
+      "OpeningBalancesRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "currency_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z]{3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency Code"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Description",
+            "type": "string"
+          },
+          "document_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Date"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/didban__http__journal_routes__LineRequest"
+            },
+            "maxItems": 500,
+            "minItems": 2,
+            "title": "Lines",
+            "type": "array"
+          },
+          "rate_effective_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Effective Date"
+          },
+          "rate_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Irr"
+          },
+          "rate_source": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Source"
+          },
+          "rate_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Version"
+          },
+          "request_key": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Request Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "request_key"
+        ],
+        "title": "OpeningBalancesRequest",
+        "type": "object"
+      },
       "OpeningRow": {
         "properties": {
           "account_id": {
@@ -19197,6 +19539,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "order_date": {
             "format": "date",
             "title": "Order Date",
@@ -19380,6 +19733,17 @@
             "title": "Kind",
             "type": "string"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "order_date": {
             "format": "date",
             "title": "Order Date",
@@ -19539,30 +19903,6 @@
           "amount_irr"
         ],
         "title": "OutstandingTransfer",
-        "type": "object"
-      },
-      "OverrideRequest": {
-        "properties": {
-          "effect": {
-            "enum": [
-              "allow",
-              "deny",
-              "inherit"
-            ],
-            "title": "Effect",
-            "type": "string"
-          },
-          "version": {
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "effect"
-        ],
-        "title": "OverrideRequest",
         "type": "object"
       },
       "PackageOut": {
@@ -20315,28 +20655,24 @@
             "title": "Module",
             "type": "string"
           },
-          "override": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Override"
-          },
-          "role_default": {
-            "title": "Role Default",
+          "profile_grant": {
+            "title": "Profile Grant",
             "type": "boolean"
+          },
+          "profile_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Names",
+            "type": "array"
           }
         },
         "required": [
           "module",
           "action",
-          "role_default",
-          "override",
-          "effective"
+          "profile_grant",
+          "effective",
+          "profile_names"
         ],
         "title": "PermissionEntryOut",
         "type": "object"
@@ -22792,6 +23128,17 @@
             ],
             "title": "Nonrecoverable Vat Irr"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "original_amount": {
             "anyOf": [
               {
@@ -23313,6 +23660,17 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "order_id": {
             "anyOf": [
@@ -24021,6 +24379,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "posted_at": {
             "anyOf": [
               {
@@ -24162,16 +24531,11 @@
             "format": "uuid",
             "title": "Membership Id",
             "type": "string"
-          },
-          "role": {
-            "title": "Role",
-            "type": "string"
           }
         },
         "required": [
           "membership_id",
           "display_name",
-          "role",
           "email",
           "channels"
         ],
@@ -24626,6 +24990,26 @@
         "title": "RegisterCheck",
         "type": "object"
       },
+      "RegisterEntry": {
+        "properties": {
+          "scope": {
+            "$ref": "#/components/schemas/Scope"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/VersionOut"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scope",
+          "versions"
+        ],
+        "title": "RegisterEntry",
+        "type": "object"
+      },
       "RegisterLoanRequest": {
         "additionalProperties": false,
         "properties": {
@@ -24760,6 +25144,17 @@
           "is_service": {
             "title": "Is Service",
             "type": "boolean"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "order_id": {
             "format": "uuid",
@@ -25694,6 +26089,17 @@
             "format": "uuid",
             "title": "Item Id",
             "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "order_date": {
             "format": "date",
@@ -27634,6 +28040,17 @@
               }
             ]
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "posted_at": {
             "anyOf": [
               {
@@ -27958,6 +28375,17 @@
             },
             "title": "Lines",
             "type": "array"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "outstanding_irr": {
             "anyOf": [
@@ -28344,6 +28772,17 @@
             ],
             "title": "Journal Number"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "original_amount": {
             "anyOf": [
               {
@@ -28674,6 +29113,56 @@
         "title": "ScenarioResult",
         "type": "object"
       },
+      "Scope": {
+        "properties": {
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "cost_center_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Center Id"
+          },
+          "fiscal_year": {
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          }
+        },
+        "required": [
+          "fiscal_year",
+          "branch_id"
+        ],
+        "title": "Scope",
+        "type": "object"
+      },
       "Section": {
         "properties": {
           "label": {
@@ -28800,6 +29289,10 @@
       },
       "SeriesOut": {
         "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
           "digits": {
             "title": "Digits",
             "type": "integer"
@@ -28846,6 +29339,7 @@
           "last_number",
           "version",
           "locked",
+          "configured",
           "example"
         ],
         "title": "SeriesOut",
@@ -29581,6 +30075,17 @@
             ],
             "title": "Journal Number"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "original_amount": {
             "anyOf": [
               {
@@ -29917,6 +30422,17 @@
             "title": "Id",
             "type": "string"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "opened_on": {
             "format": "date",
             "title": "Opened On",
@@ -30107,6 +30623,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "opened_on": {
             "format": "date",
@@ -31574,6 +32101,14 @@
       },
       "Summary": {
         "properties": {
+          "access_default": {
+            "title": "Access Default",
+            "type": "boolean"
+          },
+          "can_delete": {
+            "title": "Can Delete",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -31586,10 +32121,6 @@
           "presentation": {
             "title": "Presentation",
             "type": "string"
-          },
-          "role_default": {
-            "title": "Role Default",
-            "type": "boolean"
           },
           "title": {
             "title": "Title",
@@ -31606,7 +32137,8 @@
           "title",
           "presentation",
           "mode",
-          "role_default"
+          "access_default",
+          "can_delete"
         ],
         "title": "Summary",
         "type": "object"
@@ -31699,6 +32231,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "quantity": {
             "title": "Quantity",
@@ -32151,6 +32694,17 @@
             "title": "Lines",
             "type": "array"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "original_currency_amount": {
             "anyOf": [
               {
@@ -32312,6 +32866,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
           },
           "posted_reversal_id": {
             "anyOf": [
@@ -33095,6 +33660,46 @@
         "title": "Update",
         "type": "object"
       },
+      "UpdateAccessProfileRequest": {
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "maxItems": 2000,
+            "title": "Permissions",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "permissions",
+          "version"
+        ],
+        "title": "UpdateAccessProfileRequest",
+        "type": "object"
+      },
       "UpdateAdjustmentRequest": {
         "additionalProperties": false,
         "properties": {
@@ -33364,6 +33969,7 @@
         "type": "object"
       },
       "UpdateMemberRequest": {
+        "additionalProperties": false,
         "properties": {
           "branch_ids": {
             "anyOf": [
@@ -33406,23 +34012,6 @@
               }
             ],
             "title": "Is Active"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "finance_manager",
-                  "advisor",
-                  "owner",
-                  "viewer"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
           },
           "version": {
             "minimum": 1.0,
@@ -35940,14 +36529,22 @@
           "permission_source": {
             "enum": [
               "role_default",
-              "member_override"
+              "member_override",
+              "access_profile"
             ],
             "title": "Permission Source",
             "type": "string"
           },
           "role": {
-            "title": "Role",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           }
         },
         "required": [
@@ -38193,18 +38790,12 @@
       "didban__reporting__studio__Definition-Input": {
         "additionalProperties": false,
         "properties": {
-          "default_for_roles": {
+          "default_for_profiles": {
             "items": {
-              "enum": [
-                "finance_manager",
-                "advisor",
-                "owner",
-                "viewer"
-              ],
               "type": "string"
             },
-            "maxItems": 4,
-            "title": "Default For Roles",
+            "maxItems": 100,
+            "title": "Default For Profiles",
             "type": "array"
           },
           "mode": {
@@ -38702,6 +39293,166 @@
           }
         },
         "summary": "Access Audit",
+        "tags": [
+          "company access"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/access-profiles": {
+      "get": {
+        "operationId": "list_access_profiles_api_companies__company_id__access_profiles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccessProfileOut"
+                  },
+                  "title": "Response List Access Profiles Api Companies  Company Id  Access Profiles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Access Profiles",
+        "tags": [
+          "company access"
+        ]
+      },
+      "post": {
+        "operationId": "create_access_profile_api_companies__company_id__access_profiles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccessProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Access Profile",
+        "tags": [
+          "company access"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/access-profiles/{profile_id}": {
+      "put": {
+        "operationId": "update_access_profile_api_companies__company_id__access_profiles__profile_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "profile_id",
+            "required": true,
+            "schema": {
+              "title": "Profile Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccessProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Access Profile",
         "tags": [
           "company access"
         ]
@@ -40277,6 +41028,64 @@
           }
         },
         "summary": "Approve Budget",
+        "tags": [
+          "purchase budgets"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/budgets/purchases/{fiscal_year}/register": {
+      "get": {
+        "operationId": "budget_register_api_companies__company_id__budgets_purchases__fiscal_year__register_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisterEntry"
+                  },
+                  "title": "Response Budget Register Api Companies  Company Id  Budgets Purchases  Fiscal Year  Register Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Budget Register",
         "tags": [
           "purchase budgets"
         ]
@@ -43981,6 +44790,7 @@
                 {
                   "enum": [
                     "access-audit",
+                    "access-profiles",
                     "branches",
                     "currencies",
                     "document-templates",
@@ -52803,6 +53613,70 @@
         ]
       }
     },
+    "/api/companies/{company_id}/journals/opening-balances/{fiscal_year}": {
+      "post": {
+        "operationId": "create_initial_opening_api_companies__company_id__journals_opening_balances__fiscal_year__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 1700,
+              "minimum": 1300,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningBalancesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Initial Opening",
+        "tags": [
+          "journals"
+        ]
+      }
+    },
     "/api/companies/{company_id}/journals/{journal_id}": {
       "get": {
         "operationId": "get_journal_api_companies__company_id__journals__journal_id__get",
@@ -55360,9 +56234,9 @@
         ]
       }
     },
-    "/api/companies/{company_id}/members/{membership_id}/permissions/{module}/{action}": {
+    "/api/companies/{company_id}/members/{membership_id}/access-profiles": {
       "put": {
-        "operationId": "set_member_permission_api_companies__company_id__members__membership_id__permissions__module___action__put",
+        "operationId": "assign_access_profiles_api_companies__company_id__members__membership_id__access_profiles_put",
         "parameters": [
           {
             "in": "path",
@@ -55383,31 +56257,13 @@
               "title": "Membership Id",
               "type": "string"
             }
-          },
-          {
-            "in": "path",
-            "name": "module",
-            "required": true,
-            "schema": {
-              "title": "Module",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "action",
-            "required": true,
-            "schema": {
-              "title": "Action",
-              "type": "string"
-            }
           }
         ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/OverrideRequest"
+                "$ref": "#/components/schemas/AssignProfilesRequest"
               }
             }
           },
@@ -55435,7 +56291,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Set Member Permission",
+        "summary": "Assign Access Profiles",
         "tags": [
           "company access"
         ]
@@ -57755,6 +58611,77 @@
           }
         },
         "summary": "Preview List",
+        "tags": [
+          "payroll deduction lists"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/payroll/deduction-lists/{fiscal_year}/{kind}/summaries": {
+      "get": {
+        "operationId": "list_summaries_api_companies__company_id__payroll_deduction_lists__fiscal_year___kind__summaries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 9999,
+              "minimum": 1,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "insurance",
+                "tax"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ListSummary"
+                  },
+                  "title": "Response List Summaries Api Companies  Company Id  Payroll Deduction Lists  Fiscal Year   Kind  Summaries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Summaries",
         "tags": [
           "payroll deduction lists"
         ]
@@ -63121,6 +64048,68 @@
       }
     },
     "/api/companies/{company_id}/report-studio/{report_id}": {
+      "delete": {
+        "operationId": "archive_api_companies__company_id__report_studio__report_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Archive Api Companies  Company Id  Report Studio  Report Id  Delete",
+                  "type": "boolean"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive",
+        "tags": [
+          "report studio"
+        ]
+      },
       "get": {
         "operationId": "read_api_companies__company_id__report_studio__report_id__get",
         "parameters": [

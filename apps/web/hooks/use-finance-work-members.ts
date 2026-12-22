@@ -3,10 +3,8 @@
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
-import type { Role } from '@/lib/api/types';
-import { roleLabels } from '@/lib/access-labels';
 
-export type WorkMember = { id: string; userId: string; name: string; role: Role | null; active: boolean };
+export type WorkMember = { id: string; userId: string; name: string; active: boolean };
 
 export function useFinanceWorkMembers() {
   const { company, userId, can, access } = useCompany();
@@ -14,13 +12,13 @@ export function useFinanceWorkMembers() {
     (signal) => accessApi.listMembers(company.company_id, { signal }));
   const members: WorkMember[] = (resource.data ?? []).map((member) => ({
     id: member.membership_id, userId: member.user_id, name: member.user_id === userId ? 'خودم' : member.display_name,
-    role: member.role, active: member.is_active,
+    active: member.is_active,
   }));
   if (access?.membership_id && !members.some((member) => member.id === access.membership_id)) {
-    members.push({ id: access.membership_id, userId, name: 'خودم', role: access.role, active: true });
+    members.push({ id: access.membership_id, userId, name: 'خودم', active: true });
   }
   const options = members.filter((member) => member.active).map((member) => ({
-    value: member.id, label: member.role ? `${member.name} · ${roleLabels[member.role]}` : member.name,
+    value: member.id, label: member.name,
   }));
   return {
     ...resource, members, options,

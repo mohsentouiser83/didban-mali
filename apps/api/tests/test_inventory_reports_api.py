@@ -403,7 +403,7 @@ def _north_member(admin: TestClient, books: TradeDrafts, name: str, role: str) -
             f"{books.base}/members",
             json={
                 "email": f"{name}@example.com",
-                "role": role,
+                "profile_ids": [role],
                 "branch_scope": "selected",
                 "branch_ids": [books.north],
             },

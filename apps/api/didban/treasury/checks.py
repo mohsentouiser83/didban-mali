@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, aliased
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger import journals
 from didban.ledger.journal_inputs import digest, money, required_text
@@ -66,6 +67,7 @@ class CheckRecord:
     clearance_id: uuid.UUID | None
     cancellation_reason: str | None
     opening_journal_id: uuid.UUID | None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,7 @@ def create_checkbook(
     last_leaf: int,
 ) -> Checkbook:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("checkbooks", "create")
     _write_branch(session, access, branch_id)
     if first_leaf > last_leaf:
         raise InvalidInputError("last leaf precedes first leaf", field_name="last_leaf")
@@ -204,7 +206,7 @@ def create_checkbook(
 
 
 def list_checkbooks(session: Session, access: CompanyAccess) -> list[Checkbook]:
-    access.require("treasury", "view")
+    access.require("checkbooks", "view")
     return list(
         session.scalars(
             select(Checkbook)
@@ -323,11 +325,13 @@ def _record(session: Session, row: TreasuryCheck) -> CheckRecord:
         cleared.document.id if cleared else None,
         cancellation.reason if cancellation else None,
         row.opening_journal_id,
+        numbering.document_number(session, row.company_id,
+            "received_check" if row.direction == "receipt" else "issued_check", row.id),
     )
 
 
 def get(session: Session, access: CompanyAccess, check_id: uuid.UUID) -> CheckRecord:
-    access.require("treasury", "view")
+    access.require("checks", "view")
     return _record(session, get_row(session, access, check_id))
 
 
@@ -342,7 +346,7 @@ def list_checks(
     limit: int | None,
     branch_id: uuid.UUID | None = None,
 ) -> list[CheckRecord]:
-    access.require("treasury", "view")
+    access.require("checks", "view")
     if due_from and due_through and due_from > due_through:
         raise InvalidInputError("invalid due date range", field_name="due_from")
     query = select(TreasuryCheck).where(
@@ -373,7 +377,7 @@ def create(
     opening: OpeningSource | None = None,
 ) -> CheckRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "import" if opening is not None else "create")
+    access.require("checks", "import" if opening is not None else "create")
     _write_branch(session, access, values.branch_id)
     key = required_text(request_key, "idempotency_key", maximum=200)
     reference = required_text(values.reference, "reference", maximum=120)
@@ -412,6 +416,10 @@ def create(
         if getattr(exc.orig, "sqlstate", None) != "23505":
             raise
         raise ConflictError("check reference, leaf or replacement already exists") from exc
+    numbering.issue_document_number(session, access,
+        "received_check" if row.direction == "receipt" else "issued_check",
+        row.id, row.instrument_date,
+    )
     record_audit(session, access, event="treasury.check_registered", detail={"id": str(row.id)})
     return _record(session, row)
 
@@ -504,7 +512,7 @@ def cancel(
     session: Session, access: CompanyAccess, check_id: uuid.UUID, *, reason: str
 ) -> CheckRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("checks", "approve")
     lock(session, access.company_id, check_id)
     row = get_row(session, access, check_id)
     _write_branch(session, access, row.branch_id)

@@ -29,6 +29,7 @@ export type DocumentInput = {
   allocations?: Record<string, string>;
 };
 export type TreasuryDocument = Pick<DocumentInput, 'scope_id' | 'branch_id' | 'document_date' | 'reference' | 'evidence'> & {
+  number?: string | null;
   id: string;
   kind: TreasuryDocumentKind;
   payload: {

@@ -13,6 +13,7 @@ import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
+import { RowActions } from '@/components/ui/row-actions';
 import { Switch } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -75,7 +76,7 @@ export function DocumentTemplatesView() {
                 <TH>هویت مالیاتی</TH>
                 <TH>پانویس</TH>
                 {canEdit ? (
-                  <TH>
+                  <TH className="w-px">
                     <span className="sr-only">عملیات</span>
                   </TH>
                 ) : null}
@@ -96,10 +97,11 @@ export function DocumentTemplatesView() {
                     {row.footer || 'ندارد'}
                   </TD>
                   {canEdit ? (
-                    <TD className="text-end">
-                      <Button variant="secondary" icon={<PencilSimpleIcon size={16} aria-hidden />} onClick={() => setEditing(row)}>
-                        ویرایش<span className="sr-only"> قالب {row.label}</span>
-                      </Button>
+                    <TD className="text-end w-px whitespace-nowrap">
+                      <RowActions label={`عملیات ${row.label}`} actions={[{
+                        id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
+                        onSelect: () => setEditing(row),
+                      }]} />
                     </TD>
                   ) : null}
                 </TR>

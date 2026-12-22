@@ -12,7 +12,8 @@ import { Table, THead, TH, TR, TD } from '@/components/ui/table';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useReportDate } from '@/components/workspace/workspace-report-date';
 import { useResource } from '@/hooks/use-resource';
-import { financialReviewApi, type Cadence, type Topic, type ComparisonQuery } from '@/lib/api/financial-review';
+import { financialReviewApi, type Topic, type ComparisonQuery } from '@/lib/api/financial-review';
+import { financialReviewOptions } from '@/lib/financial-review-catalog';
 import { amount, explanationLabels, reviewLabel, topicLabels } from '@/lib/financial-review-format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatDate } from '@/lib/format';
@@ -21,9 +22,8 @@ import { FinancialOverview, ReadinessOnly, ReviewLimits } from './financial-over
 import { MarginAnalysis, ProfitabilityAnalysis } from './commercial-analysis';
 import { CollectionsAnalysis, IdleStockAnalysis } from './working-capital-analysis';
 import { DiscountScenario, ReplenishmentScenario } from './commercial-scenarios';
-import { EvidenceLink } from './evidence-link';
+import { EvidenceRowActions } from './evidence-link';
 
-type View = Cadence | 'readiness' | 'explanations' | 'margin' | 'margin-variance' | 'profitability' | 'collections-priority' | 'idle-stock' | 'replenishment' | 'discount';
 
 function validIso(value: string | null) {
   return value && /^\d{4}-\d{2}-\d{2}$/.test(value) && journalDateToIso(journalDateInput(value)) === value ? value : null;
@@ -34,17 +34,7 @@ export function FinancialReviewView({initialView}: {initialView?: string}) {
   const params=useSearchParams();
 
   const asOf = useReportDate('as_of');
-  const commercial=company.profile==='commercial';
-  const delivery=commercial&&['sales','inventory','journals','reports'].every(module=>can(module,'view'));
-  const collections=['sales','settlements','counterparties','reports'].every(module=>can(module,'view'));
-  const options:{value:View;label:string}[]=[
-    {value:'daily',label:'مرور روزانه'},{value:'weekly',label:'مرور هفتگی نقدینگی'},{value:'monthly',label:'مرور ماهانه'},{value:'readiness',label:'آمادگی داده‌ها'},{value:'explanations',label:'توضیح مالی'},{value:'margin',label:'مقایسهٔ سود ناخالص'},
-    ...(delivery?[{value:'margin-variance' as const,label:'تفکیک تغییرات فروش'},{value:'profitability' as const,label:'سودآوری تفکیکی'}]:[]),
-    ...(collections?[{value:'collections-priority' as const,label:'اولویت وصول مطالبات'}]:[]),
-    ...(commercial&&can('inventory','view')?[{value:'idle-stock' as const,label:'موجودی کم‌گردش'}]:[]),
-    ...(commercial&&can('inventory','view')&&can('purchasing','view')?[{value:'replenishment' as const,label:'سناریوی تأمین کالا'}]:[]),
-    ...(commercial&&can('sales','view')?[{value:'discount' as const,label:'سناریوی تخفیف فروش'}]:[]),
-  ];
+  const options = financialReviewOptions(company.profile, can);
   const requested=initialView??params.get('view');
   const selected=options.find(option=>option.value===requested);
   const view=selected?.value;
@@ -55,7 +45,7 @@ export function FinancialReviewView({initialView}: {initialView?: string}) {
   const idleDays=params.get('idle_days')??undefined;
   const initialBranch=params.get('branch_id')??undefined;
   return <>
-    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title={selected?.label ?? 'تحلیل مالی'} actions={<>{requested&&<ButtonLink href={path}>فهرست تحلیل‌ها</ButtonLink>}<ButtonLink href={`/companies/${id}/finance-work`}>صف کار‌های مالی</ButtonLink></>}/>
+    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title={selected?.label ?? 'تحلیل مالی'} actions={<><ButtonLink href={`/companies/${id}/finance-work`}>صف کار‌های مالی</ButtonLink></>}/>
     {!requested ? <div className="space-y-4">{[
       {label:'مرور و آمادگی مالی',views:['daily','weekly','monthly','readiness','explanations']},
       {label:'تحلیل عملکرد',views:['margin','margin-variance','profitability','collections-priority','idle-stock']},
@@ -102,7 +92,7 @@ function ExplanationsView({asOf}:{asOf:string}) {
       </p>
       <p className="text-sm">{row.text}</p>
       <ReviewLimits limits={row.coverage_limits}/>
-      {row.facts.length>0&&<Table stickyFirstColumn caption="شواهد و ارقام توضیح مالی"><THead><tr><TH>شاخص</TH><TH>مبلغ</TH><TH>محدودیت / تاریخ</TH><TH>مدرک</TH></tr></THead><tbody>{row.facts.map((fact,index)=><TR key={`${fact.key}:${index}`}><TD>{fact.label}</TD><TD>{amount(fact.amount_irr)}</TD><TD>{fact.day?formatDate(fact.day):'—'}{fact.reason&&<p className="text-xs text-muted">{reviewLabel(fact.reason)}</p>}</TD><TD><EvidenceLink companyId={id} path={fact.source_path} sourceId={fact.source_id}/></TD></TR>)}</tbody></Table>}
+      {row.facts.length>0&&<Table stickyFirstColumn caption="شواهد و ارقام توضیح مالی"><THead><tr><TH>شاخص</TH><TH>مبلغ</TH><TH>محدودیت / تاریخ</TH><TH className="w-px"><span className="sr-only">مدرک</span></TH></tr></THead><tbody>{row.facts.map((fact,index)=><TR key={`${fact.key}:${index}`}><TD>{fact.label}</TD><TD>{amount(fact.amount_irr)}</TD><TD>{fact.day?formatDate(fact.day):'—'}{fact.reason&&<p className="text-xs text-muted">{reviewLabel(fact.reason)}</p>}</TD><TD className="w-px whitespace-nowrap text-end"><EvidenceRowActions companyId={id} label={`عملیات ${fact.label}، ${index+1}`} links={[{ path: fact.source_path, sourceId: fact.source_id }]} /></TD></TR>)}</tbody></Table>}
       <p className="text-xs text-muted wrap-anywhere"><bdi>{row.source_version}</bdi></p>
     </>}
   </Panel>;

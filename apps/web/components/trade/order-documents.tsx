@@ -16,15 +16,13 @@ import { errorMessage } from '@/lib/api/messages';
 import type { TradeDocumentScope, TradeDocumentType } from '@/lib/api/trade-documents';
 import type { OrderKind } from '@/lib/api/trade-orders';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { tradeDocumentLabel, tradeDocumentPageSize, tradeDocumentPath, tradeDocumentTypes } from '@/lib/trade-documents';
+import { tradeDocumentLabel, tradeDocumentPageSize, tradeDocumentPath } from '@/lib/trade-documents';
 import { withOrderListPage } from '@/lib/trade-orders';
 
 import { DocumentStatusBadge } from './document-status-badge';
 
-export function OrderDocuments({ kind, orderId, listPage }: { kind: OrderKind; orderId: string; listPage: number }) {
-  return tradeDocumentTypes.map((documentType) => (
-    <AuthorizedDocumentList documentType={documentType} key={documentType} kind={kind} orderId={orderId} listPage={listPage} />
-  ));
+export function OrderDocuments({ kind, orderId, listPage, documentType }: { kind: OrderKind; orderId: string; listPage: number; documentType: TradeDocumentType }) {
+  return <AuthorizedDocumentList documentType={documentType} kind={kind} orderId={orderId} listPage={listPage} />;
 }
 
 function AuthorizedDocumentList({ documentType, kind, orderId, listPage }: {
@@ -73,7 +71,7 @@ function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScop
                   <Link href={withOrderListPage(`${path}/${document.id}`, listPage)}
                     className="inline-flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"
                     aria-label={`${label}، ${formatDate(document.document_date)}، ${document.warehouse_name}، ${document.id.slice(0, 8)}`}>
-                    {formatDate(document.document_date)} <bdi dir="ltr" className="font-mono text-xs">{document.id.slice(0, 8)}</bdi>
+                    {formatDate(document.document_date)} <bdi dir="ltr" className="font-mono text-xs">{document.number ?? document.id.slice(0, 8)}</bdi>
                   </Link>
                 </TD>
                 <TD>{document.warehouse_name}</TD>

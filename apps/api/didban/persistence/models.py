@@ -272,12 +272,29 @@ class Membership(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     user_id: Mapped[uuid.UUID] = _uuid()
-    role: Mapped[str] = mapped_column(String(20))
     branch_scope: Mapped[str] = mapped_column(String(10))
     is_active: Mapped[bool] = mapped_column(Boolean)
     version: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _created()
+
+
+class AccessProfile(Base):
+    __tablename__ = "access_profiles"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    permissions: Mapped[list[list[str]]] = mapped_column(JSONB)
+    version: Mapped[int] = mapped_column(Integer)
+
+
+class MembershipProfile(Base):
+    __tablename__ = "membership_profiles"
+
+    company_id: Mapped[uuid.UUID] = _uuid()
+    membership_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    profile_id: Mapped[str] = mapped_column(String(40), primary_key=True)
 
 
 class MembershipBranch(Base):
@@ -377,6 +394,19 @@ class DocumentNumberSeries(Base):
     version: Mapped[int] = mapped_column(Integer)
     updated_by: Mapped[uuid.UUID] = _uuid()
     updated_at: Mapped[datetime] = _created()
+
+
+class IssuedDocumentNumber(Base):
+    __tablename__ = "issued_document_numbers"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    document_type: Mapped[str] = mapped_column(String(40), primary_key=True)
+    source_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(SmallInteger)
+    sequence: Mapped[int] = mapped_column(BigInteger)
+    number: Mapped[str] = mapped_column(String(30))
+    issued_by: Mapped[uuid.UUID] = _uuid()
+    issued_at: Mapped[datetime] = _created()
 
 
 class DocumentTemplate(Base):
@@ -543,12 +573,15 @@ REGISTRY: tuple[type[Base], ...] = (
     Branch,
     Membership,
     MembershipBranch,
+    AccessProfile,
+    MembershipProfile,
     PermissionOverride,
     AccessAuditEvent,
     CompanySettings,
     CompanySettingsVersion,
     BranchTaxUnit,
     DocumentNumberSeries,
+    IssuedDocumentNumber,
     DocumentTemplate,
     CompanyChart,
     ChartAccount,

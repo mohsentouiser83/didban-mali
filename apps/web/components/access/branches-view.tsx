@@ -13,6 +13,7 @@ import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
+import { RowActions } from '@/components/ui/row-actions';
 import { Switch } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -77,7 +78,7 @@ export function BranchesView() {
                 <TH>نام</TH>
                 <TH>وضعیت</TH>
                 {canEdit ? (
-                  <TH>
+                  <TH className="w-px">
                     <span className="sr-only">عملیات</span>
                   </TH>
                 ) : null}
@@ -94,14 +95,11 @@ export function BranchesView() {
                   <TD className="font-medium">{branch.name}</TD>
                   <TD>{branch.is_active ? <Badge tone="success">فعال</Badge> : <Badge>غیرفعال</Badge>}</TD>
                   {canEdit ? (
-                    <TD className="text-end">
-                      <Button
-                        variant="secondary"
-                        icon={<PencilSimpleIcon size={16} aria-hidden />}
-                        onClick={() => setEditing(branch)}
-                      >
-                        ویرایش<span className="sr-only"> {branch.name}</span>
-                      </Button>
+                    <TD className="text-end w-px whitespace-nowrap">
+                      <RowActions label={`عملیات ${branch.name}`} actions={[{
+                        id: 'edit', label: 'ویرایش', icon: <PencilSimpleIcon size={16} />,
+                        onSelect: () => setEditing(branch),
+                      }]} />
                     </TD>
                   ) : null}
                 </TR>

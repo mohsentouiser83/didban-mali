@@ -23,7 +23,6 @@ from didban.persistence.models import (
     FiscalMonthEvent,
     FiscalPeriod,
     FiscalPeriodEvent,
-    PermissionOverride,
 )
 from didban.persistence.period_close_package_models import (
     PeriodClosePackage,
@@ -50,8 +49,8 @@ def _access(
     fiscal_carryforward.require_access(access)
     access.require("journals", "view")
     access.require("reconciliation", "view")
-    access.require("reports", "view")
-    access.require("reports", permission)
+    access.require("close_packages", "view")
+    access.require("close_packages", permission)
 
 
 def _locked_period(session: Session, access: CompanyAccess, year: int) -> FiscalPeriod:
@@ -419,7 +418,9 @@ def approve(
             field_name="version",
         )
 
-    override = session.get(PermissionOverride, (access.membership_id, "reports", "approve"))
+    provenance = access.permission_provenance.get(
+        ("reports", "approve"), {"source": "access_profile"},
+    )
     approval = PeriodClosePackageApproval(
         company_id=access.company_id,
         fiscal_year=year,
@@ -427,8 +428,8 @@ def approve(
         approved_digest=approved_digest,
         approved_by=access.actor.user_id,
         membership_id=access.membership_id,
-        role=access.role,
-        permission_source="member_override" if override else "role_default",
+        role=None,
+        permission_source=provenance["source"],
     )
     session.add(approval)
     record_audit(
@@ -440,6 +441,7 @@ def approve(
             "version": version,
             "digest": approved_digest,
             "permission_source": approval.permission_source,
+            "permission_provenance": provenance,
             "membership_id": str(access.membership_id),
         },
     )

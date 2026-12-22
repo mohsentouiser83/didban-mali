@@ -50,7 +50,7 @@ export function evidenceHref(company: string, evidence: WorkEvidence) {
     case 'payment_due': {
       const query = new URLSearchParams(path.split('?')[1] ?? '');
       if (source.source_id) query.set('invoice', source.source_id);
-      return `${base}/${source.kind === 'payment_due' ? 'purchases' : 'sales'}/open-items?${query}`;
+      return `${base}/treasury/${source.kind === 'payment_due' ? 'payables' : 'receivables'}?${query}`;
     }
   }
 }

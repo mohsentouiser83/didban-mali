@@ -55,7 +55,7 @@ def actors() -> tuple[service.Actor, service.Actor, uuid.UUID, uuid.UUID, uuid.U
     with transaction(company.company_id) as session:
         owner_access = service.load_access(session, admin, company.company_id)
         member = service.add_member(
-            session, owner_access, email=finance.email, role="finance_manager"
+            session, owner_access, email=finance.email, profile_ids=["finance_manager"]
         ).member
     return admin, finance, company.company_id, other.company_id, member.membership_id
 

@@ -11,7 +11,7 @@ import { formatDate } from '@/lib/format';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useCompanyPeriod } from './company-period-provider';
 
-type DateParameter = 'as_of' | 'through' | 'day';
+type DateParameter = 'as_of' | 'through';
 type DateRange = { start_date: string; end_date: string };
 
 function validIso(value: string | null) {
@@ -19,19 +19,18 @@ function validIso(value: string | null) {
 }
 
 function reportDateParameter(path: string, view: string | null): DateParameter | undefined {
-  if (/\/(sales|purchases)\/open-items$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
+  if (/\/treasury\/(receivables|payables)$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
   const analysis = path.match(/\/reports\/financial-review(?:\/([^/]+))?$/);
   if (analysis && !['margin', 'margin-variance', 'profitability', 'replenishment', 'discount'].includes(analysis[1] ?? view ?? '')) return 'as_of';
-  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
-  if (path.endsWith('/settings/model-usage')) return 'day';
+  if (/\/treasury\/transfers$|\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
 }
 
 export function useReportDate(parameter: DateParameter) {
   const params = useSearchParams();
   const linked = params.get(parameter);
   const { period } = useCompanyPeriod();
-  const today = parameter === 'day' ? new Date().toISOString().slice(0, 10) : journalDateToIso(journalDateInput())!;
-  const fallback = parameter !== 'day' && period && period.end_date < today ? period.end_date : today;
+  const today = journalDateToIso(journalDateInput())!;
+  const fallback = period && period.end_date < today ? period.end_date : today;
   return validIso(linked) ?? fallback;
 }
 
@@ -51,7 +50,7 @@ function ReportDateControl({ parameter }: { parameter: DateParameter }) {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const { fieldErrors, reject, clearErrors } = useFormSubmit('workspace-report');
-  const title = parameter === 'day' ? 'روز مبنا (UTC)' : parameter === 'through' ? 'تا تاریخ' : 'تاریخ مبنا';
+  const title = parameter === 'through' ? 'تا تاریخ' : 'تاریخ مبنا';
 
   function apply(value: string | null) {
     const next = new URLSearchParams(params.toString());

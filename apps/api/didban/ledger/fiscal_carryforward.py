@@ -346,10 +346,10 @@ def require_unreserved_opening(
     session: Session,
     company_id: uuid.UUID,
     year: int,
-    journal_id: uuid.UUID,
+    journal_id: uuid.UUID | None = None,
 ) -> None:
     prior = active_close(session, company_id, year - 1)
-    if prior and prior.opening_journal_id is not None and prior.opening_journal_id != journal_id:
+    if prior and (journal_id is None or prior.opening_journal_id != journal_id):
         raise ConflictError("this fiscal year's opening is reserved for its approved carryforward")
 
 

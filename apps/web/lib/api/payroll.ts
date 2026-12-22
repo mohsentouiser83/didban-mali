@@ -14,6 +14,7 @@ export type PaymentInput = { payment_date:string; instrument_kind:'bank_account'
 export type Payment = PaymentInput & { id:string; slip_id:string; journal:Journal };
 export type DeductionKind = 'insurance'|'tax';
 export type DeductionSnapshot = { fiscal_year:number; fiscal_month:number; branch_id:string|null; kind:DeductionKind; start_date:string; end_date:string; pending_slip_ids:string[]; totals:Record<string,string>; rows:({employee_code:string;employee_name:string;journal_id:string;journal_version:number;liability_irr:string}&Record<string,string|number>)[] };
+export type DeductionListSummary = { id:string; fiscal_month:number; branch_id:string|null; branch_name:string|null; liability_irr:string; created_at:string; approved_at:string|null };
 export type DeductionReview = {digest:string;snapshot:DeductionSnapshot};
 export type DeductionList = DeductionReview & {id:string;approved_at:string|null;created_at:string};
 const root = (id:string) => `/api/companies/${id}/payroll`;
@@ -35,11 +36,7 @@ export const payrollApi = {
   createPayment:(id:string,person:string,year:number,month:number,body:PaymentInput,key:string)=>apiRequest<Payment>(`${slip(id,person,year,month)}/payments`,{method:'POST',body,headers:{'Idempotency-Key':key}}),
   preparePayment:(id:string,person:string,year:number,month:number,payment:Payment)=>apiRequest<Payment>(`${slip(id,person,year,month)}/payments/${payment.id}`,{method:'PUT',body:{version:payment.journal.version}}),
   postPayment:(id:string,person:string,year:number,month:number,payment:Payment)=>apiRequest<Payment>(`${slip(id,person,year,month)}/payments/${payment.id}/post`,{method:'POST',body:approval(payment.journal)}),
-  deductionHistory:(id:string,year:number,month:number,kind:DeductionKind,branch:string,offset:number,signal?:AbortSignal)=>{
-    const query=new URLSearchParams({offset:String(offset),limit:'50'});
-    if(branch)query.set('branch_id',branch);
-    return apiRequest<DeductionList[]>(`${scope(id,year,month,kind)}?${query}`,{signal});
-  },
+  deductionSummaries:(id:string,year:number,kind:DeductionKind,signal?:AbortSignal)=>apiRequest<DeductionListSummary[]>(`${deductions(id)}/${year}/${kind}/summaries`,{signal}),
   deductionPreview:(id:string,year:number,month:number,kind:DeductionKind,branch:string,signal?:AbortSignal)=>apiRequest<DeductionReview>(`${scope(id,year,month,kind)}/preview${branchQuery(branch)}`,{signal}),
   saveDeduction:(id:string,year:number,month:number,kind:DeductionKind,branch:string,digest:string)=>apiRequest<DeductionList>(`${scope(id,year,month,kind)}${branchQuery(branch)}`,{method:'POST',body:{digest}}),
   deduction:(id:string,list:string,signal?:AbortSignal)=>apiRequest<DeductionList>(`${deductions(id)}/${list}`,{signal}),

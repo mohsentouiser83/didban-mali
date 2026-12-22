@@ -225,7 +225,7 @@ def prepare(
     request_key: str, values: AssessmentInput,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "create")
+    access.require("asset_impairment", "create")
     access.require("journals", "create")
     asset = register.asset(session, access, asset_id)
     register.lock(session, f"didban.fixed_asset.activity:{asset.company_id}:{asset.id}")
@@ -255,7 +255,7 @@ def post(
     version: int, approved_digest: str,
 ) -> journals.JournalRecord:
     access = lock_current_membership(session, access)
-    access.require("fixed_assets", "approve")
+    access.require("asset_impairment", "approve")
     asset = register.asset(session, access, asset_id)
     register.lock(session, f"didban.fixed_asset.activity:{asset.company_id}:{asset.id}")
     current = _find(session, access, asset, journal_id)

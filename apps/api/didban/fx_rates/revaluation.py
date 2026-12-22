@@ -475,7 +475,7 @@ def prepare(
     from didban.ledger import journals  # noqa: PLC0415
 
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("invoice_revaluation", "create")
     result, draft = _plan(session, access, day, branch_id, lock=True)
     if draft is None or result.digest != basis_digest:
         raise ConflictError(
@@ -502,7 +502,7 @@ def verify_posting(
 ) -> tuple[RevaluationLine, ...]:
     if not managed(record.revision.operation):
         return ()
-    access.require("treasury", "approve")
+    access.require("invoice_revaluation", "approve")
     access.require("settlements", "approve")
     result, draft = _plan(
         session,
@@ -580,7 +580,7 @@ def require_reversible(
 
     if not managed(record.revision.operation):
         return
-    access.require("treasury", "approve")
+    access.require("invoice_revaluation", "approve")
     access.require("settlements", "approve")
     carrying.lock_invoices_book(session, access.company_id)
     invoice_ids = sorted(uuid.UUID(row["invoice_id"]) for row in record.revision.operation["lines"])

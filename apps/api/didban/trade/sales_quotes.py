@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.ledger.journal_inputs import digest, money, required_text
 from didban.ledger.journal_references import require_branch
@@ -32,6 +33,7 @@ class QuoteInput:
 class QuoteRecord:
     quote: SalesQuote
     conversion: SalesQuoteConversion | None
+    number: str | None = None
 
 
 def _scope(access: CompanyAccess) -> Select[tuple[SalesQuote]]:
@@ -43,11 +45,12 @@ def _scope(access: CompanyAccess) -> Select[tuple[SalesQuote]]:
 
 
 def _record(session: Session, quote: SalesQuote) -> QuoteRecord:
-    return QuoteRecord(quote, session.get(SalesQuoteConversion, (quote.company_id, quote.id)))
+    return QuoteRecord(quote, session.get(SalesQuoteConversion, (quote.company_id, quote.id)),
+        numbering.document_number(session, quote.company_id, "sales_quote", quote.id))
 
 
 def get(session: Session, access: CompanyAccess, quote_id: uuid.UUID) -> QuoteRecord:
-    access.require("sales", "view")
+    access.require("sales_quotes", "view")
     quote = session.scalar(_scope(access).where(SalesQuote.id == quote_id))
     if quote is None:
         raise NotFoundError("sales quote not found")
@@ -61,7 +64,7 @@ def list_quotes(
     limit: int,
     offset: int,
 ) -> tuple[QuoteRecord, ...]:
-    access.require("sales", "view")
+    access.require("sales_quotes", "view")
     quotes = session.scalars(
         _scope(access)
         .order_by(SalesQuote.quoted_on.desc(), SalesQuote.id)
@@ -117,8 +120,8 @@ def create(
     request_key: str,
 ) -> QuoteRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "view")
-    access.require("sales", "create")
+    access.require("sales_quotes", "view")
+    access.require("sales_quotes", "create")
     if value.valid_until < value.quoted_on:
         raise InvalidInputError("quote expiry precedes its date", field_name="valid_until")
     if not 1 <= len(value.lines) <= orders.MAX_LINES:
@@ -174,9 +177,10 @@ def create(
         created_by=access.actor.user_id,
     )
     session.add(quote)
+    numbering.issue_document_number(session, access, "sales_quote", quote.id, quote.quoted_on)
     record_audit(session, access, event="sales_quote.created", detail={"id": str(quote.id)})
     session.flush()
-    return QuoteRecord(quote, None)
+    return _record(session, quote)
 
 
 def convert(
@@ -190,8 +194,8 @@ def convert(
     sales_channel_id: uuid.UUID | None = None,
 ) -> QuoteRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("sales", "approve")
-    access.require("sales", "create")
+    access.require("sales_quotes", "approve")
+    access.require("sales_quotes", "create")
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {
@@ -256,4 +260,4 @@ def convert(
         detail={"id": str(quote.id), "order_id": str(order.summary.id)},
     )
     session.flush()
-    return QuoteRecord(quote, conversion)
+    return _record(session, quote)

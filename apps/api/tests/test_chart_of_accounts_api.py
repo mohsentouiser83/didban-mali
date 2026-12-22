@@ -46,7 +46,7 @@ def company() -> str:
     for name, role in (("manager", "finance_manager"), ("owner", "owner"), ("viewer", "viewer")):
         added = admin.post(
             f"/api/companies/{company_id}/members",
-            json={"email": f"{name}@example.com", "role": role},
+            json={"email": f"{name}@example.com", "profile_ids": [role]},
         )
         assert added.status_code == 201, added.text
     return company_id

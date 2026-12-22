@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
+from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, Side, digest, money, required_text
@@ -110,6 +111,7 @@ class DocumentRecord:
     journal_digest: str | None
     entries: tuple[service.EntryRecord, ...]
     reversal_id: uuid.UUID | None
+    number: str | None = None
 
 
 @dataclass(frozen=True)
@@ -318,11 +320,12 @@ def _record(session: Session, access: CompanyAccess, document: TreasuryDocument)
         if journal
         else (),
         journal.links.reversal_id if journal else None,
+        number=numbering.document_number(session, access.company_id, document.kind, document.id),
     )
 
 
 def get(session: Session, access: CompanyAccess, document_id: uuid.UUID) -> DocumentRecord:
-    access.require("treasury", "view")
+    access.require("treasury_documents", "view")
     return _record(session, access, _get(session, access, document_id))
 
 
@@ -330,7 +333,7 @@ def list_documents(
     session: Session, access: CompanyAccess, *, kind: DocumentKind | None = None,
     scope_id: uuid.UUID | None = None,
 ) -> list[DocumentRecord]:
-    access.require("treasury", "view")
+    access.require("treasury_documents", "view")
     query = select(TreasuryDocument).where(TreasuryDocument.company_id == access.company_id)
     if kind is not None:
         query = query.where(TreasuryDocument.kind == kind)
@@ -461,7 +464,7 @@ def create(
     session: Session, access: CompanyAccess, *, request_key: str, values: DocumentInput
 ) -> DocumentRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_documents", "create")
     if values.branch_id is None and access.branch_scope != "all":
         raise PermissionDeniedError("company-wide treasury evidence requires all branches")
     require_branch(session, access, values.branch_id, lock=True)
@@ -504,6 +507,10 @@ def create(
         raise ConflictError(
             "this treasury reference is already recorded", field_name="reference"
         ) from exc
+    if document.kind == "cash_count" and payload.get("difference_irr") == "0":
+        numbering.issue_document_number(
+            session, access, document.kind, document.id, document.document_date
+        )
     record_audit(
         session,
         access,
@@ -994,7 +1001,7 @@ def prepare(
     counter_account_id: uuid.UUID | None,
 ) -> DocumentRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_documents", "create")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
     _lock_document_source(session, access, document)
@@ -1026,7 +1033,7 @@ def post(
     approved_digest: str,
 ) -> DocumentRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("treasury_documents", "approve")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
     _lock_document_source(session, access, document)
@@ -1093,7 +1100,7 @@ def _reversal_record(
 def list_reversals(
     session: Session, access: CompanyAccess, document_id: uuid.UUID
 ) -> list[DocumentReversal]:
-    access.require("treasury", "view")
+    access.require("treasury_documents", "view")
     access.require("journals", "view")
     document = _get(session, access, document_id)
     visible = _record(session, access, document)
@@ -1125,7 +1132,7 @@ def prepare_reversal(
     reason: str,
 ) -> DocumentReversal:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "create")
+    access.require("treasury_documents", "create")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
     _lock_document_source(session, access, document)
@@ -1155,7 +1162,7 @@ def post_reversal(
     approved_digest: str,
 ) -> DocumentReversal:
     access = orders.lock_current_membership(session, access)
-    access.require("treasury", "approve")
+    access.require("treasury_documents", "approve")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
     _lock_document_source(session, access, document)

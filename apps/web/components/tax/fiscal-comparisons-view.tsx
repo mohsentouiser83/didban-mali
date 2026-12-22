@@ -1,18 +1,21 @@
 'use client';
+
+import { SectionTabs, TabContent } from '@/components/ui/section-tabs';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { useState } from 'react';
-import { ViewTabs, ChoiceField } from '@/components/ui/choice-field';
+import { ChoiceField } from '@/components/ui/choice-field';
 import { useRouter } from 'next/navigation';
 import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 import { Button,ButtonLink } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { TextField,FormMessage } from '@/components/ui/field';
-import { SelectField } from '@/components/ui/selection';
+import { SelectField, ViewTabs } from '@/components/ui/selection';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel,PanelTitle } from '@/components/ui/panel';
 import { EmptyState,ErrorState,SkeletonRows } from '@/components/ui/states';
 import { Table,TH,TD,THead,TR } from '@/components/ui/table';
+import { TableDataLink } from '@/components/ui/table-data-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
@@ -51,18 +54,20 @@ function FiscalComparisons(){
     {!permitted?<ErrorState message="برای تطبیق مالیاتی، مشاهده اسناد حسابداری و خرید یا فروش لازم است."/>:<div className="grid gap-3 sm:grid-cols-3">
     <ViewTabs className="sm:col-span-full" label="جهت معامله" value={direction} options={options} onChange={value=>{setDirection(value as OrderKind);setPage(0);setUnmatchedPage(0);}}/>
     </div>}</Panel>
-    {permitted&&<><TableToolbarScope><Panel className="grid gap-3"><PanelTitle>مشاهدات و نتایج مقایسه</PanelTitle><TableExchange>{permitted&&can('tax','import')&&<WorkbookImportButton kind="fiscal-invoice-observations" title="ورود گزارش صورت‌حساب‌های مالیاتی" label="ورود گزارش اکسل" onConfirmed={()=>{comparisons.reload();invoices.reload();}} renderResult={item=>item.effects.map(effect=><ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهده نتیجه مقایسه</ButtonLink>)}/>}</TableExchange><Table stickyFirstColumn caption="صورت‌حساب‌های مالیاتی مشاهده‌شده" className="[&_table]:min-w-[740px]" serverFilters={{
-      0: { condition: { query, operator: 'equals' }, exact: true, onConditionChange: filter => { setQuery(filter.query.trim().toUpperCase()); setPage(0); }, validate: filter => filter.query && !/^[A-Z0-9]{22}$/.test(filter.query.trim().toUpperCase()) ? 'شناسه ۲۲ کاراکتری وارد کنید.' : undefined },
-      4: { value: status ? comparisonLabels[status] : '', options: Object.values(comparisonLabels), onChange: value => { setStatus((Object.entries(comparisonLabels).find(([, label]) => label === value)?.[0] ?? '') as ComparisonStatus | ''); setPage(0); } },
-    }} emptyContent={comparisons.loading?<SkeletonRows/>:comparisons.error?<ErrorState message={errorMessage(comparisons.error)} action={<Button onClick={comparisons.reload}>تلاش مجدد</Button>}/>:<EmptyState icon={<FileTextIcon size={40} weight="duotone"/>} title="مشاهده‌ای مطابق محدوده ثبت نشده است"/>}>
-<THead><tr><TH>شماره مالیاتی</TH><TH>موضوع و تاریخ</TH><TH>ناخالص مشاهده‌شده</TH><TH>وضعیت مشاهده</TH><TH type="options">نتیجه مقایسه</TH></tr></THead><tbody>{(comparisons.data??[]).map(row=><TR key={row.id}><TD><ButtonLink variant="ghost" href={`${base}/${row.id}`}><bdi>{row.fiscal_id}</bdi></ButtonLink><p className="text-xs text-muted">نسخه {toPersianDigits(String(row.version))}</p></TD><TD>{subjectLabels[row.subject]}<p className="text-xs text-muted">{formatDate(row.observed.document_date)}</p></TD><TD>{money(row.observed.gross_irr)}</TD><TD><Badge>{observationLabels[row.observed.observed_status]}</Badge></TD><TD>{fiscalBadge(row.snapshot.comparison_status)}</TD></TR>)}</tbody></Table>{(page>0||comparisons.data?.length===50)&&<Pagination page={page} setPage={setPage} more={comparisons.data?.length===50}/>}</Panel></TableToolbarScope>
-    <Panel className="grid gap-3"><PanelTitle>فاکتور‌های داخلی بدون مشاهده مالیاتی مرتبط</PanelTitle>
-    <Table stickyFirstColumn caption="فاکتور‌های داخلی فاقد تطبیق" className="[&_table]:min-w-[570px]" serverFilters={{
-      1: { value: branches.data?.find(row => row.id === branch)?.name ?? '', options: (branches.data ?? []).filter(row => access?.branch_scope === 'all' || access?.branch_ids.includes(row.id)).map(row => row.name), onChange: value => { setBranch(branches.data?.find(row => row.name === value)?.id ?? ''); setUnmatchedPage(0); } },
-    }} emptyContent={invoices.loading?<SkeletonRows/>:invoices.error?<ErrorState message={errorMessage(invoices.error)} action={<Button onClick={invoices.reload}>تلاش مجدد</Button>}/>:<EmptyState title="فاکتور داخلی بدون ارتباط در این محدوده یافت نشد." />}>
-      <THead><tr><TH>فاکتور</TH><TH>شعبه</TH><TH>تاریخ</TH><TH>ناخالص دفتر</TH><TH>نسخه سند</TH></tr></THead>
-      <tbody>{(!invoices.loading && !invoices.error ? invoices.data ?? [] : []).map(row=><TR key={row.invoice_id}><TD><ButtonLink variant="ghost" href={invoicePath(id,direction,row)}>{row.invoice_reference}</ButtonLink></TD><TD>{row.branch_id ? branches.data?.find(branch => branch.id === row.branch_id)?.name ?? '—' : 'بدون شعبه'}</TD><TD>{formatDate(row.document_date)}</TD><TD>{money(row.recorded_gross_irr)}</TD><TD><ButtonLink variant="ghost" href={`/companies/${id}/journals/${row.journal_id}`}>نسخه {toPersianDigits(String(row.journal_version))}</ButtonLink></TD></TR>)}</tbody>
-    </Table>{(unmatchedPage>0||invoices.data?.length===50)&&<Pagination page={unmatchedPage} setPage={setUnmatchedPage} more={invoices.data?.length===50}/>}</Panel></>}
+    {permitted&&<TabContent value={direction}><SectionTabs label="نتایج تطبیق مالیاتی" sections={[
+      {value:"observations",label:"مشاهدات و مقایسه",content:<TableToolbarScope><Panel className="grid gap-3"><PanelTitle>مشاهدات و نتایج مقایسه</PanelTitle><TableExchange>{permitted&&can('tax','import')&&<WorkbookImportButton kind="fiscal-invoice-observations" title="ورود گزارش صورت‌حساب‌های مالیاتی" label="ورود گزارش اکسل" onConfirmed={()=>{comparisons.reload();invoices.reload();}} renderResult={item=>item.effects.map(effect=><ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهده نتیجه مقایسه</ButtonLink>)}/>}</TableExchange><Table stickyFirstColumn caption="صورت‌حساب‌های مالیاتی مشاهده‌شده" className="[&_table]:min-w-[740px]" serverFilters={{
+        0: { condition: { query, operator: 'equals' }, exact: true, onConditionChange: filter => { setQuery(filter.query.trim().toUpperCase()); setPage(0); }, validate: filter => filter.query && !/^[A-Z0-9]{22}$/.test(filter.query.trim().toUpperCase()) ? 'شناسه ۲۲ کاراکتری وارد کنید.' : undefined },
+        4: { value: status ? comparisonLabels[status] : '', options: Object.values(comparisonLabels), onChange: value => { setStatus((Object.entries(comparisonLabels).find(([, label]) => label === value)?.[0] ?? '') as ComparisonStatus | ''); setPage(0); } },
+        }} emptyContent={comparisons.loading?<SkeletonRows/>:comparisons.error?<ErrorState message={errorMessage(comparisons.error)} action={<Button onClick={comparisons.reload}>تلاش مجدد</Button>}/>:<EmptyState icon={<FileTextIcon size={40} weight="duotone"/>} title="مشاهده‌ای مطابق محدوده ثبت نشده است"/>}>
+        <THead><tr><TH>شماره مالیاتی</TH><TH>موضوع و تاریخ</TH><TH>ناخالص مشاهده‌شده</TH><TH>وضعیت مشاهده</TH><TH type="options">نتیجه مقایسه</TH></tr></THead><tbody>{(comparisons.data??[]).map(row=><TR key={row.id}><TD><TableDataLink href={`${base}/${row.id}`}><bdi>{row.fiscal_id}</bdi></TableDataLink><p className="text-xs text-muted">نسخه {toPersianDigits(String(row.version))}</p></TD><TD>{subjectLabels[row.subject]}<p className="text-xs text-muted">{formatDate(row.observed.document_date)}</p></TD><TD>{money(row.observed.gross_irr)}</TD><TD><Badge>{observationLabels[row.observed.observed_status]}</Badge></TD><TD>{fiscalBadge(row.snapshot.comparison_status)}</TD></TR>)}</tbody></Table>{(page>0||comparisons.data?.length===50)&&<Pagination page={page} setPage={setPage} more={comparisons.data?.length===50}/>}</Panel></TableToolbarScope>},
+      {value:"unmatched",label:"فاکتورهای فاقد تطبیق",content:<Panel className="grid gap-3"><PanelTitle>فاکتور‌های داخلی بدون مشاهده مالیاتی مرتبط</PanelTitle>
+        <Table stickyFirstColumn caption="فاکتور‌های داخلی فاقد تطبیق" className="[&_table]:min-w-[570px]" serverFilters={{
+        1: { value: branches.data?.find(row => row.id === branch)?.name ?? '', options: (branches.data ?? []).filter(row => access?.branch_scope === 'all' || access?.branch_ids.includes(row.id)).map(row => row.name), onChange: value => { setBranch(branches.data?.find(row => row.name === value)?.id ?? ''); setUnmatchedPage(0); } },
+        }} emptyContent={invoices.loading?<SkeletonRows/>:invoices.error?<ErrorState message={errorMessage(invoices.error)} action={<Button onClick={invoices.reload}>تلاش مجدد</Button>}/>:<EmptyState title="فاکتور داخلی بدون ارتباط در این محدوده یافت نشد." />}>
+        <THead><tr><TH>فاکتور</TH><TH>شعبه</TH><TH>تاریخ</TH><TH>ناخالص دفتر</TH><TH>نسخه سند</TH></tr></THead>
+        <tbody>{(!invoices.loading && !invoices.error ? invoices.data ?? [] : []).map(row=><TR key={row.invoice_id}><TD><TableDataLink href={invoicePath(id,direction,row)}>{row.invoice_reference}</TableDataLink></TD><TD>{row.branch_id ? branches.data?.find(branch => branch.id === row.branch_id)?.name ?? '—' : 'بدون شعبه'}</TD><TD>{formatDate(row.document_date)}</TD><TD>{money(row.recorded_gross_irr)}</TD><TD><TableDataLink href={`/companies/${id}/journals/${row.journal_id}`}>نسخه {toPersianDigits(String(row.journal_version))}</TableDataLink></TD></TR>)}</tbody>
+        </Table>{(unmatchedPage>0||invoices.data?.length===50)&&<Pagination page={unmatchedPage} setPage={setUnmatchedPage} more={invoices.data?.length===50}/>}</Panel>}
+    ]}/></TabContent>}
     <DialogPresence>{creating&&<FiscalObservationDialog direction={direction} onClose={()=>setCreating(false)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence>
   </>;
 }
@@ -72,7 +77,7 @@ export function FiscalComparisonDetails({comparisonId}:{comparisonId:string}){
   const {company:{company_id:id},can}=useCompany(),router=useRouter(),base=`/companies/${id}/reconciliation/fiscal-comparisons`;
   const resource=useResource(`fiscal-comparison:${id}:${comparisonId}`,signal=>taxApi.comparison(id,comparisonId,signal));
   const row=resource.data,[linking,setLinking]=useState(false);
-  return <><PageHeader icon={<FileTextIcon size={24}/>} title="جزئیات مشاهده صورت‌حساب مالیاتی" actions={<ButtonLink href={base}>فهرست صورت‌حساب‌ها</ButtonLink>}/>
+  return <><PageHeader icon={<FileTextIcon size={24}/>} title="جزئیات مشاهده صورت‌حساب مالیاتی"/>
     {resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:row&&<>
       <Panel className="grid gap-3"><div className="flex flex-wrap gap-2 items-center"><bdi className="break-all font-medium">{row.fiscal_id}</bdi><Badge>{subjectLabels[row.subject]}</Badge><Badge>{observationLabels[row.observed.observed_status]}</Badge>{fiscalBadge(row.snapshot.comparison_status)}</div>
       <dl className="grid gap-3 sm:grid-cols-3 text-sm">{[['جهت',directionLabels[row.direction]],['نسخه مشاهده',toPersianDigits(String(row.version))],['نسخه گزارش',row.observed.report_version],['مرجع نتیجه',row.observed.status_reference??'—'],['شماره مرجع',row.reference_fiscal_id??'—'],['علت',row.observed.reason??'—'],['ردیف گزارش',toPersianDigits(String(row.source_row))],['اثر انگشت گزارش',row.source_sha256]].map(([label,value])=><div key={label} className="grid gap-1"><dt className="text-muted">{label}</dt><dd className="break-all">{value}</dd></div>)}</dl>

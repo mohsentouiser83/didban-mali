@@ -112,7 +112,7 @@ def _row(
     )
     followup = (
         work_queue.Source(kind="collection_followup", source_id=item.invoice_id, as_of=as_of)
-        if access.can("reports", "create") else None
+        if access.can("collection_review", "create") else None
     )
     return Row(
         item, driver, evidence, _priority(item, promise, as_of),
@@ -143,7 +143,7 @@ def read(
     offset: int = 0,
     source_version: str | None = None,
 ) -> Review:
-    access.require("reports", "view")
+    access.require("collection_review", "view")
     forecast.validate_cutoff(as_of)
     items = service.open_items(session, access, direction="receipt", as_of=as_of)
     promises = payment_promises.current_for_open_items(session, access, items, as_of)
