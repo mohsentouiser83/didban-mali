@@ -1,12 +1,18 @@
 import type { NextConfig } from 'next';
+import { join } from 'node:path';
 
 const apiUrl = process.env.DIDBAN_API_URL || 'http://127.0.0.1:8000';
 
 const config: NextConfig = {
+  ...(process.env.DIDBAN_STANDALONE === '1' && {
+    output: 'standalone',
+    outputFileTracingRoot: join(__dirname, '../..'),
+  }),
   poweredByHeader: false,
   devIndicators: false,
   experimental: {
     turbopackFileSystemCacheForDev: process.env.DIDBAN_WEB_LIGHT !== '1',
+    turbopackFileSystemCacheForBuild: process.env.DIDBAN_STANDALONE !== '1',
     turbopackMemoryEviction: 'auto',
   },
   async redirects() {

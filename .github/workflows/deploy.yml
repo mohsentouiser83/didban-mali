@@ -21,18 +21,12 @@ jobs:
       DIDBAN_NODE_IMAGE: node:22-bookworm-slim
     steps:
       - uses: actions/checkout@v4
-      - name: Build deployment images
+      - name: Build and deploy exact commit
         env:
           # Compose resolves service settings even when only building images.
           DIDBAN_WEB_ORIGIN: http://127.0.0.1:3000
           DIDBAN_POSTGRES_ADMIN_PASSWORD: build-only
           DIDBAN_APP_DB_PASSWORD: build-only
-        run: |
-          docker compose build api web
-          docker tag didban-mali-api:local "didban-day0-api:${GITHUB_SHA}"
-          docker tag didban-mali-web:local "didban-day0-web:${GITHUB_SHA}"
-      - name: Deploy exact commit
-        env:
           DEPLOY_KEY: ${{ secrets.DIDBAN_DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DIDBAN_DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.DIDBAN_DEPLOY_HOST }}
@@ -42,8 +36,24 @@ jobs:
           mkdir -p "$RUNNER_TEMP/didban-ssh"
           printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/didban-ssh/key"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/didban-ssh/known_hosts"
+          unset DEPLOY_KEY DEPLOY_KNOWN_HOSTS
           trap 'rm -rf "$RUNNER_TEMP/didban-ssh"' EXIT
-          docker save "didban-day0-api:${GITHUB_SHA}" "didban-day0-web:${GITHUB_SHA}" | gzip -1 | \
-            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
-              -o UserKnownHostsFile="$RUNNER_TEMP/didban-ssh/known_hosts" \
-              -i "$RUNNER_TEMP/didban-ssh/key" "root@$DEPLOY_HOST" "deploy $GITHUB_SHA"
+          remote=(ssh -o BatchMode=yes -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$RUNNER_TEMP/didban-ssh/known_hosts"
+            -i "$RUNNER_TEMP/didban-ssh/key" "root@$DEPLOY_HOST")
+          plan=$("${remote[@]}" "plan $GITHUB_SHA" </dev/null)
+          case "$plan" in
+            skip) echo "Already deployed or superseded by a newer commit."; exit 0 ;;
+            web) services=(web) ;;
+            full) services=(api web) ;;
+            *) echo "Unexpected deployment plan" >&2; exit 1 ;;
+          esac
+          echo "Building and transferring ${services[*]}"
+          docker compose build "${services[@]}"
+          images=()
+          for service in "${services[@]}"; do
+            image="didban-day0-$service:$GITHUB_SHA"
+            docker tag "didban-mali-$service:local" "$image"
+            images+=("$image")
+          done
+          docker save "${images[@]}" | gzip -1 | "${remote[@]}" "deploy $GITHUB_SHA"

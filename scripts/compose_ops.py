@@ -65,12 +65,16 @@ def table_counts(project: str, env: dict[str, str] | None = None) -> dict[str, i
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
         env,
     ).splitlines()
-    counts: dict[str, int] = {}
     for table in tables:
         if not table.replace("_", "").isalnum():
             raise SystemExit(f"unexpected table name: {table!r}")
-        counts[table] = int(psql(project, f'SELECT count(*) FROM public."{table}"', env))
-    return counts
+    if not tables:
+        return {}
+    # Keep exact counts and one result per statement, without starting a new
+    # Compose process and PostgreSQL connection for every table.
+    sql = "\n".join(f'SELECT count(*) FROM public."{table}";' for table in tables)
+    rows = psql(project, sql, env).splitlines()
+    return {table: int(count) for table, count in zip(tables, rows, strict=True)}
 
 
 def private_listing(project: str, env: dict[str, str] | None = None) -> list[str]:

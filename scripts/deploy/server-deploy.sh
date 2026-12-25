@@ -45,11 +45,12 @@ for entry, path in zip(changes[::2], changes[1::2]):
 PY
 }
 
-if [[ ! ${SSH_ORIGINAL_COMMAND:-} =~ ^deploy\ ([0-9a-f]{40})$ ]]; then
-  echo 'Expected deploy followed by a full Git commit SHA.' >&2
+if [[ ! ${SSH_ORIGINAL_COMMAND:-} =~ ^(plan|deploy)\ ([0-9a-f]{40})$ ]]; then
+  echo 'Expected plan or deploy followed by a full Git commit SHA.' >&2
   exit 2
 fi
-sha=${BASH_REMATCH[1]}
+operation=${BASH_REMATCH[1]}
+sha=${BASH_REMATCH[2]}
 exec 9>"$base/deploy.lock"
 flock 9
 
@@ -58,37 +59,56 @@ if [[ ! -d "$base/repository.git" ]]; then
 fi
 git --git-dir="$base/repository.git" fetch --no-tags "$repository" +refs/heads/main:refs/heads/main
 if [[ $(git --git-dir="$base/repository.git" rev-parse refs/heads/main) != "$sha" ]]; then
+  if [[ "$operation" == plan ]]; then
+    echo skip
+    exit 0
+  fi
   cat >/dev/null
   echo "Skipping $sha because a newer main commit is available."
   exit 0
 fi
 
 release="$base/releases/$sha"
-mkdir -p "$release"
-git --git-dir="$base/repository.git" archive "$sha" | tar -xf - -C "$release"
-ln -sfn "$base/.env" "$release/.env"
 api_sha=$sha
 visual=false
 if [[ -L "$base/current" ]]; then
   previous=$(readlink -f "$base/current")
   old=${previous##*/}
   if [[ "$previous" == "$release" && ! -e "$base/deploying" ]]; then
+    if [[ "$operation" == plan ]]; then
+      echo skip
+      exit 0
+    fi
     cat >/dev/null
     echo "$sha is already deployed."
     exit 0
   fi
   if [[ "$old" =~ ^[0-9a-f]{40}$ && "$previous" == "$base/releases/$old" &&
         ! -e "$base/deploying" && -f "$base/deployed-sha" &&
-        $(<"$base/deployed-sha") == "$old" ]] && visual_only "$old"; then
-    # Keep the actual API version across consecutive web-only releases.
+        $(<"$base/deployed-sha") == "$old" && -f "$previous/images.yml" ]]; then
+    # Compare against the actual API image, which can predate the current web release.
     previous_api=$(sed -n 's/^    image: didban-day0-api://p' "$previous/images.yml" | sort -u)
     if [[ "$previous_api" =~ ^[0-9a-f]{40}$ ]] &&
+        git --git-dir="$base/repository.git" merge-base --is-ancestor "$previous_api" "$sha" &&
+        git --git-dir="$base/repository.git" diff --quiet "$previous_api" "$sha" -- \
+          apps/api/didban apps/api/requirements.txt apps/api/Dockerfile \
+          apps/web/app/fonts/iranyekanx docker-compose.yml .dockerignore .github/workflows/deploy.yml &&
         docker image inspect "didban-day0-api:$previous_api" >/dev/null; then
       api_sha=$previous_api
-      visual=true
+      if [[ "$operation" == deploy ]] && visual_only "$old"; then
+        visual=true
+      fi
     fi
   fi
 fi
+if [[ "$operation" == plan ]]; then
+  if [[ "$api_sha" == "$sha" ]]; then echo full; else echo web; fi
+  exit 0
+fi
+
+mkdir -p "$release"
+git --git-dir="$base/repository.git" archive "$sha" | tar -xf - -C "$release"
+ln -sfn "$base/.env" "$release/.env"
 cat >"$release/images.yml" <<IMAGES
 services:
   api:
@@ -111,7 +131,7 @@ networks:
 IMAGES
 
 gzip -dc | docker load
-docker image inspect "didban-day0-api:$sha" "didban-day0-web:$sha" >/dev/null
+docker image inspect "didban-day0-api:$api_sha" "didban-day0-web:$sha" >/dev/null
 
 compose() {
   local directory=$1
