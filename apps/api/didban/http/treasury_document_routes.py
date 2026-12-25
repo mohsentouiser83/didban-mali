@@ -47,8 +47,8 @@ class BankFee(DocumentFields):
     scope_id: uuid.UUID = Field(description="Bank account identifier")
 
 
-class PettyMovement(DocumentFields):
-    kind: Literal["petty_funding", "petty_return"]
+class PettyReturn(DocumentFields):
+    kind: Literal["petty_return"]
     scope_id: uuid.UUID = Field(description="Petty cash custodian identifier")
     instrument_id: uuid.UUID
     instrument_kind: service.InstrumentKind
@@ -107,7 +107,7 @@ class LoanPayment(DocumentFields):
 CreateDocument = Annotated[
     CashCount
     | BankFee
-    | PettyMovement
+    | PettyReturn
     | PettyExpense
     | ChannelPayout
     | ChannelShortage

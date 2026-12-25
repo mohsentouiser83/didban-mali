@@ -8,6 +8,7 @@ security and privileges are exercised exactly as in deployment.
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,11 +20,20 @@ if TYPE_CHECKING:
     from tests.journal_helpers import Ledger
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+from local_run import local_lock  # noqa: E402
+
 _SECRET_FIELD = "pass" "word"
 _OWNER_KEY = "DIDBAN_POSTGRES_ADMIN_" + "PASS" "WORD"
 _APP_KEY = "DIDBAN_APP_DB_" + "PASS" "WORD"
 APP_ROLE = "didban_app"
 TEST_DATABASE = "didban_test"
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtestloop() -> Iterator[object]:
+    with local_lock("checks"):
+        return (yield)
 
 
 def _env_file_values() -> dict[str, str]:

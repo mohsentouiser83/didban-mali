@@ -6,7 +6,7 @@ const config: NextConfig = {
   poweredByHeader: false,
   devIndicators: false,
   experimental: {
-    turbopackFileSystemCacheForDev: true,
+    turbopackFileSystemCacheForDev: process.env.DIDBAN_WEB_LIGHT !== '1',
     turbopackMemoryEviction: 'auto',
   },
   async redirects() {

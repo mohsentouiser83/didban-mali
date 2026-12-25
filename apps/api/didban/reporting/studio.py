@@ -190,6 +190,7 @@ class Saved:
     definition: Definition
     report: standard.Report
     approved_by: uuid.UUID | None
+    can_edit: bool
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class Summary:
     mode: str
     access_default: bool
     can_delete: bool
+    can_edit: bool
 
 
 def _matches(row: ReportRow, widget: Widget) -> bool:
@@ -425,6 +427,7 @@ def _saved(
         if live
         else _RESULT.validate_python(row.snapshot.get("report", row.snapshot))
     )
+    owner = session.get_one(StudioReport, (access.company_id, row.report_id))
     return Saved(
         row.report_id,
         row.version,
@@ -432,6 +435,7 @@ def _saved(
         definition,
         report,
         approval.approved_by if approval else None,
+        owner.owner_id == access.actor.user_id and access.can("report_studio", "edit"),
     )
 
 
@@ -461,11 +465,6 @@ def _capture(
     version: int,
     definition: Definition,
 ) -> Saved:
-    if definition.default_for_profiles:
-        access.require("members", "edit")
-        available = {profile.id for profile in list_access_profiles(session, access)}
-        if not set(definition.default_for_profiles) <= available:
-            raise InvalidInputError("unknown access profile", field_name="default_for_profiles")
     sources = _load_sources(session, access, definition)
     report = _project(sources, definition)
     captured = {
@@ -478,7 +477,6 @@ def _capture(
             for kind, source in sources.items()
             if kind != definition.source
         }
-    payload = _definition_payload(definition)
     effective_branch = definition.period.branch_id
     branches = (
         [effective_branch]
@@ -486,6 +484,25 @@ def _capture(
         else (None if access.branch_scope == "all" else sorted(access.branch_ids))
     )
     has_payroll = access.can("payroll", "view")
+    return _store(session, access, report_id, version, definition, captured, branches, has_payroll)
+
+
+def _store(
+    session: Session,
+    access: CompanyAccess,
+    report_id: uuid.UUID,
+    version: int,
+    definition: Definition,
+    captured: dict[str, Any],
+    branches: list[uuid.UUID] | None,
+    has_payroll: bool,
+) -> Saved:
+    if definition.default_for_profiles:
+        access.require("members", "edit")
+        available = {profile.id for profile in list_access_profiles(session, access)}
+        if not set(definition.default_for_profiles) <= available:
+            raise InvalidInputError("unknown access profile", field_name="default_for_profiles")
+    payload = _definition_payload(definition)
     row = StudioReportVersion(
         company_id=access.company_id,
         report_id=report_id,
@@ -498,7 +515,7 @@ def _capture(
     )
     session.add(row)
     session.flush()
-    return Saved(report_id, version, row.digest, definition, report, None)
+    return _saved(session, access, row, definition)
 
 
 def create(
@@ -533,6 +550,22 @@ def create(
     return _capture(session, access, report_id, 1, definition)
 
 
+def _editable_version(
+    session: Session,
+    access: CompanyAccess,
+    report_id: uuid.UUID,
+    version: int,
+) -> tuple[StudioReportVersion, Definition]:
+    access.require("report_studio", "edit")
+    _lock(session, f"studio:{access.company_id}:{report_id}")
+    current, latest, definition = _version(session, access, report_id, None)
+    if current.owner_id != access.actor.user_id:
+        raise PermissionDeniedError("only the report owner can revise its definition")
+    if latest.version != version:
+        raise ConflictError("review the current report version", field_name="version")
+    return latest, definition
+
+
 def revise(
     session: Session,
     access: CompanyAccess,
@@ -540,14 +573,40 @@ def revise(
     version: int,
     definition: Definition,
 ) -> Saved:
-    access.require("report_studio", "edit")
-    _lock(session, f"studio:{access.company_id}:{report_id}")
-    current, latest, _ = _version(session, access, report_id, None)
-    if current.owner_id != access.actor.user_id:
-        raise PermissionDeniedError("only the report owner can revise its definition")
-    if latest.version != version:
-        raise ConflictError("review the current report version", field_name="version")
+    _editable_version(session, access, report_id, version)
     return _capture(session, access, report_id, version + 1, definition)
+
+
+def set_dashboard(
+    session: Session,
+    access: CompanyAccess,
+    report_id: uuid.UUID,
+    version: int,
+    confirmation: str,
+    mode: Literal["fixed", "live"],
+    profiles: list[str],
+) -> Saved:
+    row, previous = _editable_version(session, access, report_id, version)
+    if row.digest != confirmation:
+        raise ConflictError("review the current report version", field_name="version")
+    _authorize_capture(access, row, previous)
+    if profiles and previous.visibility != "shared":
+        raise InvalidInputError(
+            "access defaults apply to shared dashboards", field_name="default_for_profiles"
+        )
+    definition = Definition.model_validate({
+        **previous.model_dump(),
+        "presentation": "dashboard",
+        "mode": mode,
+        "default_for_profiles": profiles,
+    })
+    if definition == previous:
+        return _saved(session, access, row, previous)
+    # Dashboard settings change the version, never the captured data or its access scope.
+    return _store(
+        session, access, report_id, version + 1, definition,
+        row.snapshot, row.captured_branches, row.captured_payroll,
+    )
 
 
 def approve(
@@ -666,6 +725,7 @@ def list_reports(session: Session, access: CompanyAccess) -> list[Summary]:
                     & set(data.get("default_for_profiles", data.get("default_for_roles", [])))
                 ),
                 owner_id == access.actor.user_id and access.can("report_studio", "delete"),
+                owner_id == access.actor.user_id and access.can("report_studio", "edit"),
             )
         )
     return visible

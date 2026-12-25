@@ -31,7 +31,7 @@ export type StudioDefinition = {
   widgets: StudioWidget[];
   default_for_profiles: string[];
 };
-export type StudioSummary = { id: string; version: number; title: string; presentation: string; mode: string; access_default: boolean; can_delete: boolean };
+export type StudioSummary = { id: string; version: number; title: string; presentation: string; mode: string; access_default: boolean; can_delete: boolean; can_edit: boolean };
 export type StudioChartPoint = {
   label: string;
   series: string | null;
@@ -51,7 +51,7 @@ export type StudioDataset = {
   points: StudioChartPoint[];
   limitations: string[];
 };
-export type StudioSaved = { id: string; version: number; digest: string; definition: StudioDefinition; report: StandardReport; approved_by: string | null };
+export type StudioSaved = { id: string; version: number; digest: string; definition: StudioDefinition; report: StandardReport; approved_by: string | null; can_edit: boolean };
 
 const path = (id: string) => `/api/companies/${encodeURIComponent(id)}/report-studio`;
 const record = (id: string, reportId: string) => `${path(id)}/${encodeURIComponent(reportId)}`;
@@ -73,10 +73,14 @@ export const studioApi = {
   },
   propose: (id: string, text: string, period: StudioPeriod) =>
     apiRequest<{ interpretation_version: string; definition: StudioDefinition; preview: StandardReport }>(`${path(id)}/proposals`, { method: 'POST', body: { text, period } }),
-  preview: (id: string, definition: StudioDefinition) => apiRequest<StandardReport>(`${path(id)}/preview`, { method: 'POST', body: definition }),
+  preview: (id: string, definition: StudioDefinition, signal?: AbortSignal) => apiRequest<StandardReport>(`${path(id)}/preview`, { method: 'POST', body: definition, signal }),
   create: (id: string, requestKey: string, definition: StudioDefinition) => apiRequest<StudioSaved>(path(id), { method: 'POST', body: { request_key: requestKey, definition } }),
   revise: (id: string, saved: StudioSaved, definition: StudioDefinition) => apiRequest<StudioSaved>(record(id, saved.id), { method: 'PUT', body: { version: saved.version, definition } }),
   approve: (id: string, saved: StudioSaved) => apiRequest<StudioSaved>(`${versionPath(id, saved.id, saved.version)}/approve`, { method: 'POST', body: { digest: saved.digest } }),
+  setDashboard: (id: string, saved: StudioSaved, mode: StudioDefinition['mode'], profiles: string[]) =>
+    apiRequest<StudioSaved>(`${versionPath(id, saved.id, saved.version)}/dashboard`, {
+      method: 'POST', body: { digest: saved.digest, mode, default_for_profiles: profiles },
+    }),
   exportUrl: (id: string, saved: StudioSaved, format: 'xlsx' | 'pdf' | 'csv') => `${versionPath(id, saved.id, saved.version)}/export?format=${format}`,
 };
 

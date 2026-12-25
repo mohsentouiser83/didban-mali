@@ -2,7 +2,7 @@ import { apiRequest } from './client';
 import type { LedgerActivityRow, LedgerTrialRow } from './journals';
 import type { InstrumentKind, StageApproval, TreasuryStage } from './treasury';
 
-export type CashOperationKind = 'cash_count' | 'bank_fee' | 'petty_funding' | 'petty_expense' | 'petty_return';
+export type CashOperationKind = 'cash_count' | 'bank_fee' | 'petty_expense' | 'petty_return';
 export type CheckEventKind = 'check_presentment' | 'check_clearance';
 export type CommitmentEventKind = 'loan_draw' | 'loan_payment' | 'guarantee_record' | 'guarantee_release';
 export type ChannelEventKind = 'channel_payout' | 'channel_shortage' | 'channel_overage';
@@ -31,7 +31,7 @@ export type DocumentInput = {
 export type TreasuryDocument = Pick<DocumentInput, 'scope_id' | 'branch_id' | 'document_date' | 'reference' | 'evidence'> & {
   number?: string | null;
   id: string;
-  kind: TreasuryDocumentKind;
+  kind: TreasuryDocumentKind | 'petty_funding';
   payload: {
     amount_irr: string;
     book_irr?: string | null;

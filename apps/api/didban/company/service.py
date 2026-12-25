@@ -72,7 +72,6 @@ NUMBERED_TYPES: Final[dict[str, DocumentType]] = {
         ("stocktake", "انبارگردانی", "ST"),
         ("cash_count", "تعدیل شمارش صندوق", "CC"),
         ("bank_fee", "کارمزد بانکی", "BF"),
-        ("petty_funding", "تأمین تنخواه", "PF"),
         ("petty_expense", "هزینه از تنخواه", "PE"),
         ("petty_return", "برگشت مانده تنخواه", "PT"),
         ("channel_payout", "تسویه کانال پرداخت", "CP"),

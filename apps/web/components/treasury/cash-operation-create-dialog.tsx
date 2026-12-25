@@ -33,13 +33,13 @@ export function CashOperationCreateDialog({ kinds, onClose, onCreated }: {
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
   const [evidence, setEvidence] = useState('');
-  const { busy, reject, fieldErrors, formError, submit, clearErrors } = useFormSubmit('cash-op', kind === 'petty_funding' || kind === 'petty_return' ? {} : { instrument_id: 'scope_id' });
+  const { busy, reject, fieldErrors, formError, submit, clearErrors } = useFormSubmit('cash-op', kind === 'petty_return' ? {} : { instrument_id: 'scope_id' });
   const key = useTradeDraftRequestKey();
   const toast = useToast();
   const count = kind === 'cash_count';
   const petty = kind.startsWith('petty_');
   const expense = kind === 'petty_expense';
-  const movement = kind === 'petty_funding' || kind === 'petty_return';
+  const movement = kind === 'petty_return';
   const scopeKind = operationScope(kind);
   const scopeModule = masterDataKind[scopeKind].module;
   const branchRequired = access?.branch_scope === 'selected';
@@ -101,7 +101,7 @@ export function CashOperationCreateDialog({ kinds, onClose, onCreated }: {
         onChange={(event) => { setBranch(event.target.value); setScope(''); setInstrument(''); }} error={fieldErrors.branch_id} />}
       <SelectField id="cash-op-scope_id" label={count ? 'صندوق' : petty ? 'مسئول تنخواه' : 'حساب بانکی'} required placeholder="انتخاب" value={scope}
         options={scopeOptions.map((row) => ({ value: row.id, label: row.name }))} onChange={(event) => setScope(event.target.value)} error={fieldErrors.scope_id ?? (!movement ? fieldErrors.instrument_id : undefined)} />
-      {movement && <SelectField id="cash-op-instrument_id" label={kind === 'petty_funding' ? 'مبدأ وجه' : 'مقصد برگشت'} required placeholder="انتخاب بانک یا صندوق" value={instrument}
+      {movement && <SelectField id="cash-op-instrument_id" label="مقصد برگشت" required placeholder="انتخاب بانک یا صندوق" value={instrument}
         options={instruments.map((row) => ({ value: row.id, label: `${row.kind === 'cash_box' ? 'صندوق' : 'بانک'} · ${row.name}` }))} onChange={(event) => setInstrument(event.target.value)} error={fieldErrors.instrument_id} />}
       {expense && <SelectField id="cash-op-counter_account_id" label="حساب هزینه" required placeholder="انتخاب حساب معین" value={account}
         options={expenseAccounts.map((row) => ({ value: row.id, label: `${row.code} · ${row.title}` }))} onChange={(event) => setAccount(event.target.value)} error={fieldErrors.counter_account_id} />}

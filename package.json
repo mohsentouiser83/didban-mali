@@ -7,11 +7,13 @@
     "node": ">=22 <23"
   },
   "scripts": {
-    "dev:web": "pnpm --dir apps/web dev",
-    "dev:api": ".venv/bin/python scripts/dev_api.py",
-    "build": "pnpm --dir apps/web build",
-    "typecheck": "pnpm --dir apps/web typecheck",
-    "lint": "pnpm --dir apps/web lint",
+    "dev:web": "python3 scripts/local_run.py web pnpm --dir apps/web dev",
+    "dev:web:light": "DIDBAN_WEB_LIGHT=1 RAYON_NUM_THREADS=3 TOKIO_WORKER_THREADS=3 python3 scripts/local_run.py web pnpm --dir apps/web dev",
+    "dev:api": ".venv/bin/python scripts/local_run.py api .venv/bin/python scripts/dev_api.py",
+    "build": "python3 scripts/local_run.py checks pnpm --dir apps/web build",
+    "build:docker": "python3 scripts/local_run.py checks docker compose build",
+    "typecheck": "python3 scripts/local_run.py checks pnpm --dir apps/web typecheck",
+    "lint": "python3 scripts/local_run.py checks pnpm --dir apps/web lint",
     "test": "PYTHONPATH=apps/api .venv/bin/python -m pytest apps/api/tests -q"
   },
   "devEngines": {

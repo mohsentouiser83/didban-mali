@@ -43,21 +43,6 @@ export type TransferReversal = {
   dispatch_reversal: TreasuryStage;
   receipt_reversal: TreasuryStage;
 };
-export type TransitReport = {
-  through_date: string;
-  branch_id: string | null;
-  total_irr: string;
-  transfers: {
-    id: string;
-    branch_id: string | null;
-    source_id: string;
-    destination_id: string;
-    reference: string;
-    dispatch_date: string;
-    amount_irr: string;
-  }[];
-};
-
 const root = (id: string) => `/api/companies/${encodeURIComponent(id)}/treasury-transfers`;
 const record = (id: string, transfer: string) => `${root(id)}/${encodeURIComponent(transfer)}`;
 const approval = ({ version, digest }: TreasuryStage): StageApproval => ({ version, digest });
@@ -80,9 +65,4 @@ export const treasuryApi = {
     apiRequest<TransferReversal>(`${record(id, transfer)}/reversals/${reversal.id}/post`, {
       method: 'POST', body: { dispatch: approval(reversal.dispatch_reversal), receipt: approval(reversal.receipt_reversal) },
     }),
-  inTransit: (id: string, date: string, branch: string, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ through_date: date });
-    if (branch) query.set('branch_id', branch);
-    return apiRequest<TransitReport>(`/api/companies/${encodeURIComponent(id)}/treasury/in-transit?${query}`, { signal });
-  },
 };

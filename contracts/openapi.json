@@ -10398,6 +10398,38 @@
         "title": "DailyUsage",
         "type": "object"
       },
+      "Dashboard": {
+        "additionalProperties": false,
+        "properties": {
+          "default_for_profiles": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Default For Profiles",
+            "type": "array"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "mode": {
+            "default": "fixed",
+            "enum": [
+              "fixed",
+              "live"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "digest"
+        ],
+        "title": "Dashboard",
+        "type": "object"
+      },
       "Dataset": {
         "properties": {
           "basis": {
@@ -21151,7 +21183,7 @@
         "title": "PettyExpense",
         "type": "object"
       },
-      "PettyMovement": {
+      "PettyReturn": {
         "additionalProperties": false,
         "properties": {
           "amount_irr": {
@@ -21196,10 +21228,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": [
-              "petty_funding",
-              "petty_return"
-            ],
+            "const": "petty_return",
             "title": "Kind",
             "type": "string"
           },
@@ -21226,7 +21255,7 @@
           "instrument_id",
           "instrument_kind"
         ],
-        "title": "PettyMovement",
+        "title": "PettyReturn",
         "type": "object"
       },
       "Placement": {
@@ -29541,6 +29570,10 @@
             ],
             "title": "Approved By"
           },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
           "definition": {
             "$ref": "#/components/schemas/Definition-Output"
           },
@@ -29567,7 +29600,8 @@
           "digest",
           "definition",
           "report",
-          "approved_by"
+          "approved_by",
+          "can_edit"
         ],
         "title": "Saved",
         "type": "object"
@@ -32711,6 +32745,10 @@
             "title": "Can Delete",
             "type": "boolean"
           },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -32740,7 +32778,8 @@
           "presentation",
           "mode",
           "access_default",
-          "can_delete"
+          "can_delete",
+          "can_edit"
         ],
         "title": "Summary",
         "type": "object"
@@ -65171,6 +65210,79 @@
         ]
       }
     },
+    "/api/companies/{company_id}/report-studio/{report_id}/versions/{version}/dashboard": {
+      "post": {
+        "operationId": "set_dashboard_api_companies__company_id__report_studio__report_id__versions__version__dashboard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Report Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Dashboard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Dashboard",
+        "tags": [
+          "report studio"
+        ]
+      }
+    },
     "/api/companies/{company_id}/report-studio/{report_id}/versions/{version}/export": {
       "get": {
         "operationId": "export_api_companies__company_id__report_studio__report_id__versions__version__export_get",
@@ -77052,7 +77164,6 @@
                   "enum": [
                     "cash_count",
                     "bank_fee",
-                    "petty_funding",
                     "petty_expense",
                     "petty_return",
                     "channel_payout",
@@ -77166,8 +77277,7 @@
                     "loan_draw": "#/components/schemas/CommitmentStage",
                     "loan_payment": "#/components/schemas/LoanPayment",
                     "petty_expense": "#/components/schemas/PettyExpense",
-                    "petty_funding": "#/components/schemas/PettyMovement",
-                    "petty_return": "#/components/schemas/PettyMovement"
+                    "petty_return": "#/components/schemas/PettyReturn"
                   },
                   "propertyName": "kind"
                 },
@@ -77179,7 +77289,7 @@
                     "$ref": "#/components/schemas/BankFee"
                   },
                   {
-                    "$ref": "#/components/schemas/PettyMovement"
+                    "$ref": "#/components/schemas/PettyReturn"
                   },
                   {
                     "$ref": "#/components/schemas/PettyExpense"

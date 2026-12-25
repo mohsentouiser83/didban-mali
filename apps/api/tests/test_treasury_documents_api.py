@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import Engine, text
 
 from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
@@ -134,8 +135,57 @@ def test_count_reconciles_cash_book_and_requires_the_exact_adjustment(books: Boo
     assert listed_activity == activity
 
 
-def test_petty_cash_funding_expense_and_return_preserve_custodian_capacity(books: Books) -> None:
-    post_zero_opening(books)
+def test_retired_funding_rejects_writes_and_preserves_private_history(
+    books: Books, owner_engine: Engine
+) -> None:
+    url = f"{_base(books)}/documents"
+    employee = _created(books.manager.post(
+        f"{books.base}/master-data/employee", json={"code": "P01", "name": "Custodian"}
+    ))["id"]
+    body = {
+        "kind": "petty_funding",
+        "scope_id": employee,
+        "instrument_kind": "cash_box",
+        "instrument_id": books.cash_box_id,
+        "amount_irr": "400",
+        "reference": "PC-1",
+        "document_date": _DOCUMENT_DATE,
+        "evidence": "Historical evidence",
+    }
+    response = books.manager.post(url, json=body, headers={"Idempotency-Key": "PC-1"})
+    assert response.status_code == 422
+    assert books.manager.get(url, params={"kind": "petty_funding"}).status_code == 422
+    assert _ok(books.manager.get(url)) == []
+
+    # Simulate a source recorded before retirement using the existing immutable schema.
+    source = _create(books, "cash_count", "CC-1", books.cash_box_id, "0")
+    with owner_engine.begin() as conn:
+        old_id = conn.execute(text("""
+            INSERT INTO treasury_documents (
+                id, company_id, kind, scope_id, document_date, reference, evidence,
+                payload, request_key, request_digest, created_by
+            )
+            SELECT gen_random_uuid(), company_id, 'petty_funding', :employee, :day,
+                   'PC-1', 'Historical evidence', '{"amount_irr":"400"}',
+                   'PC-1', repeat('0', 64), created_by
+            FROM treasury_documents WHERE id = :source
+            RETURNING id
+        """), {
+            "employee": employee,
+            "day": _DOCUMENT_DATE,
+            "source": source["id"],
+        }).scalar_one()
+
+    detail = f"{url}/{old_id}"
+    assert _ok(books.manager.get(detail))["evidence"] == body["evidence"]
+    assert books.owner.get(detail).status_code == 404
+    assert books.manager.put(f"{detail}/prepare", json={}).status_code == 409
+    assert books.manager.post(
+        f"{detail}/post", json={"version": 1, "digest": "0" * 64}
+    ).status_code == 409
+
+
+def test_petty_cash_expense_and_return_preserve_custodian_capacity(books: Books) -> None:
     employee = _created(
         books.manager.post(
             f"{books.base}/master-data/employee",
@@ -143,10 +193,10 @@ def test_petty_cash_funding_expense_and_return_preserve_custodian_capacity(books
         )
     )["id"]
     instrument = {"instrument_kind": "cash_box", "instrument_id": books.cash_box_id}
-    funding = _create(books, "petty_funding", "PC-1", employee, "400", **instrument)
-    draft = _prepare_document(books, funding)
-    assert _entries(draft) == {("10101", "credit", "400"), ("10102", "debit", "400")}
-    _ok(_post_document(books, draft))
+    opening = books.draft("opening", "40", opening=True)
+    opening["lines"][0].update(account_id=books.chart["10102"], detail1_id=employee)
+    draft = _created(_create_journal(books.manager, books.base, opening))
+    _ok(_post(books, draft))
 
     expense = _create(
         books,

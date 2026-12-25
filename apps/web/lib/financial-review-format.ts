@@ -2,10 +2,6 @@ import { liquidityLabel } from '@/components/treasury/liquidity-shared';
 import { workAmount } from '@/lib/finance-work-format';
 
 export const amount = workAmount;
-export const topicLabels = { margin: 'سود و حاشیهٔ سود', cash: 'نقدینگی', purchasing: 'ریسک پرداخت خرید', collections: 'ریسک وصول مطالبات' } as const;
-export const cadenceLabels = { daily: 'روزانه', weekly: 'هفتگی', monthly: 'ماهانه' } as const;
-export const explanationLabels: Record<string,string> = { available: 'در دسترس', limited: 'پوشش محدود', unavailable: 'ناموجود' };
-export const effectLabels = { price: 'قیمت فروش', volume: 'حجم فروش', mix: 'ترکیب فروش', unit_cost: 'بهای واحد', assortment: 'ورود و خروج کالا‌ها' } as const;
 export const priorityLabels: Record<string,string> = { verify_elapsed_promise: 'بررسی قول پرداخت گذشته', overdue: 'گذشته از سررسید', due_today: 'سررسید امروز', clarify_due_date: 'تعیین سررسید', scheduled: 'برنامه‌ریزی‌شده' };
 export const financialLabels: Record<string,string> = {
   cash_account: 'حساب نقدی', open_invoice: 'صورت‌حساب باز', usable_cash_unavailable: 'ماندهٔ قابل استفاده قابل احراز نیست.', verified_cash_basis: 'مبنای نقد تأیید‌شده', expected_cash_date_unavailable: 'تاریخ جریان نقدی مورد انتظار نامشخص است.',
@@ -58,10 +54,6 @@ export function evidenceLocation(companyId: string, path: string, sourceId?: str
 
   if (rest === 'inventory/cardex') return `${base}/inventory/cardex?${params}`;
   if (/^trade\/sale\/quotes\/[\w-]+$/.test(rest)) return `${base}/sales/quotes?quote=${rest.split('/').at(-1)}`;
-  if (rest === 'financial-review/collections-priority' || rest === 'financial-review/idle-stock' || rest === 'financial-review/margin-variance') {
-    params.set('view', rest.split('/').at(-1)!);
-    return `${base}/reports/financial-review?${params}`;
-  }
   if (/^budgets\/purchases\/\d+\/variance$/.test(rest)) { params.set('fiscal_year',rest.split('/')[2]);return `${base}/budgets?${params}`; }
   return null;
 }
@@ -73,13 +65,4 @@ export function evidenceKind(companyId: string, path: string) {
   if (!path.startsWith(prefix)) return null;
   const rest = path.slice(prefix.length).split('?')[0];
   return /^[\w-]+$/.test(rest) ? 'report' : /^[\w-]+\/accounts\/[\w-]+\/evidence$/.test(rest) ? 'account' : null;
-}
-
-export function exportHref(companyId: string, path: string, version: string, format: 'xlsx' | 'pdf') {
-  if (!path.startsWith(`/api/companies/${companyId}/financial-review/`)) return '#';
-  const [base, raw = ''] = path.split('?', 2);
-  const params = new URLSearchParams(raw);
-  params.set('source_version', version);
-  params.set('format', format);
-  return `${base}?${params}`;
 }

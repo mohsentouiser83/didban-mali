@@ -4,7 +4,6 @@ import type { CashOperationKind, TreasuryDocumentKind, TreasuryDocumentStatus } 
 export const operationLabels: Record<CashOperationKind, string> = {
   cash_count: 'شمارش صندوق',
   bank_fee: 'کارمزد بانکی',
-  petty_funding: 'تأمین تنخواه',
   petty_expense: 'هزینه از تنخواه',
   petty_return: 'برگشت مانده تنخواه',
 };
@@ -23,7 +22,8 @@ export function adjustmentAccounts(accounts: ChartAccount[], side: 'debit' | 'cr
     [account.detail1, account.detail2].every((detail) => !detail || (!detail.required && detail.type === 'counterparty')));
 }
 
-export const treasuryDocumentLabels: Record<TreasuryDocumentKind, string> = {
+export const treasuryDocumentLabels: Record<TreasuryDocumentKind | 'petty_funding', string> = {
+  petty_funding: 'تأمین تنخواه (بایگانی)',
   ...operationLabels,
   check_presentment: 'واگذاری چک به بانک',
   check_clearance: 'وصول یا پرداخت چک',

@@ -1,7 +1,11 @@
+import { useState } from 'react';
+
+import { MultiSelectField } from '@/components/ui/multi-select';
+import { TabContent } from '@/components/ui/section-tabs';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/field';
-import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { ErrorState } from '@/components/ui/states';
+import { CheckboxField, SelectField, ViewTabs } from '@/components/ui/selection';
+import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
 import { amountKeys, studioPeriodQuery, type StudioAmount, type StudioDefinition, type StudioDimension, type StudioFormula, type StudioWidget } from '@/lib/api/report-studio';
@@ -13,16 +17,18 @@ const dimensions: Record<StudioDimension, string> = { label: 'شرح', reference
 const dimensionOptions = Object.entries(dimensions).map(([value, label]) => ({ value, label }));
 const amountOptions = Object.entries(amountLabels).map(([value, label]) => ({ value, label }));
 
-export function StudioWidgetFields({ companyId, definition, widget, index, titleError, sources, branches, onChange, onRemove, onMove }: {
+export function StudioWidgetFields({ companyId, definition, widget, index, errors, sources, branches, onChange }: {
   companyId: string; definition: StudioDefinition; widget: StudioWidget; index: number;
-  titleError?: string; sources: { value: string; label: string }[]; branches: { value: string; label: string }[];
-  onChange: (widget: StudioWidget) => void; onRemove: () => void; onMove: (direction: -1 | 1) => void;
+  errors: { title?: string; source?: string }; sources: { value: string; label: string }[]; branches: { value: string; label: string }[];
+  onChange: (widget: StudioWidget) => void;
 }) {
   const query = studioPeriodQuery(definition.period);
-  const source = widget.source || definition.source;
-  const catalog = useResource(query ? `studio-source:${companyId}:${source}:${query}` : null,
+  const [tab, setTab] = useState('data');
+  const source = widget.source ?? '';
+  const catalog = useResource(query && source ? `studio-source:${companyId}:${source}:${query}` : null,
     (signal) => standardReportsApi.read(companyId, source, query!, signal));
   const sections = catalog.data?.sections ?? [];
+  const sourceLabel = sources.find(item => item.value === source)?.label;
   const labels = catalog.data?.columns ?? Object.values(amountLabels);
   const prefix = `studio-widget-${index}`;
   const patch = (change: Partial<StudioWidget>) => onChange({ ...widget, ...change });
@@ -30,6 +36,7 @@ export function StudioWidgetFields({ companyId, definition, widget, index, title
   const exactCount = singleMeasureCharts.has(widget.chart) ? 1 : exactMeasureCharts[widget.chart];
   const selectedMeasures = amountKeys.map((value, index) => ({ value, label: labels[index] }));
   const statusOptions = [...new Set(sections[widget.section]?.rows.flatMap((row) => row.status ? [row.status] : []) ?? [])];
+  const minimumColumns = exactCount ?? chartMeasures[widget.chart] ?? 1;
   const selectedBranches = definition.period.branch_id ? branches.filter((branch) => branch.value === definition.period.branch_id) : branches;
 
   function selectChart(chart: WidgetChart) {
@@ -59,31 +66,40 @@ export function StudioWidgetFields({ companyId, definition, widget, index, title
     }
   }
 
+  function changeSource(value: string) {
+    if (value === source) return;
+    patch({
+      source: value, section: 0, status: null, group_by: null, pivot_by: null,
+      columns: [...amountKeys], formula: null, chart: 'table', branch_regions: {},
+    });
+  }
+
   return (
-    <section className="grid gap-3 rounded-panel bg-canvas p-3" aria-label={`تنظیمات ${widget.title}`}>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" disabled={index === 0} onClick={() => onMove(-1)}>بالا</Button>
-        <Button variant="secondary" disabled={index === definition.widgets.length - 1} onClick={() => onMove(1)}>پایین</Button>
-        <Button variant="destructive" onClick={onRemove}>حذف بخش</Button>
+    <section className="min-w-0 space-y-4" aria-label="تنظیمات بخش">
+      <div className="flex flex-wrap justify-between gap-2 text-sm">
+        <span className="wrap-anywhere font-medium">{widget.title}</span>
+        <span className="text-muted">{sourceLabel}</span>
       </div>
-      <SelectField id={`${prefix}-chart`} label="نوع ویجت" value={widget.chart} options={widget.chart === 'grouped-bar' ? [...widgetOptions, { value: 'grouped-bar', label: chartLabel('grouped-bar') }] : widgetOptions} onChange={(event) => selectChart(event.target.value as WidgetChart)} />
-      <TextField id={`${prefix}-title`} label="عنوان بخش" error={titleError} value={widget.title} required maxLength={120} onChange={(event) => patch({ title: event.target.value })} />
-      <SelectField id={`${prefix}-source`} label="منبع بخش" value={widget.source ?? ''}
-        options={[{ value: '', label: 'منبع اصلی گزارش' }, ...sources]} onChange={(event) => patch({ source: event.target.value || null, section: 0, status: null })} />
-      {catalog.error ? <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /> : null}
-      <SelectField id={`${prefix}-section`} label="دادهٔ بخش" value={String(widget.section)} disabled={!sections.length || catalog.loading}
-        options={sections.map((section, sectionIndex) => ({ value: String(sectionIndex), label: section.label }))}
-        onChange={(event) => patch({ section: Number(event.target.value), status: null })} />
-      {exactCount ? <fieldset className="grid gap-2"><legend className="text-sm font-medium">مقادیر نمودار</legend>{Array.from({ length: exactCount }, (_, index) => <SelectField key={index} id={`${prefix}-measure-${index}`} label={exactCount === 1 ? 'مقدار' : index === 0 ? 'مقدار اول' : index === 1 ? 'مقدار دوم' : 'مقدار سوم'} value={widget.columns[index] ?? amountKeys[index]} options={selectedMeasures} onChange={(event) => selectMeasure(index, event.target.value as StudioAmount)} />)}</fieldset> : <fieldset className="grid gap-1"><legend className="text-sm font-medium">ستون‌ها</legend>
-        {amountKeys.map((key, amountIndex) => <CheckboxField key={key} id={`${prefix}-${key}`} label={labels[amountIndex]} checked={widget.columns.includes(key)}
-          disabled={widget.columns.length <= (chartMeasures[widget.chart] ?? (widget.chart === 'radar' ? 3 : 1)) && widget.columns.includes(key)} onChange={(event) => patch({ columns: event.target.checked ? [...widget.columns, key] : widget.columns.filter((column) => column !== key) })} />)}
-      </fieldset>}
-      {widget.chart !== 'map' && widget.chart !== 'timeline' ? <SelectField id={`${prefix}-group`} label="گروه‌بندی" value={widget.group_by ?? ''}
-        options={[{ value: '', label: 'بدون گروه‌بندی' }, ...dimensionOptions]}
-        onChange={(event) => patch({ group_by: event.target.value as StudioDimension || null, pivot_by: null })} /> : null}
-      {widget.group_by && widget.chart !== 'map' && widget.chart !== 'timeline' ? <SelectField id={`${prefix}-pivot`} label="محور دوم (Pivot)" value={widget.pivot_by ?? ''}
-        options={[{ value: '', label: 'بدون محور دوم' }, ...dimensionOptions.filter((option) => option.value !== widget.group_by)]}
-        onChange={(event) => patch({ pivot_by: event.target.value as StudioDimension || null })} /> : null}
+      <ViewTabs label="تنظیمات بخش" value={tab} onChange={setTab} panelIdPrefix={prefix}
+        options={[{ value: 'data', label: 'داده‌ها' }, { value: 'filters', label: 'فیلترها' }, { value: 'display', label: 'نمایش' }]} />
+      {catalog.error && <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش دوباره</Button>} />}
+      <TabContent value={tab} className="grid min-w-0 gap-4" >
+        <div role="tabpanel" id={`${prefix}-panel-data`} aria-labelledby={`${prefix}-tab-data`} hidden={tab !== 'data'} className="space-y-4">
+          <TextField id={`${prefix}-title`} label="عنوان بخش" data-initial-focus error={errors.title} value={widget.title} required maxLength={120} onChange={event => patch({ title: event.target.value })} />
+          <SelectField id={`${prefix}-source`} label="منبع داده" required placeholder="انتخاب منبع داده" value={source}
+            error={errors.source} options={sources} onChange={event => changeSource(event.target.value)} />
+          {catalog.loading && <SkeletonRows rows={2} />}
+          {catalog.data && <>
+            <SelectField id={`${prefix}-section`} label="دادهٔ بخش" value={String(widget.section)} disabled={!sections.length}
+              options={sections.map((section, index) => ({ value: String(index), label: section.label }))}
+              onChange={event => patch({ section: Number(event.target.value), status: null })} />
+            <MultiSelectField id={`${prefix}-columns`} label="فیلدهای گزارش" options={selectedMeasures} value={widget.columns}
+              disabled={Boolean(exactCount)} onChange={columns => {
+                if (columns.length >= minimumColumns) patch({ columns: columns as StudioAmount[] });
+              }} />
+          </>}
+        </div>
+        <div role="tabpanel" id={`${prefix}-panel-filters`} aria-labelledby={`${prefix}-tab-filters`} hidden={tab !== 'filters'} className="space-y-4">
       {statusOptions.length || widget.status ? <SelectField id={`${prefix}-status`} label="وضعیت" value={widget.status ?? ''}
         options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, ...[...new Set([...statusOptions, ...(widget.status ? [widget.status] : [])])].map((value) => ({ value, label: value }))]}
         onChange={(event) => patch({ status: event.target.value || null })} /> : null}
@@ -92,6 +108,18 @@ export function StudioWidgetFields({ companyId, definition, widget, index, title
         {selectedBranches.map((branch) => <CheckboxField key={branch.value} id={`${prefix}-branch-${branch.value}`} label={branch.label} checked={widget.branch_ids.includes(branch.value)}
           onChange={(event) => patch({ branch_ids: event.target.checked ? [...widget.branch_ids, branch.value] : widget.branch_ids.filter((id) => id !== branch.value) })} />)}
       </fieldset> : null}
+        </div>
+        <div role="tabpanel" id={`${prefix}-panel-display`} aria-labelledby={`${prefix}-tab-display`} hidden={tab !== 'display'} className="space-y-4">
+          <SelectField id={`${prefix}-chart`} label="نوع ویجت" value={widget.chart} options={widget.chart === 'grouped-bar' ? [...widgetOptions, { value: 'grouped-bar', label: chartLabel('grouped-bar') }] : widgetOptions} onChange={event => selectChart(event.target.value as WidgetChart)} />
+          {exactCount && <fieldset className="grid gap-2"><legend className="text-sm font-medium">مقادیر نمودار</legend>
+            {Array.from({ length: exactCount }, (_, index) => <SelectField key={index} id={`${prefix}-measure-${index}`} label={exactCount === 1 ? 'مقدار' : index === 0 ? 'مقدار اول' : index === 1 ? 'مقدار دوم' : 'مقدار سوم'} value={widget.columns[index] ?? amountKeys[index]} options={selectedMeasures} onChange={event => selectMeasure(index, event.target.value as StudioAmount)} />)}
+          </fieldset>}
+      {widget.chart !== 'map' && widget.chart !== 'timeline' ? <SelectField id={`${prefix}-group`} label="گروه‌بندی" value={widget.group_by ?? ''}
+        options={[{ value: '', label: 'بدون گروه‌بندی' }, ...dimensionOptions]}
+        onChange={(event) => patch({ group_by: event.target.value as StudioDimension || null, pivot_by: null })} /> : null}
+      {widget.group_by && widget.chart !== 'map' && widget.chart !== 'timeline' ? <SelectField id={`${prefix}-pivot`} label="محور دوم (Pivot)" value={widget.pivot_by ?? ''}
+        options={[{ value: '', label: 'بدون محور دوم' }, ...dimensionOptions.filter((option) => option.value !== widget.group_by)]}
+        onChange={(event) => patch({ pivot_by: event.target.value as StudioDimension || null })} /> : null}
       {widget.chart === 'map' ? <div className="space-y-2"><p className="text-sm font-medium">استان شعبه‌ها</p>{selectedBranches.map((branch) => <SelectField key={branch.value} id={`${prefix}-region-${branch.value}`} label={branch.label} value={widget.branch_regions?.[branch.value] ?? ''}
         options={[{ value: '', label: 'نامشخص' }, ...provinceOptions]} onChange={(event) => { const regions = { ...widget.branch_regions }; if (event.target.value) regions[branch.value] = event.target.value; else delete regions[branch.value]; patch({ branch_regions: regions }); }} />)}</div> : null}
       <CheckboxField id={`${prefix}-formula`} label="فرمول محاسباتی" checked={Boolean(formula)} onChange={(event) => patch({ formula: event.target.checked ? { left: 'opening_irr', right: 'change_irr', operation: 'add', output: 'closing_irr' } : null, columns: event.target.checked && !exactCount && !widget.columns.includes('closing_irr') ? [...widget.columns, 'closing_irr'] : widget.columns })} />
@@ -101,6 +129,8 @@ export function StudioWidgetFields({ companyId, definition, widget, index, title
         <SelectField id={`${prefix}-right`} label="مقدار دوم" value={formula.right} options={amountOptions} onChange={(event) => patchFormula({ right: event.target.value as StudioAmount })} />
         <SelectField id={`${prefix}-output`} label="ستون نتیجه" value={formula.output} options={amountOptions} onChange={(event) => patchFormula({ output: event.target.value as StudioAmount })} />
       </div> : null}
+        </div>
+      </TabContent>
     </section>
   );
 }

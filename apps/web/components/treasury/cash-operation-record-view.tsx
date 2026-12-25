@@ -30,7 +30,7 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
   const { company: { company_id: id }, can } = useCompany();
   const resource = useResource(`cash-document:${id}:${documentId}`, (signal) => treasuryDocumentsApi.get(id, documentId, signal));
   const document = resource.data;
-  const isCashOperation = document && Object.hasOwn(operationLabels, document.kind);
+  const isCashOperation = document && (document.kind === 'petty_funding' || Object.hasOwn(operationLabels, document.kind));
   const isCheck = document?.kind.startsWith('check_');
   const isChannel = document?.kind.startsWith('channel_');
   const returnPath = !document ? 'operations' : isCashOperation ? `operations/${document.kind.replaceAll('_','-')}` : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
@@ -137,10 +137,11 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
   const toast = useToast();
   const count = record.kind === 'cash_count';
   const difference = record.payload.difference_irr;
-  const canPrepare = (record.status === 'recorded' || record.status === 'draft') && can('treasury','create') && can('journals','create') && (!count || difference != null);
+  const retired = record.kind === 'petty_funding';
+  const canPrepare = !retired && (record.status === 'recorded' || record.status === 'draft') && can('treasury','create') && can('journals','create') && (!count || difference != null);
   const accounts = useResource(count && canPrepare && can('chart_of_accounts','view') ? `treasury-chart:${id}` : null, (signal) => chartApi.accounts(id, { signal }));
   const adjustment = adjustmentAccounts(accounts.data ?? [], difference?.startsWith('-') ? 'debit' : 'credit');
-  const canPost = record.status === 'draft' && record.journal_version != null && record.journal_digest != null &&
+  const canPost = !retired && record.status === 'draft' && record.journal_version != null && record.journal_digest != null &&
     can('treasury','approve') && can('journals','approve') && can('journals','post');
 
   async function prepare() {
@@ -157,6 +158,8 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
   }
   return <Panel className="grid gap-4">
     <PanelTitle>سند حسابداری</PanelTitle>
+    {retired && (record.status === 'recorded' || record.status === 'draft') &&
+      <p className="text-sm text-warning">ثبت قطعی این عملیات پس از حذف تأمین تنخواه امکان‌پذیر نیست.</p>}
     {canPrepare && <div className="grid gap-3">
       {count && <SelectField id="cash-prep-counter_account_id" label="حساب تعدیل اختلاف" value={account} required placeholder={record.status === 'draft' ? 'انتخاب حساب برای تغییر پیش‌نویس' : 'انتخاب حساب'}
         options={adjustment.map((row) => ({ value: row.id, label: `${row.code} · ${row.title}` }))} onChange={(event) => setAccount(event.target.value)} error={fieldErrors.counter_account_id} />}

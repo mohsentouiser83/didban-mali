@@ -34,21 +34,34 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
   { id: 'connections', label: 'اتصالات' },
 ];
 
+const checkbooks: SettingsEntry = {
+  id: 'checkbooks',
+  category: 'master_data',
+  label: 'دسته‌چک‌ها',
+  description: 'ثبت دسته‌چک و بازهٔ شماره برگ‌های حساب جاری',
+  keywords: ['دسته‌چک', 'چک', 'حساب جاری'],
+  permission: ['checkbooks', 'view'],
+  path: 'settings/checkbooks',
+};
+
 export const settingsEntries: SettingsEntry[] = [
   {
     id: 'messenger-connections', category: 'connections', label: 'اتصالات پیام‌رسان',
     description: 'اتصال شخصی تلگرام و بله به شرکت', keywords: ['پیام‌رسان', 'تلگرام', 'بله', 'ربات', 'کد اتصال'],
     permission: ['reports', 'view'], path: 'settings/connections',
   },
-  ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').map((kind): SettingsEntry => ({
-    id: kind,
-    category: masterDataKind[kind].module === 'dimensions' ? 'analytical_dimensions' : 'master_data',
-    label: masterDataKind[kind].plural,
-    description: masterDataKind[kind].description,
-    keywords: [masterDataKind[kind].label],
-    permission: [masterDataKind[kind].module, 'view'],
-    path: `settings/master-data/${kind}`,
-  })),
+  ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').flatMap(kind => {
+    const entry: SettingsEntry = {
+      id: kind,
+      category: masterDataKind[kind].module === 'dimensions' ? 'analytical_dimensions' : 'master_data',
+      label: masterDataKind[kind].plural,
+      description: masterDataKind[kind].description,
+      keywords: [masterDataKind[kind].label],
+      permission: [masterDataKind[kind].module, 'view'],
+      path: `settings/master-data/${kind}`,
+    };
+    return kind === 'bank_account' ? [entry, checkbooks] : [entry];
+  }),
   {
     id: 'asset-categories',
     category: 'master_data',

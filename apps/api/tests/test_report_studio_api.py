@@ -112,6 +112,44 @@ def test_studio_captures_fixed_versions_and_recalculates_live_dashboards(books):
     assert manager.get(f"{path}/versions/1/export").status_code == 403
 
 
+def test_dashboard_from_saved_report_preserves_the_exact_capture(books):  # noqa: F811
+    post_zero_opening(books)
+    manager = books.manager
+    base = f"{books.base}/report-studio"
+    saved = _created(manager.post(base, json={
+        "request_key": "saved-dashboard",
+        "definition": {
+            "title": "Operating result", "source": "profit-and-loss",
+            "period": {"fiscal_year": 1405}, "visibility": "shared",
+            "widgets": [{"title": "Expenses", "columns": ["change_irr"]}],
+        },
+    }))
+    path = f"{base}/{saved['id']}"
+    action = f"{path}/versions/1/dashboard"
+    confirmation = {"digest": saved["digest"]}
+    assert saved["can_edit"] and _ok(manager.get(base))[0]["can_edit"]
+    assert books.owner.post(action, json=confirmation).status_code == 403
+    assert manager.post(action, json={"digest": "0" * 64}).status_code == 409
+    approved = _ok(manager.post(f"{path}/versions/1/approve", json=confirmation))
+    later = _created(manager.post(f"{books.base}/journals", json=books.draft("Later", "200")))
+    _ok(_post(books, later))
+    fixed = _ok(manager.post(action, json=confirmation))
+    assert fixed["version"] == 2 and fixed["approved_by"] is None
+    assert fixed["definition"]["presentation"] == "dashboard"
+    assert fixed["definition"]["mode"] == "fixed"
+    assert fixed["report"] == saved["report"] == _ok(manager.get(path))["report"]
+    assert _ok(manager.get(f"{path}/versions/1")) == approved
+    assert manager.post(action, json=confirmation).status_code == 409
+    live = _ok(manager.post(f"{path}/versions/2/dashboard", json={
+        "digest": fixed["digest"], "mode": "live", "default_for_profiles": ["finance_manager"],
+    }))
+    assert live["report"] == saved["report"]
+    assert _ok(manager.get(path))["report"]["sections"][0]["rows"][0]["change_irr"] == "-200"
+    assert not _ok(manager.get(base))[0]["access_default"]
+    _ok(manager.post(f"{path}/versions/3/approve", json={"digest": live["digest"]}))
+    assert _ok(manager.get(base))[0]["access_default"]
+
+
 def test_dashboard_captures_widget_sources_placement_and_approved_access_default(
     books,  # noqa: F811
     tmp_path: Path,

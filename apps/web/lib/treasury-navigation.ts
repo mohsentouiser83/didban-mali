@@ -7,7 +7,6 @@ type PermissionCheck = (module: string, action: string) => boolean;
 const operationScopes = {
   cash_count: 'cash_box',
   bank_fee: 'bank_account',
-  petty_funding: 'employee',
   petty_expense: 'employee',
   petty_return: 'employee',
 } as const satisfies Record<CashOperationKind, keyof typeof masterDataKind>;
@@ -27,13 +26,12 @@ const registers = [
   { path: 'payments', label: 'اسناد پرداخت', modules: ['settlements', 'purchasing', 'counterparties'] },
   { path: 'receivables', label: 'مطالبات باز', modules: ['settlements', 'sales', 'counterparties'] },
   { path: 'payables', label: 'بدهی‌های باز', modules: ['settlements', 'purchasing', 'counterparties'] },
-  { path: 'checks', label: 'چک‌ها', modules: ['checks', 'checkbooks'] },
-  { path: 'transfers', label: 'انتقال وجوه', modules: ['treasury'] },
+  { path: 'checks', label: 'چک‌ها', modules: ['checks'] },
+  { path: 'transfers', label: 'انتقال وجه', modules: ['treasury'] },
   { path: 'activity', label: 'گردش حساب‌ها', modules: ['treasury', 'reports'] },
   { path: 'channels', label: 'کانال‌های پرداخت', modules: ['treasury'] },
   { path: 'operations/cash-count', label: 'شمارش صندوق', modules: ['treasury', masterDataKind[operationScope('cash_count')].module] },
   { path: 'operations/bank-fee', label: 'کارمزد بانکی', modules: ['treasury', masterDataKind[operationScope('bank_fee')].module] },
-  { path: 'operations/petty-funding', label: 'تأمین تنخواه', modules: ['treasury', masterDataKind[operationScope('petty_funding')].module] },
   { path: 'operations/petty-expense', label: 'هزینه از تنخواه', modules: ['treasury', masterDataKind[operationScope('petty_expense')].module] },
   { path: 'operations/petty-return', label: 'برگشت مانده تنخواه', modules: ['treasury', masterDataKind[operationScope('petty_return')].module] },
   { path: 'liquidity', label: 'وضعیت نقدینگی', modules: ['treasury', 'reports'] },
@@ -47,10 +45,11 @@ export type TreasuryRegister = { path: TreasuryPath; label: string };
 type TreasuryGroup = { label: string; paths: readonly TreasuryPath[]; combinedPath?: string };
 
 const groups: readonly TreasuryGroup[] = [
-  { label: 'گردش و انتقال وجوه', paths: ['activity', 'transfers'] },
+  { label: 'گردش حساب‌ها', paths: ['activity'] },
+  { label: 'انتقال وجه', paths: ['transfers'] },
   { label: 'چک‌ها', paths: ['checks'] },
   { label: 'عملیات بانک و صندوق', combinedPath: 'operations', paths: [
-    'operations/cash-count', 'operations/bank-fee', 'operations/petty-funding', 'operations/petty-expense', 'operations/petty-return',
+    'operations/cash-count', 'operations/bank-fee', 'operations/petty-expense', 'operations/petty-return',
   ] },
   { label: 'کانال‌های پرداخت', paths: ['channels'] },
   { label: 'نقدینگی', paths: ['liquidity', 'liquidity/forecast'] },
@@ -58,9 +57,7 @@ const groups: readonly TreasuryGroup[] = [
 ];
 
 export function treasuryRegisters(can: PermissionCheck): TreasuryRegister[] {
-  return registers.filter(register => register.path === 'checks'
-    ? register.modules.some(module => can(module, 'view'))
-    : register.modules.every(module => can(module, 'view')));
+  return registers.filter(register => register.modules.every(module => can(module, 'view')));
 }
 
 function authorizedGroups(can: PermissionCheck) {

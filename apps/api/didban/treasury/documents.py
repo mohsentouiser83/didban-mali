@@ -30,7 +30,6 @@ from didban.treasury import channels, checks, commitments, service
 DocumentKind = Literal[
     "cash_count",
     "bank_fee",
-    "petty_funding",
     "petty_expense",
     "petty_return",
     "channel_payout",
@@ -44,12 +43,14 @@ DocumentKind = Literal[
     "guarantee_release",
 ]
 Status = Literal["recorded", "balanced", "draft", "posted", "reversed"]
-_PETTY = frozenset({"petty_funding", "petty_expense", "petty_return"})
+_PETTY = frozenset({"petty_expense", "petty_return"})
+# Historical funding records retain payroll confidentiality and reversal controls.
+_RETIRED_FUNDING = "petty_funding"
+_CONFIDENTIAL_PETTY = _PETTY | {_RETIRED_FUNDING}
 _ALLOCATED_CHANNEL_DOCUMENTS = frozenset({"channel_payout", "channel_shortage"})
 _TITLE = {
     "cash_count": "تعدیل شمارش صندوق",
     "bank_fee": "کارمزد بانکی",
-    "petty_funding": "تأمین تنخواه",
     "petty_expense": "هزینه از تنخواه",
     "petty_return": "برگشت مانده تنخواه",
     "channel_payout": "واریز تسویه کانال پرداخت",
@@ -263,7 +264,7 @@ def _get(session: Session, access: CompanyAccess, document_id: uuid.UUID) -> Tre
     if (
         document is None
         or (document.branch_id is not None and not access.can_see_branch(document.branch_id))
-        or (document.kind in _PETTY and not access.can("payroll", "view"))
+        or (document.kind in _CONFIDENTIAL_PETTY and not access.can("payroll", "view"))
     ):
         raise NotFoundError("treasury document not found")
     return document
@@ -347,7 +348,7 @@ def list_documents(
             )
         )
     if not access.can("payroll", "view"):
-        query = query.where(TreasuryDocument.kind.not_in(_PETTY))
+        query = query.where(TreasuryDocument.kind.not_in(_CONFIDENTIAL_PETTY))
     return [
         _record(session, access, document)
         for document in session.scalars(
@@ -406,7 +407,7 @@ def _payload(
             payload["counter_account_id"] = str(values.counter_account_id)
             return payload
         if values.instrument_id is None or values.instrument_kind is None:
-            raise InvalidInputError("select a funding instrument", field_name="instrument_id")
+            raise InvalidInputError("select the return destination", field_name="instrument_id")
         _reference(
             session,
             access,
@@ -465,6 +466,8 @@ def create(
 ) -> DocumentRecord:
     access = orders.lock_current_membership(session, access)
     access.require("treasury_documents", "create")
+    if values.kind not in _TITLE:
+        raise InvalidInputError("unknown treasury document kind", field_name="kind")
     if values.branch_id is None and access.branch_scope != "all":
         raise PermissionDeniedError("company-wide treasury evidence requires all branches")
     require_branch(session, access, values.branch_id, lock=True)
@@ -610,35 +613,31 @@ def _petty_lines(
 ) -> tuple[LineInput, ...]:
     petty = _instrument_account(session, access, "employee", document.scope_id, document.branch_id)
     amount = Decimal(document.payload["amount_irr"])
-    funding = document.kind == "petty_funding"
-    owner_side: Side = "debit" if funding else "credit"
-    other_side: Side = "credit" if funding else "debit"
-    if not funding:
-        balance, _ = _ledger_position(
-            session,
-            access,
-            account_id=petty.id,
-            detail_id=document.scope_id,
-            through=document.document_date,
-            branch_id=document.branch_id,
-            exclude_journal_id=exclude,
-        )
-        if balance is None or amount > balance:
-            raise ConflictError("petty cash does not have enough verified book capacity")
-    owner = _line(document, petty, owner_side, amount, "employee", document.scope_id)
+    balance, _ = _ledger_position(
+        session,
+        access,
+        account_id=petty.id,
+        detail_id=document.scope_id,
+        through=document.document_date,
+        branch_id=document.branch_id,
+        exclude_journal_id=exclude,
+    )
+    if balance is None or amount > balance:
+        raise ConflictError("petty cash does not have enough verified book capacity")
+    owner = _line(document, petty, "credit", amount, "employee", document.scope_id)
     if document.kind == "petty_expense":
         expense = _adjustment_account(
-            session, access, uuid.UUID(document.payload["counter_account_id"]), other_side
+            session, access, uuid.UUID(document.payload["counter_account_id"]), "debit"
         )
         if not expense.code.startswith(("7", "8")):
             raise InvalidInputError("select an expense account", field_name="counter_account_id")
-        return _line(document, expense, other_side, amount), owner
+        return _line(document, expense, "debit", amount), owner
     instrument_kind = document.payload["instrument_kind"]
     instrument_id = uuid.UUID(document.payload["instrument_id"])
     account = _instrument_account(
         session, access, instrument_kind, instrument_id, document.branch_id
     )
-    return owner, _line(document, account, other_side, amount, instrument_kind, instrument_id)
+    return owner, _line(document, account, "debit", amount, instrument_kind, instrument_id)
 
 
 def _bank_lines(
@@ -992,6 +991,11 @@ def _require_source_reversible(
             raise ConflictError("reverse the later commitment effects first")
 
 
+def _require_active_document(document: TreasuryDocument) -> None:
+    if document.kind == _RETIRED_FUNDING:
+        raise ConflictError("petty cash funding has been retired")
+
+
 def prepare(
     session: Session,
     access: CompanyAccess,
@@ -1004,6 +1008,7 @@ def prepare(
     access.require("treasury_documents", "create")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
+    _require_active_document(document)
     _lock_document_source(session, access, document)
     if counter_account_id is not None and document.kind != "cash_count":
         raise InvalidInputError(
@@ -1036,6 +1041,7 @@ def post(
     access.require("treasury_documents", "approve")
     _lock(session, access.company_id, str(document_id))
     document = _get(session, access, document_id)
+    _require_active_document(document)
     _lock_document_source(session, access, document)
     current = journals.treasury_document_detail(session, access, document.id)
     if current is None:
@@ -1181,7 +1187,7 @@ def post_reversal(
         approved_digest=approved_digest,
         treasury_document_reversal_id=document_id,
     )
-    if not already_posted and document.kind == "petty_funding":
+    if not already_posted and document.kind == _RETIRED_FUNDING:
         account = _instrument_account(
             session, access, "employee", document.scope_id, document.branch_id
         )

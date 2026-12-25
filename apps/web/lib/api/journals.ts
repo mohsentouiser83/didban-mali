@@ -147,26 +147,6 @@ export type LedgerActivityRow = {
   sales_channel_id: string | null;
   description: string;
 };
-export type LedgerResult<T> = {
-  fiscal_year: number | null;
-  start_date: string;
-  end_date: string;
-  display_unit: DisplayUnit;
-  settings_version: number;
-  policy_version: string;
-  coverage_limited: boolean;
-  coverage_reasons: ('branch_scope' | 'confidential_scope' | 'missing_period')[];
-  rows: T[];
-};
-
-export type LedgerDimension = 'branch' | 'project' | 'cost_center' | 'sales_channel';
-export type LedgerDimensionRow = { dimension_id: string | null; dimension_label: string | null; debit_irr: string; credit_irr: string };
-export type LedgerBasis = { fiscal_year: string } | { start_date: string; end_date: string };
-
-export function ledgerQuery(basis: LedgerBasis, params: Record<string, string> = {}) {
-  return new URLSearchParams({ ...basis, ...params }).toString();
-}
-
 const company = (id: string) => `/api/companies/${encodeURIComponent(id)}`;
 const journals = (id: string) => `${company(id)}/journals`;
 const record = (id: string, journal: string) => `${journals(id)}/${encodeURIComponent(journal)}`;
@@ -236,13 +216,4 @@ export const journalsApi = {
     apiRequest<number[]>(`${record(id, journal)}/versions`, { signal }),
   version: (id: string, journal: string, version: number, signal?: AbortSignal) =>
     apiRequest<Journal>(`${record(id, journal)}/versions/${version}`, { signal }),
-  trialBalance: (id: string, basis: LedgerBasis, filters: Record<string, string>, signal?: AbortSignal) =>
-    apiRequest<LedgerResult<LedgerTrialRow>>(`${company(id)}/ledger/trial-balance?${ledgerQuery(basis, filters)}`, { signal }),
-  activity(id: string, basis: LedgerBasis, filters: Record<string, string>, signal?: AbortSignal) {
-    return apiRequest<LedgerResult<LedgerActivityRow>>(`${company(id)}/ledger/activity?${ledgerQuery(basis, filters)}`, { signal });
-  },
-  dimensions: (id: string, basis: LedgerBasis, dimension: LedgerDimension, filters: Record<string, string>, signal?: AbortSignal) =>
-    apiRequest<LedgerResult<LedgerDimensionRow>>(
-      `${company(id)}/ledger/dimension-balances?${ledgerQuery(basis, { ...filters, dimension })}`, { signal },
-    ),
 };

@@ -102,7 +102,7 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     ] },
     { ...section('budgets', 'بودجه و تعهدات', view('budgets')), icon: ChartPieSliceIcon },
     { ...section('reports', 'گزارش‌ها', view('reports')), icon: ChartBarIcon, direct: true, sections: [
-      section('reports/financial-review', 'تحلیل مالی'), section('reports/studio', 'گزارش‌ها و داشبورد‌های سفارشی'),
+      section('reports/studio', 'گزارش‌ها و داشبورد‌های سفارشی'),
     ] },
   ];
 }

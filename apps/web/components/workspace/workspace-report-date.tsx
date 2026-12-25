@@ -18,11 +18,9 @@ function validIso(value: string | null) {
   return value && journalDateToIso(journalDateInput(value)) === value ? value : null;
 }
 
-function reportDateParameter(path: string, view: string | null): DateParameter | undefined {
+function reportDateParameter(path: string): DateParameter | undefined {
   if (/\/treasury\/(open-items|receivables|payables)$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
-  const analysis = path.match(/\/reports\/financial-review(?:\/([^/]+))?$/);
-  if (analysis && !['margin', 'margin-variance', 'profitability', 'replenishment', 'discount'].includes(analysis[1] ?? view ?? '')) return 'as_of';
-  if (/\/treasury\/transfers$|\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
+  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
 }
 
 export function useReportDate(parameter: DateParameter) {
@@ -36,9 +34,8 @@ export function useReportDate(parameter: DateParameter) {
 
 export function WorkspaceReportDate() {
   const path = usePathname();
-  const params = useSearchParams();
-  if (/\/companies\/[^/]+\/reports(?:\/standard\/[^/]+)?$|\/treasury\/activity$|\/payroll\/[0-9a-f-]{36}$/.test(path)) return <ReportRangeControl key={path} />;
-  const parameter = reportDateParameter(path, params.get('view'));
+  if (/\/treasury\/activity$|\/payroll\/[0-9a-f-]{36}$/.test(path)) return <ReportRangeControl key={path} />;
+  const parameter = reportDateParameter(path);
   return parameter ? <ReportDateControl key={path + parameter} parameter={parameter} /> : null;
 }
 
@@ -70,7 +67,7 @@ function ReportDateControl({ parameter }: { parameter: DateParameter }) {
       <form className="grid gap-3" onSubmit={event => {
         event.preventDefault();
         const iso = journalDateToIso(input);
-        if (!iso || /\/reports\/financial-review(?:\/[^/]+)?$/.test(path) && iso > journalDateToIso(journalDateInput())!) {
+        if (!iso) {
           reject({ date: 'تاریخ معتبر وارد کنید.' });
           return;
         }

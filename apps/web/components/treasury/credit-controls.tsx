@@ -10,11 +10,17 @@ export function acceptsCheckbook(account: MasterRecord) {
     && account.currency_code === 'IRR' && account.bank_account_type === 'current';
 }
 
+export function useCreditBanks() {
+  const { company: { company_id: id }, can } = useCompany();
+  return useResource(can('bank_accounts', 'view') ? `treasury-banks:${id}` : null,
+    (signal) => masterApi.list(id, 'bank_account', signal));
+}
+
 export function useCreditReferences(branch: string) {
   const { company: { company_id: id }, can, access } = useCompany();
   const branches = useResource(can('branches','view') ? `treasury-branches:${id}` : null, (signal) => accessApi.listBranches(id, { signal }));
   const parties = useResource(can('counterparties','view') ? `treasury-parties:${id}` : null, (signal) => masterApi.list(id,'counterparty',signal));
-  const banks = useResource(can('bank_accounts','view') ? `treasury-banks:${id}` : null, (signal) => masterApi.list(id,'bank_account',signal));
+  const banks = useCreditBanks();
   const branchRequired = access?.branch_scope === 'selected';
   return {
     branches, parties, banks, branchRequired,

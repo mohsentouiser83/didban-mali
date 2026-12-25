@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +42,11 @@ class Approval(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     digest: Digest
+
+
+class Dashboard(Approval):
+    mode: Literal["fixed", "live"] = "fixed"
+    default_for_profiles: list[str] = Field(default_factory=list, max_length=100)
 
 
 class Propose(BaseModel):
@@ -165,6 +170,23 @@ def approve(
 ) -> studio.Saved:
     with company_scope(actor, company_id) as (session, access):
         return studio.approve(session, access, report_id, version, body.digest)
+
+
+@router.post("/{report_id}/versions/{version}/dashboard")
+def set_dashboard(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    report_id: uuid.UUID,
+    version: Version,
+    body: Dashboard,
+) -> studio.Saved:
+    return _capture(
+        company_id,
+        actor,
+        lambda session, access: studio.set_dashboard(
+            session, access, report_id, version, body.digest, body.mode, body.default_for_profiles
+        ),
+    )
 
 
 @router.get(

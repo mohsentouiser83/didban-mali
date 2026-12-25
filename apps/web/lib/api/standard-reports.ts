@@ -43,10 +43,4 @@ export const standardReportsApi = {
     apiRequest<Record<string, string>>(reportsPath(companyId), { signal }),
   read: (companyId: string, kind: string, query: string, signal?: AbortSignal) =>
     apiRequest<StandardReport>(`${reportPath(companyId, kind)}?${query}`, { signal }),
-  exportUrl: (companyId: string, kind: string, query: string, sourceVersion: string, format: 'xlsx' | 'pdf' | 'csv') => {
-    const params = new URLSearchParams(query);
-    params.set('source_version', sourceVersion);
-    params.set('format', format);
-    return `${reportPath(companyId, kind)}/export?${params}`;
-  },
 };

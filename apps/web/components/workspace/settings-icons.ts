@@ -8,6 +8,7 @@ import { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
 import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
 import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
 import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
+import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
 import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
 import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
 import { StorefrontIcon } from '@phosphor-icons/react/dist/csr/Storefront';
@@ -40,6 +41,7 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   warehouse: WarehouseIcon,
   'asset-categories': BuildingsIcon,
   bank_account: BankIcon,
+  checkbooks: MoneyIcon,
   cash_box: WalletIcon,
   project: FoldersIcon,
   cost_center: ChartPieSliceIcon,
