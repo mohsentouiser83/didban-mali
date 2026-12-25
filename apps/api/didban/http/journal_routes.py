@@ -562,7 +562,8 @@ def create_initial_opening(
             zero_balance_confirmed=body.zero_balance_confirmed,
             opening_inputs_token=body.opening_inputs_token,
             opening_line_branches=(
-                tuple(body.opening_line_branches) if body.opening_line_branches is not None else None
+                tuple(body.opening_line_branches)
+                if body.opening_line_branches is not None else None
             ),
         ))
 

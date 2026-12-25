@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, fields, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any, Final, Literal
 
 from sqlalchemy import func, select, text
@@ -306,6 +306,7 @@ EntityType = Literal["legal", "natural"]
 DisplayUnit = Literal["IRR", "IRT"]
 
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+_MAX_INSURANCE_CODE_LENGTH: Final = 40
 # Technical shapes only; statutory formats and check digits are verified under D10.
 _IDENTIFIER_SHAPES: Final[dict[str, tuple[re.Pattern[str], str]]] = {
     "national_id": (re.compile(r"^[0-9]{11}$"), "national ID must be 11 digits"),
@@ -773,7 +774,7 @@ def set_insurance_unit(
     if branch is None:
         raise NotFoundError("branch not found")
     code = insurance_code.strip().translate(_DIGITS)
-    if not code or len(code) > 40 or "\x00" in code:
+    if not code or len(code) > _MAX_INSURANCE_CODE_LENGTH or "\x00" in code:
         raise InvalidInputError("invalid insurance unit code", field_name="insurance_code")
     unit = session.get(BranchInsuranceUnit, (access.company_id, branch_id))
     if version != (unit.version if unit is not None else 0):

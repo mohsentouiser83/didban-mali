@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: didban-day0-production
@@ -25,32 +26,65 @@ jobs:
       PYTHONPATH: apps/api
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Select checks since the last successful main run
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh api "/repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""') || base=""
+          echo "Verification baseline: ${base:-full suite}"
+          python3 scripts/deploy/verify.py "$base" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
+        if: steps.checks.outputs.python == 'true'
         with:
           python-version: '3.12'
       - uses: pnpm/action-setup@v4
+        if: steps.checks.outputs.web == 'true'
       - uses: actions/setup-node@v4
+        if: steps.checks.outputs.web == 'true'
         with:
           node-version: '22'
           cache: pnpm
-      - name: Install dependencies
+      - name: Install backend dependencies
+        if: steps.checks.outputs.python == 'true'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
           python -m pip install -r apps/api/requirements.txt
-          pnpm install --frozen-lockfile
-      - name: Start isolated test database
+      - name: Verify Python and deployment rules
+        if: steps.checks.outputs.python == 'true'
+        run: |
+          python -m ruff check apps/api scripts
+          python -m unittest discover -s scripts/deploy
+          bash -n scripts/deploy/server-deploy.sh
+      - name: Install web dependencies
+        if: steps.checks.outputs.web == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck web
+        if: steps.checks.outputs.web == 'true'
+        run: pnpm typecheck
+      - name: Lint web
+        if: steps.checks.outputs.web == 'true'
+        run: pnpm lint
+      - name: Prepare isolated Compose settings
         run: |
           umask 077
           printf 'DIDBAN_POSTGRES_ADMIN_PASSWORD=%s\nDIDBAN_APP_DB_PASSWORD=%s\n' \
             "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > .env
-          docker compose up -d --wait db
-      - name: Verify application
+      - name: Start isolated test database
+        if: steps.checks.outputs.tests != ''
         run: |
-          python -m ruff check apps/api scripts
-          python -m pytest apps/api/tests -q
-          pnpm typecheck
-          pnpm lint
+          sudo apt-get update
+          sudo apt-get install -y libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+          docker compose up -d --wait db
+      - name: Run affected backend tests
+        if: steps.checks.outputs.tests != ''
+        env:
+          TEST_PATHS: ${{ steps.checks.outputs.tests }}
+        run: |
+          read -ra tests <<< "$TEST_PATHS"
+          python -m pytest -q --durations=10 "${tests[@]}"
       - name: Build deployment images
         run: |
           docker compose build api web
@@ -73,5 +107,5 @@ jobs:
               -o UserKnownHostsFile="$RUNNER_TEMP/didban-ssh/known_hosts" \
               -i "$RUNNER_TEMP/didban-ssh/key" "root@$DEPLOY_HOST" "deploy $GITHUB_SHA"
       - name: Stop isolated test database
-        if: always()
+        if: always() && steps.checks.outputs.tests != ''
         run: docker compose down --volumes || true

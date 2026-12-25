@@ -100,6 +100,21 @@ def test_settings_round_trip_with_fiscal_year_and_versions(
     assert snapshot["snapshot"]["fiscal_year_start_month"] == 1
 
 
+def test_branch_insurance_unit_versions(company: tuple[TestClient, str]) -> None:
+    owner, company_id = company
+    base = f"/api/companies/{company_id}"
+    branch = owner.post(f"{base}/branches", json={"code": "TEH", "name": "Tehran"})
+    assert branch.status_code == 201, branch.text
+    path = f"{base}/insurance-units/{branch.json()['id']}"
+    created = owner.put(path, json={"insurance_code": "۱۲۳", "version": 0})
+    assert created.status_code == 200, created.text
+    assert created.json()["insurance_code"] == "123"
+    assert created.json()["version"] == 1
+    stale = owner.put(path, json={"insurance_code": "456", "version": 0})
+    assert stale.status_code == 409
+    assert owner.get(f"{base}/insurance-units").json() == [created.json()]
+
+
 def test_number_series(company: tuple[TestClient, str]) -> None:
     owner, company_id = company
     base = f"/api/companies/{company_id}"

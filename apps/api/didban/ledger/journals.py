@@ -939,7 +939,9 @@ def create_initial_opening(
             opening_line_branches,
         )
     if opening_line_branches is not None:
-        raise InvalidInputError("branch allocations require reviewed opening inputs", field_name="lines")
+        raise InvalidInputError(
+            "branch allocations require reviewed opening inputs", field_name="lines"
+        )
     if zero_balance_confirmed:
         if access.branch_scope != "all":
             raise PermissionDeniedError("zero opening requires all-branch scope")
@@ -980,7 +982,9 @@ def _create_opening_from_records(
         manual_branches = (balances.branch_id,) * len(balances.lines)
     if len(manual_branches) != len(balances.lines):
         raise InvalidInputError("each opening row needs a branch allocation", field_name="lines")
-    material = digest((opening_inputs.SOURCE, fiscal_year, token, asdict(balances), manual_branches))
+    material = digest(
+        (opening_inputs.SOURCE, fiscal_year, token, asdict(balances), manual_branches)
+    )
     key, saved = _request(session, access, request_key, material)
     if saved is not None:
         return _record(session, access, saved)
@@ -992,7 +996,8 @@ def _create_opening_from_records(
         (line.account_id, line.detail1_id, line.detail2_id) for _, line in sourced
     }
     if any(
-        (line.account_id, line.detail1_id, line.detail2_id) in source_keys for line in balances.lines
+        (line.account_id, line.detail1_id, line.detail2_id) in source_keys
+        for line in balances.lines
     ):
         raise InvalidInputError("an opening input is already included", field_name="lines")
     branches = manual_branches + tuple(branch for branch, _ in sourced)
@@ -2708,7 +2713,9 @@ def _check_opening_inputs_for_posting(
             and fiscal_carryforward.branch_at(revision, line.position) == row.branch_id
             for line in record.lines
         ):
-            raise ConflictError("the opening journal omits a reviewed balance", field_name="version")
+            raise ConflictError(
+                "the opening journal omits a reviewed balance", field_name="version"
+            )
 
 
 def _check_posted_line_references(

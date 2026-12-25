@@ -411,7 +411,8 @@ def create_record(
         )
         if body.opening_inputs is not None:
             opening_inputs.save(
-                session, access, body.opening_inputs.fiscal_year, record, body.opening_inputs.values(),
+                session, access, body.opening_inputs.fiscal_year, record,
+                body.opening_inputs.values(),
             )
         return RecordOut.model_validate(record)
 
@@ -441,7 +442,8 @@ def update_record(
         )
         if body.opening_inputs is not None:
             opening_inputs.save(
-                session, access, body.opening_inputs.fiscal_year, record, body.opening_inputs.values(),
+                session, access, body.opening_inputs.fiscal_year, record,
+                body.opening_inputs.values(),
             )
         return RecordOut.model_validate(record)
 
