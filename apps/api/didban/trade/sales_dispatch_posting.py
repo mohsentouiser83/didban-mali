@@ -56,7 +56,7 @@ from didban.persistence.sales_invoice_models import (
 from didban.persistence.stage2_models import CommercialPriceRule
 from didban.persistence.trade_document_models import TradeDocument, TradeDocumentLine
 from didban.persistence.trade_models import TradeOrder, TradeOrderLine
-from didban.trade import documents, orders, sales_credit
+from didban.trade import documents, orders
 from didban.trade.delivery_fulfillment import InvoiceFulfillment, plan_invoice_fulfillment
 from didban.trade.delivery_obligations import (
     dispatch_fulfillment_totals,
@@ -827,7 +827,6 @@ def post(
         raise ConflictError("journal version changed", field_name="version")
     if record.journal.posted_at is not None:
         return _posting_record(session, dispatch.id, record)
-    credit = sales_credit.posting_basis(session, access, order, dispatch.document_date)
     evidence = _evidence(record)
     source = _validated_source(session, access, order, dispatch)
     lines = _planned_lines(session, order, dispatch)
@@ -862,7 +861,6 @@ def post(
         raise ConflictError("dispatch posting account mapping changed", field_name="version")
     _post_stock_issues(session, access, dispatch, posted.id, lines)
     _record_dispatch(session, order, dispatch, posted.id, evidence)
-    sales_credit.verify_posted(session, access, order, dispatch.document_date, credit)
     return _posting_record(session, dispatch.id, posted)
 
 

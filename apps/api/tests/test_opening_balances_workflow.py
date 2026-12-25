@@ -8,8 +8,10 @@ from io import BytesIO
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from sqlalchemy import Engine, text
 
 from didban.http.app import create_app
+from didban.persistence.migrator import MIGRATIONS_DIR
 from didban.settings import get_settings
 from didban.workbooks.workbook import MEDIA_TYPE
 from didban.worker.runner import run_once
@@ -194,37 +196,78 @@ def test_opening_preview_rejects_unbalanced_initial_balances(
     assert client.get(f"{base}/journals").json() == []
 
 
-def test_master_record_opening_inputs_are_reviewed_once_before_posting(
-    company: tuple[TestClient, str],
+def test_migration_removes_only_monetary_opening_inputs(
+    company: tuple[TestClient, str], owner_engine: Engine,
+) -> None:
+    client, base = company
+    company_id = base.rsplit("/", 1)[-1]
+    for kind in ("bank_account", "cash_box", "counterparty"):
+        created = client.post(f"{base}/master-data/{kind}", json={"code": kind, "name": kind})
+        assert created.status_code == 201, created.text
+
+    migration = MIGRATIONS_DIR / "0164_remove_monetary_opening_inputs.sql"
+    with owner_engine.connect() as conn:
+        conn.exec_driver_sql("ALTER TABLE opening_balance_inputs ADD COLUMN balance_irr numeric")
+        conn.execute(
+            text("""
+                INSERT INTO opening_balance_inputs
+                    (company_id, fiscal_year, record_id, balance_irr, receivable_irr,
+                     payable_irr, reference, updated_by)
+                SELECT company_id, :year, id,
+                    CASE kind WHEN 'bank_account' THEN -500 WHEN 'cash_box' THEN 0 END,
+                    CASE WHEN kind = 'counterparty' THEN 120 END,
+                    CASE WHEN kind = 'counterparty' THEN 50 END,
+                    kind, updated_by
+                FROM master_data_records WHERE company_id = :company
+            """),
+            {"company": company_id, "year": YEAR},
+        )
+        conn.exec_driver_sql(migration.read_text("utf-8"))
+        remaining = conn.exec_driver_sql("SELECT * FROM opening_balance_inputs")
+        assert "balance_irr" not in remaining.keys()
+        row = remaining.mappings().one()
+        assert (row["reference"], row["receivable_irr"], row["payable_irr"]) == (
+            "counterparty", 120, 50,
+        )
+
+
+def _seed_legacy_opening_inputs(
+    owner_engine: Engine, company_id: str, balances: list[tuple[str, int, str]],
+) -> None:
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO opening_balance_inputs
+                    (company_id, fiscal_year, record_id, receivable_irr, reference, updated_by)
+                SELECT company_id, :year, id, :balance, :reference, updated_by
+                FROM master_data_records WHERE company_id = :company AND id = :record
+            """),
+            [
+                {
+                    "company": company_id, "year": YEAR, "record": record_id,
+                    "balance": amount, "reference": reference,
+                }
+                for record_id, amount, reference in balances
+            ],
+        )
+
+
+def test_legacy_opening_inputs_are_reviewed_once_before_posting(
+    company: tuple[TestClient, str], owner_engine: Engine,
 ) -> None:
     client, base = company
     master = f"{base}/master-data"
-    bank_path = f"{master}/bank_account"
+    party_path = f"{master}/counterparty"
     opening_path = f"{base}/journals/opening-balances/{YEAR}"
-    branch = client.post(f"{base}/branches", json={"code": "B1", "name": "Branch one"})
-    assert branch.status_code == 201, branch.text
-    branch_id = branch.json()["id"]
-
-    def create(path, code, **values):
-        response = client.post(path, json={"code": code, "name": code, **values})
-        assert response.status_code == 201, response.text
-        return response.json()
-
-    bank = create(bank_path, "BANK", branch_id=branch_id, opening_inputs={
-        "fiscal_year": YEAR, "balance_irr": "500", "reference": "Legacy bank statement",
-    })
-    create(f"{master}/cash_box", "CASH", opening_inputs={"fiscal_year": YEAR, "balance_irr": "0"})
-    create(f"{master}/counterparty", "PARTY", opening_inputs={
-        "fiscal_year": YEAR, "receivable_irr": "200", "payable_irr": "100",
-    })
-    register = client.get(f"{base}/master-data/opening-inputs/{YEAR}/bank_account").json()
-    assert register["rows"][bank["id"]]["balance_irr"] == "500"
+    created = client.post(party_path, json={"code": "P1", "name": "Party"})
+    assert created.status_code == 201, created.text
+    party = created.json()
+    _seed_legacy_opening_inputs(
+        owner_engine, base.rsplit("/", 1)[-1], [(party["id"], 500, "Legacy receivable")],
+    )
     review = client.get(f"{opening_path}/inputs").json()
-    assert [row["branch_name"] for row in review["rows"] if row["branch_id"] == branch_id] == [
-        "Branch one"
-    ]
-    assert sorted(row["amount_irr"] for row in review["rows"]) == ["0", "100", "200", "500"]
-    assert all(row["issue"] is None for row in review["rows"])
+    assert [row["field"] for row in review["rows"]] == ["receivable_irr"]
+    assert review["rows"][0]["issue"] is None
 
     zero = client.post(opening_path, json={
         "request_key": "zero", "lines": [], "zero_balance_confirmed": True,
@@ -235,35 +278,31 @@ def test_master_record_opening_inputs_are_reviewed_once_before_posting(
     payload = {
         "request_key": "from-records",
         "opening_inputs_token": review["token"],
-        "opening_line_branches": [branch_id, None],
+        "opening_line_branches": [None],
         "lines": [
             {"account_id": capital, "side": "credit", "amount": "500", "unit": "rial"},
-            {"account_id": capital, "side": "credit", "amount": "100", "unit": "rial"},
         ],
     }
     response = client.post(opening_path, json=payload)
     assert response.status_code == 201, response.text
     draft = response.json()
     assert draft["status"] == "draft" and draft["opening_from_records"]
-    assert draft["total_debit_irr"] == draft["total_credit_irr"] == "700"
-    bank_line = next(line for line in draft["lines"] if line["detail1_id"] == bank["id"])
-    assert bank_line["branch_id"] == branch_id
-    assert "Legacy bank statement" in bank_line["description"]
+    assert draft["total_debit_irr"] == draft["total_credit_irr"] == "500"
+    party_line = next(line for line in draft["lines"] if line["detail1_id"] == party["id"])
+    assert "Legacy receivable" in party_line["description"]
     assert client.post(opening_path, json=payload).json()["id"] == draft["id"]
 
-    update = client.put(f"{bank_path}/{bank['id']}", json={
-        "code": bank["code"], "name": bank["name"], "version": bank["version"],
-        "branch_id": branch_id, "opening_inputs": {"fiscal_year": YEAR, "balance_irr": "600"},
+    update = client.put(f"{party_path}/{party['id']}", json={
+        "code": party["code"], "name": "Renamed party", "version": party["version"],
     })
     assert update.status_code == 200, update.text
-    assert update.json()["version"] == bank["version"] + 1
+    assert update.json()["version"] == party["version"] + 1
     approval = {key: draft[key] for key in ("version", "digest")}
     assert client.post(f"{base}/journals/{draft['id']}/post", json=approval).status_code == 409
     assert client.post(opening_path, json={**payload, "request_key": "stale"}).status_code == 409
 
     latest = client.get(f"{opening_path}/inputs").json()
     payload.update(request_key="fresh", opening_inputs_token=latest["token"])
-    payload["lines"][0]["amount"] = "600"
     latest_draft = client.post(opening_path, json=payload)
     assert latest_draft.status_code == 201, latest_draft.text
     draft = latest_draft.json()
@@ -272,3 +311,62 @@ def test_master_record_opening_inputs_are_reviewed_once_before_posting(
     assert posted.status_code == 200, posted.text
     assert posted.json()["status"] == "posted"
     assert client.get(f"{opening_path}/inputs").json()["editable"] is False
+
+
+@pytest.mark.parametrize("kind", ["bank_account", "cash_box"])
+def test_monetary_register_rejects_opening_inputs(
+    company: tuple[TestClient, str], kind: str,
+) -> None:
+    client, base = company
+    master = f"{base}/master-data"
+    path = f"{master}/{kind}"
+    data = {"code": "A1", "name": "Account"}
+    opening = {"fiscal_year": YEAR, "balance_irr": "500", "reference": "Legacy"}
+    assert client.post(path, json={**data, "opening_inputs": opening}).status_code == 422
+    assert client.get(path).json() == []
+    created = client.post(path, json=data)
+    assert created.status_code == 201, created.text
+    record = created.json()
+    record_path = f"{path}/{record['id']}"
+    update = {**data, "version": record["version"], "name": "Updated"}
+    assert client.put(record_path, json={**update, "opening_inputs": opening}).status_code == 422
+    assert client.get(path).json() == [record]
+    assert client.put(record_path, json=update).status_code == 200
+    assert client.get(f"{master}/opening-inputs/{YEAR}/{kind}").status_code == 404
+    assert client.get(f"{base}/journals/opening-balances/{YEAR}/inputs").json()["rows"] == []
+
+
+def test_counterparty_definition_excludes_opening_inputs(company: tuple[TestClient, str]) -> None:
+    client, base = company
+    master = f"{base}/master-data"
+    path = f"{master}/counterparty"
+    data = {
+        "name": "Party", "code": "P1",
+        "commercial_profile": {
+            "version": 0, "role": "customer",
+            "details": {
+                "contacts": [{"name": "Contact"}],
+                "addresses": [{"label": "Office", "address": "Street"}],
+            },
+        },
+    }
+    for field in ("receivable_irr", "payable_irr", "balance_irr"):
+        result = client.post(
+            path, json={**data, "opening_inputs": {"fiscal_year": YEAR, field: "50"}},
+        )
+        assert result.status_code == 422, result.text
+    created = client.post(path, json=data)
+    assert created.status_code == 201, created.text
+    party = created.json()
+    record_path = f"{path}/{party['id']}"
+    profile = client.get(f"{record_path}/commercial-profile").json()
+    assert profile["details"]["contacts"][0]["name"] == "Contact"
+    assert profile["details"]["addresses"][0]["label"] == "Office"
+    update = {
+        **data, "version": party["version"], "commercial_profile": {**profile, "role": "supplier"},
+    }
+    invalid = client.put(record_path, json={**update, "opening_inputs": {"fiscal_year": YEAR}})
+    assert invalid.status_code == 422, invalid.text
+    assert client.put(record_path, json=update).status_code == 200
+    assert client.get(f"{record_path}/commercial-profile").json()["role"] == "supplier"
+    assert client.get(f"{base}/journals/opening-balances/{YEAR}/inputs").json()["rows"] == []

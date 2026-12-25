@@ -14,6 +14,7 @@ from didban.fixed_assets import (
     depreciation,
     impairment_basis,
     impairments,
+    production,
     reconciliation,
     register,
     retirements,
@@ -42,6 +43,9 @@ Year = Annotated[int, Path(ge=1, le=9999)]
 Month = Annotated[int, Path(ge=1, le=12)]
 
 
+UsefulDays = Annotated[int, Field(strict=True, ge=1, le=register.MAX_LIFE_DAYS)]
+
+
 class CategoryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: Code
@@ -49,6 +53,8 @@ class CategoryRequest(BaseModel):
     cost_account_id: uuid.UUID
     accumulated_account_id: uuid.UUID | None = None
     expense_account_id: uuid.UUID | None = None
+    life_days: UsefulDays | None = None
+    depreciation_method: register.DepreciationMethod | None = None
 
 
 class CategoryOut(BaseModel):
@@ -59,6 +65,8 @@ class CategoryOut(BaseModel):
     cost_account_id: uuid.UUID
     accumulated_account_id: uuid.UUID | None
     expense_account_id: uuid.UUID | None
+    life_days: int | None
+    depreciation_method: register.DepreciationMethod | None
 
 
 class AssetRequest(BaseModel):
@@ -84,7 +92,8 @@ class CommissionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     in_service_on: ISODate
     method: register.Method
-    life_days: Annotated[int, Field(strict=True, ge=1, le=register.MAX_LIFE_DAYS)] | None = None
+    life_days: UsefulDays | None = None
+    expected_units: Rial | None = None
     residual_irr: Rial
     evidence: Evidence
 
@@ -94,6 +103,7 @@ class CommissionOut(BaseModel):
     in_service_on: date
     method: register.Method
     life_days: int | None
+    expected_units: str | None
     residual_irr: str
     evidence: str
 
@@ -162,6 +172,23 @@ class PositionOut(BaseModel):
     accumulated_irr: str
     impairment_irr: str
     carrying_irr: str
+
+
+class ProductionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: Annotated[int, Field(strict=True, ge=0)]
+    units: Rial
+    evidence: Evidence
+
+
+class ProductionOut(BaseModel):
+    version: int
+    units: str
+    evidence: str
+
+    @classmethod
+    def from_record(cls, item: production.Output) -> ProductionOut:
+        return cls(version=item.version, units=money(item.units), evidence=item.evidence)
 
 
 class PrepareRequest(BaseModel):
@@ -265,6 +292,7 @@ def _commissioning(row: register.FixedAssetService) -> CommissionOut:
         id=row.asset_id,
         method=row.method,
         life_days=row.life_days,
+        expected_units=money(row.expected_units) if row.expected_units is not None else None,
         in_service_on=row.in_service_on,
         residual_irr=money(row.residual_irr),
         evidence=row.evidence,
@@ -412,6 +440,28 @@ def move_custody(
         )
 
 
+@router.get("/{asset_id}/depreciation/{year}/{month}/production")
+def get_production(
+    company_id: uuid.UUID, asset_id: uuid.UUID, year: Year, month: Month, actor: CurrentActor,
+) -> ProductionOut | None:
+    with company_scope(actor, company_id) as (session, access):
+        access.require("asset_depreciation", "view")
+        row = register.asset(session, access, asset_id)
+        item = production.current(session, row, depreciation._period(session, access, year, month))
+        return ProductionOut.from_record(item) if item else None
+
+
+@router.put("/{asset_id}/depreciation/{year}/{month}/production")
+def save_production(
+    company_id: uuid.UUID, asset_id: uuid.UUID, year: Year, month: Month,
+    body: ProductionRequest, actor: CurrentActor,
+) -> ProductionOut:
+    with company_scope(actor, company_id) as (session, access):
+        period = depreciation._period(session, access, year, month)
+        item = production.save(session, access, asset_id, period, **body.model_dump())
+        return ProductionOut.from_record(item)
+
+
 @router.get("/{asset_id}/depreciation/{year}/{month}/preview", response_model=depreciation.Quote)
 def preview(
     company_id: uuid.UUID,
@@ -420,7 +470,7 @@ def preview(
     month: Month,
     actor: CurrentActor,
 ) -> depreciation.Quote:
-    with company_scope(actor, company_id) as (session, access):
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         return depreciation.preview(session, access, asset_id, year, month)
 
 

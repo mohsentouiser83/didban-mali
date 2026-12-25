@@ -52,7 +52,7 @@ export function ChecksView() {
         onClick={() => setCreating(true)}>ثبت چک</Button>} />
     <TableToolbarScope>
       <Panel className="grid gap-4">
-        {can('checks', 'import') && <TableExchange>
+        {can('checks', 'create') && <TableExchange>
           <WorkbookImportButton kind="opening-checks" title="ورود چک‌های افتتاحیه" label="ورود چک‌های افتتاحیه از اکسل"
             onConfirmed={result.reload} renderResult={(item) => item.effects.map((effect) => (
               <ButtonLink key={effect.id} href={`${base}/checks/${effect.id}`}>مشاهدهٔ چک</ButtonLink>
@@ -95,7 +95,7 @@ export function ChecksView() {
           <THead><tr><TH>شناسه چک</TH><TH>نوع</TH><TH>طرف حساب</TH><TH type="date">سررسید</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead>
           <tbody>
             {(result.data ?? []).slice(0, 50).map(row => (
-              <TR key={row.id}>
+              <TR key={row.id} detail={`${base}/checks/${row.id}`}>
                 <TD><TableDataLink href={`${base}/checks/${row.id}`}>
                   {row.number ? <bdi dir="ltr">{row.number}</bdi> : row.reference}
                 </TableDataLink></TD>

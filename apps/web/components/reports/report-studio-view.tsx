@@ -73,6 +73,10 @@ export function ReportStudioView({ initialReportId, initialVersion, initialCreat
     if (result.version === selection?.version && !initialDashboard) return;
     router.replace(`/companies/${id}/reports/studio?report=${result.id}&version=${result.version}`);
   }
+  function openReport(item: { id: string; version: number }) {
+    setSelection({ id: item.id, version: item.version, latest: item.version });
+  }
+
   function backToList() {
     setEditing(undefined);
     setEditBase(undefined);
@@ -97,10 +101,10 @@ export function ReportStudioView({ initialReportId, initialVersion, initialCreat
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
+        <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id} detail={() => openReport(item)}>
           <TD className="min-w-40 font-medium">{item.title}{item.access_default ? <p className="text-xs text-muted">پیش‌فرض دسترسی</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>
-          <TD>{toPersianDigits(String(item.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${item.title}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => setSelection({ id: item.id, version: item.version, latest: item.version }) }]}/></TD>
+          <TD>{toPersianDigits(String(item.version))}</TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${item.title}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => openReport(item) }]}/></TD>
         </TR>) : null}</tbody></Table>}
     </Panel>}
   </>;

@@ -115,7 +115,7 @@ def get(session: Session, access: CompanyAccess, invoice_id: uuid.UUID) -> Openi
 
 def register(session: Session, access: CompanyAccess, values: InvoiceInput) -> OpeningInvoice:
     access = lock_current_membership(session, access)
-    access.require("opening_invoices", "import")
+    access.require("opening_invoices", "create")
     _require_direction(access, values.direction)
     source = journals.lock_opening_source(session, access, values.source_journal_id)
     branch_id = source.revision.branch_id

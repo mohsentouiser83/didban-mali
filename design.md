@@ -228,6 +228,7 @@ These rules cover drawers, dialogs, modals, and in-page forms.
 - Approved December 22, 2026. Place every table-specific export control inside the shared toolbar of its corresponding table, including embedded detail tables, reports, dialogs, drawers, and approval previews. Use the same grouped icon, accessible label, and format menu as other tables. When a screen contains multiple tables, attach each export to the table whose data it covers. A whole-report or dashboard export covering multiple widgets, a source-file download, and an export of a different resource retain their own workflow actions.
 - Prioritize the essential columns at mobile widths. In a financial table, prioritize the identifier, amount, and status. Keep other columns available through horizontal scrolling within the table and open full details from the row in the chosen detail surface.
 - Preserve the separate roles of data links, row selection controls, and branch expansion controls.
+- Approved December 25, 2026 (D67). Make the full row clickable wherever a record has an authorized detail view. Clicking a value, badge or empty space opens the same record and version as its detail link or action. Show a pointer on these rows. Keep a keyboard-accessible link, button or menu action for details. Give embedded controls and other links their own targets. Selecting text must leave the list open.
 
 ### Batch Actions
 

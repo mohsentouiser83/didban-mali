@@ -153,18 +153,18 @@ const record = (id: string, journal: string) => `${journals(id)}/${encodeURIComp
 
 export type OpeningReviewRow = {
   record_id: string;
-  kind: 'bank_account' | 'cash_box' | 'counterparty';
+  kind: 'counterparty';
   code: string;
   name: string;
   branch_id: string | null;
   branch_name: string | null;
-  field: 'balance_irr' | 'receivable_irr' | 'payable_irr';
+  field: 'receivable_irr' | 'payable_irr';
   amount_irr: string;
   side: JournalSide;
   reference: string;
   account_code: string | null;
   account_title: string | null;
-  issue: 'inactive' | 'currency' | 'mapping' | null;
+  issue: 'inactive' | 'mapping' | null;
 };
 export type OpeningReview = {
   rows: OpeningReviewRow[];

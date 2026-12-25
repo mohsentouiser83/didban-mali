@@ -53,7 +53,7 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
   return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>برگشت‌ها</PanelTitle>
       {canCreate ? <Button variant="secondary" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
-    {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id}>
+    {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id} detail={() => setSelected(item)}>
         <TD><TableDataButton onClick={() => setSelected(item)}>{item.reference}</TableDataButton></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
       </TR>) : null}</tbody></Table>}
     {requested&&requested!==dismissed&&!resource.loading&&!resource.error&&resource.data&&!resource.data.some(row=>row.id===requested)?<FormMessage>برگشت درخواستی در این فاکتور یافت نشد.</FormMessage>:null}

@@ -35,16 +35,18 @@ export type CompanySettings = CompanySettingsValues & {
 
 export type TaxUnitValues = {
   tax_branch_code: string;
-  postal_code: string | null;
   address: string | null;
 };
 
-export type TaxUnit = TaxUnitValues & {
+export type BranchUnit = {
   branch_id: string;
   branch_code: string;
   branch_name: string;
   version: number;
 };
+
+export type TaxUnit = BranchUnit & TaxUnitValues;
+export type InsuranceUnit = BranchUnit & { insurance_code: string };
 
 export type NumberSeries = {
   document_type: string;
@@ -86,14 +88,20 @@ export const companyApi = {
 
   taxUnits: (companyId: string, { signal }: Opts = {}) =>
     apiRequest<TaxUnit[]>(`${company(companyId)}/tax-units`, { signal }),
-  taxUnit: (companyId: string, branchId: string, { signal }: Opts = {}) =>
-    apiRequest<TaxUnit | null>(`${company(companyId)}/tax-units/${encodeURIComponent(branchId)}`, { signal }),
   setTaxUnit: (
     companyId: string,
     branchId: string,
     body: TaxUnitValues & { version: number },
   ) =>
     apiRequest<TaxUnit>(`${company(companyId)}/tax-units/${encodeURIComponent(branchId)}`, {
+      method: 'PUT',
+      body,
+    }),
+
+  insuranceUnits: (companyId: string, { signal }: Opts = {}) =>
+    apiRequest<InsuranceUnit[]>(`${company(companyId)}/insurance-units`, { signal }),
+  setInsuranceUnit: (companyId: string, branchId: string, body: { insurance_code: string; version: number }) =>
+    apiRequest<InsuranceUnit>(`${company(companyId)}/insurance-units/${encodeURIComponent(branchId)}`, {
       method: 'PUT',
       body,
     }),

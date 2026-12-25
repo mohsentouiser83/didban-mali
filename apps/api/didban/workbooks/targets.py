@@ -71,7 +71,6 @@ Kind = Literal[
 ORDER_KINDS: dict[Kind, orders.OrderKind] = {"purchase-orders": "purchase", "sales-orders": "sale"}
 
 _ASCII_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-_CHART_LEVELS = {"group": 1, "general": 3, "subsidiary": 5}
 _DIMENSIONS = frozenset({"project", "cost_center", "sales_channel"})
 _DATE_PATTERN = re.compile(r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})", re.ASCII)
 _JOURNAL_DIMENSION_FIELDS = (
@@ -267,6 +266,7 @@ TARGETS: dict[Kind, Target] = {
             Field("in_service_on", "تاریخ بهره‌برداری", required=False, cell_type="date"),
             Field("method", "روش استهلاک", required=False),
             Field("life_days", "عمر مفید باقی‌مانده (روز)", required=False),
+            Field("expected_units", "کل تولید مورد انتظار باقی‌مانده", required=False),
             Field("residual_irr", "ارزش باقی‌مانده (ریال)", required=False, cell_type="amount"),
             Field("evidence", "مرجع مدرک"),
         ),
@@ -390,7 +390,7 @@ def _positions(values: dict[str, str | None], index: int) -> chart.DetailPositio
     type_field, required_field = f"detail{index}_type", f"detail{index}_required"
     kind, required = values[type_field], _boolean(values, required_field)
     if kind is not None:
-        return chart.DetailPosition(kind, required)
+        return chart.DetailPosition("any" if kind == "تفصیلی" else kind, required)
     if required:
         raise InvalidInputError("a required detail position needs a type", field_name=type_field)
     return None
@@ -420,13 +420,12 @@ def _chart_writer(session: Session, access: CompanyAccess) -> Callable[[Row], Ef
             },
             "level",
         )
-        if len(code) != _CHART_LEVELS[level] or not re.fullmatch(r"[1-9][0-9]*", code):
-            raise InvalidInputError("invalid code for level", field_name="code")
         if code in known:
             raise ConflictError("an account already uses this code", field_name="code")
-        parent_code = code[:-2]
-        parent_id = known.get(parent_code)
-        if parent_code and parent_id is None:
+        parent_id = None
+        if level != "group":
+            parent_id = known.get(code[:-2]) or known.get(code[:-3])
+        if level != "group" and parent_id is None:
             raise InvalidInputError("the parent account is missing", field_name="code")
         normal_balance = values["normal_balance"]
         if normal_balance is not None:
@@ -458,9 +457,7 @@ def _chart_writer(session: Session, access: CompanyAccess) -> Callable[[Row], Ef
             action="import",
         )
         if role := values["operating_role"]:
-            chart.set_role_account(
-                session, access, role=role, account_id=account.id, version=0, action="import"
-            )
+            chart.import_role_account(session, access, role=role, account_id=account.id)
         known[code] = account.id
         return {
             "row": row.row,
@@ -510,7 +507,6 @@ def _record_writer(
                 is_service=_boolean(values, "is_service", default=False),
                 is_active=_boolean(values, "is_active", default=True),
             ),
-            action="import",
         )
         return {"row": row.row, "resource": kind, "id": str(result.id), "version": result.version}
 
@@ -843,7 +839,7 @@ def _budget_rows(
                 _nonnegative_integer(values["previous_version"], "previous_version"),
                 Decimal(_nonnegative_integer(values["limit_irr"], "limit_irr", digits=24)),
                 cast(purchase_budgets.OverrunPolicy, policy), values["evidence"],
-            ), importing=True,
+            ),
         )
         return {
             "row": row.row, "resource": "purchase_budget", "id": str(revision.budget_id),
@@ -997,7 +993,7 @@ def _employment_agreement(session: Session, access: CompanyAccess, row: Row) -> 
         working_terms=values["working_terms"] or "",
         additional_terms=values["additional_terms"],
         evidence=values["evidence"] or "",
-    ), importing=True)
+    ))
     return {"row": row.row, "resource": "employment_agreement", "id": str(employee),
             "version": agreement.version}
 
@@ -1016,7 +1012,7 @@ def _payroll_attendance(session: Session, access: CompanyAccess, row: Row) -> Ef
         version=_nonnegative_integer(values["previous_version"] or "", "previous_version"),
         evidence=values["evidence"] or "",
         **minutes,
-    ), importing=True)
+    ))
     return {"row": row.row, "resource": "payroll_attendance", "id": str(employee),
             "version": entry.version, "work_date": day.isoformat()}
 
@@ -1159,13 +1155,14 @@ def _opening_assets(
                 ),
                 evidence=evidence,
             ),
-            action="import",
         )
-        if any(values[field] is not None for field in (
-            "in_service_on", "method", "life_days", "residual_irr"
+        if any(values.get(field) is not None for field in (
+            "in_service_on", "method", "life_days", "residual_irr", "expected_units"
         )):
             method = _choice(values["method"], {
                 "straight_line": "straight_line", "nondepreciable": "nondepreciable",
+                "declining_balance": "declining_balance", "double_declining": "double_declining",
+                "sum_of_years": "sum_of_years", "units_of_production": "units_of_production",
             }, "method")
             lifetime = values["life_days"]
             assets.commission(
@@ -1176,10 +1173,12 @@ def _opening_assets(
                     ),
                     method=cast(assets.Method, method),
                     life_days=_positive_integer(lifetime, "life_days") if lifetime else None,
+                    expected_units=(
+                        (values.get("expected_units") or "").translate(_ASCII_DIGITS) or None
+                    ),
                     residual_irr=(values["residual_irr"] or "0").translate(_ASCII_DIGITS),
                     evidence=evidence,
                 ),
-                action="import",
             )
         return {"row": row.row, "resource": "fixed_asset", "id": str(asset.id), "version": 1}
 
@@ -1493,7 +1492,7 @@ def apply_rows(
     source_sha256: str,
     preview: bool,
 ) -> tuple[list[Row], list[Effect]]:
-    access.require(TARGETS[kind].module, "import")
+    access.require(TARGETS[kind].module, "create")
     if kind in {"manual-journals", "opening-balances", "opening-inventory"}:
         return _journal_draft(
             session, access, rows, import_id, preview=preview,

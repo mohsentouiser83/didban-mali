@@ -116,7 +116,7 @@ def save_policy(
     session: Session, access: CompanyAccess, value: PolicyInput, *, importing: bool = False,
 ) -> InventoryReplenishmentPolicy:
     access = lock_current_membership(session, access)
-    access.require("replenishment", "import" if importing else "edit")
+    access.require("replenishment", "create" if importing else "edit")
     if not 0 <= value.lead_time_days <= (date.max - datetime.now(UTC).date()).days:
         raise InvalidInputError("lead time is out of range", field_name="lead_time_days")
     warehouse = get_active_warehouse(session, access, value.warehouse_id)

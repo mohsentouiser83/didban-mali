@@ -191,3 +191,7 @@ Verify mixed, single-direction and denied access on desktop and mobile. Reconcil
 ### December 24, 2026 Banking workspace (D66)
 
 Verify independent navigation and active states for Banking and Receipts and Payments. Exercise the five operation kinds together and individually, including type filters, authorized account and employee names, cash count comparisons, confidential amounts and the register action. Verify scope changes, direct links, search, empty and error states, keyboard focus, mobile layouts and reduced motion. Check the two-view groups and the independent report dates for activity, transfers and liquidity.
+
+### December 25, 2026 record details (D67)
+
+On desktop and mobile, click a value, a status badge and empty space in rows with authorized details. Check the destination against the existing detail action, including return identifiers, fixed versions and list context. Verify keyboard activation, menu focus, independent links, selection controls, tree toggles and text selection. Check that rows without an authorized destination stay inert.

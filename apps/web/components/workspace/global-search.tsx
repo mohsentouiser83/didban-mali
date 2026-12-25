@@ -47,7 +47,8 @@ export function GlobalSearch() {
       ...workspaceLinks(company.company_id, can).filter(entry => entry.allowed).flatMap(entry => [
         { href: entry.href, label: entry.label, description: '', keywords: [entry.label, ...(entry.keywords ?? []), ...(entry.sections ?? []).filter(section => section.allowed && section.href === entry.href).map(section => section.label)] },
         ...(entry.searchSections ?? entry.sections ?? []).filter(section => section.allowed && section.href !== entry.href).map(section => ({
-          href: section.href, label: section.label, description: entry.label, keywords: [section.label, ...(entry.sections ?? []).filter(group => group.href === section.href).map(group => group.label)],
+          href: section.href, label: section.label, description: entry.label,
+          keywords: [section.label, ...(section.keywords ?? []), ...(entry.sections ?? []).filter(group => group.href === section.href).map(group => group.label)],
         })),
       ]),
       ...settingsEntries.filter((entry) => settingsEntryAllowed(entry, can, access)).map((entry) => ({

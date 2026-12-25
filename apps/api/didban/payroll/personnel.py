@@ -171,11 +171,9 @@ def save_agreement(
     access: CompanyAccess,
     employee_id: uuid.UUID,
     values: AgreementInput,
-    *,
-    importing: bool = False,
 ) -> EmploymentAgreement:
     access = lock_current_membership(session, access)
-    access.require("employment_agreements", _write_action(values.version, importing))
+    access.require("employment_agreements", _write_action(values.version))
     lock_employee(session, access, employee_id)
     worker = employee(session, access, employee_id, write=True)
     latest = session.scalar(_agreements(access, employee_id).limit(1))
@@ -274,11 +272,9 @@ def save_attendance(
     employee_id: uuid.UUID,
     work_date: date,
     values: AttendanceInput,
-    *,
-    importing: bool = False,
 ) -> PayrollAttendance:
     access = lock_current_membership(session, access)
-    access.require("attendance", _write_action(values.version, importing))
+    access.require("attendance", _write_action(values.version))
     lock_employee(session, access, employee_id)
     worker = employee(session, access, employee_id, write=True)
     _require_unaccrued(session, access, employee_id, work_date)
@@ -337,7 +333,5 @@ def save_attendance(
     return row
 
 
-def _write_action(version: int, importing: bool) -> str:
-    if importing:
-        return "import"
+def _write_action(version: int) -> str:
     return "create" if version == 0 else "edit"

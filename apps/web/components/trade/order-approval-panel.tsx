@@ -20,7 +20,7 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, formatOrderQuantity, tradeOrderKind } from '@/lib/trade-orders';
 
 export function OrderApprovalPanel({ order, onApproved }: { order: Order; onApproved: () => void }) {
-  const { company: { company_id: id }, can, access } = useCompany();
+  const { company: { company_id: id }, can } = useCompany();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [warehouse, setWarehouse] = useState('');
@@ -36,8 +36,6 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
   const review = purchase ? purchaseReview : saleReview;
   const warehouses = useResource(open && purchase && can('warehouses', 'view') ? `approval-warehouses:${id}` : null,
     (signal) => masterApi.list(id, 'warehouse', signal));
-  const credit = useResource(open && !purchase ? `credit:${id}:${order.counterparty_id}:${order.order_date}` : null,
-    (signal) => tradeApprovalApi.credit(id, order.counterparty_id, order.order_date, signal));
   const assessment = purchaseReview.data;
   const overruns = assessment?.budget_assessments.filter((entry) => entry.exceeds_limit) ?? [];
   const requiresException = overruns.length > 0;
@@ -71,7 +69,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
       purchaseReview.setData(result);
     } else {
       const result = await submit(() => tradeApprovalApi.approveSale(id, order.id, {
-        version: current.version, digest: current.digest, exception_reason: reason.trim() || null,
+        version: current.version, digest: current.digest,
       }));
       if (!result) return;
       saleReview.setData(result);
@@ -111,16 +109,9 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
           {blockedByBudget&&<FormMessage tone="warning">این سفارش از سقف بودجه دارای سیاست مسدودسازی بیشتر است.</FormMessage>}
           {!blockedByBudget&&requiresException&&!exceptionPermitted&&<FormMessage tone="warning">برای تأیید مازاد، مجوز تأیید بودجه لازم است.</FormMessage>}
           {warehouses.error ? <FormMessage>{errorMessage(warehouses.error)}</FormMessage> : null}
-        </> : credit.loading ? <SkeletonRows rows={2} /> : credit.error ? <ErrorState message={errorMessage(credit.error)} /> : credit.data ? <div className="space-y-2 text-sm">
-          <p>مطالبات باز: {formatOrderAmount(credit.data.open_receivables_irr)}</p>
-          <p>تحویل بدون فاکتور: {formatOrderAmount(credit.data.unbilled_deliveries_irr)}</p>
-          <p>تعهد سفارش‌ها: {formatOrderAmount(credit.data.order_commitments_irr)}</p>
-          <p>سقف اعتبار: {credit.data.limit_irr === null ? 'تعریف نشده' : formatOrderAmount(credit.data.limit_irr)}</p>
-          <p>اعتبار قابل استفاده: {credit.data.available_credit_irr === null ? 'نامشخص' : formatOrderAmount(credit.data.available_credit_irr)}</p>
-          {credit.data.coverage === 'visible_branches' ? <p className="text-warning">پوشش محدود به شعب قابل دسترسی است.</p> : null}
-        </div> : null}
-        {(purchase && requiresException && !cannotApproveBudget) || (!purchase && access?.branch_scope === 'all') ?
-          <TextField id="order-approval-exception_reason" label={purchase ? 'دلیل استثنای بودجه' : 'دلیل استثنای سقف اعتبار (در صورت نیاز)'} required={purchase}
+        </> : null}
+        {purchase && requiresException && !cannotApproveBudget ?
+          <TextField id="order-approval-exception_reason" label="دلیل استثنای بودجه" required
             value={reason} onChange={(event) => setReason(event.target.value)} error={fieldErrors.exception_reason} maxLength={500} /> : null}
         <FormMessage>{formError}</FormMessage>
       </div>

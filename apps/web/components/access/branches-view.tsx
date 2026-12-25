@@ -7,7 +7,6 @@ import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { useState, type FormEvent } from 'react';
 
-import { TaxUnitFields } from '@/components/company/tax-unit-fields';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -46,9 +45,9 @@ export function BranchesView() {
   return (
     <>
       <PageHeader
+        inlineActions
         icon={<GitBranchIcon size={24} />}
         title="شعبه‌ها"
-        description="شعبه‌های شرکت برای دامنهٔ دسترسی اعضا و گزارش‌ها"
         actions={addButton}
       />
       <TableToolbarScope><Panel aria-label="شعبه‌های شرکت" className="flex flex-col gap-4">
@@ -204,27 +203,6 @@ function BranchDialog({
             disabled={branch.is_active && !form.canDeactivate}
             onCheckedChange={form.setActive}
           />
-        ) : null}
-        {form.showTax ? (
-          <fieldset className="flex min-w-0 flex-col gap-3 rounded-control border border-border p-3">
-            <legend className="px-1 text-sm font-medium">
-              {form.canEditTax ? 'اطلاعات مالیاتی (اختیاری)' : 'اطلاعات مالیاتی'}
-            </legend>
-            {form.tax.loading ? <SkeletonRows rows={3} /> : form.tax.error ? (
-              <>
-                <FormMessage>{errorMessage(form.tax.error)}</FormMessage>
-                <Button variant="secondary" className="self-start" onClick={form.tax.reload}>تلاش دوباره</Button>
-              </>
-            ) : form.tax.data || form.canEditTax ? (
-              <TaxUnitFields
-                prefix="branch"
-                values={form.taxValues}
-                errors={form.fieldErrors}
-                codeRequired={form.canEditTax && !!(form.tax.data || form.taxValues.postal_code?.trim() || form.taxValues.address?.trim())}
-                onChange={form.canEditTax ? form.setTaxDraft : undefined}
-              />
-            ) : <p className="text-sm text-muted">اطلاعات مالیاتی ثبت نشده است.</p>}
-          </fieldset>
         ) : null}
         <FormMessage>{form.formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">

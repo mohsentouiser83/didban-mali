@@ -52,7 +52,7 @@ function JournalList({ year, periodLoading, initial }: {
     initial,
   );
   const rows = result.data?.slice(0, pageSize);
-  const canImport = can('journals', 'import') && can('journals', 'create');
+  const canImport = can('journals', 'create');
   const canExport = can('journals', 'export');
 
   return (
@@ -87,7 +87,7 @@ function JournalList({ year, periodLoading, initial }: {
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (
-                <TR key={row.id}>
+                <TR key={row.id} detail={`${path}/${row.id}`}>
                   <TD><Link className="inline-flex min-h-11 items-center whitespace-nowrap font-medium text-primary hover:underline"
                     href={`${path}/${row.id}`}><bdi dir="ltr">{row.number ?? row.provisional_number}</bdi></Link></TD>
                   <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>

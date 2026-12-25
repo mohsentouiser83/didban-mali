@@ -150,7 +150,7 @@ def _start(company_id: uuid.UUID, payload: dict) -> _Attempt | None:
             intent_key=f"{target.item.id}:{target.previous.version}",
             payload_digest=sha256(request).hexdigest(),
             module=schema.module,
-            action="import",
+            action="create",
         )
         if work.state == "in_flight":
             requests.finish_attempt(

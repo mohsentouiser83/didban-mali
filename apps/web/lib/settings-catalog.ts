@@ -10,7 +10,7 @@ export function normalizeNavigationSearch(value: string): string {
   return value.replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s\u200c]+/g, '').toLowerCase();
 }
 
-export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company' | 'users' | 'files_sources' | 'connections';
+export type SettingsCategoryId = 'accounting' | 'master_data' | 'analytical_dimensions' | 'company' | 'users' | 'files_sources';
 
 export type SettingsEntry = {
   id: string;
@@ -31,7 +31,6 @@ export const settingsCategories: { id: SettingsCategoryId; label: string }[] = [
   { id: 'company', label: 'شرکت' },
   { id: 'users', label: 'کاربران' },
   { id: 'files_sources', label: 'فایل‌ها و منابع' },
-  { id: 'connections', label: 'اتصالات' },
 ];
 
 const checkbooks: SettingsEntry = {
@@ -45,12 +44,7 @@ const checkbooks: SettingsEntry = {
 };
 
 export const settingsEntries: SettingsEntry[] = [
-  {
-    id: 'messenger-connections', category: 'connections', label: 'اتصالات پیام‌رسان',
-    description: 'اتصال شخصی تلگرام و بله به شرکت', keywords: ['پیام‌رسان', 'تلگرام', 'بله', 'ربات', 'کد اتصال'],
-    permission: ['reports', 'view'], path: 'settings/connections',
-  },
-  ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').flatMap(kind => {
+  ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').flatMap<SettingsEntry>(kind => {
     const entry: SettingsEntry = {
       id: kind,
       category: masterDataKind[kind].module === 'dimensions' ? 'analytical_dimensions' : 'master_data',
@@ -60,6 +54,12 @@ export const settingsEntries: SettingsEntry[] = [
       permission: [masterDataKind[kind].module, 'view'],
       path: `settings/master-data/${kind}`,
     };
+    if (kind === 'item') return [entry, {
+      id: 'units', category: 'master_data', label: 'واحدها',
+      description: 'تعریف واحدهای پایه و فرعی کالا',
+      keywords: ['واحد اندازه‌گیری', 'واحد پایه', 'واحد فرعی'],
+      permission: ['items', 'view'], path: 'settings/units',
+    }];
     return kind === 'bank_account' ? [entry, checkbooks] : [entry];
   }),
   {
@@ -81,15 +81,6 @@ export const settingsEntries: SettingsEntry[] = [
     path: 'settings/chart-of-accounts',
   },
   {
-    id: 'account-roles',
-    category: 'accounting',
-    label: 'حساب‌های پیش‌فرض عملیات',
-    description: 'تعیین حساب معین برای ثبت خودکار عملیات، مثل طلب از مشتری در فروش نسیه',
-    keywords: ['حساب‌های پیش‌فرض عملیات', 'حساب پیش‌فرض', 'فروش نسیه', 'دریافتنی‌های تجاری'],
-    permission: ['chart_of_accounts', 'view'],
-    path: 'settings/account-roles',
-  },
-  {
     id: 'periods',
     category: 'accounting',
     label: 'دوره‌های مالی',
@@ -97,12 +88,6 @@ export const settingsEntries: SettingsEntry[] = [
     keywords: ['سال مالی', 'دوره مالی', 'قفل', 'بستن', 'بازگشایی'],
     permission: ['periods', 'view'],
     path: 'settings/periods',
-  },
-  {
-    id: 'opening-balances', category: 'accounting', label: 'مانده‌های افتتاحیه اولیه',
-    description: 'ورود یا انتقال مانده‌های اولیه و تولید سند افتتاحیه',
-    keywords: ['افتتاحیه', 'مانده اولیه', 'مهاجرت', 'تراز افتتاحیه'],
-    permission: ['journals', 'create'], path: 'settings/opening-balances',
   },
   {
     id: 'currencies',
@@ -143,10 +128,10 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'tax-units',
     category: 'company',
-    label: 'واحد‌های مالیاتی شعبه',
-    description: 'کد شعبهٔ مالیاتی و نشانی شعبه‌هایی که جداگانه ثبت شده‌اند',
-    keywords: ['مالیات', 'کد شعبه', 'شعبه مالیاتی', 'سامانه مودیان', 'نشانی'],
-    permission: ['company_settings', 'view'],
+    label: 'واحدهای مالیاتی و بیمه',
+    description: 'کد مالیاتی، نشانی مالیاتی و کد بیمهٔ هر شعبه',
+    keywords: ['مالیات', 'بیمه', 'کد شعبه', 'شعبه مالیاتی', 'سامانه مودیان', 'نشانی'],
+    permission: ['tax_units', 'view'],
     path: 'settings/tax-units',
   },
   {
@@ -183,7 +168,7 @@ export const settingsEntries: SettingsEntry[] = [
     description: 'فعالیت کاربران و نتیجهٔ درخواست‌ها',
     keywords: ['ممیزی', 'سابقه', 'تاریخچه', 'لاگ'],
     installationAdmin: true,
-    path: '/settings/system-logs',
+    path: 'settings/system-logs',
   },
 ];
 
@@ -219,9 +204,4 @@ export function activeSettingsCategory(companyId: string, pathname: string, cate
       const href = settingsHref(companyId, entry);
       return pathname === href || pathname.startsWith(`${href}/`);
     }));
-}
-
-
-export function accountRoleSettingsPath(companyId: string) {
-  return settingsHref(companyId, findSettingsEntry('account-roles'));
 }

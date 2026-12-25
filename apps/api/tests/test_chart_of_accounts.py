@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access import service as access_service
 from didban.access.service import Actor, CompanyAccess
-from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
+from didban.errors import ConflictError, PermissionDeniedError
 from didban.ledger import chart
 from didban.persistence.database import transaction
 from didban.persistence.models import AccessAuditEvent, ChartAccount, ChartAccountRole
@@ -149,44 +149,16 @@ def test_chart_is_built_once_with_its_origin_and_roles(world: World) -> None:
     ]
 
 
-def test_viewer_can_read_but_not_build_or_remap(world: World) -> None:
+def test_viewer_can_read_but_not_build_or_import_roles(world: World) -> None:
     # Ownership and installation administration grant no chart authority.
     for actor in (world.viewer, world.owner, world.admin):
         with pytest.raises(PermissionDeniedError):
             _build(world, actor)
     _build(world)
-    accounts, roles = _accounts(world), _roles(world)
+    assert _roles(world)["cash"].account_id == _accounts(world)["10101"].id
     with acting(world.viewer, world.company_id) as (session, access):
         with pytest.raises(PermissionDeniedError):
-            chart.set_role_account(
-                session,
-                access,
-                role="cash",
-                account_id=accounts["10102"].id,
-                version=roles["cash"].version,
-            )
-
-
-def test_role_is_remapped_at_its_version(world: World) -> None:
-    _build(world)
-    accounts = _accounts(world)
-    with acting(world.manager, world.company_id) as (session, access):
-        changed = chart.set_role_account(
-            session, access, role="cash", account_id=accounts["10102"].id, version=1
-        )
-        assert changed.version == 2
-    with acting(world.manager, world.company_id) as (session, access):
-        with pytest.raises(ConflictError):
-            chart.set_role_account(
-                session, access, role="cash", account_id=accounts["10103"].id, version=1
-            )
-    with acting(world.manager, world.company_id) as (session, access):
-        with pytest.raises(InvalidInputError) as error:
-            chart.set_role_account(
-                session, access, role="cash", account_id=accounts["101"].id, version=2
-            )
-        assert error.value.field_name == "account_id"
-    assert _roles(world)["cash"].account_id == accounts["10102"].id
+            chart.import_role_account(session, access, role="cash", account_id=uuid.uuid4())
 
 
 def test_database_keeps_codes_fixed_after_posting(world: World) -> None:

@@ -694,7 +694,7 @@ def create(
     importing: bool = False,
 ) -> SettlementRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("settlements", "import" if importing else "create")
+    access.require("settlements", "create")
     _require_counterparty_access(access, values.direction)
     if values.instrument_kind not in _INSTRUMENT_ROLES and values.instrument_kind != "check":
         raise InvalidInputError("unknown payment instrument", field_name="instrument_kind")

@@ -26,17 +26,23 @@ import { periodsApi } from '@/lib/api/periods';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { FiscalMonthsDialog, PeriodEventList } from './fiscal-months-dialog';
-import { PeriodLockDialog } from './fiscal-periods-view';
+import { CreatePeriodDialog, PeriodLockDialog } from './fiscal-periods-view';
 import { CloseChecksTable, ClosePagination, controlLabels, digits } from './fiscal-close-shared';
 
-export function FiscalCloseView({ year, initialSection, embedded = false }: { year: number; initialSection?: string; embedded?: boolean }) {
-  const { company: { company_id: id }, can, access } = useCompany();
+export function useFiscalCloseAccess() {
+  const { can, access } = useCompany();
+  return access?.branch_scope === 'all' && ['periods', 'payroll', 'reports', 'reconciliation', 'journals'].every(module => can(module, 'view'));
+}
+
+export function FiscalCloseView({ year, embedded = false }: { year: number; embedded?: boolean }) {
+  const { company: { company_id: id }, can } = useCompany();
+  const [section, setSection] = useState(embedded ? 'carry' : 'checks');
   const router = useRouter(), periods = useCompanyPeriod();
   const period = periods.data?.periods.find(row => row.fiscal_year === year);
-  const permitted = access?.branch_scope === 'all' && can('payroll', 'view') && can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view');
+  const permitted = useFiscalCloseAccess();
   const key = permitted && period ? `${id}:${year}:${period.version}` : null;
   const [lockTarget, setLockTarget] = useState(false);
-  const [dialog, setDialog] = useState<'months' | 'lock' | 'draft' | 'package' | 'history' | null>(null);
+  const [dialog, setDialog] = useState<'months' | 'lock' | 'draft' | 'package' | 'history' | 'nextYear' | null>(null);
   const [caseDialog, setCaseDialog] = useState<{ check: CloseCheck } | { row: CloseCase } | null>(null);
   const [detailCheck, setDetailCheck] = useState<CloseCheck | null>(null);
   const [historyCase, setHistoryCase] = useState<CloseCase | null>(null);
@@ -51,6 +57,9 @@ export function FiscalCloseView({ year, initialSection, embedded = false }: { ye
   const caseHistory = useResource(historyCase ? `close-case-history:${id}:${historyCase.id}` : null, signal => closeApi.history(id, historyCase!.id, signal));
   const base = `/companies/${id}/settings/periods`, path = `${base}/${year}`, journalPath = `/companies/${id}/journals`;
   const closedMonths = months.data?.filter(row => row.is_closed).length;
+  const hasNextYear = periods.data?.periods.some(row => row.fiscal_year === year + 1);
+  const needsReview = (row: CloseCheck) => ['differences', 'attention', 'incomplete'].includes(row.status);
+  const reviewCount = readiness.data?.controls.filter(needsReview).length;
   const ownerName = (owner: string) => members.data?.find(row => row.membership_id === owner)?.display_name ?? owner;
   const packageForm = useFormSubmit('close-package');
   const [packageKey, setPackageKey] = useState('');
@@ -62,26 +71,74 @@ export function FiscalCloseView({ year, initialSection, embedded = false }: { ye
   }
   return <>{!embedded && <PageHeader icon={<CalendarBlankIcon size={24}/>} title={`آمادگی بستن سال مالی ${digits(year)}`}/>}
     {!permitted ? <ErrorState message="بررسی پایان دوره به دسترسی تمام شعب، حقوق و دستمزد، گزارش‌ها، مغایرت‌گیری و اسناد حسابداری نیاز دارد."/> : !period ? periods.loading ? <SkeletonRows/> : <ErrorState message="سال مالی در دسترس نیست." action={<Button onClick={periods.reload}>تلاش مجدد</Button>}/> : <>
-      <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>قفل‌های ثبت قطعی</PanelTitle><Badge tone={period.is_closed ? 'neutral' : 'success'}>{period.is_closed ? 'سال بسته' : 'سال باز'}</Badge></div><p className="text-sm text-muted">{formatDate(period.start_date)} تا {formatDate(period.end_date)} · نسخه {digits(period.version)}</p>
-        <div className="flex flex-wrap items-center gap-2"><Badge>{closedMonths === undefined ? 'وضعیت ماه‌ها در حال دریافت' : `${digits(closedMonths)} از ۱۲ ماه بسته`}</Badge><Button onClick={() => setDialog('months')} variant="secondary">قفل ماه‌ها</Button><Button onClick={() => setDialog('history')} variant="secondary">تاریخچه قفل سال</Button>{can('periods', 'approve') && <Button variant={period.is_closed ? 'primary' : 'destructive'} disabled={!period.is_closed && closedMonths !== 12} onClick={() => { setLockTarget(!period.is_closed); setDialog('lock'); }}>{period.is_closed ? 'بازگشایی سال' : 'بستن سال'}</Button>}</div>
-        {!period.is_closed && closedMonths !== 12 && <p className="text-sm text-warning">برای بستن سال باید همه ماه‌ها بسته باشند.</p>}{Boolean(months.error) && <ErrorState message={errorMessage(months.error)} action={<Button onClick={months.reload}>تلاش مجدد</Button>}/>}
+      <Panel className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <PanelTitle>سال مالی {digits(year)}</PanelTitle>
+          <span className="text-sm text-muted">{formatDate(period.start_date)} تا {formatDate(period.end_date)} · نسخه {digits(period.version)}</span>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-2">
+          <section className="grid content-start gap-2 rounded-control bg-canvas p-3">
+            <h3 className="text-sm font-medium">سند اختتامیه</h3>
+            {!period.is_closed && !hasNextYear && <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-warning">سال مالی {digits(year + 1)} تعریف نشده است.</p>
+              {can('periods', 'create') && <Button variant="secondary" disabled={periods.loading || Boolean(periods.error)}
+                onClick={() => setDialog('nextYear')}>تعریف سال {digits(year + 1)}</Button>}
+            </div>}
+            {readiness.error ? <ErrorState message={errorMessage(readiness.error)} action={<Button onClick={readiness.reload}>تلاش مجدد</Button>}/>
+              : readiness.loading ? <p className="text-sm text-muted">در حال بررسی کنترل‌ها…</p>
+              : <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={reviewCount ? 'text-sm text-warning' : 'text-sm text-muted'}>
+                  {reviewCount ? `${digits(reviewCount)} کنترل نیازمند بررسی` : 'کنترل‌ها بررسی شدند'}
+                </p>
+                <Button variant="ghost" onClick={() => {
+                  setSection('checks');
+                  requestAnimationFrame(() => document.getElementById('close-checks')?.focus());
+                }}>{reviewCount ? `بررسی ${digits(reviewCount)} مورد` : 'مشاهدهٔ کنترل‌ها'}</Button>
+              </div>}
+          </section>
+          <section className="grid content-start gap-2 rounded-control bg-canvas p-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">قفل سال مالی</h3>
+              <Badge tone={period.is_closed ? 'neutral' : 'success'}>{period.is_closed ? 'سال بسته' : 'سال باز'}</Badge>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm">{months.loading ? 'در حال دریافت وضعیت ماه‌ها…' : closedMonths === undefined ? 'وضعیت ماه‌ها در دسترس نیست' : `${digits(closedMonths)} از ۱۲ ماه بسته`}</span>
+              <Button variant="secondary" onClick={() => setDialog('months')}>مشاهدهٔ ماه‌ها</Button>
+            </div>
+            {Boolean(months.error) && <ErrorState message={errorMessage(months.error)} action={<Button onClick={months.reload}>تلاش مجدد</Button>}/>}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button variant="ghost" onClick={() => setDialog('history')}>تاریخچه قفل سال</Button>
+              {can('periods', 'approve') && (period.is_closed || closedMonths === 12) && <Button
+                variant={period.is_closed ? 'primary' : 'destructive'} disabled={periods.loading || Boolean(periods.error || months.error) || months.loading} onClick={() => {
+                  setLockTarget(!period.is_closed);
+                  setDialog('lock');
+                }}>{period.is_closed ? 'بازگشایی سال' : 'بستن سال'}</Button>}
+            </div>
+            {!period.is_closed && closedMonths !== undefined && closedMonths !== 12 && <p className="text-sm text-warning">برای بستن سال باید همهٔ ماه‌ها بسته باشند.</p>}
+          </section>
+        </div>
+        {Boolean(periods.error) && <ErrorState message={errorMessage(periods.error)} action={<Button onClick={periods.reload}>تلاش مجدد</Button>}/>}
       </Panel>
-      <SectionTabs label="بستن سال مالی" initialValue={initialSection} sections={[
+      <SectionTabs label="بستن سال مالی" value={section} onChange={setSection} sections={[
         { value: "checks", label: "کنترل‌ها", content: <>
-          <Panel className="grid gap-3"><div className="flex flex-wrap justify-between gap-2 items-center"><PanelTitle>چک‌لیست تطبیق پایان دوره</PanelTitle><Button variant="secondary" busy={readiness.loading} onClick={refresh}>بازخوانی کنترل‌ها</Button></div>{readiness.loading ? <SkeletonRows/> : readiness.error ? <ErrorState message={errorMessage(readiness.error)} action={<Button onClick={readiness.reload}>تلاش مجدد</Button>}/> : readiness.data && <><div className="flex flex-wrap gap-2"><Badge tone="success">{digits(readiness.data.controls.filter(row => row.status === 'matched').length)} تطبیق‌شده</Badge><Badge tone="warning">{digits(readiness.data.controls.filter(row => row.status === 'differences').length)} دارای اختلاف</Badge><Badge>{digits(readiness.data.controls.filter(row => row.status === 'incomplete' || row.status === 'attention').length)} نیازمند بررسی</Badge></div><p className="text-sm text-muted">مبنای کنترل تا {formatDate(readiness.data.through_date)}</p><CloseChecksTable checks={readiness.data.controls} actions={check => { const tracked = cases.data?.find(row => row.control === check.control && row.evidence_key === check.evidence_key); return <div className="flex flex-wrap gap-1"><Button variant="ghost" onClick={() => setDetailCheck(check)}>شواهد</Button>{['inventory','receivables','payables','bank'].includes(check.control) && <ButtonLink variant="ghost" href={`/companies/${id}/reconciliation/${({ inventory:'inventory',receivables:'receipt',payables:'payment',bank:'bank-status' } as Record<string,string>)[check.control]}?through=${readiness.data?.through_date ?? period.end_date}`}>مغایرت‌گیری</ButtonLink>}{tracked ? <Badge tone={tracked.current.status === 'resolved' ? 'success' : 'warning'}>{tracked.current.status === 'resolved' ? 'رسیدگی‌شده' : 'دارای مسئول'}</Badge> : can('reconciliation', 'edit') && can('members', 'view') && check.evidence_key && ['differences', 'attention', 'incomplete'].includes(check.status) ? <Button variant="secondary" onClick={() => setCaseDialog({ check })}>تعیین مسئول</Button> : null}</div>; }}/></>}
+          <Panel id="close-checks" tabIndex={-1} className="grid scroll-mt-28 gap-3"><div className="flex flex-wrap justify-between gap-2 items-center"><PanelTitle>چک‌لیست تطبیق پایان دوره</PanelTitle><Button variant="secondary" busy={readiness.loading} onClick={refresh}>بازخوانی کنترل‌ها</Button></div>{readiness.loading ? <SkeletonRows/> : readiness.error ? <ErrorState message={errorMessage(readiness.error)} action={<Button onClick={readiness.reload}>تلاش مجدد</Button>}/> : readiness.data && <><div className="flex flex-wrap gap-2"><Badge tone="success">{digits(readiness.data.controls.filter(row => row.status === 'matched').length)} تطبیق‌شده</Badge><Badge tone="warning">{digits(readiness.data.controls.filter(row => row.status === 'differences').length)} دارای اختلاف</Badge><Badge>{digits(readiness.data.controls.filter(row => row.status === 'incomplete' || row.status === 'attention').length)} نیازمند بررسی</Badge></div><p className="text-sm text-muted">مبنای کنترل تا {formatDate(readiness.data.through_date)}</p><CloseChecksTable checks={[...readiness.data.controls].sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)))} actions={check => { const tracked = cases.data?.find(row => row.control === check.control && row.evidence_key === check.evidence_key); return <div className="flex flex-wrap gap-1"><Button variant="ghost" onClick={() => setDetailCheck(check)}>شواهد</Button>{['inventory','receivables','payables','bank'].includes(check.control) && <ButtonLink variant="ghost" href={`/companies/${id}/reconciliation/${({ inventory:'inventory',receivables:'receipt',payables:'payment',bank:'bank-status' } as Record<string,string>)[check.control]}?through=${readiness.data?.through_date ?? period.end_date}`}>مغایرت‌گیری</ButtonLink>}{tracked ? <Badge tone={tracked.current.status === 'resolved' ? 'success' : 'warning'}>{tracked.current.status === 'resolved' ? 'رسیدگی‌شده' : 'دارای مسئول'}</Badge> : can('reconciliation', 'edit') && can('members', 'view') && check.evidence_key && ['differences', 'attention', 'incomplete'].includes(check.status) ? <Button variant="secondary" onClick={() => setCaseDialog({ check })}>تعیین مسئول</Button> : null}</div>; }}/></>}
           </Panel>
         </> },
         { value: "cases", label: "پرونده‌های مغایرت", content: <>
-          <Panel className="grid gap-3"><PanelTitle>پرونده‌های مغایرت</PanelTitle>{cases.loading ? <SkeletonRows/> : cases.error ? <ErrorState message={errorMessage(cases.error)} action={<Button onClick={cases.reload}>تلاش مجدد</Button>}/> : <Table stickyFirstColumn caption="پرونده‌های رسیدگی پایان دوره" className="[&_table]:min-w-[660px]" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40}/>} title="پرونده مغایرتی ثبت نشده است"/>}><THead><tr><TH>کنترل و شرح</TH><TH>مسئول</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{cases.data?.length ? cases.data.map(row => <TR key={row.id}><TD>{controlLabels[row.control]}<p className="text-xs text-muted">{row.description}</p></TD><TD className="break-all">{ownerName(row.current.owner_membership_id)}</TD><TD><Badge tone={row.current.status === 'resolved' ? 'success' : 'warning'}>{row.current.status === 'resolved' ? 'رسیدگی‌شده' : 'باز'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><FinanceRowActions label={`عملیات ${controlLabels[row.control]} ${row.description}`} work={row.current.status==='open' ? {kind:'close_blocker',source_id:row.id} : undefined}
+          <Panel className="grid gap-3"><PanelTitle>پرونده‌های مغایرت</PanelTitle>{cases.loading ? <SkeletonRows/> : cases.error ? <ErrorState message={errorMessage(cases.error)} action={<Button onClick={cases.reload}>تلاش مجدد</Button>}/> : <Table stickyFirstColumn caption="پرونده‌های رسیدگی پایان دوره" className="[&_table]:min-w-[660px]" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40}/>} title="پرونده مغایرتی ثبت نشده است"/>}><THead><tr><TH>کنترل و شرح</TH><TH>مسئول</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead><tbody>{cases.data?.length ? cases.data.map(row => <TR key={row.id} detail={() => setHistoryCase(row)}><TD>{controlLabels[row.control]}<p className="text-xs text-muted">{row.description}</p></TD><TD className="break-all">{ownerName(row.current.owner_membership_id)}</TD><TD><Badge tone={row.current.status === 'resolved' ? 'success' : 'warning'}>{row.current.status === 'resolved' ? 'رسیدگی‌شده' : 'باز'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><FinanceRowActions label={`عملیات ${controlLabels[row.control]} ${row.description}`} work={row.current.status==='open' ? {kind:'close_blocker',source_id:row.id} : undefined}
       actions={[{id:'history',label:'تاریخچه',onSelect:()=>setHistoryCase(row)}, ...(can('reconciliation','edit') && can('members','view') ? [{id:'review',label:'بازبینی',onSelect:()=>setCaseDialog({row})}] : [])]} /></TD></TR>) : null}</tbody></Table>}<ClosePagination page={casesPage} setPage={setCasesPage} length={cases.data?.length ?? 0}/></Panel>
         </> },
         { value: "carry", label: "اختتامیه و انتقال مانده", content: <>
-          <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>اختتامیه و انتقال مانده</PanelTitle>{!period.is_closed && can('journals', 'create') && <Button disabled={!readiness.data || readiness.loading || !periods.data?.periods.some(row => row.fiscal_year === year + 1)} onClick={() => setDialog('draft')}>تهیه پیش‌نویس اختتامیه</Button>}</div><p className="text-sm text-muted">ثبت قطعی اختتامیه، پیش‌نویس افتتاحیه سال بعد را بر مبنای همان نسخه ایجاد می‌کند. ثبت قطعی افتتاحیه مستقل است.</p>{!periods.data?.periods.some(row => row.fiscal_year === year + 1) && <p className="text-sm text-warning">ابتدا دوره مالی {digits(year + 1)} را تعریف کنید.</p>}{carries.loading ? <SkeletonRows/> : carries.error ? <ErrorState message={errorMessage(carries.error)} action={<Button onClick={carries.reload}>تلاش مجدد</Button>}/> : <Table caption="سوابق انتقال مانده" emptyContent={<EmptyState title="انتقال مانده ثبت نشده است." />}><THead><tr><TH>اختتامیه</TH><TH>افتتاحیه</TH><TH>سال مقصد</TH><TH>زمان ایجاد</TH></tr></THead><tbody>{carries.data?.length ? carries.data.map(row => <TR key={row.closing_journal_id}><TD><TableDataLink href={`${journalPath}/${row.closing_journal_id}`}>سند اختتامیه</TableDataLink></TD><TD>{row.opening_journal_id ? <TableDataLink href={`${journalPath}/${row.opening_journal_id}`}>سند افتتاحیه</TableDataLink> : 'مانده قابل انتقال ندارد'}</TD><TD>{digits(row.target_year)}</TD><TD>{formatDateTime(row.created_at)}</TD></TR>) : null}</tbody></Table>}</Panel>
+          <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>اختتامیه و انتقال مانده</PanelTitle>{!period.is_closed && can('journals', 'create') && <Button disabled={!readiness.data || readiness.loading || Boolean(readiness.error || periods.error) || periods.loading || !hasNextYear} onClick={() => setDialog('draft')}>تهیه پیش‌نویس اختتامیه</Button>}</div><p className="text-sm text-muted">ثبت قطعی اختتامیه، پیش‌نویس افتتاحیه سال بعد را بر مبنای همان نسخه ایجاد می‌کند. ثبت قطعی افتتاحیه مستقل است.</p>{carries.loading ? <SkeletonRows/> : carries.error ? <ErrorState message={errorMessage(carries.error)} action={<Button onClick={carries.reload}>تلاش مجدد</Button>}/> : <Table caption="سوابق انتقال مانده" emptyContent={<EmptyState title="انتقال مانده ثبت نشده است." />}><THead><tr><TH>اختتامیه</TH><TH>افتتاحیه</TH><TH>سال مقصد</TH><TH>زمان ایجاد</TH></tr></THead><tbody>{carries.data?.length ? carries.data.map(row => <TR key={row.closing_journal_id}><TD><TableDataLink href={`${journalPath}/${row.closing_journal_id}`}>سند اختتامیه</TableDataLink></TD><TD>{row.opening_journal_id ? <TableDataLink href={`${journalPath}/${row.opening_journal_id}`}>سند افتتاحیه</TableDataLink> : 'مانده قابل انتقال ندارد'}</TD><TD>{digits(row.target_year)}</TD><TD>{formatDateTime(row.created_at)}</TD></TR>) : null}</tbody></Table>}</Panel>
         </> },
         { value: "packages", label: "بسته‌های پایان دوره", content: <>
-          <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>بسته‌های ثابت پایان دوره</PanelTitle>{can('reports', 'create') && <Button disabled={!period.is_closed} onClick={() => { setPackageKey(crypto.randomUUID()); packageForm.clearErrors(); setDialog('package'); }}>ایجاد بسته پایان دوره</Button>}</div>{!period.is_closed && <p className="text-sm text-muted">ایجاد نسخه جدید پس از بستن سال مالی امکان‌پذیر است.</p>}{packages.loading ? <SkeletonRows/> : packages.error ? <ErrorState message={errorMessage(packages.error)} action={<Button onClick={packages.reload}>تلاش مجدد</Button>}/> : <Table caption="نسخه‌های بسته پایان دوره" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40}/>} title="بسته پایان دوره‌ای ثبت نشده است"/>}><THead><tr><TH>نسخه بسته</TH><TH>نسخه قفل سال</TH><TH>زمان ایجاد</TH><TH>تأیید</TH></tr></THead><tbody>{packages.data?.length ? packages.data.map(row => <TR key={row.version}><TD><TableDataLink href={`${path}/packages/${row.version}`}>نسخه {digits(row.version)}</TableDataLink></TD><TD>{digits(row.period_version)}</TD><TD>{formatDateTime(row.created_at)}</TD><TD><Badge tone={row.approval ? 'success' : 'neutral'}>{row.approval ? 'تأیید‌شده' : 'در انتظار تأیید'}</Badge></TD></TR>) : null}</tbody></Table>}<ClosePagination page={packagePage} setPage={setPackagePage} length={packages.data?.length ?? 0}/></Panel>
+          <Panel className="grid gap-3"><div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>بسته‌های ثابت پایان دوره</PanelTitle>{can('reports', 'create') && <Button disabled={!period.is_closed} onClick={() => { setPackageKey(crypto.randomUUID()); packageForm.clearErrors(); setDialog('package'); }}>ایجاد بسته پایان دوره</Button>}</div>{!period.is_closed && <p className="text-sm text-muted">ایجاد نسخه جدید پس از بستن سال مالی امکان‌پذیر است.</p>}{packages.loading ? <SkeletonRows/> : packages.error ? <ErrorState message={errorMessage(packages.error)} action={<Button onClick={packages.reload}>تلاش مجدد</Button>}/> : <Table caption="نسخه‌های بسته پایان دوره" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40}/>} title="بسته پایان دوره‌ای ثبت نشده است"/>}><THead><tr><TH>نسخه بسته</TH><TH>نسخه قفل سال</TH><TH>زمان ایجاد</TH><TH>تأیید</TH></tr></THead><tbody>{packages.data?.length ? packages.data.map(row => <TR key={row.version} detail={`${path}/packages/${row.version}`}><TD><TableDataLink href={`${path}/packages/${row.version}`}>نسخه {digits(row.version)}</TableDataLink></TD><TD>{digits(row.period_version)}</TD><TD>{formatDateTime(row.created_at)}</TD><TD><Badge tone={row.approval ? 'success' : 'neutral'}>{row.approval ? 'تأیید‌شده' : 'در انتظار تأیید'}</Badge></TD></TR>) : null}</tbody></Table>}<ClosePagination page={packagePage} setPage={setPackagePage} length={packages.data?.length ?? 0}/></Panel>
         </> }
       ]}/>
+      <DialogPresence>{dialog === 'nextYear' && can('periods', 'create') && <CreatePeriodDialog
+        companyId={id} currentYear={year + 1} onClose={() => setDialog(null)}
+        onSaved={() => { setDialog(null); periods.reload(); readiness.reload(); }}
+      />}</DialogPresence>
       <DialogPresence>{dialog === 'months' && <FiscalMonthsDialog companyId={id} period={period} onClose={() => { setDialog(null); months.reload(); readiness.reload(); }}/>}</DialogPresence>
       <DialogPresence>{dialog === 'lock' && <PeriodLockDialog companyId={id} period={period} isClosed={lockTarget} loading={periods.loading} reloadFailed={Boolean(periods.error)} onConflict={periods.reload} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); refresh(); }}/>}</DialogPresence>
       <DialogPresence>{dialog === 'history' && <Dialog open title="تاریخچه قفل سال" onClose={() => setDialog(null)}>{history.loading ? <SkeletonRows/> : history.error ? <ErrorState message={errorMessage(history.error)}/> : <PeriodEventList events={history.data ?? []} labels={{ created: 'تعریف دوره', closed: 'بستن دوره', reopened: 'بازگشایی دوره' }}/>}</Dialog>}</DialogPresence>

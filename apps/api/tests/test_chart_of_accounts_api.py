@@ -1,4 +1,4 @@
-"""Chart of accounts through the HTTP API: build, list, remap, errors, access."""
+"""Chart of accounts through the HTTP API: build, list, errors, access."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def company() -> str:
     return company_id
 
 
-def test_chart_is_built_listed_and_remapped(company: str) -> None:
+def test_chart_is_built_and_listed(company: str) -> None:
     manager = _login("manager@example.com")
     base = f"/api/companies/{company}/chart-of-accounts"
     assert manager.get(base).json() == {"chart": None}
@@ -78,46 +78,33 @@ def test_chart_is_built_listed_and_remapped(company: str) -> None:
     assert len(roles) == 74
     assert roles["cash"]["account_id"] == accounts["10101"]["id"]
 
-    role_path = f"{base}/roles/cash"
-    moved = manager.put(role_path, json={"account_id": accounts["10102"]["id"], "version": 1})
-    assert moved.status_code == 200, moved.text
-    assert (moved.json()["account_id"], moved.json()["version"]) == (accounts["10102"]["id"], 2)
-    stale = manager.put(role_path, json={"account_id": accounts["10103"]["id"], "version": 1})
-    assert stale.status_code == 409
-    general = manager.put(role_path, json={"account_id": accounts["101"]["id"], "version": 2})
-    assert general.status_code == 422
-    assert general.json()["error"]["field"] == "account_id"
+    assert manager.get(f"{base}/role-catalog").status_code == 404
+    assert manager.put(
+        f"{base}/roles/cash", json={"account_id": accounts["10102"]["id"], "version": 1}
+    ).status_code == 404
 
 
 def test_invalid_requests_are_rejected(company: str) -> None:
     manager = _login("manager@example.com")
     base = f"/api/companies/{company}/chart-of-accounts"
     assert manager.post(base, json={"template_code": "manufacturing"}).status_code == 422
-    manager.post(base, json={"template_code": "commercial"})
-    account_id = manager.get(f"{base}/accounts").json()[0]["id"]
-    body = {"account_id": account_id, "version": 1}
-    assert manager.put(f"{base}/roles/Not-A-Role", json=body).status_code == 422
-    assert manager.put(f"{base}/roles/unknown_role", json=body).status_code == 404
 
 
-def test_only_financial_roles_build_or_remap(company: str) -> None:
+def test_only_financial_roles_build(company: str) -> None:
     base = f"/api/companies/{company}/chart-of-accounts"
     for email in ("owner@example.com", "viewer@example.com", "admin@example.com"):
         response = _login(email).post(base, json={"template_code": "commercial"})
         assert response.status_code == 403, email
     manager = _login("manager@example.com")
     manager.post(base, json={"template_code": "commercial"})
-    account_id = manager.get(f"{base}/accounts").json()[-1]["id"]
     viewer = _login("viewer@example.com")
     assert viewer.get(f"{base}/accounts").status_code == 200
     assert viewer.get(f"{base}/roles").status_code == 200
-    body = {"account_id": account_id, "version": 1}
-    assert viewer.put(f"{base}/roles/cash", json=body).status_code == 403
     outsider = _login("outsider@example.com")
     assert outsider.get(f"{base}/accounts").status_code == 404
 
 
-def test_custom_chart_and_versioned_operating_roles(company: str) -> None:
+def test_custom_chart(company: str) -> None:
     manager = _login("manager@example.com")
     base = f"/api/companies/{company}/chart-of-accounts"
     path = f"{base}/accounts"
@@ -149,19 +136,9 @@ def test_custom_chart_and_versioned_operating_roles(company: str) -> None:
     account_path = f"{path}/{created.json()['id']}"
     duplicate = manager.post(path, json=subsidiary)
     assert (duplicate.status_code, duplicate.json()["error"]["field"]) == (409, "code")
-    assert "cash" in manager.get(f"{base}/role-catalog").json()
-    role_path = f"{base}/roles/cash"
-    new_role = manager.put(role_path, json={"account_id": created.json()["id"], "version": 0})
-    assert new_role.status_code == 200, new_role.text
-    assert new_role.json()["version"] == 1
+    assert manager.get(f"{base}/roles").json() == []
     assert (
         manager.put(f"{group_path}/activation", json={"version": 1, "is_active": False}).status_code
-        == 409
-    )
-    assert (
-        manager.put(
-            f"{account_path}/activation", json={"version": 1, "is_active": False}
-        ).status_code
         == 409
     )
 

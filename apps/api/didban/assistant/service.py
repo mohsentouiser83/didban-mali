@@ -229,7 +229,7 @@ def _authorize(access: CompanyAccess, intent: Intent, *, execute: bool) -> None:
     if isinstance(intent, Invoice):
         access.require(TRADE_ORDER_MODULES[intent.kind], "create" if execute else "view")
     elif isinstance(intent, Workbook):
-        access.require(TARGETS[intent.kind].module, "import")
+        access.require(TARGETS[intent.kind].module, "create")
     elif isinstance(intent, FinancialAnalysis):
         explanations.authorize(access, intent.topic)
     elif isinstance(intent, SettlementDraft):

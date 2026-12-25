@@ -34,7 +34,7 @@ from didban.persistence.trade_document_models import TradeDocument, TradeDocumen
 from didban.persistence.trade_models import TradeOrder
 from didban.settlement.invoice_balances import outstanding
 from didban.tax import invoice_vat
-from didban.trade import delivery_obligations, documents, orders, sales_credit, sales_discounts
+from didban.trade import delivery_obligations, documents, orders, sales_discounts
 from didban.trade.invoice_matching import (
     InvoiceLineInput,
     InvoiceMovementMatch,
@@ -1072,13 +1072,10 @@ def post(
         raise ConflictError("journal version changed", field_name="version")
     evidence = _evidence(record)
     discount = _discount_review(evidence)
-    if discount is not None:
-        access.require("sales_invoices", "approve_discount")
     if record.journal.posted_at is not None:
         return _posting_record(session, invoice.id, record)
     if invoice.currency_code is not None and invoice.currency_code != "IRR":
         lock_invoices_book(session, access.company_id)
-    credit = sales_credit.posting_basis(session, access, order, invoice.document_date)
 
     timing = evidence.get("billing_timing", "after_delivery")
     _require_unique_reference(session, invoice, evidence["reference_key"])
@@ -1111,5 +1108,4 @@ def post(
         {line["invoice_line_id"]: int(line["net_irr"]) for line in plan.lines},
     )
     _record_receivable(session, order, invoice, posted.id, evidence, accounts)
-    sales_credit.verify_posted(session, access, order, invoice.document_date, credit)
     return _posting_record(session, invoice.id, posted)

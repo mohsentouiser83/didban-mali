@@ -9,7 +9,10 @@ class TaxUnitFields(BaseModel):
     address: str | None = Field(default=None, max_length=500)
 
     def to_input(self) -> TaxUnitInput:
-        return TaxUnitInput(self.tax_branch_code, self.postal_code, self.address)
+        return TaxUnitInput(
+            self.tax_branch_code, self.postal_code, self.address,
+            preserve_postal_code="postal_code" not in self.model_fields_set,
+        )
 
 
 class TaxUnitRequest(TaxUnitFields):

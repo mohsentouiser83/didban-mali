@@ -19,7 +19,7 @@ from pydantic import (
 from didban.http.access_routes import company_scope
 from didban.http.journal_routes import Digest
 from didban.http.security import CurrentActor
-from didban.trade import orders, purchase_orders, purchase_workflow, sales_credit, sales_quotes
+from didban.trade import orders, purchase_orders, purchase_workflow, sales_approval, sales_quotes
 
 router = APIRouter(prefix="/api/companies/{company_id}/trade/{kind}/orders", tags=["trade orders"])
 purchase_router = APIRouter(
@@ -236,10 +236,6 @@ class SalesOrderApproveRequest(BaseModel):
 
     version: int = Field(strict=True, ge=1)
     digest: Digest
-    exception_reason: (
-        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
-        | None
-    ) = None
 
 
 class SalesOrderApprovalOut(BaseModel):
@@ -248,8 +244,6 @@ class SalesOrderApprovalOut(BaseModel):
     digest: str
     approved_by: uuid.UUID | None
     approved_at: datetime | None
-    exception_reason: str | None
-    credit_basis: dict[str, str | int | None] | None
 
 
 @sales_router.get("/{order_id}/approval")
@@ -259,17 +253,13 @@ def get_sales_order_approval(
     actor: CurrentActor,
 ) -> SalesOrderApprovalOut:
     with company_scope(actor, company_id) as (session, access):
-        order, saved = sales_credit.approval_details(session, access, order_id)
+        order, saved = sales_approval.approval_details(session, access, order_id)
         return SalesOrderApprovalOut(
             order_id=order.id,
             version=order.version,
-            digest=sales_credit.review_digest(order),
+            digest=sales_approval.review_digest(order),
             approved_by=saved.approved_by if saved else None,
             approved_at=saved.approved_at if saved else None,
-            exception_reason=(
-                saved.exception_reason if saved and access.branch_scope == "all" else None
-            ),
-            credit_basis=saved.basis if saved and access.branch_scope == "all" else None,
         )
 
 
@@ -281,22 +271,19 @@ def approve_sales_order(
     actor: CurrentActor,
 ) -> SalesOrderApprovalOut:
     with company_scope(actor, company_id) as (session, access):
-        order, saved = sales_credit.approve(
+        order, saved = sales_approval.approve(
             session,
             access,
             order_id=order_id,
             version=body.version,
             approved_digest=body.digest,
-            exception_reason=body.exception_reason,
         )
         return SalesOrderApprovalOut(
             order_id=order.id,
             version=order.version,
-            digest=sales_credit.review_digest(order),
+            digest=sales_approval.review_digest(order),
             approved_by=saved.approved_by,
             approved_at=saved.approved_at,
-            exception_reason=saved.exception_reason if access.branch_scope == "all" else None,
-            credit_basis=saved.basis if access.branch_scope == "all" else None,
         )
 
 

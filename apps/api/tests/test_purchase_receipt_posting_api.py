@@ -36,27 +36,17 @@ def books(drafts: TradeDrafts) -> TradeDrafts:
     _created(manager.post(f"{drafts.base}/periods", json={"fiscal_year": _FISCAL_YEAR}))
     chart = f"{drafts.base}/chart-of-accounts"
     _created(manager.post(chart, json={"template_code": "commercial"}))
-    accounts_response = manager.get(f"{chart}/accounts")
-    assert accounts_response.status_code == 200, accounts_response.text
-    parent = next(account["id"] for account in accounts_response.json() if account["code"] == "301")
-    clearing = _created(
-        manager.post(
-            f"{chart}/accounts",
-            json={
-                "code": _CLEARING_ACCOUNT,
-                "parent_id": parent,
-                "level": "subsidiary",
-                "normal_balance": "credit",
-                "title": "Goods received not invoiced",
-            },
-        )
-    )
-    _ok(
-        manager.put(
-            f"{chart}/roles/goods_received_not_invoiced",
-            json={"account_id": clearing["id"], "version": 0},
-        )
-    )
+    from tests.test_workbook_import_api import _confirm, _standard, _upload
+
+    path = f"{drafts.base}/imports/chart"
+    content = _standard(manager, path, {
+        "code": _CLEARING_ACCOUNT,
+        "level": "subsidiary",
+        "normal_balance": "credit",
+        "title": "Goods received not invoiced",
+        "operating_role": "goods_received_not_invoiced",
+    })
+    _confirm(manager, path, _upload(manager, path, content))
     return drafts
 
 

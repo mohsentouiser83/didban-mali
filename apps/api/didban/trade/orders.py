@@ -271,10 +271,10 @@ def lock_current_membership(session: Session, access: CompanyAccess) -> CompanyA
 
 
 def _require_create_access(
-    session: Session, access: CompanyAccess, kind: OrderKind, *, importing: bool
+    session: Session, access: CompanyAccess, kind: OrderKind
 ) -> CompanyAccess:
     current = lock_current_membership(session, access)
-    current.require(TRADE_ORDER_MODULES[kind], "import" if importing else "create")
+    current.require(TRADE_ORDER_MODULES[kind], "create")
     current.require("counterparties", "view")
     current.require("items", "view")
     return current
@@ -470,7 +470,7 @@ def create_draft(
     source: WorkbookSource | None = None,
     service_invoice_digest: str | None = None,
 ) -> OrderRecord:
-    access = _require_create_access(session, access, kind, importing=source is not None)
+    access = _require_create_access(session, access, kind)
     if access.branch_scope != "all" and draft.branch_id not in access.branch_ids:
         raise PermissionDeniedError("order is outside your branch scope", field_name="branch_id")
     if draft.sales_channel_id is not None:

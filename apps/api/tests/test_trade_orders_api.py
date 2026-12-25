@@ -289,19 +289,18 @@ def test_counterparty_commercial_profile_versions_and_order_roles(admin: TestCli
     path = f"{base}/master-data/counterparty/{party}/commercial-profile"
     original = manager.get(path).json()
     assert original["version"] == 0 and original["role"] == "both"
+    assert manager.get(f"{base}/master-data/counterparty").json()[0]["counterparty_role"] == "both"
     details = {
         "contacts": [{"name": "Synthetic contact", "phone": "0123"}],
         "addresses": [{"label": "Delivery", "address": "Synthetic address"}],
-        "payment_terms": "30 days",
-        "guarantee_evidence": "Synthetic guarantee",
-        "price_group": "retail",
-        "classification": "employee",
     }
     profile = manager.put(path, json={"version": 0, "role": "customer", "details": details})
     assert profile.status_code == 200, profile.text
     assert profile.json()["version"] == 1
+    [party_row] = manager.get(f"{base}/master-data/counterparty").json()
+    assert party_row["counterparty_role"] == "customer"
     assert profile.json()["details"]["contacts"][0]["phone"] == "0123"
-    assert profile.json()["details"]["classification"] == "employee"
+    assert profile.json()["details"]["addresses"][0]["postal_code"] is None
     assert (
         manager.put(path, json={"version": 0, "role": "supplier", "details": details}).status_code
         == 409
@@ -326,3 +325,32 @@ def test_counterparty_commercial_profile_versions_and_order_roles(admin: TestCli
     )
     assert purchase.status_code == 201, purchase.text
     assert manager.get(path).json() == second.json()
+
+
+def test_counterparty_drawer_saves_employee_and_postal_code_atomically(admin: TestClient) -> None:
+    _user(admin, "drawer-party-manager")
+    company = _company(admin, "Counterparty drawer")
+    _member(admin, company, "drawer-party-manager", "finance_manager")
+    manager = _login("drawer-party-manager@example.com")
+    root = f"/api/companies/{company}/master-data/counterparty"
+    details = {"addresses": [{"label": "Office", "address": "Test", "postal_code": "0123456789"}]}
+    profile = {"version": 0, "role": "employee", "details": details}
+    body = {"code": "001", "name": "Employee", "commercial_profile": profile}
+    created = manager.post(root, json=body)
+    assert created.status_code == 201, created.text
+    path = f"{root}/{created.json()['id']}"
+    saved = manager.get(f"{path}/commercial-profile").json()
+    assert saved["role"] == "employee"
+    assert manager.get(root).json()[0]["counterparty_role"] == "employee"
+    assert saved["details"]["addresses"] == details["addresses"]
+    assert saved["version"] == 1
+    edit = {**body, "version": 1, "name": "Changed"}
+    assert manager.put(path, json=edit).status_code == 409
+    assert manager.get(root).json()[0]["name"] == "Employee"
+    details["addresses"][0]["postal_code"] = "123"
+    profile["version"] = 1
+    assert manager.put(path, json=edit).status_code == 422
+    details["addresses"][0]["postal_code"] = "1234567890"
+    assert manager.put(path, json=edit).status_code == 200
+    updated = manager.get(f"{path}/commercial-profile").json()
+    assert updated["details"]["addresses"] == details["addresses"]

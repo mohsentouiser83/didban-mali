@@ -1258,7 +1258,7 @@ def _prepare_operational_journal(
 def fixed_asset_depreciation_detail(
     session: Session, access: CompanyAccess, depreciation_id: uuid.UUID,
 ) -> JournalRecord | None:
-    access.require("fixed_assets", "view")
+    access.require("asset_depreciation", "view")
     access.require("journals", "view")
     journal = _operational_journal(session, access, depreciation_id, "fixed_asset_depreciation")
     return _record(session, access, journal) if journal is not None else None
@@ -1268,8 +1268,8 @@ def prepare_fixed_asset_depreciation(
     session: Session, access: CompanyAccess, *, depreciation_id: uuid.UUID, draft: DraftInput,
     operation: dict[str, object], expected_version: int | None,
 ) -> JournalRecord:
-    access.require("fixed_assets", "view")
-    access.require("fixed_assets", "create")
+    access.require("asset_depreciation", "view")
+    access.require("asset_depreciation", "create")
     return _prepare_operational_journal(
         session, access, document_id=depreciation_id, source="fixed_asset_depreciation",
         expected_version=expected_version, draft=draft, operation=operation,
@@ -1279,7 +1279,7 @@ def prepare_fixed_asset_depreciation(
 def fixed_asset_retirement_detail(
     session: Session, access: CompanyAccess, retirement_id: uuid.UUID,
 ) -> JournalRecord | None:
-    access.require("fixed_assets", "view")
+    access.require("asset_retirement", "view")
     access.require("journals", "view")
     journal = _operational_journal(session, access, retirement_id, "fixed_asset_retirement")
     return _record(session, access, journal) if journal is not None else None
@@ -1289,8 +1289,8 @@ def prepare_fixed_asset_retirement(
     session: Session, access: CompanyAccess, *, retirement_id: uuid.UUID, draft: DraftInput,
     operation: dict[str, object], expected_version: int | None,
 ) -> JournalRecord:
-    access.require("fixed_assets", "view")
-    access.require("fixed_assets", "create")
+    access.require("asset_retirement", "view")
+    access.require("asset_retirement", "create")
     return _prepare_operational_journal(
         session, access, document_id=retirement_id, source="fixed_asset_retirement",
         expected_version=expected_version, draft=draft, operation=operation,
@@ -1749,8 +1749,7 @@ def validate_import_draft(
     kind: Literal["opening", "manual"],
     draft: DraftInput,
 ) -> None:
-    for action in ("import", "create"):
-        access.require("journals", action)
+    access.require("journals", "create")
     if kind == "opening":
         _require_balanced_opening(draft)
     prepared = _prepare(session, access, kind, draft)
@@ -1772,7 +1771,7 @@ def create_import_draft(
     source_id: uuid.UUID,
     operation: dict[str, object] | None = None,
 ) -> JournalRecord:
-    access = _write_access(session, access, "import", "create")
+    access = _write_access(session, access, "create")
     if kind == "opening":
         _require_balanced_opening(draft)
     return _create_draft(

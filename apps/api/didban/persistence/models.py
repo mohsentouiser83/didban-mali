@@ -49,6 +49,7 @@ from didban.persistence.fixed_asset_models import (
     FixedAssetCustody,
     FixedAssetDepreciation,
     FixedAssetImpairment,
+    FixedAssetProduction,
     FixedAssetRetirement,
     FixedAssetService,
 )
@@ -83,6 +84,7 @@ from didban.persistence.master_data_models import (
     CompanyCurrency,
     CounterpartyCommercialProfile,
     MasterDataRecord,
+    MeasurementUnit,
     OpeningBalanceInput,
 )
 from didban.persistence.messenger_models import MessengerPairing
@@ -140,7 +142,6 @@ from didban.persistence.settlement_models import (
 )
 from didban.persistence.stage2_models import (
     CommercialContract,
-    CommercialCreditLimit,
     CommercialPriceRule,
     InventoryAdjustment,
     InventoryConsignment,
@@ -149,6 +150,7 @@ from didban.persistence.stage2_models import (
     InventoryStocktake,
     InventoryStocktakeLine,
     InventoryValuationAction,
+    LegacyCommercialCreditLimit,
     ReplenishmentSuggestion,
     SettlementAdjustment,
     TradeReturn,
@@ -471,7 +473,7 @@ class ChartAccount(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     level: Mapped[str] = mapped_column(String(10))
-    code: Mapped[str] = mapped_column(String(5))
+    code: Mapped[str] = mapped_column(String(6))
     parent_id: Mapped[uuid.UUID | None] = _uuid()
     title: Mapped[str] = mapped_column(String(200))
     normal_balance: Mapped[str | None] = mapped_column(String(6))
@@ -619,6 +621,7 @@ REGISTRY: tuple[type[Base], ...] = (
     ChartAccountRole,
     CompanyCurrency,
     MasterDataRecord,
+    MeasurementUnit,
     OpeningBalanceInput,
     CounterpartyCommercialProfile,
     TradeOrder,
@@ -683,7 +686,7 @@ REGISTRY: tuple[type[Base], ...] = (
     InventoryValuationAction,
     CommercialContract,
     CommercialPriceRule,
-    CommercialCreditLimit,
+    LegacyCommercialCreditLimit,
     SettlementAdjustment,
     ReplenishmentSuggestion,
     InventoryReplenishmentPolicy,
@@ -716,6 +719,7 @@ REGISTRY: tuple[type[Base], ...] = (
     FixedAssetCustody,
     FixedAssetDepreciation,
     FixedAssetImpairment,
+    FixedAssetProduction,
     FixedAssetRetirement,
     FixedAssetService,
     FiscalCarryforward,

@@ -103,13 +103,25 @@ def test_settings_exports_reuse_selected_year_and_membership(admin: TestClient) 
     assert all("-1407-" in row[1] for row in settings[1:])
     assert _rows(manager, f"{exported}/currencies")[1][0] == "IRR"
     assert manager.get(f"{exported}/document-templates").status_code == 422
-    assert _rows(manager, f"{exported}/tax-units")[1:] == []
+    branch = manager.post(f"{base}/branches", json={"name": "North", "code": "001"})
+    assert branch.status_code == 201, branch.text
+    branch_id = branch.json()["id"]
+    tax = manager.put(f"{base}/tax-units/{branch_id}", json={
+        "version": 0, "tax_branch_code": "012", "postal_code": "1234567890", "address": "Tehran",
+    })
+    assert tax.status_code == 200, tax.text
+    insurance = manager.put(f"{base}/insurance-units/{branch_id}", json={
+        "version": 0, "insurance_code": "0045",
+    })
+    assert insurance.status_code == 200, insurance.text
+    assert _rows(manager, f"{exported}/tax-units")[1:] == [("North", "001", "012", "Tehran")]
+    assert _rows(manager, f"{exported}/insurance-units")[1:] == [("North", "001", "0045")]
     records = _rows(manager, f"{exported}/members")
     assert records[1][1] == "manager@example.com"
     permissions = _rows(
         manager, f"{exported}/member-permissions", membership_id=membership["membership_id"]
     )
-    assert ("periods", "export", "بله", "بله", "مدیر مالی") in permissions
+    assert ("دوره‌های مالی", "خروجی", "بله", "بله", "مدیر مالی") in permissions
     profiles = _rows(manager, f"{exported}/access-profiles")
     assert {row[0] for row in profiles[1:]} == {"مدیر مالی", "مالک", "مشاور مالی", "مشاهده‌گر"}
     hidden = manager.get(

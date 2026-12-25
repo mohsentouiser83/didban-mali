@@ -385,10 +385,6 @@ def test_closing_revaluation_becomes_the_carrying_rate_for_partials_and_next_clo
     close(next_day, "80")
     [latest] = _ok(client.get(f"{path}/open-items", params={"as_of": next_day}))
     assert (latest["open_irr"], latest["open_original_amount"]) == ("580", "1")
-    credit = _ok(client.get(f"{books.base}/stage2/credit-snapshot", params={
-        "counterparty_id": party, "as_of": next_day,
-    }))
-    assert Decimal(credit["open_receivables_irr"]) == 580
     [previous] = _ok(client.get(f"{path}/open-items", params={"as_of": _TARGET_DATE}))
     assert (previous["open_irr"], previous["carrying_rate_irr"]) == ("500", "500")
 

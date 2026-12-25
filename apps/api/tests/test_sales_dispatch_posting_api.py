@@ -40,28 +40,20 @@ _DISPATCH_DATE = "2026-12-15"
 
 @pytest.fixture
 def sales_books(books: TradeDrafts) -> TradeDrafts:
-    chart = f"{books.base}/chart-of-accounts"
-    response = books.manager.get(f"{chart}/accounts")
-    assert response.status_code == 200, response.text
-    parent = next(account["id"] for account in response.json() if account["code"] == "104")
-    account = _created(
-        books.manager.post(
-            f"{chart}/accounts",
-            json={
-                "code": _UNBILLED_ACCOUNT,
-                "parent_id": parent,
-                "level": "subsidiary",
-                "normal_balance": "debit",
-                "title": "Unbilled sales to customers",
-                "detail1": {"type": "counterparty", "required": True},
-            },
-        )
-    )
-    _ok(
-        books.manager.put(
-            f"{chart}/roles/unbilled_sales", json={"account_id": account["id"], "version": 0}
-        )
-    )
+    from tests.test_workbook_import_api import _confirm, _standard, _upload
+
+    manager = books.manager
+    path = f"{books.base}/imports/chart"
+    content = _standard(manager, path, {
+        "code": _UNBILLED_ACCOUNT,
+        "level": "subsidiary",
+        "normal_balance": "debit",
+        "title": "Unbilled sales to customers",
+        "detail1_type": "counterparty",
+        "detail1_required": "true",
+        "operating_role": "unbilled_sales",
+    })
+    _confirm(manager, path, _upload(manager, path, content))
     return books
 
 

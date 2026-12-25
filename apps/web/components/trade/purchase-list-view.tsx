@@ -53,7 +53,7 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
     <PageHeader icon={<Icon size={24} />} title="خرید" actions={can('purchasing', 'create') ?
       <ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سفارش خرید جدید</ButtonLink> : null} />
     <TableToolbarScope><Panel aria-label="فهرست خرید" className="flex min-w-0 flex-col gap-4" aria-busy={resource.loading}>
-      <TableExchange>{can('purchasing', 'import') ? <WorkbookImportButton kind="purchase-orders" onConfirmed={refresh}
+      <TableExchange>{can('purchasing', 'create') ? <WorkbookImportButton kind="purchase-orders" onConfirmed={refresh}
         renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${path}/${effect.id}`}>مشاهدهٔ سفارش</ButtonLink>)} /> : null}</TableExchange>
       <TableExchange>{can('reports', 'export') ? <TableDownloadLinks path={`/api/companies/${id}/exports/trade/purchase/orders`} label="همه سفارش‌ها" /> : null}</TableExchange>
       <Table stickyFirstColumn caption="فهرست خرید" serverFilters={{ 1: {
@@ -64,18 +64,20 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
         <tbody>{!resource.error && rows.map(row => {
           const name = row.counterparty_name ?? items.data?.find(item => item.id === row.item_id)?.name ?? row.item_id ?? '—';
           const warehouse = warehouses.data?.find(entry => entry.id === row.warehouse_id)?.name ?? row.warehouse_id;
-          return <TR key={row.id}>
+          const href = row.order_id ? purchaseListPath(`${path}/${row.order_id}`, page, status) : undefined;
+          const openRequisition = () => setSelected(row.requisition_id);
+          return <TR key={row.id} detail={href ?? openRequisition}>
             <TD value={name}>
-              {row.order_id ? <Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
-                href={purchaseListPath(`${path}/${row.order_id}`, page, status)}>{name}</Link> :
-                <TableDataButton onClick={() => setSelected(row.requisition_id)}>{name}</TableDataButton>}
+              {href ? <Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
+                href={href}>{name}</Link> :
+                <TableDataButton onClick={openRequisition}>{name}</TableDataButton>}
               {warehouse && <div className="text-xs text-muted">{warehouse}</div>}
             </TD>
             <TD><Badge tone={statusTones[row.status]}>{purchaseStatuses[row.status]}</Badge></TD>
             <TD className="whitespace-nowrap">{formatDate(row.order_date)}</TD>
             <TD className="text-end whitespace-nowrap">{row.quantity === null ? '—' : formatOrderQuantity(row.quantity)}</TD>
             <TD className="text-end whitespace-nowrap">{row.subtotal_irr === null ? '—' : formatOrderAmount(row.subtotal_irr)}</TD>
-            <TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${name}`} actions={row.order_id && row.requisition_id ? [{id:'requisition',label:'درخواست اولیه',onSelect:()=>setSelected(row.requisition_id)}] : []}/></TD>
+            <TD className="text-end w-px whitespace-nowrap"><RowActions label={`عملیات ${name}`} actions={row.order_id && row.requisition_id ? [{id:'requisition',label:'درخواست اولیه',onSelect:openRequisition}] : []}/></TD>
           </TR>;
         })}</tbody>
       </Table>

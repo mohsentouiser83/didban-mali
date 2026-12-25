@@ -62,7 +62,7 @@ export function BankReconciliationView() {
     <PageHeader icon={<BankIcon size={24} />} title="مغایرت‌گیری بانکی"
       actions={<>{createAction}</>} />
     <TableToolbarScope><Panel className="flex flex-col gap-4">
-      <TableExchange>{can('reconciliation', 'import') && <WorkbookImportButton kind="bank-statements" title="ورود صورت‌حساب" onConfirmed={records.reload} />}</TableExchange>
+      <TableExchange>{can('reconciliation', 'create') && <WorkbookImportButton kind="bank-statements" title="ورود صورت‌حساب" onConfirmed={records.reload} />}</TableExchange>
       {can('reconciliation','export') && (!through || iso) && !records.loading && !records.error && <TableExchange><TableDownloadLinks path={`/api/companies/${id}/exports/reconciliation/bank-lines`} query={query}/></TableExchange>}
       {Boolean(accounts.error) && <ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>} />}
       <Table stickyFirstColumn caption="تراکنش‌های بانکی"

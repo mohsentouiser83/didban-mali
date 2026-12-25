@@ -22,6 +22,8 @@ class FixedAssetCategory(Base):
     cost_account_id: Mapped[uuid.UUID] = _uuid()
     accumulated_account_id: Mapped[uuid.UUID | None] = _uuid()
     expense_account_id: Mapped[uuid.UUID | None] = _uuid()
+    life_days: Mapped[int | None] = mapped_column(Integer)
+    depreciation_method: Mapped[str | None] = mapped_column(String(24))
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
 
@@ -59,12 +61,27 @@ class FixedAssetService(Base):
     company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     asset_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     in_service_on: Mapped[date] = mapped_column(Date)
-    method: Mapped[str] = mapped_column(String(15))
+    method: Mapped[str] = mapped_column(String(24))
     life_days: Mapped[int | None] = mapped_column(Integer)
+    expected_units: Mapped[Decimal | None] = mapped_column(Numeric)
     residual_irr: Mapped[Decimal] = mapped_column(Numeric)
     evidence: Mapped[str] = mapped_column(String(240))
     recorded_by: Mapped[uuid.UUID] = _uuid()
     recorded_at: Mapped[datetime] = _created()
+
+
+class FixedAssetProduction(Base):
+    __tablename__ = "fixed_asset_production"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    asset_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    fiscal_year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fiscal_month: Mapped[int] = mapped_column(Integer, primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    units: Mapped[Decimal] = mapped_column(Numeric)
+    evidence: Mapped[str] = mapped_column(String(240))
+    recorded_by: Mapped[uuid.UUID] = _uuid()
+    created_at: Mapped[datetime] = _created()
 
 
 class FixedAssetDepreciation(Base):

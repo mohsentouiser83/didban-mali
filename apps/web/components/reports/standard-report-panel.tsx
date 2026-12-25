@@ -32,11 +32,14 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
   return <>
     <TR><TD colSpan={columnCount} className="bg-canvas font-medium">{section.label}</TD></TR>
     {!section.rows.length ? <TR><TD colSpan={columnCount} className="text-muted">داده‌ای در این بخش ثبت نشده است.</TD></TR> : null}
-    {section.rows.map((row, index) => (
-      <TR key={`${row.label}:${index}`}>
+    {section.rows.map((row, index) => {
+      const href = journalPath && row.journal_id
+        ? `${journalPath}/${row.journal_id}${row.journal_version ? `?version=${row.journal_version}` : ''}`
+        : undefined;
+      return <TR key={`${row.label}:${index}`} detail={href}>
         <TD className="min-w-40">{row.label}</TD>
         {hasReference && <TD className="min-w-28">
-          {journalPath && row.journal_id ? <Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={`${journalPath}/${row.journal_id}${row.journal_version ? `?version=${row.journal_version}` : ''}`}><bdi>{row.reference || 'سند حسابداری'}</bdi></Link>
+          {href ? <Link className="inline-flex min-h-11 items-center text-primary hover:underline" href={href}><bdi>{row.reference || 'سند حسابداری'}</bdi></Link>
             : row.reference ? <bdi>{row.reference}</bdi> : '—'}
         </TD>}
         {hasDate && <TD className="whitespace-nowrap">{row.document_date ? formatDate(row.document_date) : '—'}{row.interval_end_date ? ` تا ${formatDate(row.interval_end_date)}` : ''}</TD>}
@@ -45,8 +48,8 @@ function ReportSection({ section, report, journalPath, hasReference, hasDate, ha
           const amount = [row.opening_irr, row.change_irr, row.closing_irr][index];
           return <TD key={index} className="whitespace-nowrap text-end">{amount === null ? '—' : formatJournalAmount(amount, report.basis.display_unit)}</TD>;
         })}
-      </TR>
-    ))}
+      </TR>;
+    })}
   </>;
 }
 

@@ -6859,7 +6859,7 @@ CREATE TABLE public.chart_accounts (
     id uuid NOT NULL,
     company_id uuid NOT NULL,
     level character varying(10) NOT NULL,
-    code character varying(5) NOT NULL,
+    code character varying(6) NOT NULL,
     parent_id uuid,
     title character varying(200) NOT NULL,
     normal_balance character varying(6),
@@ -6873,8 +6873,8 @@ CREATE TABLE public.chart_accounts (
     updated_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT chart_accounts_code_shape CHECK (((((level)::text = 'group'::text) AND ((code)::text ~ '^[1-9]$'::text)) OR (((level)::text = 'general'::text) AND ((code)::text ~ '^[1-9][0-9]{2}$'::text) AND ("right"((code)::text, 2) <> '00'::text)) OR (((level)::text = 'subsidiary'::text) AND ((code)::text ~ '^[1-9][0-9]{4}$'::text) AND ("right"((code)::text, 2) <> '00'::text)))),
-    CONSTRAINT chart_accounts_detail1_type_check CHECK (((detail1_type)::text = ANY ((ARRAY['counterparty'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying])::text[]))),
+    CONSTRAINT chart_accounts_code_shape CHECK (((((level)::text = 'group'::text) AND ((code)::text ~ '^[1-9][0-9]?$'::text)) OR (((level)::text = 'general'::text) AND ((code)::text ~ '^[1-9][0-9]{2,3}$'::text) AND ("right"((code)::text, 2) <> '00'::text)) OR (((level)::text = 'subsidiary'::text) AND ((code)::text ~ '^[1-9][0-9]{4,5}$'::text) AND ("right"((code)::text, 2) <> '00'::text)))),
+    CONSTRAINT chart_accounts_detail1_type_check CHECK ((((detail1_type)::text = ANY ((ARRAY['counterparty'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying])::text[])) OR (((detail1_type)::text = 'any'::text) AND (NOT detail1_required) AND (detail2_type IS NULL)))),
     CONSTRAINT chart_accounts_detail2_type_check CHECK (((detail2_type)::text = ANY ((ARRAY['counterparty'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying])::text[]))),
     CONSTRAINT chart_accounts_detail_positions CHECK ((((detail1_type IS NOT NULL) OR (NOT detail1_required)) AND ((detail2_type IS NOT NULL) OR (NOT detail2_required)) AND ((detail2_type IS NULL) OR (detail1_type IS NOT NULL)) AND ((detail2_type IS NULL) OR ((detail2_type)::text <> (detail1_type)::text)))),
     CONSTRAINT chart_accounts_level_check CHECK (((level)::text = ANY ((ARRAY['group'::character varying, 'general'::character varying, 'subsidiary'::character varying])::text[]))),
@@ -7085,7 +7085,7 @@ CREATE TABLE public.counterparty_commercial_profiles (
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT counterparty_commercial_profiles_details_check CHECK ((jsonb_typeof(details) = 'object'::text)),
-    CONSTRAINT counterparty_commercial_profiles_role_check CHECK (((role)::text = ANY ((ARRAY['customer'::character varying, 'supplier'::character varying, 'both'::character varying])::text[]))),
+    CONSTRAINT counterparty_commercial_profiles_role_check CHECK (((role)::text = ANY ((ARRAY['customer'::character varying, 'supplier'::character varying, 'both'::character varying, 'employee'::character varying])::text[]))),
     CONSTRAINT counterparty_commercial_profiles_version_check CHECK ((version > 0))
 );
 
@@ -7732,10 +7732,15 @@ CREATE TABLE public.fixed_asset_categories (
     expense_account_id uuid,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    life_days integer,
+    depreciation_method character varying(24),
     CONSTRAINT fixed_asset_categories_check CHECK (((accumulated_account_id IS NULL) = (expense_account_id IS NULL))),
     CONSTRAINT fixed_asset_categories_check1 CHECK (((cost_account_id <> accumulated_account_id) AND (cost_account_id <> expense_account_id) AND (accumulated_account_id <> expense_account_id))),
     CONSTRAINT fixed_asset_categories_code_check CHECK ((length(btrim((code)::text)) > 0)),
-    CONSTRAINT fixed_asset_categories_name_check CHECK ((length(btrim((name)::text)) > 0))
+    CONSTRAINT fixed_asset_categories_depreciation_method_check CHECK (((depreciation_method)::text = ANY ((ARRAY['straight_line'::character varying, 'declining_balance'::character varying, 'double_declining'::character varying, 'sum_of_years'::character varying, 'units_of_production'::character varying])::text[]))),
+    CONSTRAINT fixed_asset_categories_life_days_check CHECK (((life_days >= 1) AND (life_days <= 365250))),
+    CONSTRAINT fixed_asset_categories_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT fixed_asset_category_policy CHECK ((((life_days IS NULL) AND (depreciation_method IS NULL)) OR ((life_days IS NOT NULL) AND (depreciation_method IS NOT NULL) AND (expense_account_id IS NOT NULL))))
 );
 
 ALTER TABLE ONLY public.fixed_asset_categories FORCE ROW LEVEL SECURITY;
@@ -7809,6 +7814,28 @@ ALTER TABLE ONLY public.fixed_asset_impairments FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: fixed_asset_production; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fixed_asset_production (
+    company_id uuid NOT NULL,
+    asset_id uuid NOT NULL,
+    fiscal_year smallint NOT NULL,
+    fiscal_month smallint NOT NULL,
+    version integer NOT NULL,
+    units numeric NOT NULL,
+    evidence character varying(240) NOT NULL,
+    recorded_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fixed_asset_production_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_asset_production_units_check CHECK (((units >= (0)::numeric) AND (units < '1000000000000000000000000'::numeric) AND (scale(units) = 0))),
+    CONSTRAINT fixed_asset_production_version_check CHECK ((version > 0))
+);
+
+ALTER TABLE ONLY public.fixed_asset_production FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: fixed_asset_retirements; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7842,17 +7869,19 @@ CREATE TABLE public.fixed_asset_services (
     company_id uuid NOT NULL,
     asset_id uuid NOT NULL,
     in_service_on date NOT NULL,
-    method character varying(15) NOT NULL,
+    method character varying(24) NOT NULL,
     life_days integer,
     residual_irr numeric NOT NULL,
     evidence character varying(240) NOT NULL,
     recorded_by uuid NOT NULL,
     recorded_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT fixed_asset_services_check CHECK ((((method)::text = 'straight_line'::text) = (life_days IS NOT NULL))),
+    expected_units numeric,
     CONSTRAINT fixed_asset_services_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
+    CONSTRAINT fixed_asset_services_life_check CHECK ((((method)::text <> 'nondepreciable'::text) = (life_days IS NOT NULL))),
     CONSTRAINT fixed_asset_services_life_days_check CHECK (((life_days >= 1) AND (life_days <= 365250))),
-    CONSTRAINT fixed_asset_services_method_check CHECK (((method)::text = ANY ((ARRAY['straight_line'::character varying, 'nondepreciable'::character varying])::text[]))),
-    CONSTRAINT fixed_asset_services_residual_irr_check CHECK (((residual_irr >= (0)::numeric) AND (residual_irr < '1000000000000000000000000'::numeric) AND (scale(residual_irr) = 0)))
+    CONSTRAINT fixed_asset_services_method_check CHECK (((method)::text = ANY ((ARRAY['nondepreciable'::character varying, 'straight_line'::character varying, 'declining_balance'::character varying, 'double_declining'::character varying, 'sum_of_years'::character varying, 'units_of_production'::character varying])::text[]))),
+    CONSTRAINT fixed_asset_services_residual_irr_check CHECK (((residual_irr >= (0)::numeric) AND (residual_irr < '1000000000000000000000000'::numeric) AND (scale(residual_irr) = 0))),
+    CONSTRAINT fixed_asset_services_units_check CHECK (((((method)::text = 'units_of_production'::text) = (expected_units IS NOT NULL)) AND (expected_units > (0)::numeric) AND (expected_units < '1000000000000000000000000'::numeric) AND (scale(expected_units) = 0)))
 );
 
 ALTER TABLE ONLY public.fixed_asset_services FORCE ROW LEVEL SECURITY;
@@ -8667,7 +8696,7 @@ CREATE TABLE public.journal_lines (
     is_replacement boolean NOT NULL,
     "position" integer NOT NULL,
     account_id uuid NOT NULL,
-    account_code character varying(5) NOT NULL,
+    account_code character varying(6) NOT NULL,
     account_title character varying(200) NOT NULL,
     normal_balance character varying(6) NOT NULL,
     side character varying(6) NOT NULL,
@@ -8687,7 +8716,7 @@ CREATE TABLE public.journal_lines (
     sales_channel_label character varying(240),
     amount_currency numeric(30,10),
     currency_code character varying(3),
-    CONSTRAINT journal_lines_account_code_check CHECK (((account_code)::text ~ '^[1-9][0-9]{4}$'::text)),
+    CONSTRAINT journal_lines_account_code_check CHECK (((account_code)::text ~ '^[1-9][0-9]{4,5}$'::text)),
     CONSTRAINT journal_lines_amount_check CHECK (((amount)::text ~ '^[0-9]{1,24}(\.[0-9])?$'::text)),
     CONSTRAINT journal_lines_amount_irr_check CHECK ((amount_irr > (0)::numeric)),
     CONSTRAINT journal_lines_check CHECK (((detail1_id IS NULL) OR (detail2_id IS NULL) OR (detail1_id <> detail2_id))),
@@ -8771,6 +8800,9 @@ CREATE TABLE public.master_data_records (
     bank_account_number character varying(80),
     bank_iban character varying(34),
     bank_account_type character varying(12),
+    secondary_unit character varying(40),
+    tax_item_id character varying(13),
+    vat_percent numeric,
     CONSTRAINT master_data_bank_account_type_values CHECK (((bank_account_type)::text = ANY ((ARRAY['current'::character varying, 'savings'::character varying, 'deposit'::character varying, 'other'::character varying])::text[]))),
     CONSTRAINT master_data_bank_details_only_for_bank CHECK ((((kind)::text = 'bank_account'::text) OR ((bank_account_number IS NULL) AND (bank_iban IS NULL) AND (bank_account_type IS NULL)))),
     CONSTRAINT master_data_bank_iban_shape CHECK (((bank_iban)::text ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'::text)),
@@ -8778,16 +8810,41 @@ CREATE TABLE public.master_data_records (
     CONSTRAINT master_data_records_check1 CHECK (((currency_code IS NOT NULL) = ((kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check2 CHECK (((unit IS NOT NULL) = ((kind)::text = 'item'::text))),
     CONSTRAINT master_data_records_check3 CHECK (((NOT is_service) OR ((kind)::text = 'item'::text))),
+    CONSTRAINT master_data_records_check4 CHECK ((((kind)::text = 'item'::text) OR ((secondary_unit IS NULL) AND (tax_item_id IS NULL) AND (vat_percent IS NULL)))),
+    CONSTRAINT master_data_records_check5 CHECK (((secondary_unit IS NULL) OR ((secondary_unit)::text <> (unit)::text))),
     CONSTRAINT master_data_records_code_check CHECK ((length(btrim((code)::text)) > 0)),
     CONSTRAINT master_data_records_currency_code_check CHECK (((currency_code)::text ~ '^[A-Z]{3}$'::text)),
     CONSTRAINT master_data_records_kind_check CHECK (((kind)::text = ANY ((ARRAY['counterparty'::character varying, 'item'::character varying, 'warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying, 'employee'::character varying, 'project'::character varying, 'cost_center'::character varying, 'sales_channel'::character varying])::text[]))),
     CONSTRAINT master_data_records_name_check CHECK ((length(btrim((name)::text)) > 0)),
+    CONSTRAINT master_data_records_secondary_unit_check CHECK ((length(btrim((secondary_unit)::text)) > 0)),
+    CONSTRAINT master_data_records_tax_item_id_check CHECK (((tax_item_id)::text ~ '^[0-9]{13}$'::text)),
     CONSTRAINT master_data_records_unit_check CHECK ((length(btrim((unit)::text)) > 0)),
+    CONSTRAINT master_data_records_vat_percent_check CHECK ((((vat_percent >= (0)::numeric) AND (vat_percent <= (100)::numeric)) AND (scale(vat_percent) <= 4))),
     CONSTRAINT master_data_records_version_check CHECK ((version >= 1)),
     CONSTRAINT master_warehouse_location_kind CHECK (((parent_warehouse_id IS NULL) OR (((kind)::text = 'warehouse'::text) AND (parent_warehouse_id <> id))))
 );
 
 ALTER TABLE ONLY public.master_data_records FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: measurement_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.measurement_units (
+    id uuid NOT NULL,
+    company_id uuid NOT NULL,
+    name character varying(40) NOT NULL,
+    parent_id uuid,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    base_quantity numeric,
+    CONSTRAINT measurement_unit_factor_check CHECK (((base_quantity IS NULL) OR ((parent_id IS NOT NULL) AND (base_quantity > (0)::numeric) AND (base_quantity < '1000000000000000000'::numeric) AND (scale(base_quantity) <= 6)))),
+    CONSTRAINT measurement_units_check CHECK ((parent_id IS DISTINCT FROM id)),
+    CONSTRAINT measurement_units_name_check CHECK ((length(btrim((name)::text)) > 0))
+);
+
+ALTER TABLE ONLY public.measurement_units FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -8866,13 +8923,11 @@ CREATE TABLE public.opening_balance_inputs (
     company_id uuid NOT NULL,
     fiscal_year integer NOT NULL,
     record_id uuid NOT NULL,
-    balance_irr numeric(24,0),
     receivable_irr numeric(24,0),
     payable_irr numeric(24,0),
     reference character varying(200) NOT NULL,
     updated_by uuid NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT opening_balance_inputs_balance_irr_check CHECK (((balance_irr > '-1000000000000000000000000'::numeric) AND (balance_irr < '1000000000000000000000000'::numeric))),
     CONSTRAINT opening_balance_inputs_payable_irr_check CHECK ((payable_irr >= (0)::numeric)),
     CONSTRAINT opening_balance_inputs_receivable_irr_check CHECK ((receivable_irr >= (0)::numeric))
 );
@@ -11470,6 +11525,14 @@ ALTER TABLE ONLY public.fixed_asset_impairments
 
 
 --
+-- Name: fixed_asset_production fixed_asset_production_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_production
+    ADD CONSTRAINT fixed_asset_production_pkey PRIMARY KEY (company_id, asset_id, fiscal_year, fiscal_month, version);
+
+
+--
 -- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -12235,6 +12298,30 @@ ALTER TABLE ONLY public.master_data_records
 
 ALTER TABLE ONLY public.master_data_records
     ADD CONSTRAINT master_data_records_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: measurement_units measurement_units_company_id_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_company_id_id_key UNIQUE (company_id, id);
+
+
+--
+-- Name: measurement_units measurement_units_company_id_parent_id_name_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_company_id_parent_id_name_key UNIQUE NULLS NOT DISTINCT (company_id, parent_id, name);
+
+
+--
+-- Name: measurement_units measurement_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_pkey PRIMARY KEY (id);
 
 
 --
@@ -16278,6 +16365,30 @@ ALTER TABLE ONLY public.fixed_asset_impairments
 
 
 --
+-- Name: fixed_asset_production fixed_asset_production_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_production
+    ADD CONSTRAINT fixed_asset_production_company_id_asset_id_fkey FOREIGN KEY (company_id, asset_id) REFERENCES public.fixed_asset_services(company_id, asset_id);
+
+
+--
+-- Name: fixed_asset_production fixed_asset_production_company_id_fiscal_year_fiscal_month_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_production
+    ADD CONSTRAINT fixed_asset_production_company_id_fiscal_year_fiscal_month_fkey FOREIGN KEY (company_id, fiscal_year, fiscal_month) REFERENCES public.fiscal_months(company_id, fiscal_year, month);
+
+
+--
+-- Name: fixed_asset_production fixed_asset_production_recorded_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fixed_asset_production
+    ADD CONSTRAINT fixed_asset_production_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES public.users(id);
+
+
+--
 -- Name: fixed_asset_retirements fixed_asset_retirements_company_id_asset_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -17443,6 +17554,30 @@ ALTER TABLE ONLY public.master_data_records
 
 ALTER TABLE ONLY public.master_data_records
     ADD CONSTRAINT master_warehouse_location_parent_fk FOREIGN KEY (company_id, parent_warehouse_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: measurement_units measurement_units_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
+-- Name: measurement_units measurement_units_company_id_parent_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_company_id_parent_id_fkey FOREIGN KEY (company_id, parent_id) REFERENCES public.measurement_units(company_id, id);
+
+
+--
+-- Name: measurement_units measurement_units_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.measurement_units
+    ADD CONSTRAINT measurement_units_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id);
 
 
 --
@@ -20382,6 +20517,19 @@ CREATE POLICY fixed_asset_impairments_company_scope ON public.fixed_asset_impair
 
 
 --
+-- Name: fixed_asset_production; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fixed_asset_production ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: fixed_asset_production fixed_asset_production_company; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY fixed_asset_production_company ON public.fixed_asset_production USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: fixed_asset_retirements; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -20768,6 +20916,19 @@ ALTER TABLE public.master_data_records ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY master_data_records_company_isolation ON public.master_data_records USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: measurement_units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.measurement_units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: measurement_units measurement_units_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY measurement_units_company_isolation ON public.measurement_units USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --

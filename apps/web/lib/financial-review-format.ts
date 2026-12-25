@@ -59,8 +59,6 @@ export function evidenceLocation(companyId: string, path: string, sourceId?: str
 }
 
 export function evidenceKind(companyId: string, path: string) {
-  const creditPrefix=`/api/companies/${companyId}/stage2/credit-snapshot?`;
-  if(path.startsWith(creditPrefix)) return 'credit';
   const prefix = `/api/companies/${companyId}/standard-reports/`;
   if (!path.startsWith(prefix)) return null;
   const rest = path.slice(prefix.length).split('?')[0];

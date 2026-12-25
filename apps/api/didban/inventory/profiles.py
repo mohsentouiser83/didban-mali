@@ -11,8 +11,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
-from didban.company import master_data
+from didban.company import master_data, measurement_units
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
+from didban.inventory import unit_conversions
 from didban.inventory.ledger import current_profile
 from didban.ledger.journal_inputs import required_text
 from didban.persistence.inventory_ledger_models import (
@@ -155,24 +156,10 @@ def register_unit(
     access.require("inventory", "edit")
     profile = get(session, access, item_id)
     unit = required_text(unit, "unit", maximum=40)
-    if unit == profile.base_unit:
-        raise InvalidInputError("choose an alternate unit", field_name="unit")
-    if not base_quantity.is_finite() or not 0 < base_quantity < Decimal("1e18"):
-        raise InvalidInputError("enter a positive base quantity", field_name="base_quantity")
-    if base_quantity != base_quantity.quantize(Decimal(1).scaleb(-profile.quantity_scale)):
-        raise InvalidInputError("base quantity exceeds item precision", field_name="base_quantity")
-    row = session.scalar(insert(InventoryUnitConversion).values(
-        company_id=access.company_id, item_id=item_id, unit=unit,
-        base_quantity=base_quantity.normalize(), created_by=access.actor.user_id,
-    ).on_conflict_do_nothing().returning(InventoryUnitConversion))
-    if row is None:
-        existing = session.get(InventoryUnitConversion, (access.company_id, item_id, unit))
-        if existing is None or existing.base_quantity != base_quantity:
-            raise ConflictError("unit already has a different conversion", field_name="unit")
-        return existing
-    record_audit(session, access, event="inventory.unit_registered",
-                 detail={"item_id": str(item_id), "unit": unit})
-    return row
+    factor = measurement_units.factor_for(session, access.company_id, profile.base_unit, unit)
+    if factor is not None and factor != base_quantity:
+        raise InvalidInputError("use the registered unit factor", field_name="base_quantity")
+    return unit_conversions.register(session, access, profile, unit, base_quantity)
 
 
 def list_barcodes(

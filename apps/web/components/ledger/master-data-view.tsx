@@ -1,6 +1,7 @@
 'use client';
 
 import { ArchiveIcon } from '@phosphor-icons/react/dist/csr/Archive';
+import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
 import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
@@ -8,15 +9,15 @@ import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
 import { ListBulletsIcon } from '@phosphor-icons/react/dist/csr/ListBullets';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
+import { PercentIcon } from '@phosphor-icons/react/dist/csr/Percent';
+import { BarcodeIcon } from '@phosphor-icons/react/dist/csr/Barcode';
 import { ItemUnitField } from '@/components/inventory/item-unit-field';
-import { RulerIcon } from '@phosphor-icons/react/dist/csr/Ruler';
 import { TextAaIcon } from '@phosphor-icons/react/dist/csr/TextAa';
 import { useState, type FormEvent } from 'react';
 
-import { CounterpartyProfileDialog, CounterpartyProfilePanel } from './counterparty-profile-dialog';
+import { CounterpartyFields, CounterpartyProfileDialog, emptyProfile, useCounterpartyProfile, validateProfile } from './counterparty-profile-dialog';
 import { CheckbookCreateDialog } from '@/components/treasury/check-forms';
 import { acceptsCheckbook } from '@/components/treasury/credit-controls';
-import { AmountField } from '@/components/ui/amount-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -25,7 +26,6 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions, type RowAction } from '@/components/ui/row-actions';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
-import { SectionTabs } from '@/components/ui/section-tabs';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableDataLink } from '@/components/ui/table-data-link';
@@ -35,29 +35,18 @@ import { VersionReview } from '@/components/ui/version-review';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
-import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
-import { ItemProfileDialog, ItemProfilePanel } from '@/components/inventory/item-profile-dialog';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import { isApiError } from '@/lib/api/client';
-import { bankAccountTypes, masterApi, masterDataKind, type BankAccountType, type MasterInput, type MasterKind, type MasterRecord, type OpeningInputValues } from '@/lib/api/master-data';
+import { bankAccountTypes, counterpartyRoles, masterApi, masterDataKind, type BankAccountType, type CounterpartyCommercialProfile, type MasterInput, type MasterKind, type MasterRecord, type MeasurementUnit } from '@/lib/api/master-data';
 import { latinDigits } from '@/lib/journal-format';
 import { errorMessage } from '@/lib/api/messages';
-import type { FiscalPeriod } from '@/lib/api/periods';
-import { formatDate } from '@/lib/format';
+import { formatOrderQuantity } from '@/lib/trade-orders';
 import type { Branch } from '@/lib/api/types';
 
 const isMonetaryRegister = (kind: MasterKind) => kind === 'bank_account' || kind === 'cash_box';
 const hasBranchField = (kind: MasterKind) => kind === 'warehouse' || isMonetaryRegister(kind);
-const openingLabels = {
-  balance_irr: 'موجودی در شروع دوره (ریال)',
-  receivable_irr: 'طلب ما از این شخص (ریال)',
-  payable_irr: 'بدهی ما به این شخص (ریال)',
-} as const;
-const monetaryFields = ['balance_irr'] as const;
-const partyFields = ['receivable_irr', 'payable_irr'] as const;
-const emptyOpening: OpeningInputValues = { balance_irr: null, receivable_irr: null, payable_irr: null, reference: '' };
 const functionalCurrency = { value: 'IRR', label: 'IRR — ریال ایران' };
 const workbookKind = {
   counterparty: 'counterparties', item: 'items', warehouse: 'warehouses', bank_account: 'bank-accounts',
@@ -76,19 +65,16 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
   const { access, can } = useCompany();
   const { label, plural, module } = masterDataKind[kind];
   const exchangeKind = workbookKind[kind];
-  const canImport = can(module, 'import') && (kind !== 'employee' || can('payroll', 'view'));
+  const canImport = can(module, 'create') && (kind !== 'employee' || can('payroll', 'view'));
   const canExport = can(module, 'export');
   const fullScope = access?.branch_scope === 'all';
   const branched = hasBranchField(kind);
   const monetary = isMonetaryRegister(kind);
-  const { period } = useCompanyPeriod();
-  const canEnterOpening = (monetary || kind === 'counterparty') && can('journals', 'create');
-  const opening = useResource(
-    period && canEnterOpening && can(module, 'view') ? `master-opening:${companyId}:${period.fiscal_year}:${kind}` : null,
-    signal => masterApi.openingInputs(companyId, period!.fiscal_year, kind, signal),
-  );
+  const [editor, setEditor] = useState<{ record?: MasterRecord } | null>(null);
+  const commercial = useCounterpartyProfile(companyId, kind === 'counterparty' ? editor?.record?.id : undefined);
   const records = useResource(`master-data:${companyId}:${kind}`, (signal) => masterApi.list(companyId, kind, signal));
-  const unitChoices = kind === 'item' ? (records.data ?? []).flatMap(row => row.unit ? [row.unit] : []) : [];
+  const units = useResource(kind === 'item' ? `units:${companyId}` : null, signal => masterApi.units(companyId, signal));
+  const unitChoices = units.data ?? [];
   const branches = useResource(
     branched && can('branches', 'view') ? `master-branches:${companyId}` : null,
     (signal) => accessApi.listBranches(companyId, { signal }),
@@ -97,24 +83,29 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
     monetary && can('company_settings', 'view') ? `master-currencies:${companyId}` : null,
     (signal) => masterApi.currencies(companyId, signal),
   );
-  const [editor, setEditor] = useState<{ record?: MasterRecord; continueWithProfile?: boolean } | null>(null);
-  const [profile,setProfile]=useState<MasterRecord|null>(null);
   const [counterpartyProfile,setCounterpartyProfile]=useState<MasterRecord|null>(null);
   const [activity, setActivity] = useState<MasterRecord | null>(null);
   const [bookAccount, setBookAccount] = useState<MasterRecord | null>(null);
   const names = new Map((branches.data ?? []).map((branch) => [branch.id, branch.name]));
   const branchChoices = (branches.data ?? []).filter((branch) => branch.is_active);
   const allowCreate = canCreate && (fullScope || (branched && branchChoices.length > 0));
-  const itemProfileAllowed = kind==='item' && (can('tax','view') || can('inventory','view') || can('sales','view'));
   const inactiveLabel = kind === 'counterparty' ? 'غیرفعال' : 'بایگانی';
   const warehouseOperations = kind === 'warehouse' && can('inventory', 'view');
   const canCreateBook = kind === 'bank_account' && can('checkbooks', 'create');
-  const showActions = warehouseOperations || canEdit || canDelete || itemProfileAllowed || kind==='counterparty' || canCreateBook;
+  const showActions = warehouseOperations || canEdit || canDelete || kind==='counterparty' || canCreateBook;
+
+  function recordDetail(record: MasterRecord) {
+    if (kind === 'employee') return `/companies/${companyId}/payroll/${record.id}`;
+    if (kind === 'counterparty') {
+      return canEdit && (fullScope || !!record.branch_id)
+        ? () => setEditor({ record })
+        : () => setCounterpartyProfile(record);
+    }
+  }
 
   function actions(record: MasterRecord): RowAction[] {
     const editRecord = canEdit && (fullScope || !!record.branch_id);
-    const profileActions:RowAction[]=kind==='counterparty'&&!editRecord?[{id:'commercial-profile',label:'مشخصات تجاری',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
-    if (itemProfileAllowed && (!record.is_service || can('tax', 'view')) && !editRecord) profileActions.push({id:'profile',label:'پرونده کالا',icon:<RulerIcon size={16}/>,onSelect:()=>setProfile(record)});
+    const profileActions:RowAction[]=kind==='counterparty'&&!editRecord?[{id:'commercial-profile',label:'مشاهده طرف حساب',icon:<ListBulletsIcon size={16}/>,onSelect:()=>setCounterpartyProfile(record)}]:[];
     if (canCreateBook && acceptsCheckbook(record) && (!record.branch_id || branchChoices.some(branch => branch.id === record.branch_id))) {
       profileActions.push({ id: 'checkbook', label: 'ثبت دسته‌چک', icon: <PlusIcon size={16} />, onSelect: () => setBookAccount(record) });
     }
@@ -181,6 +172,7 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
               <tr>
                 <TH>کد</TH>
                 <TH>نام</TH>
+                {kind === 'counterparty' && <TH type="options">نقش طرف حساب</TH>}
                 {branched ? <TH>شعبه</TH> : null}
                 {kind==='warehouse'?<TH>انبار اصلی</TH>:null}
                 {monetary ? <TH>ارز</TH> : null}
@@ -194,9 +186,10 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
             </THead>
             <tbody>
               {records.data.length ? records.data.map((record) => (
-                <TR key={record.id}>
+                <TR key={record.id} detail={recordDetail(record)}>
                   <TD><bdi dir="ltr" className="whitespace-nowrap font-mono">{record.code}</bdi></TD>
                   <TD className="min-w-32 font-medium">{kind === 'employee' ? <TableDataLink href={`/companies/${companyId}/payroll/${record.id}`}>{record.name}</TableDataLink> : record.name}</TD>
+                  {kind === 'counterparty' && <TD>{counterpartyRoles[record.counterparty_role ?? 'both']}</TD>}
                   {branched ? <TD>{record.branch_id ? names.get(record.branch_id) ?? '—' : 'شعبه مرکزی'}</TD> : null}
                   {kind==='warehouse'?<TD>{record.parent_warehouse_id?records.data?.find(row=>row.id===record.parent_warehouse_id)?.name??'—':'—'}</TD>:null}
                   {monetary ? <TD><bdi dir="ltr" className="font-mono">{record.currency_code}</bdi></TD> : null}
@@ -220,16 +213,18 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           onCreated={() => setBookAccount(null)} />
       )}</DialogPresence>
       <DialogPresence>{editor ? (
-        <MasterRecordDialog
-          key={`${editor.record?.id ?? 'new'}:${period?.fiscal_year ?? ''}`}
-          openingPeriod={canEnterOpening ? period : undefined}
-          openingValues={editor.record ? opening.data?.rows[editor.record.id] : undefined}
-          openingEditable={Boolean(opening.data?.editable) && !opening.loading && !opening.error && editor.record?.is_active !== false}
-          openingError={opening.error ? errorMessage(opening.error) : undefined}
-          reloadOpening={opening.reload}
-          continueWithProfile={editor.continueWithProfile}
-          showItemProfile={itemProfileAllowed}
+        commercial.loading || commercial.error ? (
+          <Dialog open placement="end" title="ویرایش طرف حساب" onClose={() => setEditor(null)}>
+            {commercial.loading ? <SkeletonRows /> : <ErrorState message={errorMessage(commercial.error)}
+              action={<Button onClick={commercial.reload}>تلاش مجدد</Button>} />}
+          </Dialog>
+        ) : <MasterRecordDialog
+          initialProfile={commercial.data ?? emptyProfile}
+          key={editor.record?.id ?? 'new'}
           unitChoices={unitChoices}
+          unitError={units.error ? errorMessage(units.error) : undefined}
+          unitsLoading={units.loading}
+          reloadUnits={units.reload}
           companyId={companyId}
           kind={kind}
           record={editor.record}
@@ -239,17 +234,14 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
           fullScope={fullScope}
           currencies={currencyChoices}
           onClose={() => setEditor(null)}
-          onSaved={(saved) => {
+          onSaved={() => {
             records.reload();
-            if (canEnterOpening) opening.reload();
-            const continueWithProfile = !editor.record && canEdit && (kind === 'counterparty' || itemProfileAllowed);
-            setEditor(continueWithProfile ? { record: saved, continueWithProfile } : null);
+            setEditor(null);
           }}
-          onConflict={() => { records.reload(); if (canEnterOpening) opening.reload(); }}
+          onConflict={records.reload}
         />
       ) : null}</DialogPresence>
-      <DialogPresence>{profile?<ItemProfileDialog record={profile} unitChoices={unitChoices} onClose={()=>setProfile(null)}/>:null}</DialogPresence>
-      <DialogPresence>{counterpartyProfile?<CounterpartyProfileDialog record={counterpartyProfile} canEdit={!!fullScope&&canEdit} onClose={()=>setCounterpartyProfile(null)}/>:null}</DialogPresence>
+      <DialogPresence>{counterpartyProfile?<CounterpartyProfileDialog record={counterpartyProfile} onClose={()=>setCounterpartyProfile(null)}/>:null}</DialogPresence>
       <DialogPresence>{activity ? (
         <MasterActivityDialog
           companyId={companyId}
@@ -264,27 +256,25 @@ export function MasterDataView({ companyId, kind, canCreate, canEdit, canDelete 
 }
 
 function MasterRecordDialog({
-  companyId, kind, record, current, branches, warehouses, fullScope, currencies, continueWithProfile, showItemProfile, unitChoices,
-  openingPeriod, openingValues, openingEditable, openingError, reloadOpening, onClose, onSaved, onConflict,
+  companyId, kind, record, current, branches, warehouses, fullScope, currencies, unitChoices, initialProfile,
+  unitError, unitsLoading, reloadUnits,
+  onClose, onSaved, onConflict,
 }: {
   companyId: string;
   kind: MasterKind;
-  continueWithProfile?: boolean;
-  showItemProfile: boolean;
-  unitChoices: string[];
+  initialProfile: CounterpartyCommercialProfile;
+  unitChoices: MeasurementUnit[];
+  unitError?: string;
+  unitsLoading: boolean;
+  reloadUnits: () => void;
   record?: MasterRecord;
   current?: MasterRecord;
   branches: Branch[];
   warehouses: MasterRecord[];
   fullScope: boolean;
   currencies: { value: string; label: string }[];
-  openingPeriod?: FiscalPeriod;
-  openingValues?: OpeningInputValues;
-  openingEditable: boolean;
-  openingError?: string;
-  reloadOpening: () => void;
   onClose: () => void;
-  onSaved: (record: MasterRecord) => void;
+  onSaved: () => void;
   onConflict: () => void;
 }) {
   const { label } = masterDataKind[kind];
@@ -294,11 +284,10 @@ function MasterRecordDialog({
     'bank_details.account_number': 'account_number',
     'bank_details.iban': 'iban',
     'bank_details.account_type': 'account_type',
-    'opening_inputs.balance_irr': 'balance_irr',
-    'opening_inputs.receivable_irr': 'receivable_irr',
-    'opening_inputs.payable_irr': 'payable_irr',
-    'opening_inputs.reference': 'reference',
   });
+  const [commercial, setCommercial] = useState(initialProfile);
+  const [discard, setDiscard] = useState(false);
+  const isParty = kind === 'counterparty';
   const [version, setVersion] = useState(record?.version ?? 0);
   const [code, setCode] = useState(record?.code ?? '');
   const [name, setName] = useState(record?.name ?? '');
@@ -310,12 +299,27 @@ function MasterRecordDialog({
   const [accountNumber, setAccountNumber] = useState(record?.bank_account_number ?? '');
   const [iban, setIban] = useState(record?.bank_iban ?? '');
   const [unit, setUnit] = useState(record?.unit ?? '');
+  const [secondaryUnit, setSecondaryUnit] = useState(record?.secondary_unit ?? '');
+  const [taxItemId, setTaxItemId] = useState(record?.tax_item_id ?? '');
+  const [vatPercent, setVatPercent] = useState(record?.vat_percent ?? '');
+  const baseUnits = unitChoices.filter(row => !row.parent_id);
+  const baseId = baseUnits.find(row => row.name === unit)?.id;
+  const secondaryUnits = unitChoices.filter(row => row.parent_id === baseId &&
+    (row.base_quantity !== null || row.name === record?.secondary_unit));
+  const factor = secondaryUnits.find(row => row.name === secondaryUnit)?.base_quantity;
+  const rate = latinDigits(vatPercent.trim()).replace('٫', '.');
   const [tracksLots,setTracksLots]=useState(false);const [tracksSerials,setTracksSerials]=useState(false);
   const [service,setService]=useState(record?.is_service??false);
-  const [openingChanges, setOpeningChanges] = useState<Partial<OpeningInputValues>>({});
-  const opening = { ...(openingValues ?? emptyOpening), ...openingChanges };
-  const showOpening = Boolean(openingPeriod && (kind === 'counterparty' || currency === 'IRR'));
-  const openingFields = kind === 'counterparty' ? partyFields : monetaryFields;
+  const isItem = kind === 'item';
+  const dirty = (isParty || isItem) && (
+    code !== (record?.code ?? '') || name !== (record?.name ?? '') ||
+    (isParty && commercial !== initialProfile) ||
+    (isItem && (
+      unit !== (record?.unit ?? '') || secondaryUnit !== (record?.secondary_unit ?? '') ||
+      taxItemId !== (record?.tax_item_id ?? '') || vatPercent !== (record?.vat_percent ?? '') ||
+      service !== (record?.is_service ?? false) || tracksLots || tracksSerials
+    ))
+  );
   const hasNewVersion = current && current.version > version;
   const branchOptions = [
     ...(fullScope ? [{ value: '', label: 'شعبه مرکزی' }] : []),
@@ -333,17 +337,16 @@ function MasterRecordDialog({
     if (!code.trim()) errors.code = 'کد را وارد کنید.';
     if (!name.trim()) errors.name = 'نام را وارد کنید.';
     if (hasBranchField(kind) && !fullScope && !branchId) errors.branch_id = 'شعبه را انتخاب کنید.';
-    if (kind === 'item' && !unit.trim()) errors.unit = 'واحد پایه را وارد کنید.';
-    const openingChanged = showOpening && Object.keys(openingChanges).length > 0;
-    if (openingChanged && !openingEditable) errors.opening_inputs = 'مانده‌های شروع کار را دوباره بارگیری کنید.';
-    if (openingChanged) {
-      for (const field of openingFields) {
-        const value = opening[field];
-        if (value !== null && !(field === 'balance_irr' ? /^-?\d{1,24}$/ : /^\d{1,24}$/).test(value)) {
-          errors[field] = field === 'balance_irr' ? 'مبلغ ریالی را بدون اعشار وارد کنید.' : 'مبلغ ریالی نامنفی را بدون اعشار وارد کنید.';
-        }
+    if (kind === 'item') {
+      if (!unit) errors.unit = 'واحد پایه را انتخاب کنید.';
+      if (taxItemId.trim() && !/^[0-9]{13}$/.test(latinDigits(taxItemId.trim()))) {
+        errors.tax_item_id = 'شناسهٔ مالیاتی باید ۱۳ رقم باشد.';
+      }
+      if (rate && (!/^\d{1,3}(?:\.\d{1,4})?$/.test(rate) || Number(rate) > 100)) {
+        errors.vat_percent = 'درصد بین صفر و صد با حداکثر ۴ رقم اعشار وارد کنید.';
       }
     }
+    if (isParty) validateProfile(commercial, errors);
     if (Object.keys(errors).length) return reject(errors);
     const body: MasterInput = {
       code: code.trim(),
@@ -355,7 +358,12 @@ function MasterRecordDialog({
         account_type: accountType || null, account_number: accountNumber.trim() || null, iban: iban.trim() || null,
       } } : {}),
       unit: kind === 'item' ? unit.trim() : null,
-      ...(openingChanged && openingPeriod ? { opening_inputs: { ...opening, fiscal_year: openingPeriod.fiscal_year } } : {}),
+      ...(kind === 'item' ? {
+        secondary_unit: secondaryUnit || null,
+        tax_item_id: latinDigits(taxItemId.trim()) || null,
+        vat_percent: rate || null,
+      } : {}),
+      ...(isParty ? { commercial_profile: commercial } : {}),
     };
     const saved = await submit(async () => {
       try {
@@ -367,22 +375,27 @@ function MasterRecordDialog({
     });
     if (saved) {
       toast.success(`${label} ذخیره شد.`);
-      onSaved(saved);
+      onSaved();
     }
   }
 
-  const profile = record && (kind === 'counterparty'
-    ? <CounterpartyProfilePanel record={record} canEdit={fullScope} />
-    : showItemProfile && (!record.is_service || can('tax', 'view')) ? <ItemProfilePanel record={record} unitChoices={unitChoices} /> : null);
+  const drawer = isParty || isItem || (kind === 'bank_account' && !record);
+  function close() {
+    if (busy) return;
+    if (dirty) setDiscard(true);
+    else onClose();
+  }
+  const actions = <>
+    <Button variant="secondary" onClick={close} disabled={busy}>انصراف</Button>
+    <Button type="submit" form="master-form" busy={busy} disabled={hasNewVersion} busyLabel="در حال ذخیره">ذخیره</Button>
+  </>;
 
-  return (
-    <Dialog open onClose={busy ? () => undefined : onClose} title={`${record ? 'ویرایش' : 'افزودن'} ${label}`}>
-      <SectionTabs label={label} initialValue={continueWithProfile ? 'profile' : 'definition'} sections={[
-        { value: 'definition', label: 'تعریف', content: <form noValidate onSubmit={save} className="flex flex-col gap-4">
+  const form = <form id="master-form" noValidate onSubmit={save} className="flex flex-col gap-4">
         <TextField id="master-code" label="کد" icon={<HashIcon size={16} />} required ltr maxLength={40}
           value={code} error={fieldErrors.code} onChange={(event) => setCode(event.target.value)} data-initial-focus />
         <TextField id="master-name" label="نام" icon={<TextAaIcon size={16} />} required maxLength={200}
           value={name} error={fieldErrors.name} onChange={(event) => setName(event.target.value)} />
+        {isParty && <CounterpartyFields profile={commercial} onChange={setCommercial} fieldErrors={fieldErrors} busy={busy} />}
         {kind==='warehouse'?<SelectField id="master-parent_warehouse_id" label="انبار اصلی" options={[{value:'',label:'انبار مستقل'},...warehouses.filter(row=>!row.parent_warehouse_id&&(row.is_active||row.id===parentWarehouse)&&row.id!==record?.id&&(fullScope||row.branch_id)).map(row=>({value:row.id,label:`${row.name} · ${row.code}`}))]} value={parentWarehouse} disabled={Boolean(record)} error={fieldErrors.parent_warehouse_id} onChange={(event)=>{const parent=warehouses.find(row=>row.id===event.target.value);setParentWarehouse(event.target.value);if(parent)setBranchId(parent.branch_id??'');}}/>:null}
         {hasBranchField(kind) ? (
           <SelectField id="master-branch_id" label="شعبه" icon={<BuildingsIcon size={16} />}
@@ -400,33 +413,44 @@ function MasterRecordDialog({
           )
         ) : null}
         {kind === 'bank_account' && <>
-          <SelectField id="master-account_type" label="نوع حساب" value={accountType}
+          <SelectField id="master-account_type" label="نوع حساب" icon={<BankIcon size={16} />} value={accountType}
             options={[{ value: '', label: 'تعیین نشده' }, ...Object.entries(bankAccountTypes).map(([value, label]) => ({ value, label }))]}
             onChange={event => setAccountType(event.target.value as BankAccountType | '')} error={fieldErrors.account_type} />
-          <TextField id="master-account_number" label="شماره حساب" ltr maxLength={80} value={accountNumber}
+          <TextField id="master-account_number" label="شماره حساب" icon={<HashIcon size={16} />} ltr maxLength={80} value={accountNumber}
             onChange={event => setAccountNumber(latinDigits(event.target.value))} error={fieldErrors.account_number} />
-          <TextField id="master-iban" label="شماره شبا" ltr maxLength={34} value={iban}
+          <TextField id="master-iban" label="شماره شبا" icon={<HashIcon size={16} />} ltr maxLength={34} value={iban}
             onChange={event => setIban(latinDigits(event.target.value).replace(/\s/g, '').toUpperCase())} error={fieldErrors.iban} />
         </>}
-        {showOpening && openingPeriod && (openingEditable || openingValues || openingError || Object.keys(openingChanges).length > 0) ? (
-          <fieldset id="master-opening_inputs" tabIndex={-1} className="grid gap-3 rounded-lg border border-border p-3">
-            <legend className="px-1 text-sm font-medium">ماندهٔ شروع کار · {formatDate(openingPeriod.start_date)}</legend>
-            {openingFields.map(field => <AmountField
-              key={field} id={`master-${field}`} label={openingLabels[field]} value={opening[field] ?? ''}
-              error={fieldErrors[field]} readOnly={!openingEditable}
-              onValueChange={value => setOpeningChanges(previous => ({ ...previous, [field]: value || null }))}
-            />)}
-            <TextField id="master-reference" label="مرجع مانده (اختیاری)" value={opening.reference} maxLength={200}
-              readOnly={!openingEditable} error={fieldErrors.reference}
-              onChange={event => setOpeningChanges(previous => ({ ...previous, reference: event.target.value }))} />
-            <FormMessage>{fieldErrors.opening_inputs || openingError}</FormMessage>
-            {openingError && <Button variant="secondary" onClick={reloadOpening}>بارگیری دوبارهٔ مانده</Button>}
-          </fieldset>
-        ) : null}
-        {kind === 'item' ? (
-          <ItemUnitField id="master-unit" label="واحد پایه" units={unitChoices}
-            value={unit} error={fieldErrors.unit} onChange={setUnit} disabled={busy} />
-        ) : null}
+        {kind === 'item' && <>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ItemUnitField id="master-unit" label="واحد پایه" units={baseUnits.map(row => row.name)}
+              value={unit} error={fieldErrors.unit} disabled={busy || unitsLoading || !!unitError}
+              onChange={value => { setUnit(value); setSecondaryUnit(''); }} />
+            <SelectField id="master-secondary_unit" label="واحد فرعی" value={secondaryUnit}
+              options={secondaryUnits.map(row => ({ value: row.name, label: row.name }))}
+              placeholder="بدون واحد فرعی" error={fieldErrors.secondary_unit}
+              disabled={busy || !baseId || !secondaryUnits.length}
+              onChange={event => setSecondaryUnit(event.target.value)} />
+          </div>
+          {secondaryUnit && <p className="text-sm text-muted" role="status">
+            {factor
+              ? `هر ۱ ${secondaryUnit} برابر با ${formatOrderQuantity(factor)} ${unit} است.`
+              : 'ضریب تبدیل این واحد در بخش «واحدها» ثبت نشده است.'}
+          </p>}
+          {unitError ? <ErrorState message={unitError}
+            action={<Button variant="secondary" onClick={reloadUnits}>تلاش دوباره</Button>} />
+            : !unitsLoading && !baseUnits.length && <FormMessage tone="warning">
+              ابتدا در «اطلاعات پایه» بخش «واحدها» یک واحد پایه تعریف کنید.
+            </FormMessage>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField id="master-tax_item_id" label="شناسه کالای مالیاتی" icon={<BarcodeIcon size={16} />}
+              ltr inputMode="numeric" maxLength={13} value={taxItemId} error={fieldErrors.tax_item_id}
+              onChange={event => setTaxItemId(event.target.value)} />
+            <TextField id="master-vat_percent" label="درصد ارزش افزوده" icon={<PercentIcon size={16} />}
+              inputMode="decimal" value={vatPercent} error={fieldErrors.vat_percent}
+              onChange={event => setVatPercent(event.target.value)} />
+          </div>
+        </>}
         {kind==='item'&&!record&&<CheckboxField id="master-is_service" label="خدمت (بدون گردش انبار)" checked={service} onChange={event=>setService(event.target.checked)}/>}
         {kind==='item'&&!record&&!service&&can('inventory','create')?<div className="space-y-2"><CheckboxField id="master-tracks_lots" checked={tracksLots||tracksSerials} disabled={tracksSerials} label="ردیابی بچ / سری ساخت" onChange={(e)=>setTracksLots(e.target.checked)}/><CheckboxField id="master-tracks_serials" checked={tracksSerials} label="ردیابی شماره سریال تکی" onChange={(e)=>setTracksSerials(e.target.checked)}/></div>:null}
         {hasNewVersion ? (
@@ -434,21 +458,26 @@ function MasterRecordDialog({
             <p>
               <bdi dir="ltr" className="font-mono">{current.code}</bdi> — {current.name}
               {current.unit ? `، ${current.unit}` : ''}
+              {current.secondary_unit ? `، ${current.secondary_unit}` : ''}
+              {current.tax_item_id ? `، ${current.tax_item_id}` : ''}
+              {current.vat_percent != null ? `، ${current.vat_percent}٪` : ''}
               {current.branch_id ? `، ${branches.find((branch) => branch.id === current.branch_id)?.name ?? 'شعبه'}` : ''}
               {current.is_active ? '، فعال' : kind === 'counterparty' ? '، غیرفعال' : '، بایگانی'}
             </p>
           </VersionReview>
         ) : null}
         <FormMessage>{formError}</FormMessage>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose} disabled={busy}>انصراف</Button>
-          <Button type="submit" busy={busy} disabled={hasNewVersion} busyLabel="در حال ذخیره">ذخیره</Button>
-        </div>
-      </form> },
-        { value: 'profile', label: kind === 'counterparty' ? 'مشخصات تجاری' : 'پرونده کالا', content: profile },
-      ]} />
+        {!drawer && <div className="flex flex-wrap justify-end gap-2">{actions}</div>}
+      </form>;
+
+  return <>
+    <Dialog open onClose={close} title={`${record ? 'ویرایش' : 'افزودن'} ${label}`}
+      placement={drawer ? 'end' : 'center'} footer={drawer ? actions : undefined}>
+      {form}
     </Dialog>
-  );
+    <ConfirmDialog open={discard} title="تغییرات ذخیره نشده‌اند" description={`تغییرات ${label} را کنار می‌گذارید؟`}
+      onCancel={() => setDiscard(false)} onConfirm={onClose} confirmLabel="کنار گذاشتن تغییرات" destructive />
+  </>;
 }
 
 function MasterActivityDialog({

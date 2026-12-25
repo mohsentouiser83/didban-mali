@@ -50,7 +50,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
       </dl>
       <TableToolbarScope>
         <Panel className="flex flex-col gap-4">
-          {can('settlements', 'import') && <TableExchange>
+          {can('settlements', 'create') && <TableExchange>
             <WorkbookImportButton kind="opening-invoices" title="ورود ماندهٔ ریالی صورت‌حساب‌های افتتاحیه"
               label="ورود ماندهٔ ریالی افتتاحیه" onConfirmed={result.reload} />
             <WorkbookImportButton kind="opening-foreign-invoices" title="ورود ماندهٔ ارزی صورت‌حساب‌های افتتاحیه"
@@ -78,7 +78,7 @@ export function OpenItemsView({ kind }: { kind?: OrderKind }) {
               const { direction } = row;
               const kind = direction === 'receipt' ? 'sale' : 'purchase';
               const invoicePath = `${tradeOrderPath(id, kind)}/${row.order_id}/documents/invoice/${row.invoice_id}`;
-              return <TR key={`${direction}:${row.invoice_id}`}>
+              return <TR key={`${direction}:${row.invoice_id}`} detail={row.order_id ? invoicePath : undefined}>
                 <TD className="font-medium">{row.counterparty_name}</TD>
                 <TD>{direction === 'receipt' ? 'طلب' : 'بدهی'}</TD>
                 <TD>{row.order_id ? <TableDataLink href={invoicePath}>{row.invoice_reference}</TableDataLink> : <bdi>{row.invoice_reference}</bdi>}</TD>

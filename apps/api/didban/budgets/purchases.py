@@ -199,11 +199,9 @@ def revise(
     access: CompanyAccess,
     scope: Scope,
     value: RevisionInput,
-    *,
-    importing: bool = False,
 ) -> VersionRecord:
     access = lock_current_membership(session, access)
-    action = "import" if importing else ("create" if value.previous_version == 0 else "edit")
+    action = "create" if value.previous_version == 0 else "edit"
     access.require("budgets", action)
     _require_scope(session, access, scope)
     _period(session, access.company_id, scope.fiscal_year)

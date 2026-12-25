@@ -96,7 +96,7 @@ class JournalLine(Base):
     is_replacement: Mapped[bool] = mapped_column(Boolean, primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[uuid.UUID] = _uuid()
-    account_code: Mapped[str] = mapped_column(String(5))
+    account_code: Mapped[str] = mapped_column(String(6))
     account_title: Mapped[str] = mapped_column(String(200))
     normal_balance: Mapped[str] = mapped_column(String(6))
     side: Mapped[str] = mapped_column(String(6))

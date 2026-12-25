@@ -5,7 +5,7 @@ import { apiRequest } from './client';
 
 export type AccountLevel = 'group' | 'general' | 'subsidiary';
 export type NormalBalance = 'debit' | 'credit' | 'either';
-export type DetailType = 'counterparty' | 'bank_account' | 'cash_box' | 'employee';
+export type DetailType = 'any' | 'counterparty' | 'bank_account' | 'cash_box' | 'employee';
 
 export type ChartOrigin = { template_code: string; template_version: number; created_at: string };
 
@@ -49,8 +49,4 @@ export const chartApi = {
       method: 'PUT', body: { is_active: !account.is_active, version: account.version },
     }),
   roles: (companyId: string, { signal }: Opts = {}) => apiRequest<AccountRole[]>(`${chart(companyId)}/roles`, { signal }),
-  operatingRoles: (companyId: string, { signal }: Opts = {}) =>
-    apiRequest<string[]>(`${chart(companyId)}/role-catalog`, { signal }),
-  setRole: (companyId: string, role: string, body: { account_id: string; version: number }) =>
-    apiRequest<AccountRole>(`${chart(companyId)}/roles/${encodeURIComponent(role)}`, { method: 'PUT', body }),
 };

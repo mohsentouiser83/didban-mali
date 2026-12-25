@@ -12,28 +12,46 @@ import { useFormSubmit } from '@/hooks/use-form-submit';
 import { chartApi } from '@/lib/api/chart';
 import { journalsApi } from '@/lib/api/journals';
 import { fixedAssetsApi,type Asset,type AssetCategory,type AssetInput,type CategoryInput } from '@/lib/api/fixed-assets';
-import { journalDateInput,journalDateToIso } from '@/lib/journal-format';
+import { journalDateInput,journalDateToIso,latinDigits } from '@/lib/journal-format';
 import { formatDate,toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { errorMessage } from '@/lib/api/messages';
-import { accountOptions,basisLabels,validRial } from './asset-shared';
+import { accountOptions,basisLabels,validRial,validLife,depreciationLabels,depreciationFormulas } from './asset-shared';
 
 export function CategoryDialog({onClose,onSaved}:{onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany();
   const accounts=useResource(`asset-chart:${id}`,signal=>chartApi.accounts(id,{signal}));
-  const [values,setValues]=useState<CategoryInput>({code:'',name:'',cost_account_id:'',accumulated_account_id:null,expense_account_id:null});
+  const [values,setValues]=useState<CategoryInput>({life_days:null,depreciation_method:null,code:'',name:'',cost_account_id:'',accumulated_account_id:null,expense_account_id:null});
+  const [days,setDays]=useState('');
   const form=useFormSubmit('asset-category');
+  const depreciable=Boolean(days||values.depreciation_method||values.accumulated_account_id||values.expense_account_id);
   function set<K extends keyof CategoryInput>(key:K,value:CategoryInput[K]){setValues(old=>({...old,[key]:value}));}
   async function save(){
     const errors:Record<string,string>={};
-    for(const key of ['code','name','cost_account_id'] as const)if(!values[key].trim())errors[key]='این فیلد الزامی است.';
+    for(const key of ['code','name'] as const)if(!values[key].trim())errors[key]='این فیلد الزامی است.';
+    const life=latinDigits(days);
+    if(depreciable){
+      if(!validLife(life))errors.life_days='عمر مفید را به روز و به صورت عدد صحیح مثبت وارد کنید.';
+      if(!values.depreciation_method)errors.depreciation_method='روش استهلاک را انتخاب کنید.';
+      if(!values.accumulated_account_id)errors.accumulated_account_id='حساب استهلاک انباشته را انتخاب کنید.';
+      if(!values.expense_account_id)errors.expense_account_id='حساب هزینه استهلاک را انتخاب کنید.';
+    }
+    if(!values.cost_account_id)errors.cost_account_id='انتخاب حساب بهای تمام‌شده الزامی است.';
     if(!!values.accumulated_account_id!==!!values.expense_account_id)errors.expense_account_id='هر دو حساب استهلاک لازم است.';
     if(Object.keys(errors).length){form.reject(errors);return;}
-    const result=await form.submit(()=>fixedAssetsApi.createCategory(id,values));if(result)onSaved();
+    const result=await form.submit(()=>fixedAssetsApi.createCategory(id,{...values,life_days:days?Number(life):null}));if(result)onSaved();
   }
   return <Dialog open title="ثبت گروه دارایی ثابت" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} disabled={!accounts.data} onClick={save}>ثبت گروه</Button>}><div className="grid gap-3">
     <TextField id="asset-category-code" label="کد گروه" ltr required value={values.code} onChange={event=>set('code',event.target.value)} maxLength={40} error={form.fieldErrors.code}/>
     <TextField id="asset-category-name" label="نام گروه" required value={values.name} onChange={event=>set('name',event.target.value)} maxLength={200} error={form.fieldErrors.name}/>
+    <TextField id="asset-category-life_days" label="عمر مفید (روز)" required={depreciable} inputMode="numeric"
+      value={days} onChange={event=>setDays(event.target.value)} error={form.fieldErrors.life_days}/>
+    <SelectField id="asset-category-depreciation_method" label="روش محاسبه استهلاک"
+      required={Boolean(days||values.accumulated_account_id||values.expense_account_id)} placeholder="انتخاب روش" value={values.depreciation_method??''}
+      options={Object.entries(depreciationLabels).map(([value,label])=>({value,label}))}
+      onChange={event=>set('depreciation_method', (event.target.value || null) as CategoryInput['depreciation_method'])}
+      error={form.fieldErrors.depreciation_method}
+      hint={values.depreciation_method ? depreciationFormulas[values.depreciation_method] : undefined}/>
     {accounts.loading?<SkeletonRows/>:accounts.error?<ErrorState message={errorMessage(accounts.error)} action={<Button onClick={accounts.reload}>تلاش مجدد</Button>}/>:<>
     <SelectField id="asset-category-cost_account_id" label="حساب بهای تمام‌شده دارایی" required value={values.cost_account_id} placeholder="انتخاب حساب معین" options={accountOptions(accounts.data??[],'debit',['2'])} onChange={event=>set('cost_account_id',event.target.value)} error={form.fieldErrors.cost_account_id}/>
     <SelectField id="asset-category-accumulated_account_id" label="حساب استهلاک انباشته" value={values.accumulated_account_id??''} options={[{value:'',label:'بدون حساب استهلاک'},...accountOptions(accounts.data??[],'credit',['2'],true)]} onChange={event=>set('accumulated_account_id',event.target.value||null)} error={form.fieldErrors.accumulated_account_id}/>

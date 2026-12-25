@@ -51,7 +51,7 @@ export function CashOperationsView({ kind }: { kind?: CashOperationKind }) {
           </tr></THead>
           <tbody>{list.data?.map(row => {
             const count = row.kind === 'cash_count';
-            return <TR key={row.id}>
+            return <TR key={row.id} detail={`${base}/${row.id}`}>
               <TD><TableDataLink href={`${base}/${row.id}`}>{row.reference}</TableDataLink></TD>
               <TD>{formatDate(row.document_date)}</TD>
               <TD>{operationLabels[row.kind]}</TD>

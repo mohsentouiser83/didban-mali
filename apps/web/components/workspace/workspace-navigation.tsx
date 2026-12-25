@@ -24,10 +24,9 @@ import { bankingSections, settlementLists, treasuryRegisters } from '@/lib/treas
 
 import { useCompany } from './company-access-provider';
 
-type WorkspaceSection = { href: string; label: string; allowed: boolean; matchPaths?: string[] };
+type WorkspaceSection = { href: string; label: string; allowed: boolean; matchPaths?: string[]; keywords?: string[] };
 type WorkspaceItem = WorkspaceSection & {
   icon: typeof HouseIcon;
-  keywords?: string[];
   sections?: WorkspaceSection[];
   searchSections?: WorkspaceSection[];
   direct?: boolean;
@@ -47,17 +46,22 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     ...section(`treasury/${group.path}`, group.label),
     matchPaths: group.paths.map(path => `${base}/treasury/${path}`),
   });
-  const settlements = settlementLists(can).map(registerSection);
-  const banking = bankingSections(can).map(registerSection);
-  const registers = treasuryRegisters(can);
-  const searchRegisters = (sections: typeof settlements) => registers
-    .filter(register => sections.some(group => group.matchPaths.includes(`${base}/treasury/${register.path}`)))
-    .map(register => section(`treasury/${register.path}`, register.label));
+  const banking = bankingSections(can);
+  const treasury = [...settlementLists(can), ...banking].map(registerSection);
+  const treasurySearch = [
+    ...treasury.filter(group => group.matchPaths.length > 2 || group.href.endsWith('/operations')),
+    ...treasuryRegisters(can).map(register => section(`treasury/${register.path}`, register.label)),
+    section('banking', 'بانکداری', banking.length > 0),
+  ];
   return [
     { href: base, label: 'میز کار', icon: HouseIcon, allowed: true },
-    { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
+    { ...section('journals', 'حسابداری', view('journals')), icon: NotebookIcon, keywords: ['اسناد حسابداری'], sections: [
       section('journals', 'فهرست اسناد'),
-      section('journals/locks', 'بستن اسناد', view('periods')),
+      {
+        ...section('journals/open-close', 'استقرار اول دوره', can('journals', 'create')),
+        keywords: ['افتتاحیه', 'مانده اولیه', 'مانده‌های افتتاحیه اولیه', 'مهاجرت', 'تراز افتتاحیه'],
+      },
+      section('journals/locks', 'بستن دوره مالی', view('periods')),
     ] },
     { ...section(commerce[0]?.path ?? 'trade', 'خرید و فروش', commerce.length > 0), icon: orderIcons.sale,
       matchPaths: [`${base}/sales`, `${base}/purchases`, `${base}/trade`],
@@ -72,15 +76,10 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon,
       sections: inventorySections,
     },
-    { ...section('treasury', 'دریافت و پرداخت', settlements.length > 0), icon: WalletIcon,
-      matchPaths: settlements.flatMap(group => group.matchPaths),
-      sections: settlements,
-      searchSections: [...settlements.filter(group => group.matchPaths.length > 2), ...searchRegisters(settlements)],
-    },
-    { ...section('banking', 'بانکداری', banking.length > 0), icon: BankIcon,
-      matchPaths: banking.flatMap(group => group.matchPaths),
-      sections: banking,
-      searchSections: [...banking.filter(group => group.href.endsWith('/operations')), ...searchRegisters(banking)],
+    { ...section('treasury', 'دریافت و پرداخت', treasury.length > 0), icon: WalletIcon,
+      matchPaths: treasury.flatMap(group => group.matchPaths),
+      sections: treasury,
+      searchSections: treasurySearch,
     },
     { ...section(view('reconciliation') ? 'reconciliation' : 'reconciliation/fiscal-comparisons', 'مغایرت‌گیری', view('reconciliation') || (view('tax', 'journals') && (view('sales') || view('purchasing')))), icon: BankIcon, sections: [
       section('reconciliation', 'تراکنش‌های بانکی', view('reconciliation')),

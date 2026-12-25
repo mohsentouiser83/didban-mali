@@ -25,7 +25,6 @@ from didban.workbooks.targets import TARGETS
 ReportKind = Literal["trial-balance", "journal-ledger", "dimension-balances"]
 ReferenceKind = Literal[
     "chart",
-    "account-roles",
     "counterparties",
     "items",
     "warehouses",
@@ -42,6 +41,7 @@ _MAX_WORKSHEET_DATA_ROWS = 1_048_575
 _LEVEL = {"group": "گروه", "general": "کل", "subsidiary": "معین"}
 _BALANCE = {"debit": "بدهکار", "credit": "بستانکار", "either": "دوطرفه"}
 _DETAIL = {
+    "any": "تفصیلی",
     "counterparty": "طرف حساب",
     "bank_account": "حساب بانکی",
     "cash_box": "صندوق",
@@ -112,24 +112,8 @@ def _yes_no(value: bool) -> str:
     return "بله" if value else "خیر"
 
 
-def _chart(session: Session, access: CompanyAccess, *, roles: bool) -> ExportTable:
+def _chart(session: Session, access: CompanyAccess) -> ExportTable:
     accounts = chart.list_accounts(session, access, permission="export")
-    if roles:
-        by_id = {account.id: account for account in accounts}
-        mappings = chart.list_roles(session, access, permission="export")
-        return ExportTable(
-            ("نقش عملیاتی", "کد حساب", "عنوان حساب", "شناسهٔ حساب", "نسخهٔ نگاشت"),
-            (
-                (
-                    mapping.role,
-                    by_id[mapping.account_id].code,
-                    by_id[mapping.account_id].title,
-                    mapping.account_id,
-                    mapping.version,
-                )
-                for mapping in mappings
-            ),
-        )
     return ExportTable(
         (
             "کد حساب",
@@ -169,8 +153,8 @@ def references(
     branch_id: uuid.UUID | None,
     dimension: ledger_reports.Dimension | None,
 ) -> ExportTable:
-    if kind in {"chart", "account-roles"}:
-        return _chart(session, access, roles=kind == "account-roles")
+    if kind == "chart":
+        return _chart(session, access)
     if kind == "dimensions":
         if dimension is not None and dimension not in _DIMENSIONS:
             raise InvalidInputError("unsupported master data dimension", field_name="dimension")
@@ -200,9 +184,11 @@ def references(
     )
     if kind == "items":
         return ExportTable(
-            ("کد", "نام", "واحد پایه", "خدمت", "فعال", "شناسه"),
-            ((record.code, record.name, record.unit, _yes_no(record.is_service),
-              _yes_no(record.is_active), record.id) for record in records),
+            ("کد", "نام", "واحد پایه", "واحد فرعی", "شناسه کالای مالیاتی",
+             "درصد ارزش افزوده", "خدمت", "فعال", "شناسه"),
+            ((record.code, record.name, record.unit, record.secondary_unit, record.tax_item_id,
+              record.vat_percent, _yes_no(record.is_service), _yes_no(record.is_active), record.id)
+             for record in records),
         )
     if kind == "warehouses":
         codes = {record.id: record.code for record in records}

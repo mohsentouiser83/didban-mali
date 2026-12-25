@@ -19,9 +19,8 @@ export function SaleInvoicePostingPanel(props: Props) {
 function SaleInvoicePostingContent({ scope, invoice, listPage, onPosted }: Props) {
   const { can } = useCompany();
   const resource = useSaleInvoicePosting(scope, invoice.id);
-  const canPrepare = can('sales', 'create') && can('journals', 'create') && (!resource.data || can('journals', 'edit'));
-  const requiresDiscountApproval=Boolean(resource.data?.discount_evidence);
-  const canPost = (!requiresDiscountApproval||can('sales','approve_discount')) && can('sales', 'approve') && can('journals', 'approve') && can('journals', 'post');
+  const canPrepare = can('sales_invoices', 'create') && can('journals', 'create') && (!resource.data || can('journals', 'edit'));
+  const canPost = can('sales_invoices', 'approve') && can('journals', 'approve') && can('journals', 'post');
 
   return (
     <DocumentPostingPanel companyId={scope.companyId} orderId={scope.orderId} kind="sale" document={invoice} resource={resource} label="فاکتور فروش"

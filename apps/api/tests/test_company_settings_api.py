@@ -113,6 +113,11 @@ def test_branch_insurance_unit_versions(company: tuple[TestClient, str]) -> None
     stale = owner.put(path, json={"insurance_code": "456", "version": 0})
     assert stale.status_code == 409
     assert owner.get(f"{base}/insurance-units").json() == [created.json()]
+    tax_path = f"{base}/tax-units/{branch.json()['id']}"
+    tax = owner.put(tax_path, json={"tax_branch_code": "123", "version": 0})
+    assert tax.status_code == 200, tax.text
+    assert owner.put(path, json={"insurance_code": "456", "version": 1}).status_code == 200
+    assert owner.get(tax_path).json() == tax.json()
 
 
 def test_number_series(company: tuple[TestClient, str]) -> None:
@@ -212,6 +217,11 @@ def test_branch_form_saves_tax_unit_atomically(company: tuple[TestClient, str]) 
     assert stale.status_code == 409
     assert owner.get(branches).json()[0]["name"] == "Tehran Central"
     assert owner.get(unit_url).json()["version"] == 2
+    changed = owner.put(unit_url, json={
+        "version": 2, "tax_branch_code": "002", "address": "New address",
+    })
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["postal_code"] == "1234567890"
 
 
 def test_branch_form_keeps_tax_permissions_independent(company: tuple[TestClient, str]) -> None:

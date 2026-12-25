@@ -1,7 +1,7 @@
 import { apiRequest } from './client';
 
 export const masterDataKind = {
-  counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties', description: 'تعریف مشتریان و تأمین‌کنندگان و مشخصات تجاری آن‌ها' },
+  counterparty: { label: 'طرف حساب', plural: 'طرف‌های حساب', module: 'counterparties', description: 'تعریف مشتریان، تأمین‌کنندگان و کارمندان' },
   item: { label: 'کالا یا خدمت', plural: 'کالاها و خدمات', module: 'items', description: 'تعریف کالا، خدمات و واحد اندازه‌گیری' },
   warehouse: { label: 'انبار', plural: 'انبار‌ها', module: 'warehouses', description: 'تعریف انبار‌های اصلی و فرعی و شعبهٔ هر انبار' },
   bank_account: { label: 'حساب بانکی', plural: 'حساب‌های بانکی', module: 'bank_accounts', description: 'تعریف حساب‌های بانکی، ارز و شعبهٔ مرتبط' },
@@ -20,7 +20,15 @@ export const bankAccountTypes = {
   other: 'سایر',
 } as const;
 export type BankAccountType = keyof typeof bankAccountTypes;
+export const counterpartyRoles = {
+  customer: 'مشتری',
+  supplier: 'تأمین‌کننده',
+  both: 'مشتری و تأمین‌کننده',
+  employee: 'کارمند',
+} as const;
+export type CounterpartyRole = keyof typeof counterpartyRoles;
 export type MasterRecord = {
+  counterparty_role?: CounterpartyRole | null;
   id: string;
   kind: MasterKind;
   code: string;
@@ -35,6 +43,16 @@ export type MasterRecord = {
   bank_iban?: string | null;
   bank_account_type?: BankAccountType | null;
   unit: string | null;
+  secondary_unit?: string | null;
+  tax_item_id?: string | null;
+  vat_percent?: string | null;
+};
+
+export type MeasurementUnit = {
+  id: string;
+  name: string;
+  parent_id: string | null;
+  base_quantity: string | null;
 };
 
 export function warehouseLabel(warehouses: MasterRecord[], warehouseId: string): string {
@@ -44,22 +62,22 @@ export function warehouseLabel(warehouses: MasterRecord[], warehouseId: string):
   return parent?`${parent.name} / ${warehouse.name}`:warehouse.name;
 }
 
-export type OpeningInputValues = {
-  balance_irr: string | null;
-  receivable_irr: string | null;
-  payable_irr: string | null;
-  reference: string;
-};
-export type OpeningInputRegister = { editable: boolean; rows: Record<string, OpeningInputValues> };
-
-export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'parent_warehouse_id' | 'currency_code' | 'unit'> & {
+export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'parent_warehouse_id' |
+  'currency_code' | 'unit' | 'secondary_unit' | 'tax_item_id' | 'vat_percent'> & {
   bank_details?: { account_number: string | null; iban: string | null; account_type: BankAccountType | null };
-  opening_inputs?: OpeningInputValues & { fiscal_year: number };
+  commercial_profile?: CounterpartyCommercialProfile;
 };
 export type UnitConversion={unit:string;base_quantity:string};
 export type ItemBarcode={barcode:string;unit:string|null};
-export type CounterpartyCommercialDetails={contacts:{name:string;phone:string;email:string}[];addresses:{label:string;address:string}[];payment_terms:string;guarantee_evidence:string;price_group:string;classification?:'employee'|'other'|null};
-export type CounterpartyCommercialProfile={version:number;role:'customer'|'supplier'|'both';details:CounterpartyCommercialDetails};
+export type CounterpartyCommercialDetails = {
+  contacts: { name: string; phone: string; email: string }[];
+  addresses: { label: string; address: string; postal_code: string | null }[];
+};
+export type CounterpartyCommercialProfile = {
+  version: number;
+  role: CounterpartyRole;
+  details: CounterpartyCommercialDetails;
+};
 export type InventoryProfile={item_id:string;version:number;base_unit:string;quantity_scale:number;valuation_method:string;tracks_lots:boolean;tracks_serials:boolean;valuation_start_date:string;weight_per_base_unit:string|null};
 export type Currency = {
   code: string;
@@ -74,13 +92,17 @@ export type ReferenceKind = 'item' | 'service' | 'counterparty';
 export type ReferenceOption = Pick<MasterRecord, 'id' | 'name' | 'code' | 'unit'>;
 
 export const masterApi = {
+  units: (id: string, signal?: AbortSignal) =>
+    apiRequest<MeasurementUnit[]>(`${root(id)}/units`, { signal }),
+  createUnit: (id: string, name: string, parent_id: string | null, base_quantity: string | null) =>
+    apiRequest<MeasurementUnit>(`${root(id)}/units`, { method: 'POST', body: { name, parent_id, base_quantity } }),
+  setUnitFactor: (id: string, unitId: string, base_quantity: string) =>
+    apiRequest<MeasurementUnit>(`${root(id)}/units/${unitId}/factor`, { method: 'PUT', body: { base_quantity } }),
   options(id: string, kind: ReferenceKind, signal: AbortSignal | undefined, search = '', offset = 0, recordId?: string) {
     const query = new URLSearchParams({ search, offset: String(offset) });
     if (recordId) query.set('record_id', recordId);
     return apiRequest<ReferenceOption[]>(`${root(id)}/options/${kind}?${query}`, { signal });
   },
-  openingInputs: (id: string, year: number, kind: MasterKind, signal?: AbortSignal) =>
-    apiRequest<OpeningInputRegister>(`${root(id)}/opening-inputs/${year}/${kind}`, { signal }),
   list(id: string, kind: MasterKind, signal?: AbortSignal, branchId?: string) {
     const filter = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : '';
     return apiRequest<MasterRecord[]>(`${root(id)}/${kind}${filter}`, { signal });
@@ -100,14 +122,9 @@ export const masterApi = {
       method: 'PUT', body: { is_active: !record.is_active, version: record.version },
     }),
   counterpartyProfile:(id:string,party:string,signal?:AbortSignal)=>apiRequest<CounterpartyCommercialProfile>(`${root(id)}/counterparty/${party}/commercial-profile`,{signal}),
-  saveCounterpartyProfile:(id:string,party:string,body:CounterpartyCommercialProfile)=>apiRequest<CounterpartyCommercialProfile>(`${root(id)}/counterparty/${party}/commercial-profile`,{method:'PUT',body}),
   lookupBarcode:(id:string,barcode:string,signal?:AbortSignal)=>apiRequest<ItemBarcode&{item_id:string}>(`${root(id)}/item-barcode-lookup?${new URLSearchParams({barcode})}`,{signal}),
   itemUnits:(id:string,item:string,signal?:AbortSignal)=>apiRequest<UnitConversion[]>(`${root(id)}/item/${item}/units`,{signal}),
-  registerUnit:(id:string,item:string,body:UnitConversion)=>apiRequest<UnitConversion>(`${root(id)}/item/${item}/units`,{method:'POST',body}),
-  itemBarcodes:(id:string,item:string,signal?:AbortSignal)=>apiRequest<ItemBarcode[]>(`${root(id)}/item/${item}/barcodes`,{signal}),
-  registerBarcode:(id:string,item:string,body:ItemBarcode)=>apiRequest<ItemBarcode>(`${root(id)}/item/${item}/barcodes`,{method:'POST',body}),
   inventoryProfile:(id:string,item:string,signal?:AbortSignal)=>apiRequest<InventoryProfile>(`${root(id)}/item/${item}/inventory-profile`,{signal}),
-  setInventoryWeight:(id:string,item:string,version:number,weight_per_base_unit:string)=>apiRequest<InventoryProfile>(`${root(id)}/item/${item}/inventory-profile/weight`,{method:'PUT',body:{version,weight_per_base_unit}}),
   currencies: (id: string, signal?: AbortSignal) =>
     apiRequest<Currency[]>(`${root(id)}/currencies`, { signal }),
   setCurrency: (id: string, code: string, body: Omit<Currency, 'code'>) =>

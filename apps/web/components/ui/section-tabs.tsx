@@ -6,15 +6,21 @@ import { ViewTabs } from './selection';
 
 type Section = { value: string; label: string; content: ReactNode };
 
-export function SectionTabs({ label, sections, initialValue }: { label: string; sections: readonly Section[]; initialValue?: string }) {
+export function SectionTabs({ label, sections, initialValue, value, onChange }: {
+  label: string;
+  sections: readonly Section[];
+  initialValue?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+}) {
   const id = useId();
   const available = sections.filter(section => section.content != null && section.content !== false);
   const [selected, setSelected] = useState(initialValue);
-  const active = available.find(section => section.value === selected)?.value ?? available[0]?.value;
+  const active = available.find(section => section.value === (value ?? selected))?.value ?? available[0]?.value;
   if (!active) return null;
 
   return <div className="min-w-0 space-y-4">
-    {available.length > 1 && <ViewTabs label={label} value={active} options={available} onChange={setSelected} panelIdPrefix={id}/>}
+    {available.length > 1 && <ViewTabs label={label} value={active} options={available} onChange={onChange ?? setSelected} panelIdPrefix={id}/>}
     {available.map(section => <div key={section.value} hidden={section.value !== active}
       className={available.length > 1 && section.value === active ? 'motion-safe:animate-content-reveal' : undefined}
       role={available.length > 1 ? 'tabpanel' : undefined}

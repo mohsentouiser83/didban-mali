@@ -240,6 +240,33 @@ def test_production_company_creation_is_commercial_only(admin: TestClient, monke
         get_settings.cache_clear()
 
 
+def test_permission_catalog_groups_translated_entities_and_rejects_retired_actions(
+    admin: TestClient,
+) -> None:
+    response = admin.get("/api/permissions/catalog")
+    assert response.status_code == 200
+    modules = {item["module"]: item for item in response.json()["modules"]}
+    assert all(any("آ" <= char <= "ی" for char in item["label"]) for item in modules.values())
+    assert all(item["parent"] is None or item["parent"] in modules for item in modules.values())
+    assert modules["sales"]["parent"] is None
+    assert modules["sales_invoices"]["parent"] == "sales"
+    assert "approve" in modules["sales_commissions"]["actions"]
+    assert {"approve", "post"} <= set(modules["journals"]["actions"])
+    retired = [
+        ("items", "import"),
+        ("sales_invoices", "approve_discount"),
+        ("sales_commissions", "approve_commission"),
+    ]
+    company = _company(admin, "Permission catalog")
+    for module, action in retired:
+        assert action not in modules[module]["actions"]
+        response = admin.post(
+            f"/api/companies/{company}/access-profiles",
+            json={"name": action, "permissions": [[module, action]]},
+        )
+        assert response.status_code == 422
+
+
 def test_access_profiles_union_and_revocation(admin: TestClient) -> None:
     _user(admin, "clerk")
     company = _company(admin, "Alpha")

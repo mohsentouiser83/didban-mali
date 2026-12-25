@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from didban.company.jalali import new_year
+from didban.fixed_assets import schedule
 from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _OPENING_DATE,
@@ -387,3 +389,89 @@ def test_retirement_without_proceeds_closes_the_register_and_stops_depreciation(
     report = _ok(manager.get(f"{root}/reconciliation", params={"through_date": "2026-04-20"}))
     assert report["differences"] == 0
     assert all(row["ledger_irr"] == "0" for row in report["accounts"])
+
+
+def test_group_policies_and_annual_depreciation(books: Books) -> None:
+    post_zero_opening(books)
+    root = f"{books.base}/fixed-assets"
+    manager = books.manager
+    category = _category(books)
+    assert category["life_days"] is None and category["depreciation_method"] is None
+    body = {key: value for key, value in category.items() if key != "id"}
+    body.update(code="new", life_days=1095)
+    _reject(manager.post(f"{root}/categories", json=body), "depreciation_method")
+    _reject(manager.post(f"{root}/categories", json={
+        **body, "depreciation_method": "straight_line", "life_days": 0,
+    }), "life_days")
+    for method, charge in (
+        ("straight_line", "140"), ("declining_balance", "155"),
+        ("double_declining", "311"), ("sum_of_years", "210"),
+    ):
+        group = _created(manager.post(f"{root}/categories", json={
+            **body, "code": method, "depreciation_method": method,
+        }))
+        assert group["depreciation_method"] == method and group["life_days"] == 1095
+        source = _source(books, method)
+        asset = _created(manager.post(root, json={
+            **_asset_input(group, source), "code": method,
+        }))
+        path = f"{root}/{asset['id']}"
+        _created(manager.post(f"{path}/commission", json={
+            "in_service_on": source["document_date"], "method": method,
+            "life_days": 1095, "residual_irr": "1000", "evidence": "Certificate",
+        }))
+        month = f"{path}/depreciation/{_PERIOD}/1"
+        draft = _ok(manager.put(month, json={"version": None}))
+        assert draft["quote"]["depreciation_irr"] == charge
+        _ok(manager.post(f"{month}/post", json=_approval(draft)))
+    assert len(_ok(manager.get(f"{root}/categories"))) == 5
+
+
+def test_production_evidence_and_exact_approval(books: Books) -> None:
+    post_zero_opening(books)
+    manager = books.manager
+    root = f"{books.base}/fixed-assets"
+    source = _source(books, "production")
+    asset = _created(manager.post(root, json=_asset_input(_category(books), source)))
+    path = f"{root}/{asset['id']}"
+    policy = {
+        "in_service_on": source["document_date"], "method": "units_of_production",
+        "life_days": 365, "residual_irr": "1000", "evidence": "Certificate",
+    }
+    _reject(manager.post(f"{path}/commission", json=policy), "expected_units")
+    _created(manager.post(f"{path}/commission", json={**policy, "expected_units": "100"}))
+    first = f"{path}/depreciation/{_PERIOD}/1"
+    second = f"{path}/depreciation/{_PERIOD}/2"
+    _reject(manager.get(f"{first}/preview"), "month")
+    body = {"version": 0, "units": "0", "evidence": "Idle"}
+    _reject(manager.put(f"{second}/production", json=body), "month")
+    _ok(manager.put(f"{first}/production", json=body))
+    assert _ok(manager.get(f"{first}/preview"))["depreciation_irr"] == "0"
+    _reject(manager.put(f"{second}/production", json={**body, "units": "101"}), "units")
+    output = {"version": 0, "units": "30", "evidence": "Production report"}
+    _ok(manager.put(f"{second}/production", json=output))
+    draft = _ok(manager.put(second, json={"version": None}))
+    assert draft["quote"]["depreciation_irr"] == "2700"
+    _ok(manager.put(f"{second}/production", json={**output, "version": 1, "units": "40"}))
+    _reject(manager.post(f"{second}/post", json=_approval(draft)), "version", status=409)
+    revised = _ok(manager.put(second, json={"version": draft["journal"]["version"]}))
+    assert revised["quote"]["depreciation_irr"] == "3600"
+    assert revised["quote"]["production_version"] == 2
+    _ok(manager.post(f"{second}/post", json=_approval(revised)))
+    _reject(manager.put(f"{second}/production", json={**output, "version": 2}), "month", status=409)
+    assert _ok(manager.get(path))["carrying_irr"] == "6400"
+
+
+def test_service_anniversaries_include_leap_day_and_preserve_residual() -> None:
+    start = new_year(1403)
+    life = (new_year(1406) - start).days
+    assert life == 1096
+    for method, first, second in (
+        ("declining_balance", 3000, 5000),
+        ("double_declining", 6000, 8000),
+        ("sum_of_years", 4000, 6667),
+    ):
+        assert schedule.target(method, start, life, 366, 9000, 1000) == first
+        assert schedule.target(method, start, life, 731, 9000, 1000) == second
+        assert schedule.target(method, start, life, life, 9000, 1000) == 8000
+        assert schedule.target(method, start, life, life + 1, 9000, 1000) == 8000

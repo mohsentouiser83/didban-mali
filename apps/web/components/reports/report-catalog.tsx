@@ -52,7 +52,7 @@ export function ReportCatalog() {
           <tbody>
             {(custom.data ?? []).map((row) => {
               const href = `${base}/studio?report=${row.id}&version=${row.version}`;
-              return <TR key={row.id}>
+              return <TR key={row.id} detail={href}>
                 <TD className="min-w-40 font-medium"><Link href={href} className="text-primary hover:underline">{row.title}</Link></TD>
                 <TD>{row.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD>
                 <TD>{toPersianDigits(String(row.version))}</TD>

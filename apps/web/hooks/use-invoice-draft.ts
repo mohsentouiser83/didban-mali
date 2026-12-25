@@ -3,7 +3,6 @@ import { useRouter } from 'next/navigation';
 import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import type { FxRate } from '@/lib/api/fx-rates';
-import { masterApi } from '@/lib/api/master-data';
 import { salesQuotesApi, type QuoteInput } from '@/lib/api/sales-quotes';
 import { createDirectInvoice, type DirectInvoiceInput } from '@/lib/api/trade-documents';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
@@ -11,7 +10,6 @@ import { invoiceCosts, type InvoiceCostDraft } from '@/lib/trade-documents';
 import type { InvoiceType } from '@/lib/trade-navigation';
 import { orderDraftSubtotal, parseOrderDecimal, tradeOrderPath } from '@/lib/trade-orders';
 import { useFormSubmit, type FieldErrors } from './use-form-submit';
-import { useResource } from './use-resource';
 import { useTradeDocumentWarehouses } from './use-trade-documents';
 import { useTradeDraftRequestKey, useTradeOrderOptions } from './use-trade-orders';
 
@@ -58,8 +56,6 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
   const [lines, setLines] = useState<Line[]>(() => [newLine()]);
   const [costs, setCosts] = useState<InvoiceCostDraft[]>([]);
   const requestKey = useTradeDraftRequestKey();
-  const profile = useResource(quote && party && can('counterparties', 'view') ? `order-party-profile:${id}:${party}` : null,
-    signal => masterApi.counterpartyProfile(id, party, signal));
   const eligible = (warehouses.data ?? []).filter(row => !row.branch_id || !branch || row.branch_id === branch);
   const subtotal = quote ? orderDraftSubtotal(lines.map(line => ({ quantity: line.quantity, unit_price_irr: line.price }))) : null;
 
@@ -128,7 +124,6 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
   return {
     ...form, options, warehouses, eligible, prefix, date, validUntil, setValidUntil, party, branch, warehouse,
     currency, rate, setRate, lines, update, costs, setCosts, subtotal, save,
-    defaultGroup: profile.data?.details.price_group ?? '',
     changeDate(value: string) { setDate(value); setRate(null); clearPrices(); },
     changeParty(value: string) { setParty(value); clearPrices(); },
     changeBranch(value: string) { setBranch(value); setWarehouse(''); clearPrices(); },

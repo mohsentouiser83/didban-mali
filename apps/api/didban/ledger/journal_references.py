@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from didban.access.service import CompanyAccess
 from didban.company import master_data
 from didban.errors import InvalidInputError, NotFoundError, PermissionDeniedError
+from didban.ledger.chart import DETAIL_TYPES
 from didban.ledger.journal_inputs import (
     MAX_LINES,
     MIN_LINES,
@@ -24,7 +25,7 @@ from didban.ledger.journal_inputs import (
     optional_text,
 )
 from didban.persistence.journal_models import JournalLine
-from didban.persistence.models import Branch, ChartAccount
+from didban.persistence.models import Branch, ChartAccount, MasterDataRecord
 
 
 @dataclass(frozen=True)
@@ -132,13 +133,22 @@ def resolve_lines(
             raise InvalidInputError(
                 "select an active subsidiary account", field_name=f"{field}.account_id"
             )
-        if (line.detail1_id is not None and account.detail1_type == "employee") or (
+        first_kind = account.detail1_type
+        if first_kind == "any" and line.detail1_id is not None:
+            first_kind = session.scalar(
+                select(MasterDataRecord.kind).where(
+                    MasterDataRecord.company_id == access.company_id,
+                    MasterDataRecord.id == line.detail1_id,
+                    MasterDataRecord.kind.in_(DETAIL_TYPES),
+                )
+            )
+        if (line.detail1_id is not None and first_kind == "employee") or (
             line.detail2_id is not None and account.detail2_type == "employee"
         ):
             is_confidential = True
         labels = {}
         for name, kind, required in (
-            ("detail1", account.detail1_type, account.detail1_required),
+            ("detail1", first_kind, account.detail1_required),
             ("detail2", account.detail2_type, account.detail2_required),
             ("project", "project", False),
             ("cost_center", "cost_center", False),

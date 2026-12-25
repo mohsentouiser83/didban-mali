@@ -64,7 +64,7 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
       can('settlements', 'create') && <Button onClick={() => { setCheckContext(undefined); setCreating(true); }}>{createLabel}</Button>
     } />
     <TableToolbarScope><Panel className="grid gap-3">
-      {can('settlements', 'import') && <TableExchange>
+      {can('settlements', 'create') && <TableExchange>
         <WorkbookImportButton kind="settlement-drafts" title="ورود پیش‌نویس دریافت و پرداخت" label="ورود پیش‌نویس از اکسل" onConfirmed={list.reload} />
       </TableExchange>}
       {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
@@ -75,7 +75,7 @@ export function SettlementWorkspace({ direction: scope, initialCheckId, initialS
           <TH>طرف حساب</TH><TH type="options">نوع سند</TH><TH>تاریخ</TH><TH>مبلغ</TH>
           <TH>روش</TH><TH>وضعیت</TH><TH>سند</TH>
         </tr></THead>
-        <tbody>{list.data?.map(item => <TR key={`${item.direction}:${item.id}`}>
+        <tbody>{list.data?.map(item => <TR key={`${item.direction}:${item.id}`} detail={() => setSelected(item)}>
           <TD><TableDataButton onClick={() => setSelected(item)}>{item.counterparty_name}</TableDataButton></TD>
           <TD>{item.direction === 'receipt' ? 'دریافت' : 'پرداخت'}</TD>
           <TD>{formatDate(item.settlement_date)}</TD>

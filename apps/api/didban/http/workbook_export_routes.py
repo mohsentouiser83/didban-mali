@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Query, Response, status
@@ -61,11 +62,20 @@ def export_table(
     membership_id: uuid.UUID | None = None,
     journal_status: Annotated[exports.JournalStatus | None, Query(alias="status")] = None,
     search: Annotated[str | None, Query(max_length=120)] = None,
+    unit_name: Annotated[str, Query(max_length=40)] = "",
+    unit_exact: bool = False,
+    unit_factor: Decimal | None = None,
     file_format: ExportFormat = "xlsx",
 ) -> Response:
     with company_scope(actor, company_id) as (session, access):
         title = None
-        if kind in settings_exports.TITLES:
+        if kind == "units":
+            title = settings_exports.TITLES[kind]
+            table = settings_exports.units(
+                session, access, search=search or "", name=unit_name, exact=unit_exact,
+                factor=unit_factor,
+            )
+        elif kind in settings_exports.TITLES:
             settings_kind = cast(settings_exports.Kind, kind)
             title = settings_exports.TITLES[settings_kind]
             table = settings_exports.table_for(

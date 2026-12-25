@@ -112,9 +112,7 @@ class SalesOrderConfirmation(Base):
     order_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     order_version: Mapped[int] = mapped_column(Integer)
     order_digest: Mapped[str] = mapped_column(String(64))
-    limit_id: Mapped[uuid.UUID | None] = _uuid()
     basis: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    exception_reason: Mapped[str | None] = mapped_column(String(500))
     approved_by: Mapped[uuid.UUID] = _uuid()
     approved_at: Mapped[datetime] = _created()
 

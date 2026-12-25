@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable, Mapping
+from decimal import Decimal
 from typing import Final, Literal
 
 from sqlalchemy.orm import Session
 
 from didban.access import service as access_service
-from didban.access.permissions import TRADE_ORDER_DRAFT_CREATED
+from didban.access.permissions import ACTION_LABELS, TRADE_ORDER_DRAFT_CREATED
 from didban.access.service import Actor, AuditEntry, CompanyAccess
-from didban.company import currencies
+from didban.company import currencies, measurement_units
 from didban.company import service as company_settings
 from didban.errors import InvalidInputError
 from didban.ledger import periods
@@ -22,24 +23,28 @@ Kind = Literal[
     "access-profiles",
     "branches",
     "currencies",
+    "insurance-units",
     "members",
     "member-permissions",
     "number-series",
     "periods",
     "period-history",
     "tax-units",
+    "units",
 ]
 TITLES: Final[dict[Kind, str]] = {
     "access-audit": "سابقهٔ تغییر دسترسی",
     "access-profiles": "پروفایل‌های دسترسی",
     "branches": "شعب شرکت",
     "currencies": "ارز‌ها و منابع نرخ",  # noqa: RUF001
+    "insurance-units": "واحدهای بیمهٔ شعبه",
     "members": "اعضای شرکت",
     "member-permissions": "مجوز‌های عضو",
     "number-series": "شماره‌گذاری اسناد",
     "periods": "دوره‌های مالی",
     "period-history": "تاریخچهٔ دورهٔ مالی",
-    "tax-units": "واحد‌های مالیاتی شعبه",
+    "tax-units": "واحدهای مالیاتی شعبه",
+    "units": "واحدها",
 }
 
 _ROLES = {
@@ -55,6 +60,8 @@ _AUDIT_EVENTS = {
     "company.created": "ساخت شرکت",
     "branch.created": "ساخت شعبه",
     "branch.updated": "ویرایش شعبه",
+    "branch_tax_unit.changed": "تغییر واحد مالیاتی",
+    "branch_insurance_unit.changed": "تغییر واحد بیمه",
     "member.added": "افزودن عضو",
     "member.updated": "تغییر عضویت",
     "member.permission_changed": "تغییر مجوز",
@@ -62,6 +69,9 @@ _AUDIT_EVENTS = {
     "member.profiles_changed": "تخصیص دسترسی",
     "member.profiles_migrated": "انتقال دسترسی",
     "access_profile.saved": "ذخیرهٔ دسترسی",
+    "access_profile.actions_migrated": "به‌روزرسانی مجوزهای دسترسی",
+    "measurement_unit.created": "ثبت واحد",
+    "measurement_unit.factor_set": "ثبت ضریب تبدیل",
     TRADE_ORDER_DRAFT_CREATED: "ایجاد پیش‌نویس سفارش",
 }
 
@@ -130,8 +140,8 @@ def _member_permissions(
         ("موجودیت", "عملیات", "مجوز دسترسی", "مجوز مؤثر", "منبع"),
         (
             (
-                entry.module,
-                entry.action,
+                entry.label,
+                ACTION_LABELS[entry.action],
                 _yes_no(entry.profile_grant),
                 _yes_no(entry.effective),
                 "، ".join(entry.profile_names) or "بدون مجوز",
@@ -286,14 +296,41 @@ def _number_series(session: Session, access: CompanyAccess, year: int) -> Export
     )
 
 
+def units(
+    session: Session, access: CompanyAccess, *, search: str, name: str, exact: bool,
+    factor: Decimal | None,
+) -> ExportTable:
+    rows = measurement_units.list_units(session, access, permission="export")
+    parents = {row.id: row.name for row in rows if row.parent_id is None}
+    query = measurement_units.normalize_name(search)
+    target = measurement_units.normalize_name(name)
+    selected = []
+    for row in rows:
+        value = measurement_units.normalize_name(row.name)
+        if factor is not None and row.base_quantity != factor:
+            continue
+        if query in value and (value == target if exact else target in value):
+            base = parents.get(row.parent_id, row.name)
+            selected.append((base, row.name if row.parent_id else None, row.base_quantity))
+    return ExportTable(("واحد پایه", "واحد فرعی", "ضریب تبدیل"), selected)
+
+
 def _tax_units(session: Session, access: CompanyAccess) -> ExportTable:
     units = company_settings.list_tax_units_with_branches(session, access, permission="export")
     return ExportTable(
-        ("شعبه", "کد شعبه", "کد شعبهٔ مالیاتی", "کد پستی", "نشانی"),
+        ("شعبه", "کد شعبه", "کد شعبهٔ مالیاتی", "نشانی"),
         (
-            (branch.name, branch.code, unit.tax_branch_code, unit.postal_code, unit.address)
+            (branch.name, branch.code, unit.tax_branch_code, unit.address)
             for unit, branch in units
         ),
+    )
+
+
+def _insurance_units(session: Session, access: CompanyAccess) -> ExportTable:
+    units = company_settings.list_insurance_units(session, access, permission="export")
+    return ExportTable(
+        ("شعبه", "کد شعبه", "کد واحد بیمه"),
+        ((branch.name, branch.code, unit.insurance_code) for unit, branch in units),
     )
 
 
@@ -310,6 +347,7 @@ _STATIC: Final[dict[Kind, Callable[[Session, CompanyAccess], ExportTable]]] = {
     "access-profiles": _access_profiles,
     "branches": _branches,
     "currencies": _currencies,
+    "insurance-units": _insurance_units,
     "members": _members,
     "periods": _periods,
     "tax-units": _tax_units,

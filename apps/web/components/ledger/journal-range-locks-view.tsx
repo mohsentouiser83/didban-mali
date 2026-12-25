@@ -8,11 +8,14 @@ import { Dialog, DialogPresence } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
-import { SelectField } from '@/components/ui/selection';
+import { ViewTabs, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { RowActions } from '@/components/ui/row-actions';
 import { useCompany } from '@/components/workspace/company-access-provider';
+import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
+import { TabContent } from '@/components/ui/section-tabs';
+import { FiscalCloseView, useFiscalCloseAccess } from './fiscal-close-view';
 import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { errorMessage } from '@/lib/api/messages';
@@ -22,25 +25,42 @@ import { journalDateToIso } from '@/lib/journal-format';
 
 export function JournalRangeLocksView() {
   const { company: { company_id: id }, can, access } = useCompany();
-  const rows = useResource(`journal-ranges:${id}`, signal => journalRangeApi.list(id, signal));
-  const years = useResource(`journal-range-years:${id}`, signal => periodsApi.list(id, signal));
+  const { period, loading, error, reload } = useCompanyPeriod();
+  const canCloseYear = useFiscalCloseAccess();
+  const [selected, setSelected] = useState('year');
+  const view = canCloseYear ? selected : 'ranges';
+  const ranges = view === 'ranges';
+  const rows = useResource(ranges ? `journal-ranges:${id}` : null, signal => journalRangeApi.list(id, signal));
+  const years = useResource(ranges ? `journal-range-years:${id}` : null, signal => periodsApi.list(id, signal));
   const allowed = can('periods', 'approve') && access?.branch_scope === 'all';
   const [dialog, setDialog] = useState<'new' | JournalRangeLock | null>(null);
   return <>
-    <PageHeader icon={<LockKeyIcon size={24}/>} title="بستن اسناد" actions={<><ButtonLink href={`/companies/${id}/settings/periods`}>دوره‌های مالی</ButtonLink>{allowed && <Button disabled={years.loading || !years.data?.periods.length} onClick={() => setDialog('new')}>بستن بازه</Button>}</>}/>
-    {years.error && <ErrorState message={errorMessage(years.error)} action={<Button onClick={years.reload}>تلاش مجدد</Button>}/>}
-    <Panel className="space-y-3">
-      <Table stickyFirstColumn caption="قفل بازه اسناد حسابداری" emptyContent={rows.loading ? <SkeletonRows/> : rows.error ? <ErrorState message={errorMessage(rows.error)} action={<Button onClick={rows.reload}>تلاش مجدد</Button>}/> : <EmptyState title="بازه‌ای بسته نشده است."/>}>
-        <THead><tr><TH>سال مالی</TH><TH>بازه تاریخ</TH><TH>بازه شماره</TH><TH>علت و زمان بستن</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
-        <tbody>{(!rows.loading && !rows.error ? rows.data : undefined)?.map(row => <TR key={row.id}>
-          <TD>{toPersianDigits(String(row.fiscal_year))}</TD><TD>{row.start_date ? `${formatDate(row.start_date)} تا ${formatDate(row.end_date!)}` : '—'}</TD>
-          <TD>{row.start_sequence !== null ? `${toPersianDigits(String(row.start_sequence))} تا ${toPersianDigits(String(row.end_sequence))}` : '—'}</TD>
-          <TD>{row.reason}<p className="text-xs text-muted">{formatDateTime(row.created_at)}</p></TD>
-          <TD><Badge tone={row.reopened_at ? 'neutral' : 'warning'}>{row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}</Badge>{row.reopened_at && <p className="text-xs text-muted">{row.reopen_reason} · {formatDateTime(row.reopened_at)}</p>}</TD>
-          <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات قفل سال ${toPersianDigits(String(row.fiscal_year))}`} actions={[...(allowed && !row.reopened_at ? [{ id: 'reopen', label: "بازگشایی", onSelect: () => setDialog(row) }] : [])]}/></TD>
-        </TR>)}</tbody>
-      </Table>
-    </Panel>
+    <PageHeader icon={<LockKeyIcon size={24}/>} title="بستن دوره مالی" actions={ranges && allowed &&
+      <Button disabled={years.loading || !years.data?.periods.length} onClick={() => setDialog('new')}>بستن بازه</Button>}/>
+    {canCloseYear && <ViewTabs label="بستن دوره مالی" value={view} onChange={setSelected} options={[
+      { value: 'year', label: 'اختتامیه و بستن سال' },
+      { value: 'ranges', label: 'بازه‌های اسناد' },
+    ]}/>}
+    <TabContent value={view}>
+      {!ranges ? period ? <FiscalCloseView key={period.fiscal_year} year={period.fiscal_year} embedded />
+        : loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={reload}>تلاش مجدد</Button>}/>
+        : <EmptyState title="سال مالی را تعریف یا انتخاب کنید." action={<ButtonLink href={`/companies/${id}/settings/periods`}>دوره‌های مالی</ButtonLink>}/>
+        : <div className="grid min-w-0 grid-cols-1 gap-4">
+          {years.error ? <ErrorState message={errorMessage(years.error)} action={<Button onClick={years.reload}>تلاش مجدد</Button>}/> : null}
+          <Panel className="min-w-0 space-y-3">
+            <Table stickyFirstColumn caption="قفل بازه اسناد حسابداری" emptyContent={rows.loading ? <SkeletonRows/> : rows.error ? <ErrorState message={errorMessage(rows.error)} action={<Button onClick={rows.reload}>تلاش مجدد</Button>}/> : <EmptyState title="بازه‌ای بسته نشده است."/>}>
+              <THead><tr><TH>سال مالی</TH><TH>بازه تاریخ</TH><TH>بازه شماره</TH><TH>علت و زمان بستن</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+              <tbody>{(!rows.loading && !rows.error ? rows.data : undefined)?.map(row => <TR key={row.id}>
+                <TD>{toPersianDigits(String(row.fiscal_year))}</TD><TD>{row.start_date ? `${formatDate(row.start_date)} تا ${formatDate(row.end_date!)}` : '—'}</TD>
+                <TD>{row.start_sequence !== null ? `${toPersianDigits(String(row.start_sequence))} تا ${toPersianDigits(String(row.end_sequence))}` : '—'}</TD>
+                <TD>{row.reason}<p className="text-xs text-muted">{formatDateTime(row.created_at)}</p></TD>
+                <TD><Badge tone={row.reopened_at ? 'neutral' : 'warning'}>{row.reopened_at ? 'بازگشایی‌شده' : 'بسته'}</Badge>{row.reopened_at && <p className="text-xs text-muted">{row.reopen_reason} · {formatDateTime(row.reopened_at)}</p>}</TD>
+                <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات قفل سال ${toPersianDigits(String(row.fiscal_year))}`} actions={[...(allowed && !row.reopened_at ? [{ id: 'reopen', label: "بازگشایی", onSelect: () => setDialog(row) }] : [])]}/></TD>
+              </TR>)}</tbody>
+            </Table>
+          </Panel>
+        </div>}
+    </TabContent>
     <DialogPresence>{dialog && <RangeDialog key={dialog === 'new' ? 'new' : dialog.id} row={dialog === 'new' ? undefined : dialog} years={years.data?.periods.map(year => year.fiscal_year) ?? []} companyId={id} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); rows.reload(); }}/>}</DialogPresence>
   </>;
 }

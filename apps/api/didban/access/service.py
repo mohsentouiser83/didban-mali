@@ -23,6 +23,7 @@ from didban.access.entities import expand_legacy_permissions, parent_module
 from didban.access.permissions import (
     CATALOG,
     DEFAULT_ACCESSES,
+    MODULE_LABELS,
     PAYROLL_MODULE,
     TRADE_ORDER_DRAFT_CREATED,
     TRADE_ORDER_MODULES,
@@ -151,6 +152,7 @@ class MemberSummary:
 @dataclass(frozen=True)
 class PermissionEntry:
     module: str
+    label: str
     action: str
     profile_grant: bool
     effective: bool
@@ -729,6 +731,7 @@ def _detail(session: Session, membership: Membership, user: User) -> MemberDetai
     entries = tuple(
         PermissionEntry(
             module=module,
+            label=MODULE_LABELS[module],
             action=action,
             profile_grant=(module, action) in defaults,
             effective=(module, action) in effective,

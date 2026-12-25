@@ -256,7 +256,7 @@ def _view(session: Session, item: WorkbookImport, version: WorkbookImportVersion
 
 def _require_import(access: CompanyAccess, kind: Kind) -> None:
     module = TARGETS[kind].module
-    access.require(module, "import")
+    access.require(module, "create")
     if module in {"payroll", "budgets", "settlements"}:
         access.require(module, "view")
     if kind == "replenishment-policies":
@@ -371,7 +371,7 @@ def _reauthorize(session: Session, access: CompanyAccess, kind: Kind) -> Company
         user_id=access.actor.user_id,
         company_id=access.company_id,
         module=TARGETS[kind].module,
-        action="import",
+        action="create",
     )
     _require_import(current, kind)
     return current
@@ -515,7 +515,7 @@ def job_target(session: Session, payload: dict[str, Any]) -> Preparation | None:
         requested_version = int(payload["version"])
     except (KeyError, TypeError, ValueError) as exc:
         raise PermanentJobError("invalid_workbook_request") from exc
-    access = require_job_authority(session, payload, module=module, action="import")
+    access = require_job_authority(session, payload, module=module, action="create")
     if module == "payroll" and not access.can("payroll", "view"):
         raise PermanentJobError("access_revoked")
     try:
@@ -525,7 +525,7 @@ def job_target(session: Session, payload: dict[str, Any]) -> Preparation | None:
     previous = _version(session, item)
     if previous.status != "processing" or requested_version != previous.version:
         return None
-    access = require_job_authority(session, payload, module=module, action="import")
+    access = require_job_authority(session, payload, module=module, action="create")
     return Preparation(access, kind, item, previous)
 
 

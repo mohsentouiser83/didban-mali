@@ -379,7 +379,7 @@ def create(
     opening: OpeningSource | None = None,
 ) -> CheckRecord:
     access = orders.lock_current_membership(session, access)
-    access.require("checks", "import" if opening is not None else "create")
+    access.require("checks", "create")
     _write_branch(session, access, values.branch_id)
     key = required_text(request_key, "idempotency_key", maximum=200)
     reference = required_text(values.reference, "reference", maximum=120)

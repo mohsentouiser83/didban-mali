@@ -93,7 +93,6 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean) {
     (signal) => commercialApi.contracts(companyId,party,signal));
   const channels = useResource(kind === 'sale' && can('dimensions','view') ? `order-channels:${companyId}` : null,
     (signal) => masterApi.list(companyId,'sales_channel',signal));
-  const commercialProfile = useResource(kind==='sale'&&party&&can('counterparties','view')?`order-party-profile:${companyId}:${party}`:null,(signal)=>masterApi.counterpartyProfile(companyId,party,signal));
 
   function setDate(value: string) {
     setDateValue(value);
@@ -188,7 +187,7 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean) {
   }
 
   return {
-    date, setDate, branch, setBranch, party, setParty, commercialProfile, lines, changeLine, addLine, removeLine, contracts, contract, setContract, channels, channel, setChannel, applyPrice, applyQuantity,
+    date, setDate, branch, setBranch, party, setParty, lines, changeLine, addLine, removeLine, contracts, contract, setContract, channels, channel, setChannel, applyPrice, applyQuantity,
     subtotal: orderDraftSubtotal(lines), busy, fieldErrors, formError, onSubmit,
   };
 }

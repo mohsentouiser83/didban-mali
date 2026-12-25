@@ -185,12 +185,14 @@ class CommercialPriceRule(Base):
     created_at: Mapped[datetime] = _created()
 
 
-class CommercialCreditLimit(Base):
+class LegacyCommercialCreditLimit(Base):
+    """Historical limits retained for references from sales order confirmations."""
+
     __tablename__ = "commercial_credit_limits"
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
-    # Legacy group rules have no counterparty and retain their approval references.
     counterparty_id: Mapped[uuid.UUID | None] = _uuid()
+    credit_group: Mapped[str | None] = mapped_column(String(40))
     limit_irr: Mapped[Decimal] = mapped_column(Numeric)
     valid_from: Mapped[date] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)

@@ -53,7 +53,7 @@ export function ChartOfAccountsView() {
   const canEdit = can('chart_of_accounts', 'edit');
   const canDelete = can('chart_of_accounts', 'delete');
   const canApplyTemplate = company.profile === 'commercial' && canCreate;
-  const canImport = can('chart_of_accounts', 'import') && !accounts.data?.some((account) => account.has_postings);
+  const canImport = can('chart_of_accounts', 'create') && !accounts.data?.some((account) => account.has_postings);
   const canExport = can('chart_of_accounts', 'export');
 
   function reloadAccounts() {
@@ -196,7 +196,7 @@ export function ChartOfAccountsView() {
         busy={creating}
         busyLabel="در حال ساخت"
         error={createError}
-        description="الگوی بازرگانی ۱۳۳ حساب و حساب‌های پیش‌فرض عملیات را ایجاد می‌کند."
+        description="الگوی بازرگانی ۱۳۴ حساب ایجاد می‌کند."
       />
       <DialogPresence>{editor ? (
         <ChartAccountDialog companyId={companyId} accounts={accounts.data ?? []} account={editor.account}

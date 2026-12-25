@@ -32,10 +32,11 @@ export function SystemLogsView() {
       <PageHeader
         icon={<ClockCounterClockwiseIcon size={24} />}
         title="لاگ‌های سامانه"
+        description="فعالیت کاربران و نتیجهٔ درخواست‌ها در همهٔ شرکت‌ها"
         actions={<Button variant="secondary" busy={loading} busyLabel="در حال به‌روزرسانی"
           icon={<ArrowClockwiseIcon size={18} aria-hidden />} onClick={logs.refresh}>به‌روزرسانی</Button>}
       />
-      <Panel aria-label="فعالیت کاربران سامانه" aria-busy={loading} className="min-w-0">
+      <Panel aria-label="فعالیت کاربران سامانه" aria-busy={loading} className="flex min-w-0 flex-col gap-4">
         {error ? <ErrorState message={errorMessage(error)}
           action={<Button variant="secondary" onClick={logs.result.reload}>تلاش دوباره</Button>} /> : null}
         <Table caption="فعالیت کاربران سامانه" stickyFirstColumn
@@ -79,7 +80,7 @@ export function SystemLogsView() {
           </tbody>
         </Table>
         {(logs.page > 1 || data?.next) && (
-          <nav aria-label="صفحه‌بندی لاگ‌های سامانه" className="flex items-center justify-center gap-3 pt-3">
+          <nav aria-label="صفحه‌بندی لاگ‌های سامانه" className="flex items-center justify-center gap-3">
             <Button variant="ghost" aria-label="صفحه قبل" onClick={logs.previous} disabled={loading || logs.page === 1}
               icon={<CaretRightIcon size={18} aria-hidden />} />
             <span className="text-sm text-muted">صفحهٔ {logs.page.toLocaleString('fa-IR')}</span>

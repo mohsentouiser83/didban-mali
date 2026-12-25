@@ -607,7 +607,7 @@ def logo(session: Session, access: CompanyAccess) -> tuple[bytes, str, str]:
     return content, settings.logo_content_type, settings.logo_sha256
 
 
-# --- Branch tax units ---------------------------------------------------------
+# --- Branch tax and insurance units -------------------------------------------
 
 _TAX_BRANCH_CODE = re.compile(r"^[0-9]{1,10}$")
 
@@ -617,6 +617,7 @@ class TaxUnitInput:
     tax_branch_code: str
     postal_code: str | None
     address: str | None
+    preserve_postal_code: bool = False
 
 
 def _branch(
@@ -710,6 +711,8 @@ def set_tax_unit(
     current = unit.version if unit is not None else 0
     if current != version:
         raise ConflictError("tax unit was changed by someone else")
+    if unit is not None and data.preserve_postal_code:
+        postal_code = unit.postal_code
     if unit is None:
         unit = BranchTaxUnit(
             company_id=access.company_id,
@@ -748,9 +751,9 @@ def set_tax_unit(
 
 
 def list_insurance_units(
-    session: Session, access: CompanyAccess,
+    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
 ) -> list[tuple[BranchInsuranceUnit, Branch]]:
-    access.require("tax_units", "view")
+    access.require("tax_units", permission)
     query = select(BranchInsuranceUnit, Branch).join(
         Branch, (Branch.company_id == BranchInsuranceUnit.company_id)
         & (Branch.id == BranchInsuranceUnit.branch_id),
@@ -765,17 +768,11 @@ def set_insurance_unit(
     version: int, insurance_code: str,
 ) -> tuple[BranchInsuranceUnit, Branch]:
     access.require("tax_units", "edit")
-    if not access.can_see_branch(branch_id):
-        raise NotFoundError("branch not found")
-    branch = session.scalar(select(Branch).where(
-        Branch.company_id == access.company_id, Branch.id == branch_id,
-    ).with_for_update())
-    if branch is None:
-        raise NotFoundError("branch not found")
+    branch = _branch(session, access, branch_id, lock=True)
     code = insurance_code.strip().translate(_DIGITS)
     if not code or len(code) > _MAX_INSURANCE_CODE_LENGTH or "\x00" in code:
         raise InvalidInputError("invalid insurance unit code", field_name="insurance_code")
-    unit = session.get(BranchInsuranceUnit, (access.company_id, branch_id))
+    unit = session.get(BranchInsuranceUnit, (access.company_id, branch_id), populate_existing=True)
     if version != (unit.version if unit is not None else 0):
         raise ConflictError("insurance unit was changed by someone else", field_name="version")
     if unit is not None and unit.insurance_code == code:

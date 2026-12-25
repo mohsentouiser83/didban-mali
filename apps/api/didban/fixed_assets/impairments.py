@@ -87,7 +87,7 @@ def _basis(
     prior_loss = prior.impairment_irr if prior is not None else Decimal(0)
     carrying = asset.cost_irr - expected - prior_loss
     unimpaired_depreciation = (
-        depreciation.unimpaired_target(asset, service, day) if service is not None else 0
+        depreciation.unimpaired_target(session, asset, service, day) if service is not None else 0
     )
     unimpaired_carrying = asset.cost_irr - asset.opening_accumulated_irr - unimpaired_depreciation
     if recoverable < carrying:

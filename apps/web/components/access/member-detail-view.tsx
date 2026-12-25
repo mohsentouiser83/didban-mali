@@ -121,7 +121,7 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
         <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {authorities.map((entry) => (
             <li key={`${entry.module}.${entry.action}`} className="rounded-control border border-border p-3">
-              <span className="mb-2 block text-sm font-medium">{permissionLabel(entry.module, entry.action)}</span>
+              <span className="mb-2 block text-sm font-medium">{permissionLabel(entry.label, entry.action)}</span>
               <PermissionCell entry={entry} />
             </li>
           ))}

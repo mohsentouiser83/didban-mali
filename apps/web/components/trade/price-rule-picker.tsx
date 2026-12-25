@@ -12,13 +12,12 @@ import { errorMessage } from '@/lib/api/messages';
 import { journalDateToIso } from '@/lib/journal-format';
 import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 
-export function PriceRulePicker({itemId,defaultGroup,fieldId,date,quantity,branch,channel,contract,selected,onSelect}:{itemId:string;defaultGroup:string;fieldId:string;date:string;quantity:string;branch:string;channel:string;contract:string;selected:string|null;onSelect:(rule:PriceRule)=>void}) {
+export function PriceRulePicker({itemId,fieldId,date,quantity,branch,channel,contract,selected,onSelect}:{itemId:string;fieldId:string;date:string;quantity:string;branch:string;channel:string;contract:string;selected:string|null;onSelect:(rule:PriceRule)=>void}) {
   const {company:{company_id:id},can}=useCompany();
-  const [chosenGroup,setGroup]=useState<string|null>(null);
+  const [group,setGroup]=useState('');
   const rules=useResource(can('sales','view')?`order-price-groups:${id}:${itemId}`:null,(signal)=>commercialApi.prices(id,itemId,signal));
   const iso=journalDateToIso(date),qty=parseOrderDecimal(quantity);
   const groups=[...new Set((rules.data??[]).filter((rule)=>(!rule.contract_id||rule.contract_id===contract)&&(!rule.branch_id||rule.branch_id===branch)&&(!rule.sales_channel_id||rule.sales_channel_id===channel)).map((rule)=>rule.price_group))];
-  const group=chosenGroup??(groups.includes(defaultGroup)?defaultGroup:'');
   const price=useResource(group&&iso&&qty&&qty!=='0'?`order-price:${id}:${itemId}:${group}:${iso}:${qty}:${branch}:${channel}:${contract}`:null,(signal)=>commercialApi.effectivePrice(id,itemId,group,iso!,qty!,signal,branch,channel,contract));
   if(!groups.length&&!rules.error)return null;
   return <div className="flex flex-wrap items-end gap-2">

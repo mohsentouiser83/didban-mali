@@ -10,7 +10,7 @@ import { useState, type FormEvent } from 'react';
 
 import { FiscalMonthsDialog, PeriodEventList } from '@/components/ledger/fiscal-months-dialog';
 import { Badge } from '@/components/ui/badge';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
@@ -65,6 +65,8 @@ export function FiscalPeriodsView() {
     setDialog(null);
   }
 
+  const canViewClose = can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view');
+
   function actionsFor(period: FiscalPeriod): RowAction[] {
     const actions: RowAction[] = [{
       id: 'months',
@@ -95,11 +97,11 @@ export function FiscalPeriodsView() {
       <PageHeader
         icon={<CalendarBlankIcon size={24} />}
         title="دوره‌های مالی"
-        actions={<><ButtonLink href={`/companies/${companyId}/journals/locks`}>بستن بازه اسناد</ButtonLink>{can('periods', 'create') && data ? (
+        actions={can('periods', 'create') && data ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setDialog({ kind: 'create' })}>
             دورهٔ جدید
           </Button>
-        ) : null}</>}
+        ) : null}
       />
       <TableToolbarScope><Panel aria-label="دوره‌های مالی شرکت" aria-busy={resource.loading} className="flex flex-col gap-4">
         {can('periods', 'export') ? (
@@ -123,10 +125,11 @@ export function FiscalPeriodsView() {
               </tr>
             </THead>
             <tbody>
-              {!(data.periods.length === 0) ? data.periods.map((period) => (
-                <TR key={period.fiscal_year}>
+              {!(data.periods.length === 0) ? data.periods.map((period) => {
+                const href = canViewClose ? `/companies/${companyId}/settings/periods/${period.fiscal_year}` : undefined;
+                return <TR key={period.fiscal_year} detail={href}>
                   <TD className="font-medium tabular-nums">
-                    {can('reports', 'view') && can('reconciliation', 'view') && can('journals', 'view') && can('payroll', 'view') ? <TableDataLink href={`/companies/${companyId}/settings/periods/${period.fiscal_year}`}>{yearLabel(period.fiscal_year)} · پایان دوره</TableDataLink> : yearLabel(period.fiscal_year)}
+                    {href ? <TableDataLink href={href}>{yearLabel(period.fiscal_year)} · پایان دوره</TableDataLink> : yearLabel(period.fiscal_year)}
                     {period.fiscal_year === data.current_fiscal_year ? (
                       <span className="ms-2 text-xs text-muted">جاری</span>
                     ) : null}
@@ -137,8 +140,8 @@ export function FiscalPeriodsView() {
                   <TD className="text-end w-px whitespace-nowrap">
                     <RowActions label={`عملیات دورهٔ ${yearLabel(period.fiscal_year)}`} actions={actionsFor(period)} />
                   </TD>
-                </TR>
-              )) : null}
+                </TR>;
+              }) : null}
             </tbody>
           </Table>}
       </Panel></TableToolbarScope>
@@ -172,7 +175,7 @@ export function FiscalPeriodsView() {
   );
 }
 
-function CreatePeriodDialog({ companyId, currentYear, onClose, onSaved }: {
+export function CreatePeriodDialog({ companyId, currentYear, onClose, onSaved }: {
   companyId: string;
   currentYear: number;
   onClose: () => void;

@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Path, status
+from fastapi import APIRouter, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.http.access_routes import company_scope
@@ -19,8 +19,7 @@ from didban.ledger import chart
 
 Level = Literal["group", "general", "subsidiary"]
 Balance = Literal["debit", "credit", "either"]
-DetailType = Literal["counterparty", "bank_account", "cash_box", "employee"]
-RolePath = Path(pattern=r"^[a-z][a-z0-9_]{1,39}$")
+DetailType = Literal["any", "counterparty", "bank_account", "cash_box", "employee"]
 
 
 class _Out(BaseModel):
@@ -70,11 +69,6 @@ class RoleOut(_Out):
     updated_at: datetime
 
 
-class RoleRequest(BaseModel):
-    account_id: uuid.UUID
-    version: int = Field(strict=True, ge=0)
-
-
 class DetailPositionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -86,7 +80,7 @@ class AccountRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     level: Level
-    code: str = Field(min_length=1, max_length=5)
+    code: str = Field(min_length=1, max_length=6)
     parent_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=chart.MAX_ACCOUNT_TITLE_LENGTH)
     normal_balance: Balance | None = None
@@ -205,31 +199,10 @@ def put_account_activity(
         )
 
 
-@router.get("/chart-of-accounts/role-catalog", response_model=list[str])
-def get_role_catalog(company_id: uuid.UUID, actor: CurrentActor) -> list[str]:
-    with company_scope(actor, company_id) as (_, access):
-        access.require("chart_of_accounts", "view")
-        return list(chart.operating_roles())
-
-
 @router.get("/chart-of-accounts/roles", response_model=list[RoleOut])
 def get_roles(company_id: uuid.UUID, actor: CurrentActor) -> list[RoleOut]:
     with company_scope(actor, company_id) as (session, access):
         return [RoleOut.model_validate(r) for r in chart.list_roles(session, access)]
-
-
-@router.put("/chart-of-accounts/roles/{role}", response_model=RoleOut)
-def put_role(
-    company_id: uuid.UUID,
-    body: RoleRequest,
-    actor: CurrentActor,
-    role: str = RolePath,
-) -> RoleOut:
-    with company_scope(actor, company_id) as (session, access):
-        mapping = chart.set_role_account(
-            session, access, role=role, account_id=body.account_id, version=body.version
-        )
-        return RoleOut.model_validate(mapping)
 
 
 ROUTERS: tuple[APIRouter, ...] = (router,)

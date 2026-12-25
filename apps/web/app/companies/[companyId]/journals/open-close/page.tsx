@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import { ManualYearJournalsView } from '@/components/ledger/manual-year-journals-view';
+import { OpeningBalancesView } from '@/components/ledger/opening-balances-view';
 import { RequirePermission } from '@/components/workspace/require-permission';
 
-export const metadata: Metadata = { title: 'افتتاحیه و اختتامیه' };
+export const metadata: Metadata = { title: 'استقرار اول دوره' };
 
 export default function Page() {
-  return <RequirePermission module="journals" action="view"><ManualYearJournalsView /></RequirePermission>;
+  return <RequirePermission module="journals" action="view"><OpeningBalancesView /></RequirePermission>;
 }

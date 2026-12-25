@@ -45,7 +45,7 @@ function TreasuryActivity() {
             <TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH>
           </tr></THead>
           <tbody>{accounts.map(({ instrument_id: accountId, name, typeLabel, ledger_position: position }) => (
-            <TR key={accountId}>
+            <TR key={accountId} detail={() => setSelectedId(accountId)}>
               <TD>
                 <TableDataButton aria-haspopup="dialog" aria-label={`ریز گردش ${name}`}
                   onClick={() => setSelectedId(accountId)}>
@@ -72,7 +72,7 @@ function TreasuryActivity() {
               <THead><tr>
                 <TH>سند</TH><TH>تاریخ</TH><TH>شعبه</TH><TH>شرح</TH><TH>بدهکار</TH><TH>بستانکار</TH>
               </tr></THead>
-              <tbody>{selected.rows.map(row => <TR key={`${row.journal_id}:${row.position}`}>
+              <tbody>{selected.rows.map(row => <TR key={`${row.journal_id}:${row.position}`} detail={can('journals', 'view') ? `/companies/${id}/journals/${row.journal_id}` : undefined}>
                 <TD>{can('journals', 'view')
                   ? <TableDataLink href={`/companies/${id}/journals/${row.journal_id}`}>{row.number}</TableDataLink>
                   : row.number}</TD>

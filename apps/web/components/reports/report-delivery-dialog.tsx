@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
@@ -72,7 +72,7 @@ export function ReportDeliveryDialog({ companyId, saved, recipients, mode, onClo
         {!recipients.length ? <FormMessage tone="warning">گیرنده‌ای با دسترسی به این نسخه وجود ندارد.</FormMessage> : null}
         <SelectField id="delivery-recipient" label="گیرنده" required data-initial-focus value={recipientId} placeholder="انتخاب گیرنده" error={form.fieldErrors.recipient} options={recipients.map((item) => ({ value: item.membership_id, label: `${recipientLabel(item)}${item.email ? ` · ${item.email}` : ''}` }))} onChange={(event) => { setRecipientId(event.target.value); setChannel('email'); }} />
         <SelectField id="delivery-channel" label="کانال" required value={channel} disabled={!recipient} error={form.fieldErrors.channel} options={(recipient?.channels ?? ['email'] as DeliveryChannel[]).map((value) => ({ value, label: channelLabels[value] }))} onChange={(event) => setChannel(event.target.value as DeliveryChannel)} />
-        {recipient && recipient.channels.length < 3 ? <p className="text-sm text-muted">کانال‌های پیام‌رسان متصل به گیرنده در فهرست نمایش داده می‌شوند. <ButtonLink variant="ghost" href={`/companies/${companyId}/settings/connections`}>مدیریت اتصال شخصی</ButtonLink></p> : null}
+        {recipient && recipient.channels.length < 3 ? <p className="text-sm text-muted">کانال‌های پیام‌رسان متصل به گیرنده در فهرست نمایش داده می‌شوند.</p> : null}
 
         {mode !== 'now' ? <div className="grid gap-3 sm:grid-cols-2">
           <TextField id="delivery-date" label="تاریخ اجرا (شمسی)" calendar ltr required value={date} placeholder="۱۴۰۵/۱۰/۰۱" error={form.fieldErrors.date} onChange={(event) => setDate(event.target.value)} />

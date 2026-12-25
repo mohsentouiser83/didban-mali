@@ -4,7 +4,7 @@ import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { MinusCircleIcon } from '@phosphor-icons/react/dist/csr/MinusCircle';
 
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
-import { ACTION_ORDER, actionLabel, moduleLabel } from '@/lib/access-labels';
+import { ACTION_ORDER, actionLabel } from '@/lib/access-labels';
 import type { PermissionEntry } from '@/lib/api/types';
 import { cn } from '@/lib/cn';
 
@@ -35,7 +35,7 @@ export function PermissionCell({ entry }: { entry: PermissionEntry }) {
 }
 
 export function PermissionGrid({ entries, actions: toolbarActions }: { entries: PermissionEntry[]; actions?: React.ReactNode }) {
-  const modules = [...new Set(entries.map((entry) => entry.module))];
+  const modules = new Map(entries.map(({ module, label }) => [module, label]));
   const byKey = new Map(entries.map((entry) => [`${entry.module}.${entry.action}`, entry]));
   const actions = ACTION_ORDER.filter((action) => entries.some((entry) => entry.action === action));
 
@@ -50,10 +50,10 @@ export function PermissionGrid({ entries, actions: toolbarActions }: { entries: 
         </tr>
       </THead>
       <tbody>
-        {modules.map((module) => (
+        {[...modules].map(([module, label]) => (
           <TR key={module}>
             <th scope="row" className="whitespace-nowrap px-3 py-2.5 text-start font-medium">
-              {moduleLabel(module)}
+              {label}
             </th>
             {actions.map((action) => {
               const entry = byKey.get(`${module}.${action}`);

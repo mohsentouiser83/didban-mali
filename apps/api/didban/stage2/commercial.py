@@ -1,5 +1,5 @@
 """Stage 2 commercial extensions: returns, lots, consignment, valuation,
-pricing, credit, replenishment and receivable adjustments.
+pricing, replenishment and receivable adjustments.
 
 The services in this module deliberately keep financial effects explicit. They create
 reviewable records and inventory intents; posting of inventory effects remains in the
@@ -12,7 +12,7 @@ import hashlib
 import json
 import uuid
 from datetime import date
-from decimal import Decimal, localcontext
+from decimal import Decimal
 from typing import Literal
 
 from sqlalchemy import or_, select
@@ -24,7 +24,6 @@ from didban.errors import ConflictError, InvalidInputError
 from didban.ledger.journal_references import require_branch
 from didban.persistence.stage2_models import (
     CommercialContract,
-    CommercialCreditLimit,
     CommercialPriceRule,
     InventoryConsignment,
     InventoryLotSerial,
@@ -32,8 +31,7 @@ from didban.persistence.stage2_models import (
     TradeReturn,
     TradeReturnLine,
 )
-from didban.settlement.invoice_balances import customer_posted_exposure
-from didban.trade import documents, orders, sales_credit
+from didban.trade import documents, orders
 
 MAX_REASON = 500
 
@@ -246,27 +244,6 @@ def list_prices(
                                               CommercialPriceRule.id)))
 
 
-def list_credit_limits(
-    session: Session, access: CompanyAccess, counterparty_id: uuid.UUID | None = None,
-) -> list[CommercialCreditLimit]:
-    access.require("customer_credit", "view")
-    if counterparty_id is not None:
-        master_data.require_reference(
-            session, access, record_id=counterparty_id, kind="counterparty",
-            field_name="counterparty_id", allow_inactive=True,
-        )
-        reference_ids = [counterparty_id]
-    else:
-        reference_ids = [
-            row.id for row in master_data.list_records(session, access, kind="counterparty")
-            if row.branch_id is None
-        ]
-    return list(session.scalars(select(CommercialCreditLimit).where(
-        CommercialCreditLimit.company_id == access.company_id,
-        CommercialCreditLimit.counterparty_id.in_(reference_ids),
-    ).order_by(CommercialCreditLimit.valid_from.desc(), CommercialCreditLimit.id)))
-
-
 def create_contract(
     session: Session,
     access: CompanyAccess,
@@ -381,86 +358,9 @@ def create_price_rule(
     return row
 
 
-def create_credit_limit(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    counterparty_id: uuid.UUID,
-    limit_irr: Decimal,
-    valid_from: date,
-    valid_to: date | None,
-) -> CommercialCreditLimit:
-    access = orders.lock_current_membership(session, access)
-    access.require("customer_credit", "approve")
-    master_data.require_reference(
-        session,
-        access,
-        record_id=counterparty_id,
-        kind="counterparty",
-        field_name="counterparty_id",
-    )
-    _valid_dates(valid_from, valid_to)
-    if limit_irr < 0:
-        raise InvalidInputError("credit limit cannot be negative", field_name="limit_irr")
-    sales_credit.lock_customer(session, access.company_id, counterparty_id)
-    if session.scalar(select(CommercialCreditLimit.id).where(
-        CommercialCreditLimit.company_id == access.company_id,
-        CommercialCreditLimit.counterparty_id == counterparty_id,
-        CommercialCreditLimit.valid_from == valid_from,
-    ).limit(1)) is not None:
-        raise ConflictError("a credit limit already begins on this date", field_name="valid_from")
-    row = CommercialCreditLimit(
-        id=uuid.uuid4(),
-        company_id=access.company_id,
-        counterparty_id=counterparty_id,
-        limit_irr=limit_irr,
-        valid_from=valid_from,
-        valid_to=valid_to,
-        version=1,
-        created_by=access.actor.user_id,
-    )
-    session.add(row)
-    record_audit(
-        session, access, event="commercial_credit_limit.created", detail={"id": str(row.id)}
-    )
-    session.flush()
-    return row
-
-
 def _valid_dates(start: date, end: date | None) -> None:
     if end is not None and end < start:
         raise InvalidInputError("validity ends before it starts", field_name="valid_to")
-
-
-def credit_snapshot(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    counterparty_id: uuid.UUID,
-    as_of: date,
-) -> tuple[CommercialCreditLimit | None, Decimal, Decimal, Decimal | None, Decimal, Decimal | None]:
-    access.require("customer_credit", "view")
-    master_data.require_reference(
-        session,
-        access,
-        record_id=counterparty_id,
-        kind="counterparty",
-        field_name="counterparty_id",
-        allow_inactive=True,
-    )
-    sales_credit.lock_customer(session, access.company_id, counterparty_id)
-    chosen = sales_credit.effective_limit(session, access.company_id, counterparty_id, as_of)
-    open_irr, unbilled_irr = customer_posted_exposure(
-        session, access, customer_id=counterparty_id, as_of=as_of,
-    )
-    committed = sales_credit.commitments(session, access, counterparty_id, as_of)
-    with localcontext(prec=50):
-        headroom = (
-            chosen.limit_irr - open_irr - unbilled_irr
-            if chosen and access.branch_scope == "all" else None
-        )
-        available = headroom - committed if headroom is not None else None
-    return chosen, open_irr, unbilled_irr, headroom, committed, available
 
 
 def list_replenishment(

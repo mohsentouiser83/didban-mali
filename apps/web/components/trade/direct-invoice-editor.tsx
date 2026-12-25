@@ -131,7 +131,7 @@ function InvoiceForm({ kind, draft }: { kind: InvoiceType; draft: ReturnType<typ
           {kind === 'purchase' && <AmountField id={fieldId + '.unit_discount'} label={`تخفیف هر واحد (${currency || 'ریال'})`} value={line.discount}
             onValueChange={value => draft.update(line.key, { discount: value })} error={fieldErrors[field + '.unit_discount']} disabled={busy} />}
           {quote && line.itemId && <div className="md:col-span-2">
-            <PriceRulePicker key={line.itemId + ':' + draft.party} itemId={line.itemId} defaultGroup={draft.defaultGroup}
+            <PriceRulePicker key={line.itemId + ':' + draft.party} itemId={line.itemId}
               fieldId={fieldId + '.price_rule_id'} date={draft.date} quantity={line.quantity} branch={draft.branch}
               channel="" contract="" selected={line.priceRuleId}
               onSelect={rule => draft.update(line.key, { price: rule.unit_price_irr, priceRuleId: rule.id })} />

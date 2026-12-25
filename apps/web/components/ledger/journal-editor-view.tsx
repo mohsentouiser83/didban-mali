@@ -13,7 +13,6 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
-import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { VersionReview } from '@/components/ui/version-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
@@ -22,9 +21,9 @@ import type { ChartAccount } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
 import type { FiscalPeriod } from '@/lib/api/periods';
-import { accountRoleSettingsPath } from '@/lib/settings-catalog';
 import { journalsApi, type Journal, type OpeningReview } from '@/lib/api/journals';
 import { masterDataKind, type MasterKind, type MasterRecord } from '@/lib/api/master-data';
+import { cn } from '@/lib/cn';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, journalTotals, kindLabel, unitLabel } from '@/lib/journal-format';
@@ -54,6 +53,7 @@ function Editor({
   journal, correction = false, openingPeriod, embedded, options, openingReview, openingReviewPending,
 }: Props & { options: Options }) {
   const { company, access, can } = useCompany();
+  const [showDescription, setShowDescription] = useState(false);
   const router = useRouter();
   const request = useRef<string>(null);
   const [baseVersion, setBaseVersion] = useState(journal?.version ?? 0);
@@ -69,6 +69,7 @@ function Editor({
     account_id: '', side: row.side, unit: 'rial' as const, amount: row.amount_irr.replace(/^-/, ''),
     opening_branch_id: row.branch_id ?? '',
   }));
+  const incomplete = openingPeriod ? editor.incompleteCount(options.accounts) : 0;
   const allOpeningLines = [...editor.lines, ...sourcedAmounts];
   const totals = hasSources ? journalTotals(allOpeningLines) : editor.totals;
   const branchBalances = hasSources ? [...new Set(allOpeningLines.map(line => line.opening_branch_id ?? ''))]
@@ -151,18 +152,10 @@ function Editor({
     <>
       {!embedded && <PageHeader icon={<NotebookIcon size={24} />} title={title}
         actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />}
-      {openingPeriod && can('journals', 'import') && <div className="flex justify-end"><WorkbookImportButton
-        kind="opening-balances" title="ورود مانده‌های افتتاحیه از اکسل" label="ورود از اکسل" showLabel
-        onConfirmed={item => { const effect = item.effects.find(row => row.resource === 'journal'); if (effect) router.push(`${base}/${effect.id}`); }}
-        renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>)}
-      /></div>}
-      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
-        <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
-          {openingPeriod ? <div className="grid gap-1">
-            <span className="text-sm text-muted">تاریخ افتتاحیه</span>
-            <p className="font-medium tabular-nums">{formatDate(openingPeriod.start_date)}</p>
-          </div> : <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
-            value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />}
+      <form noValidate onSubmit={onSubmit} className={cn("flex flex-col gap-5", openingPeriod && "@container gap-4")}>
+        <Panel className={openingPeriod ? "grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2" : "grid gap-4 sm:grid-cols-2"} aria-label="مشخصات سند">
+          {!openingPeriod ? <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
+            value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} /> : null}
           {!correction && !hasSources ? (
             <SelectField id="journal-branch_id" label="شعبه" required={branchRequired}
               placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
@@ -179,9 +172,6 @@ function Editor({
               <p id="journal-treatment-help" className="mb-3 text-xs leading-6 text-muted">
                 فقط وقتی اثر دارد که تاریخ اصلاح در سال مالی بعد از سند اصلی باشد. در غیر این صورت گزینه را تغییر ندهید.
               </p>
-              {can('chart_of_accounts', 'view') && !editor.treatment
-                ? <ButtonLink variant="ghost" href={accountRoleSettingsPath(company.company_id)}>حساب‌های پیش‌فرض عملیات</ButtonLink>
-                : null}
               {editor.treatment === 'current_profit_loss' ? (
                 <TextAreaField id="journal-treatment_reason" label="دلیل ثبت در سود و زیان سال جاری" required maxLength={500}
                   value={editor.treatmentReason} onChange={(event) => editor.setTreatmentReason(event.target.value)}
@@ -193,8 +183,10 @@ function Editor({
                   onChange={(event) => editor.setWithReplacement(event.target.checked)} />}
             </div>
           ) : null}
-          {!correction || editor.withReplacement ? (
-            <div className="sm:col-span-2">
+          {openingPeriod && <Button variant="ghost" className={cn("self-end justify-self-start px-2", hasSources && "col-span-full")} aria-expanded={showDescription || Boolean(editor.fieldErrors.description)}
+            onClick={() => setShowDescription(!showDescription)}>شرح و مرجع سند{editor.description && ' · ثبت شده'}</Button>}
+          {(!correction || editor.withReplacement) && (!openingPeriod || showDescription || editor.fieldErrors.description) ? (
+            <div className="col-span-full">
               <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند'} maxLength={500}
                 value={editor.description} onChange={(event) => editor.setDescription(event.target.value)}
                 error={editor.fieldErrors.description} />
@@ -202,10 +194,10 @@ function Editor({
           ) : null}
         </Panel>
         {!correction || editor.withReplacement ? (
-          <Panel id="journal-lines" tabIndex={-1} aria-describedby={editor.fieldErrors.lines ? "journal-lines-error" : undefined} className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
+          <Panel id="journal-lines" tabIndex={-1} aria-describedby={editor.fieldErrors.lines ? "journal-lines-error" : undefined} className={cn("flex flex-col gap-4", openingPeriod && "scroll-mt-28 gap-2")} aria-labelledby="journal-lines-title">
             <PanelTitle id="journal-lines-title" actions={<Button id="journal-add-line" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
               onClick={editor.addLine} disabled={editor.lines.length + sourcedRows.length >= 500}>{openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف'}</Button>}>{openingPeriod ? hasSources ? 'مانده‌های تکمیلی' : 'مانده حساب‌ها' : 'ردیف‌ها'}</PanelTitle>
-            {openingPeriod && <p className="text-sm text-muted">{hasSources ? 'مانده‌های بالا در جمع سند لحاظ شده‌اند. حساب‌هایی مثل سرمایه یا وام را اینجا اضافه کنید.' : 'مانده‌های حساب‌ها را در شروع دوره وارد کنید.'}</p>}
+            {hasSources && <p className="text-sm text-muted">مانده‌های فرم‌ها در جمع سند لحاظ شده‌اند.</p>}
             {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
             {options.accounts.length === 0 && !journal ? (
               <FormMessage tone="warning">
@@ -215,7 +207,7 @@ function Editor({
                 ) : null}
               </FormMessage>
             ) : null}
-            <ol className="flex flex-col gap-3">
+            <ol className={cn("flex flex-col gap-3", openingPeriod && "gap-0 divide-y divide-border")}>
               {editor.lines.map((line, index) => (
                 <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} branchChoices={hasSources ? branches : undefined} />
               ))}
@@ -227,10 +219,10 @@ function Editor({
                 {' · '}{difference === '0' ? 'تراز' : `اختلاف ${formatJournalAmount(difference, unit)} ${unitLabel[unit]}`}
               </li>)}
             </ul>}
-            <JournalTotals debit={totals.debit} credit={totals.credit} difference={totals.difference} unit={unit} />
+            {!openingPeriod && <JournalTotals {...totals} unit={unit} />}
           </Panel>
         ) : null}
-        <FormMessage>{editor.formError}</FormMessage>
+        {!openingPeriod && <FormMessage>{editor.formError}</FormMessage>}
         {newer?.status === 'draft' ? (
           <VersionReview onAccept={() => {
             setBaseVersion(newer.version);
@@ -249,9 +241,20 @@ function Editor({
             </ul>
           </VersionReview>
         ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className={cn("flex flex-wrap justify-end gap-2", openingPeriod &&
+          "sticky bottom-0 z-10 items-center justify-between rounded-panel border-t border-border bg-surface px-3 py-2 @min-[42rem]:pe-16")}>
+          {openingPeriod && <>
+            <div className="min-w-0 flex-1 basis-full @min-[42rem]:basis-0">
+              <JournalTotals {...totals} unit={unit} compact />
+              <FormMessage>{editor.formError}</FormMessage>
+            </div>
+            {incomplete > 0 && <span role="status" className="text-sm text-warning">{toPersianDigits(String(incomplete))} ردیف ناقص</span>}
+          </>}
           {!openingPeriod && <ButtonLink href={back}>انصراف</ButtonLink>}
-          <Button type="submit" busy={editor.busy} disabled={Boolean(newer) || cannotSubmitOpening} busyLabel="در حال ذخیره">{openingPeriod ? 'تولید پیش‌نویس افتتاحیه' : 'ذخیرهٔ پیش‌نویس'}</Button>
+          <Button type="submit" className={openingPeriod ? 'me-16 min-w-36 @min-[42rem]:me-0' : undefined}
+            busy={editor.busy} disabled={Boolean(newer) || cannotSubmitOpening} busyLabel="در حال ذخیره">
+            {openingPeriod ? 'تهیه پیش‌نویس' : 'ذخیرهٔ پیش‌نویس'}
+          </Button>
         </div>
       </form>
     </>
@@ -274,6 +277,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
   opening: boolean;
   branchChoices?: { value: string; label: string }[];
 }) {
+  const [expanded, setExpanded] = useState(false);
   const prefix = `lines.${line.key}`;
   const errors = editor.fieldErrors;
   const account = options.accounts.find(({ id }) => id === line.account_id);
@@ -297,68 +301,119 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
 
   function detail(field: 'detail1_id' | 'detail2_id', position: ChartAccount['detail1'] | undefined, label: string) {
     if (!position && !line[field]) return null;
+    const type = position?.type;
+    const records = type === 'any'
+      ? (['counterparty', 'bank_account', 'cash_box', 'employee'] as const).flatMap((kind) =>
+          (options.records[kind] ?? []).map((record) => ({
+            ...record, name: `${masterDataKind[kind].label} · ${record.code} — ${record.name}`,
+          })),
+        )
+      : type ? options.records[type] ?? [] : [];
     return (
-      <SelectField id={`journal-${prefix}.${field}`} label={position ? `${label} · ${masterDataKind[position.type].label}` : label}
+      <SelectField id={`journal-${prefix}.${field}`} label={type && type !== 'any' ? `${label} · ${masterDataKind[type].label}` : label}
         required={position?.required} value={line[field] ?? ''} error={errors[`${prefix}.${field}`]}
-        options={recordOptions(position ? options.records[position.type] ?? [] : [], line[field], lineBranch)}
+        options={recordOptions(records, line[field], lineBranch)}
         onChange={(event) => change({ [field]: event.target.value })} />
     );
   }
 
-  return (
-    <li className="rounded-control border border-border p-3 sm:p-4">
-      <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <legend className="px-2 text-sm font-medium">{lineLabel} {number}</legend>
-        <SelectField id={`journal-${prefix}.account_id`} label="حساب معین" placeholder="انتخاب حساب معین" required
-          value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
-          onChange={(event) => {
-            const selected = options.accounts.find(item => item.id === event.target.value);
-            const balance = selected?.normal_balance;
-            change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
-              ...(opening && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });
-          }} />
-        <SelectField id={`journal-${prefix}.side`} label={opening ? "ماهیت مانده" : "طرف حسابداری"} value={line.side}
+  const detailError = Object.keys(errors).some(key =>
+    key.startsWith(`${prefix}.`) && !['account_id', 'amount'].includes(key.slice(prefix.length + 1)));
+  const showDetails = !opening || expanded || detailError;
+  const needsDetail = (account?.detail1?.required && !line.detail1_id) || (account?.detail2?.required && !line.detail2_id);
+  const hasDetail = line.detail1_id || line.detail2_id || line.project_id || line.cost_center_id ||
+    line.sales_channel_id || line.description || line.opening_branch_id;
+  function sideField(id: string) {
+    return (
+        <SelectField id={id} label={opening ? "ماهیت مانده" : "طرف حسابداری"} value={line.side}
           options={[{ value: 'debit', label: 'بدهکار' }, { value: 'credit', label: 'بستانکار' }]}
           onChange={(event) => change({ side: event.target.value === 'credit' ? 'credit' : 'debit' })} />
-        <AmountField id={`journal-${prefix}.amount`} label={`مبلغ (${line.unit === 'toman' ? 'تومان' : 'ریال'})`} required
-          value={line.amount} error={errors[`${prefix}.amount`]} onValueChange={(amount) => change({ amount })} />
-        <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
-          options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
-          onChange={(event) => change({ unit: event.target.value === 'toman' ? 'toman' : 'rial' })} />
-        {branchChoices && branchChoices.length > 1 ? <SelectField
-          id={`journal-${prefix}.branch`} label="شعبه" options={branchChoices} value={lineBranch}
-          onChange={event => change({
-            opening_branch_id: event.target.value,
-            detail1_id: null, detail2_id: null, project_id: null, cost_center_id: null, sales_channel_id: null,
+    );
+  }
+  const amountUnit = line.unit === 'toman' ? 'تومان' : 'ریال';
+  const remove = (editor.kind === 'opening' || editor.lines.length > 2) && (
+    <Button className={opening ? 'self-end justify-self-end px-0 text-danger' : 'self-end justify-self-end'}
+      variant={opening ? 'ghost' : 'destructive'} icon={<TrashIcon size={17} aria-hidden />}
+      aria-label={`حذف ${lineLabel} ${number}`} onClick={() => editor.removeLine(line.key)}>
+      {!opening && `حذف ${lineLabel}`}
+    </Button>
+  );
+
+  return (
+    <li className={opening ? 'py-3 [&_:is(button,input)]:scroll-mt-28 [&_:is(button,input)]:scroll-mb-36' : 'rounded-control border border-border p-3 sm:p-4'}>
+      <fieldset className={cn("grid min-w-0 gap-3 sm:grid-cols-2", opening &&
+        "grid-cols-2 gap-2 @min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem]")}>
+        <legend className={opening ? "sr-only" : "px-2 text-sm font-medium"}>{lineLabel} {number}</legend>
+        <div className={opening ? "col-span-full min-w-0 @min-[42rem]:col-span-1" : "contents"}>
+          <SelectField id={`journal-${prefix}.account_id`} label="حساب معین" placeholder="انتخاب حساب معین" required
+            value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
+            onChange={(event) => {
+              const selected = options.accounts.find(item => item.id === event.target.value);
+              const balance = selected?.normal_balance;
+              if (opening && (selected?.detail1?.required || selected?.detail2?.required)) setExpanded(true);
+              change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
+                ...(opening && !line.amount && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });
+            }} />
+        </div>
+        {opening ? <>
+          <div className="@min-[42rem]:hidden">{sideField(`journal-${prefix}.side`)}</div>
+          {(['debit', 'credit'] as const).map(side => {
+            const active = line.side === side;
+            const label = side === 'debit' ? 'بدهکار' : 'بستانکار';
+            return <div key={side} className={cn('min-w-0', !active && 'hidden @min-[42rem]:block')}>
+              <AmountField id={`journal-${prefix}.${active ? 'amount' : 'other-amount'}`} label={`${label} (${amountUnit})`}
+                required={active} disabled={!active && Boolean(line.amount)} value={active ? line.amount : ''}
+                error={active ? errors[`${prefix}.amount`] : undefined}
+                onValueChange={amount => change({ amount, side })} />
+            </div>;
           })}
-        /> : null}
-        {detail('detail1_id', account?.detail1, 'تفصیلی اول')}
-        {detail('detail2_id', account?.detail2, 'تفصیلی دوم')}
-        {dimensions.map(({ kind, field }) => options.records[kind]?.length || line[field] ? (
-          <SelectField key={kind} id={`journal-${prefix}.${field}`} label={masterDataKind[kind].label}
-            value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], lineBranch)}
-            error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
-        ) : null)}
-        <TextField id={`journal-${prefix}.description`} label={opening ? "شرح مانده" : "شرح ردیف"} maxLength={500} value={line.description ?? ''}
-          onChange={(event) => change({ description: event.target.value })} error={errors[`${prefix}.description`]} />
-        {(editor.kind === 'opening' || editor.lines.length > 2) ? (
-          <Button className="self-end justify-self-end" variant="destructive" icon={<TrashIcon size={17} aria-hidden />}
-            aria-label={`حذف ${lineLabel} ${number}`} onClick={() => editor.removeLine(line.key)}>حذف {lineLabel}</Button>
-        ) : null}
+          <Button variant="ghost" className={cn("self-end justify-self-start px-2", needsDetail && "text-warning")}
+            aria-expanded={showDetails} aria-label={`جزئیات ردیف ${number}`} onClick={() => setExpanded(!showDetails)}>
+            {needsDetail ? 'انتخاب تفصیلی' : hasDetail ? 'جزئیات ردیف •' : 'جزئیات ردیف'}
+          </Button>
+          {remove}
+        </> : <>
+          {sideField(`journal-${prefix}.side`)}
+          <AmountField id={`journal-${prefix}.amount`} label={`مبلغ (${line.unit === 'toman' ? 'تومان' : 'ریال'})`} required
+            value={line.amount} error={errors[`${prefix}.amount`]} onValueChange={(amount) => change({ amount })} />
+        </>}
+        {showDetails && <div className={opening ? 'col-span-full grid gap-3 rounded-control bg-canvas p-3 sm:grid-cols-2' : 'contents'}>
+          {opening && <div className="hidden @min-[42rem]:block">{sideField(`journal-${prefix}.desktop-side`)}</div>}
+          <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
+            options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
+            onChange={(event) => change({ unit: event.target.value === 'toman' ? 'toman' : 'rial' })} />
+          {branchChoices && branchChoices.length > 1 ? <SelectField
+            id={`journal-${prefix}.branch`} label="شعبه" options={branchChoices} value={lineBranch}
+            onChange={event => change({
+              opening_branch_id: event.target.value,
+              detail1_id: null, detail2_id: null, project_id: null, cost_center_id: null, sales_channel_id: null,
+            })}
+          /> : null}
+          {detail('detail1_id', account?.detail1, 'تفصیلی اول')}
+          {detail('detail2_id', account?.detail2, 'تفصیلی دوم')}
+          {dimensions.map(({ kind, field }) => options.records[kind]?.length || line[field] ? (
+            <SelectField key={kind} id={`journal-${prefix}.${field}`} label={masterDataKind[kind].label}
+              value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], lineBranch)}
+              error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
+          ) : null)}
+          <TextField id={`journal-${prefix}.description`} label={opening ? "شرح مانده" : "شرح ردیف"} maxLength={500} value={line.description ?? ''}
+            onChange={(event) => change({ description: event.target.value })} error={errors[`${prefix}.description`]} />
+          {!opening && remove}
+        </div>}
       </fieldset>
     </li>
   );
 }
 
-export function JournalTotals({ debit, credit, difference, unit }: { debit: string; credit: string; difference?: string; unit: DisplayUnit }) {
+export function JournalTotals({ debit, credit, difference, unit, compact = false }: { debit: string; credit: string; difference?: string; unit: DisplayUnit; compact?: boolean }) {
   return (
-    <dl className="grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-3">
+    <dl className={cn("grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-3", compact && "grid-cols-3 gap-2 p-2 text-xs @min-[42rem]:text-sm")}>
       <div>
-        <dt className="text-muted">جمع بدهکار ({unitLabel[unit]})</dt>
+        <dt className="text-muted">{compact ? "بدهکار" : "جمع بدهکار"} ({unitLabel[unit]})</dt>
         <dd className="mt-1 break-all font-medium tabular-nums">{formatJournalAmount(debit, unit)}</dd>
       </div>
       <div>
-        <dt className="text-muted">جمع بستانکار ({unitLabel[unit]})</dt>
+        <dt className="text-muted">{compact ? "بستانکار" : "جمع بستانکار"} ({unitLabel[unit]})</dt>
         <dd className="mt-1 break-all font-medium tabular-nums">{formatJournalAmount(credit, unit)}</dd>
       </div>
       {difference ? (

@@ -154,6 +154,13 @@ def test_purchase_budget_workbook_creates_only_a_reviewable_scenario(
     )
     assert override.status_code == 200
     path = f"{base}/imports/purchase-budgets"
+    assert manager.get(f"{path}/template").status_code == 403
+    restored = change_access(
+        admin,
+        f"{base}/members/{member['membership_id']}/permissions/budgets/create",
+        json={"effect": "allow", "version": member["version"] + 1},
+    )
+    assert restored.status_code == 200
     if mode == "standard":
         content = _standard(manager, path, row)
     else:
@@ -435,6 +442,13 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
         == 403
     )
 
+    assert manager.get(f"{path}/template").status_code == 403
+    restored = change_access(
+        admin,
+        f"{base}/members/{member['membership_id']}/permissions/{module}/create",
+        json={"effect": "allow", "version": member["version"] + 1},
+    )
+    assert restored.status_code == 200
     content = _standard(manager, path, row, earlier)
     if mode == "external":
         book = Workbook()
@@ -495,7 +509,7 @@ def test_order_workbook_imports_reviewed_drafts_with_independent_authority(
     changed = admin.patch(
         f"{base}/members/{member['membership_id']}",
         json={
-            "version": member["version"] + 1,
+            "version": member["version"] + 2,
             "branch_scope": "selected",
             "branch_ids": [other_branch],
         },
@@ -542,6 +556,9 @@ def test_chart_template_preview_then_confirm_preserves_source_and_one_effect(
     assert _confirm(manager, path, preview) == confirmed
     assert [row["code"] for row in manager.get(account_path).json()] == ["1", "101", "10101"]
     assert len(confirmed["effects"]) == 3
+    roles = manager.get(f"{base}/chart-of-accounts/roles").json()
+    assert [row["role"] for row in roles] == ["cash"]
+    assert roles[0]["account_id"] == manager.get(account_path).json()[-1]["id"]
     original = viewer.get(f"{path}/{preview['id']}/source")
     assert original.status_code == 200
     assert original.content == content
@@ -1284,7 +1301,7 @@ def test_reupload_retries_failed_worker_only_after_import_authority_returns(
     member = next(
         row for row in admin.get(f"{base}/members").json() if row["email"] == "manager@example.com"
     )
-    permission = f"{base}/members/{member['membership_id']}/permissions/items/import"
+    permission = f"{base}/members/{member['membership_id']}/permissions/items/create"
     path = f"{base}/imports/items"
     content = _standard(manager, path, {"code": "00001", "name": "Goods", "unit": "unit"})
     upload = {

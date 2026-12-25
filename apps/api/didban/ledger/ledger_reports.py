@@ -327,7 +327,15 @@ def activity(
         if account.level == "subsidiary":
             query = query.where(JournalLine.account_id == account.id)
         else:
-            query = query.where(JournalLine.account_code.startswith(account.code))
+            parent_ids = select(ChartAccount.id).where(
+                ChartAccount.company_id == access.company_id, ChartAccount.parent_id == account.id
+            )
+            if account.level == "group":
+                parent_ids = select(ChartAccount.id).where(
+                    ChartAccount.company_id == access.company_id,
+                    ChartAccount.parent_id.in_(parent_ids),
+                )
+            query = query.where(JournalLine.account_id.in_(parent_ids))
     if detail_id is not None:
         query = query.where(
             or_(JournalLine.detail1_id == detail_id, JournalLine.detail2_id == detail_id)

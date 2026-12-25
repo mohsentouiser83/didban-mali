@@ -11,11 +11,10 @@ from fastapi import APIRouter, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from didban.access.service import lock_current_membership
-from didban.company import currencies, master_data
+from didban.company import currencies, master_data, measurement_units
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.inventory import profiles
-from didban.ledger import opening_inputs
 from didban.persistence.inventory_ledger_models import InventoryItemProfile
 
 router = APIRouter(prefix="/api/companies/{company_id}/master-data", tags=["master data"])
@@ -53,9 +52,16 @@ class RecordOut(BaseModel):
     parent_warehouse_id: uuid.UUID | None
     currency_code: str | None
     unit: str | None
+    secondary_unit: str | None
+    tax_item_id: str | None
+    vat_percent: Decimal | None
     bank_account_number: str | None
     bank_iban: str | None
     bank_account_type: master_data.BankAccountType | None
+
+
+class RecordListOut(RecordOut):
+    counterparty_role: master_data.CounterpartyRole | None = None
 
 
 class InventoryProfileOut(BaseModel):
@@ -96,46 +102,35 @@ class InventoryWeightRequest(BaseModel):
     weight_per_base_unit: Decimal = Field(gt=0)
 
 
-class OpeningInputOut(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class CommercialContact(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    balance_irr: str | None
-    receivable_irr: str | None
-    payable_irr: str | None
-    reference: str
+    name: str = Field(min_length=1, max_length=120)
+    phone: str = Field(default="", max_length=80)
+    email: str = Field(default="", max_length=180)
 
 
-class OpeningInputRequest(BaseModel):
+class CommercialAddress(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    label: str = Field(min_length=1, max_length=60)
+    address: str = Field(min_length=1, max_length=500)
+    postal_code: str | None = Field(default=None, pattern=r"^[0-9]{10}$")
+
+
+class CounterpartyCommercialDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    contacts: list[CommercialContact] = Field(default_factory=list, max_length=20)
+    addresses: list[CommercialAddress] = Field(default_factory=list, max_length=20)
+
+
+class CounterpartyCommercialRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    fiscal_year: int = Field(strict=True, ge=1300, le=1700)
-    balance_irr: str | None = Field(default=None, pattern=r"^-?[0-9]{1,24}$")
-    receivable_irr: str | None = Field(default=None, pattern=r"^[0-9]{1,24}$")
-    payable_irr: str | None = Field(default=None, pattern=r"^[0-9]{1,24}$")
-    reference: str = Field(default="", max_length=200)
-
-    def values(self) -> opening_inputs.Values:
-        return opening_inputs.Values(**self.model_dump(exclude={"fiscal_year"}))
-
-
-class OpeningInputRegisterOut(BaseModel):
-    editable: bool
-    rows: dict[uuid.UUID, OpeningInputOut]
-
-
-@router.get("/opening-inputs/{fiscal_year}/{kind}")
-def list_opening_inputs(
-    company_id: uuid.UUID,
-    fiscal_year: Annotated[int, Path(ge=1300, le=1700)],
-    kind: master_data.RecordKind,
-    actor: CurrentActor,
-) -> OpeningInputRegisterOut:
-    with company_scope(actor, company_id) as (session, access):
-        editable, rows = opening_inputs.list_for_form(session, access, fiscal_year, kind)
-        return OpeningInputRegisterOut(
-            editable=editable,
-            rows={key: OpeningInputOut.model_validate(value) for key, value in rows.items()},
-        )
+    version: int = Field(strict=True, ge=0)
+    role: master_data.CounterpartyRole
+    details: CounterpartyCommercialDetails
 
 
 class RecordRequest(BaseModel):
@@ -147,12 +142,20 @@ class RecordRequest(BaseModel):
     parent_warehouse_id: uuid.UUID | None = None
     currency_code: str | None = Field(default=None, pattern=r"^[a-zA-Z]{3}$")
     unit: str | None = Field(default=None, min_length=1, max_length=40)
+    secondary_unit: str | None = Field(default=None, min_length=1, max_length=40)
+    tax_item_id: str | None = Field(default=None, pattern=r"^[0-9]{13}$")
+    vat_percent: Decimal | None = Field(default=None, ge=0, le=100, decimal_places=4)
     bank_details: master_data.BankDetailsInput | None = None
-    opening_inputs: OpeningInputRequest | None = None
+    commercial_profile: CounterpartyCommercialRequest | None = None
 
     def values(self) -> master_data.RecordInput:
+        item_keys = {"secondary_unit", "tax_item_id", "vat_percent"}
         return master_data.RecordInput(
-            **self.model_dump(exclude={"version", "bank_details", "opening_inputs"}),
+            **self.model_dump(
+                exclude={"version", "bank_details", "commercial_profile"}
+                | item_keys
+            ),
+            item_fields=self.model_dump(include=item_keys, exclude_unset=True),
             bank_details=self.bank_details,
         )
 
@@ -174,6 +177,59 @@ class ActivationRequest(BaseModel):
     is_active: bool = Field(strict=True)
 
 
+class MeasurementUnitOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    parent_id: uuid.UUID | None
+    base_quantity: Decimal | None
+
+
+class MeasurementUnitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=40)
+    parent_id: uuid.UUID | None = None
+    base_quantity: Decimal | None = Field(default=None, gt=0, lt=10**18, decimal_places=6)
+
+
+class UnitFactorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_quantity: Decimal = Field(gt=0, lt=10**18, decimal_places=6)
+
+
+@router.get("/units")
+def list_measurement_units(company_id: uuid.UUID, actor: CurrentActor) -> list[MeasurementUnitOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            MeasurementUnitOut.model_validate(unit)
+            for unit in measurement_units.list_units(session, access)
+        ]
+
+
+@router.post("/units", status_code=status.HTTP_201_CREATED)
+def create_measurement_unit(
+    company_id: uuid.UUID, body: MeasurementUnitRequest, actor: CurrentActor,
+) -> MeasurementUnitOut:
+    with company_scope(actor, company_id) as (session, access):
+        unit = measurement_units.create_unit(
+            session, access, name=body.name, parent_id=body.parent_id,
+            base_quantity=body.base_quantity,
+        )
+        return MeasurementUnitOut.model_validate(unit)
+
+
+@router.put("/units/{unit_id}/factor")
+def set_unit_factor(
+    company_id: uuid.UUID, unit_id: uuid.UUID, body: UnitFactorRequest, actor: CurrentActor,
+) -> MeasurementUnitOut:
+    with company_scope(actor, company_id) as (session, access):
+        unit = measurement_units.set_missing_factor(session, access, unit_id, body.base_quantity)
+        return MeasurementUnitOut.model_validate(unit)
+
+
 @router.get("/currencies", response_model=list[CurrencyOut])
 def list_currencies(company_id: uuid.UUID, actor: CurrentActor) -> list[CurrencyOut]:
     with company_scope(actor, company_id) as (session, access):
@@ -190,40 +246,6 @@ def set_currency(
     with company_scope(actor, company_id) as (session, access):
         config = currencies.set_currency(session, access, code=code, **body.model_dump())
         return CurrencyOut.model_validate(config)
-
-
-class CommercialContact(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    name: str = Field(min_length=1, max_length=120)
-    phone: str = Field(default="", max_length=80)
-    email: str = Field(default="", max_length=180)
-
-
-class CommercialAddress(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    label: str = Field(min_length=1, max_length=60)
-    address: str = Field(min_length=1, max_length=500)
-
-
-class CounterpartyCommercialDetails(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    contacts: list[CommercialContact] = Field(default_factory=list, max_length=20)
-    addresses: list[CommercialAddress] = Field(default_factory=list, max_length=20)
-    payment_terms: str = Field(default="", max_length=500)
-    guarantee_evidence: str = Field(default="", max_length=500)
-    price_group: str = Field(default="", max_length=40)
-    classification: Literal["employee", "other"] | None = None
-
-
-class CounterpartyCommercialRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    version: int = Field(strict=True, ge=0)
-    role: master_data.CounterpartyRole
-    details: CounterpartyCommercialDetails
 
 
 @router.get(
@@ -250,7 +272,8 @@ def set_commercial_profile(
     company_id: uuid.UUID, record_id: uuid.UUID, body: CounterpartyCommercialRequest,
     actor: CurrentActor,
 ) -> CounterpartyCommercialRequest:
-    with company_scope(actor, company_id) as (session, access):
+    with company_scope(actor, company_id) as (session, scoped_access):
+        access = lock_current_membership(session, scoped_access)
         profile = master_data.set_commercial_profile(
             session, access, record_id, version=body.version, role=body.role,
             details=body.details.model_dump(exclude_none=True),
@@ -381,16 +404,16 @@ def reference_options(
         return [ReferenceOption.model_validate(record) for record in records]
 
 
-@router.get("/{kind}", response_model=list[RecordOut])
+@router.get("/{kind}", response_model=list[RecordListOut])
 def list_records(
     company_id: uuid.UUID,
     kind: master_data.RecordKind,
     actor: CurrentActor,
     branch_id: uuid.UUID | None = None,
-) -> list[RecordOut]:
+) -> list[RecordListOut]:
     with company_scope(actor, company_id) as (session, access):
         records = master_data.list_records(session, access, kind=kind, branch_id=branch_id)
-        return [RecordOut.model_validate(record) for record in records]
+        return [RecordListOut.model_validate(record) for record in records]
 
 
 @router.post("/{kind}", response_model=RecordOut, status_code=status.HTTP_201_CREATED)
@@ -401,18 +424,15 @@ def create_record(
     actor: CurrentActor,
 ) -> RecordOut:
     with company_scope(actor, company_id) as (session, scoped_access):
-        access = scoped_access
-        if body.opening_inputs is not None:
-            access = lock_current_membership(session, scoped_access)
-            access.require("journals", "create")
-            opening_inputs.lock_available(session, access, body.opening_inputs.fiscal_year)
+        access = lock_current_membership(session, scoped_access)
         record = master_data.create_record(
             session, access, kind=kind, values=body.values()
         )
-        if body.opening_inputs is not None:
-            opening_inputs.save(
-                session, access, body.opening_inputs.fiscal_year, record,
-                body.opening_inputs.values(),
+        if body.commercial_profile is not None:
+            profile = body.commercial_profile
+            master_data.set_commercial_profile(
+                session, access, record.id, version=profile.version, role=profile.role,
+                details=profile.details.model_dump(exclude_none=True), creating=True,
             )
         return RecordOut.model_validate(record)
 
@@ -426,11 +446,7 @@ def update_record(
     actor: CurrentActor,
 ) -> RecordOut:
     with company_scope(actor, company_id) as (session, scoped_access):
-        access = scoped_access
-        if body.opening_inputs is not None:
-            access = lock_current_membership(session, scoped_access)
-            access.require("journals", "create")
-            opening_inputs.lock_available(session, access, body.opening_inputs.fiscal_year)
+        access = lock_current_membership(session, scoped_access)
         record = master_data.update_record(
             session,
             access,
@@ -438,12 +454,12 @@ def update_record(
             record_id=record_id,
             version=body.version,
             values=body.values(),
-            touch=body.opening_inputs is not None,
         )
-        if body.opening_inputs is not None:
-            opening_inputs.save(
-                session, access, body.opening_inputs.fiscal_year, record,
-                body.opening_inputs.values(),
+        if body.commercial_profile is not None:
+            profile = body.commercial_profile
+            master_data.set_commercial_profile(
+                session, access, record.id, version=profile.version, role=profile.role,
+                details=profile.details.model_dump(exclude_none=True),
             )
         return RecordOut.model_validate(record)
 

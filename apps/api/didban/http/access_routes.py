@@ -17,7 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from didban.access import service
-from didban.access.permissions import CATALOG
+from didban.access.entities import ENTITY_PARENT
+from didban.access.permissions import CATALOG, MODULE_LABELS
 from didban.access.service import Actor, CompanyAccess
 from didban.company import service as company_settings
 from didban.http.activity_middleware import attribute
@@ -104,6 +105,8 @@ class AccessOut(BaseModel):
 
 class CatalogModuleOut(BaseModel):
     module: str
+    label: str
+    parent: str | None
     actions: list[str]
 
 
@@ -145,6 +148,7 @@ class MemberOut(_Out):
 
 class PermissionEntryOut(_Out):
     module: str
+    label: str
     action: str
     profile_grant: bool
     effective: bool
@@ -334,7 +338,12 @@ def create_company(body: CreateCompanyRequest, actor: CurrentActor) -> CompanyOu
 def permission_catalog(_actor: CurrentActor) -> CatalogOut:
     return CatalogOut(
         modules=[
-            CatalogModuleOut(module=module, actions=sorted(actions))
+            CatalogModuleOut(
+                module=module,
+                label=MODULE_LABELS[module],
+                parent=ENTITY_PARENT.get(module),
+                actions=sorted(actions),
+            )
             for module, actions in CATALOG.items()
         ],
     )

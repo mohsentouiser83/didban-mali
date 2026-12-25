@@ -9,7 +9,7 @@ export function OpeningInventoryImport({ onConfirmed, showLabel = false }: {
   showLabel?: boolean;
 }) {
   const { company, can } = useCompany();
-  if (!can('inventory', 'import')) return showLabel ? <p>دسترسی ورود موجودی افتتاحیه لازم است.</p> : null;
+  if (!can('inventory', 'create')) return showLabel ? <p>دسترسی ورود موجودی افتتاحیه لازم است.</p> : null;
 
   return <WorkbookImportButton kind="opening-inventory" title="ورود موجودی افتتاحیه"
     showLabel={showLabel} label="ورود موجودی افتتاحیه" onConfirmed={onConfirmed}

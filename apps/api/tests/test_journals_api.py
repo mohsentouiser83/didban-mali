@@ -150,6 +150,36 @@ def _post(books: Books, draft: dict, client: TestClient | None = None):
     )
 
 
+def test_extended_chart_codes_and_optional_detail(books: Books) -> None:
+    path = f"{books.base}/chart-of-accounts/accounts"
+    group = _created(books.manager.post(path, json={
+        "level": "group", "code": "12", "title": "Assets",
+    }))
+    general = _created(books.manager.post(path, json={
+        "level": "general", "code": "1201", "title": "Cash", "parent_id": group["id"],
+    }))
+    body = {
+        "level": "subsidiary", "code": "120101", "title": "Cash balance",
+        "parent_id": general["id"], "normal_balance": "debit",
+        "detail1": {"type": "any", "required": False},
+    }
+    for code in ("12011", "120100", "1201010", "120201"):
+        assert books.manager.post(path, json={**body, "code": code}).status_code == 422
+    account = _created(books.manager.post(path, json=body))
+    assert account["detail1"] == body["detail1"]
+    draft = books.draft("extended chart", "50")
+    draft["lines"][0]["account_id"] = account["id"]
+    saved = _created(books.manager.post(f"{books.base}/journals", json=draft))
+    assert saved["lines"][0]["account_code"] == "120101"
+    assert saved["lines"][0]["detail1_label"] == "001 Opening cash box"
+    draft["request_key"] = "without detail"
+    draft["lines"][0]["detail1_id"] = None
+    _created(books.manager.post(f"{books.base}/journals", json=draft))
+    draft["request_key"] = "invalid detail"
+    draft["lines"][0]["detail1_id"] = account["id"]
+    assert books.manager.post(f"{books.base}/journals", json=draft).status_code == 422
+
+
 def test_ordinary_posting_requires_effective_opening_and_preserves_sequence(books: Books) -> None:
     draft = _created(books.manager.post(
         f"{books.base}/journals", json=books.draft("before opening", "50"),

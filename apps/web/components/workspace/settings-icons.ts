@@ -7,10 +7,10 @@ import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 import { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
 import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
 import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
-import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
 import { MoneyIcon } from '@phosphor-icons/react/dist/csr/Money';
 import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
 import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
+import { RulerIcon } from '@phosphor-icons/react/dist/csr/Ruler';
 import { StorefrontIcon } from '@phosphor-icons/react/dist/csr/Storefront';
 import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
 import { UsersThreeIcon } from '@phosphor-icons/react/dist/csr/UsersThree';
@@ -21,7 +21,6 @@ import { CalculatorIcon } from '@phosphor-icons/react/dist/csr/Calculator';
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
 import { DatabaseIcon } from '@phosphor-icons/react/dist/csr/Database';
 import { FolderOpenIcon } from '@phosphor-icons/react/dist/csr/FolderOpen';
-import { PlugsConnectedIcon } from '@phosphor-icons/react/dist/csr/PlugsConnected';
 
 export const settingsCategoryIcons = {
   accounting: CalculatorIcon,
@@ -30,14 +29,13 @@ export const settingsCategoryIcons = {
   files_sources: FolderOpenIcon,
   company: BuildingsIcon,
   users: UsersThreeIcon,
-  connections: PlugsConnectedIcon,
 };
 
 // Use the same entry icon in the category overview and gear search results.
 export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> = {
-  'messenger-connections': PlugsConnectedIcon,
   counterparty: UsersThreeIcon,
   item: PackageIcon,
+  units: RulerIcon,
   warehouse: WarehouseIcon,
   'asset-categories': BuildingsIcon,
   bank_account: BankIcon,
@@ -49,7 +47,6 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   currencies: CurrencyCircleDollarIcon,
   periods: CalendarDotsIcon,
   'chart-of-accounts': TreeStructureIcon,
-  'account-roles': LinkSimpleIcon,
   'company-profile': IdentificationCardIcon,
   numbering: ListNumbersIcon,
   'document-templates': FileTextIcon,

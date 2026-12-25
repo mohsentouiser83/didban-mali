@@ -20,6 +20,85 @@ def _branch(admin: TestClient, company: str, code: str) -> str:
     return response.json()["id"]
 
 
+def test_company_unit_tree_and_item_fields(admin: TestClient) -> None:
+    _user(admin, "manager")
+    _user(admin, "viewer")
+    company = _company(admin, "Alpha")
+    other = _company(admin, "Beta")
+    _member(admin, company, "manager", "finance_manager")
+    _member(admin, other, "manager", "finance_manager")
+    _member(admin, company, "viewer", "viewer")
+    manager = _login("manager@example.com")
+    viewer = _login("viewer@example.com")
+    base = f"/api/companies/{company}/master-data"
+    units = f"{base}/units"
+    root = manager.post(units, json={"name": "عدد"}).json()
+    child = {"name": "بسته", "parent_id": root["id"], "base_quantity": "2.5"}
+    for invalid in (None, "0", "-2", "0.0000001"):
+        response = manager.post(units, json={**child, "base_quantity": invalid})
+        assert (response.status_code, response.json()["error"]["field"]) == (422, "base_quantity")
+    assert manager.post(units, json={"name": "متر", "base_quantity": "1"}).status_code == 422
+    created = manager.post(units, json=child)
+    assert created.status_code == 201
+    assert created.json()["base_quantity"] == "2.5"
+    assert manager.put(
+        f"{units}/{created.json()['id']}/factor", json={"base_quantity": "3"},
+    ).status_code == 409
+    assert manager.post(units, json=child).status_code == 409
+    assert manager.post(units, json={**child, "parent_id": created.json()["id"]}).status_code == 422
+    assert manager.post(f"/api/companies/{other}/master-data/units", json=child).status_code == 422
+    assert viewer.post(units, json={"name": "متر"}).status_code == 403
+    assert len(viewer.get(units).json()) == 2
+    assert viewer.get(f"/api/companies/{company}/exports/units").status_code == 403
+    assert manager.get(f"/api/companies/{company}/exports/units?search=بسته").status_code == 200
+    _check_item_unit_selection(manager, viewer, base, child)
+
+
+def _check_item_unit_selection(
+    manager: TestClient, viewer: TestClient, base: str, child: dict[str, str],
+) -> None:
+    item = {
+        "code": "A1", "name": "Item", "unit": "عدد", "secondary_unit": "بسته",
+        "tax_item_id": "0012345678901", "vat_percent": "9.125",
+    }
+    for field, invalid in (
+        ("unit", "بسته"), ("secondary_unit", "متر"), ("tax_item_id", "123"),
+        ("vat_percent", "100.01"), ("vat_percent", "0.00001"),
+    ):
+        response = manager.post(f"{base}/item", json={**item, field: invalid})
+        assert (response.status_code, response.json()["error"]["field"]) == (422, field)
+    invalid = manager.post(f"{base}/item", json={**item, "tracks_serials": True})
+    assert (invalid.status_code, invalid.json()["error"]["field"]) == (422, "secondary_unit")
+    assert manager.get(f"{base}/item").json() == []
+    created = manager.post(f"{base}/item", json=item)
+    assert created.status_code == 201, created.text
+    path = f"{base}/item/{created.json()['id']}"
+    assert manager.get(f"{path}/units").json() == [{"unit": "بسته", "base_quantity": "2.5"}]
+    assert manager.post(
+        f"{path}/units", json={"unit": "بسته", "base_quantity": "3"},
+    ).status_code == 422
+    legacy = {"code": "A1", "name": "Updated", "unit": "عدد", "version": 1}
+    assert manager.put(path, json=legacy).status_code == 200
+    saved = viewer.get(f"{base}/item").json()[0]
+    assert {key: saved[key] for key in item if key != "name"} == {
+        key: value for key, value in item.items() if key != "name"
+    }
+    assert manager.put(path, json={**legacy, "vat_percent": "0"}).status_code == 409
+    changed = manager.put(path, json={**legacy, "version": 2, "vat_percent": "0",
+                                      "secondary_unit": None})
+    assert changed.status_code == 200
+    assert changed.json()["vat_percent"] == "0"
+    assert changed.json()["secondary_unit"] is None
+    assert manager.get(f"{path}/units").json() == [{"unit": "بسته", "base_quantity": "2.5"}]
+    added = manager.post(f"{base}/units", json={**child, "name": "کارتن", "base_quantity": "12"})
+    assert added.status_code == 201
+    edited = manager.put(path, json={**legacy, "version": 3, "secondary_unit": "کارتن"})
+    assert edited.status_code == 200
+    assert manager.get(f"{path}/units").json() == [
+        {"unit": "بسته", "base_quantity": "2.5"}, {"unit": "کارتن", "base_quantity": "12"},
+    ]
+
+
 def test_currency_configuration_and_account_use(admin: TestClient) -> None:
     _user(admin, "manager")
     company = _company(admin, "Alpha")

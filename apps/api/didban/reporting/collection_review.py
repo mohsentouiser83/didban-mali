@@ -45,7 +45,6 @@ class Row:
     priority: Priority
     in_horizon_promise_scenario_inflow_irr: str | None
     followup_source: work_queue.Source | None
-    credit_review_path: str
     open_items_path: str
 
 
@@ -117,7 +116,7 @@ def _row(
     return Row(
         item, driver, evidence, _priority(item, promise, as_of),
         _modeled_amount(item, driver, evidence, as_of), followup,
-        f"{prefix}/stage2/credit-snapshot?{query}", f"{balance}?{query}",
+        f"{balance}?{query}",
     )
 
 

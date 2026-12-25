@@ -129,13 +129,6 @@ class PriceRequest(BaseModel):
     margin_floor_irr: Decimal | None = Field(default=None, ge=0)
 
 
-class CreditRequest(BaseModel):
-    counterparty_id: uuid.UUID
-    limit_irr: Decimal = Field(ge=0)
-    valid_from: date
-    valid_to: date | None = None
-
-
 class EffectivePriceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -151,18 +144,6 @@ class EffectivePriceOut(BaseModel):
     unit_price_irr: Decimal
     margin_floor_irr: Decimal | None
     version: int
-
-
-class CreditSnapshotOut(BaseModel):
-    as_of: date
-    coverage: Literal["company", "visible_branches"]
-    limit_id: uuid.UUID | None
-    limit_irr: Decimal | None
-    open_receivables_irr: Decimal
-    unbilled_deliveries_irr: Decimal
-    posted_headroom_irr: Decimal | None
-    order_commitments_irr: Decimal
-    available_credit_irr: Decimal | None
 
 
 class AdjustmentRequest(BaseModel):
@@ -417,12 +398,6 @@ class ContractOut(ContractRequest):
     version: int
 
 
-class CreditOut(CreditRequest):
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    version: int
-
-
 @router.get("/contracts")
 def list_contracts(
     company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID | None = None,
@@ -441,15 +416,6 @@ def list_prices(
         return [EffectivePriceOut.model_validate(row) for row in rows]
 
 
-@router.get("/credit-limits")
-def list_credit_limits(
-    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID | None = None,
-) -> list[CreditOut]:
-    with company_scope(actor, company_id) as (session, access):
-        rows = commercial.list_credit_limits(session, access, counterparty_id)
-        return [CreditOut.model_validate(row) for row in rows]
-
-
 @router.post("/contracts")
 def create_contract(company_id: uuid.UUID, body: ContractRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
@@ -460,12 +426,6 @@ def create_contract(company_id: uuid.UUID, body: ContractRequest, actor: Current
 def create_price_rule(company_id: uuid.UUID, body: PriceRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
         return _model(commercial.create_price_rule(session, access, **body.model_dump()))
-
-
-@router.post("/credit-limits")
-def create_credit_limit(company_id: uuid.UUID, body: CreditRequest, actor: CurrentActor):
-    with company_scope(actor, company_id) as (session, access):
-        return _model(commercial.create_credit_limit(session, access, **body.model_dump()))
 
 
 @router.get("/effective-price")
@@ -498,27 +458,6 @@ def effective_price(
             sales_channel_id=sales_channel_id, contract_id=contract_id,
         )
         return EffectivePriceOut.model_validate(rule) if rule is not None else None
-
-
-@router.get("/credit-snapshot")
-def credit_snapshot(
-    company_id: uuid.UUID, actor: CurrentActor, counterparty_id: uuid.UUID, as_of: date,
-) -> CreditSnapshotOut:
-    with company_scope(actor, company_id) as (session, access):
-        rule, opened, unbilled, headroom, committed, available = commercial.credit_snapshot(
-            session, access, counterparty_id=counterparty_id, as_of=as_of,
-        )
-        return CreditSnapshotOut(
-            as_of=as_of,
-            coverage="company" if access.branch_scope == "all" else "visible_branches",
-            limit_id=rule.id if rule is not None else None,
-            limit_irr=rule.limit_irr if rule is not None else None,
-            open_receivables_irr=opened,
-            unbilled_deliveries_irr=unbilled,
-            posted_headroom_irr=headroom,
-            order_commitments_irr=committed,
-            available_credit_irr=available,
-        )
 
 
 @router.post("/settlement-adjustments")

@@ -13,6 +13,21 @@ type EditorKind = 'manual' | 'opening' | 'closing' | 'template';
 const blankLine = (key: number, side: JournalSide, unit: Line['unit']): Line =>
   ({ key, account_id: '', side, amount: '', unit });
 
+function lineErrors(line: Line, accounts: ChartAccount[]) {
+  const errors: FieldErrors = {};
+  const prefix = `lines.${line.key}`;
+  const account = accounts.find(({ id }) => id === line.account_id);
+  if (!line.account_id) errors[`${prefix}.account_id`] = 'حساب معین را انتخاب کنید.';
+  if (!journalAmountIsValid(line.amount, line.unit)) {
+    errors[`${prefix}.amount`] = line.unit === 'toman'
+      ? 'مبلغ مثبت تومانی با حداکثر یک رقم اعشار وارد کنید.'
+      : 'مبلغ مثبت ریالی را بدون اعشار وارد کنید.';
+  }
+  if (account?.detail1?.required && !line.detail1_id) errors[`${prefix}.detail1_id`] = 'تفصیلی اول را انتخاب کنید.';
+  if (account?.detail2?.required && !line.detail2_id) errors[`${prefix}.detail2_id`] = 'تفصیلی دوم را انتخاب کنید.';
+  return errors;
+}
+
 export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual", initialDate?: string, startWithoutLines = false) {
   const editingCorrection = journal?.kind === 'reversal';
   const fallbackUnit = unit === 'IRT' ? 'toman' : 'rial';
@@ -65,6 +80,10 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...changes } : line));
   }
 
+  function incompleteCount(accounts: ChartAccount[]) {
+    return lines.filter(line => Object.keys(lineErrors(line, accounts)).length > 0).length;
+  }
+
   function validate(accounts: ChartAccount[], selectedBranchRequired: boolean) {
     const errors: FieldErrors = {};
     const documentDate = journalDateToIso(date);
@@ -75,18 +94,10 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
       errors.treatment_reason = 'دلیل ثبت در سود و زیان سال جاری را وارد کنید.';
     }
 
+    if (kind === 'opening' && !lines.length && !startWithoutLines) errors.lines = 'حداقل یک مانده وارد کنید یا شروع با مانده صفر را انتخاب کنید.';
     const activeLines = !correction || withReplacement ? lines : [];
     for (const line of activeLines) {
-      const prefix = `lines.${line.key}`;
-      const account = accounts.find(({ id }) => id === line.account_id);
-      if (!line.account_id) errors[`${prefix}.account_id`] = 'حساب معین را انتخاب کنید.';
-      if (!journalAmountIsValid(line.amount, line.unit)) {
-        errors[`${prefix}.amount`] = line.unit === 'toman'
-          ? 'مبلغ مثبت تومانی با حداکثر یک رقم اعشار وارد کنید.'
-          : 'مبلغ مثبت ریالی را بدون اعشار وارد کنید.';
-      }
-      if (account?.detail1?.required && !line.detail1_id) errors[`${prefix}.detail1_id`] = 'تفصیلی اول را انتخاب کنید.';
-      if (account?.detail2?.required && !line.detail2_id) errors[`${prefix}.detail2_id`] = 'تفصیلی دوم را انتخاب کنید.';
+      Object.assign(errors, lineErrors(line, accounts));
     }
     if (!documentDate || Object.keys(errors).length) {
       form.reject(errors);
@@ -114,7 +125,7 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
 
   return {
     ...form, editingCorrection, lines, totals, kind, date, setDate, description, setDescription,
-    reason, setReason, treatment, setTreatment, treatmentReason, setTreatmentReason, branch, setBranch, withReplacement, setWithReplacement, addLine, removeLine, changeLine, validate,
+    reason, setReason, treatment, setTreatment, treatmentReason, setTreatmentReason, branch, setBranch, withReplacement, setWithReplacement, addLine, removeLine, changeLine, validate, incompleteCount,
   };
 }
 

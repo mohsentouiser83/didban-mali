@@ -175,15 +175,18 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON company_currencies TO {quoted}",
         f"GRANT UPDATE (name, default_rate_source, version, updated_by, updated_at) "
         f"ON company_currencies TO {quoted}",
-        f"GRANT SELECT, INSERT, UPDATE ON opening_balance_inputs TO {quoted}",
-        f"GRANT SELECT, INSERT ON master_data_records, counterparty_commercial_profiles "
-        f"TO {quoted}",
-        f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "
+        f"REVOKE INSERT, UPDATE ON opening_balance_inputs FROM {quoted}",
+        f"GRANT SELECT ON opening_balance_inputs TO {quoted}",
+        f"GRANT SELECT, INSERT ON master_data_records, counterparty_commercial_profiles, "
+        f"measurement_units TO {quoted}",
+        f"GRANT UPDATE (base_quantity) ON measurement_units TO {quoted}",
+        f"GRANT UPDATE (code, name, branch_id, unit, secondary_unit, tax_item_id, vat_percent, "
+        f"is_active, version, updated_by, updated_at) "
         f"ON master_data_records TO {quoted}",
         f"GRANT SELECT, INSERT ON trade_orders, trade_order_lines TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_order_approvals, sales_order_confirmations TO {quoted}",
         f"GRANT SELECT, INSERT ON purchase_shipments, purchase_shipment_events TO {quoted}",
-        f"GRANT SELECT, INSERT ON fixed_asset_impairments TO {quoted}",
+        f"GRANT SELECT, INSERT ON fixed_asset_impairments, fixed_asset_production TO {quoted}",
         f"GRANT SELECT, INSERT ON employee_loans, employee_loan_events TO {quoted}",
         f"GRANT UPDATE (version) ON purchase_shipments TO {quoted}",
         f"GRANT SELECT, INSERT ON vat_rule_versions, vat_rule_approvals, "
@@ -278,8 +281,10 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT UPDATE (status, version, posted_by, posted_at) ON inventory_stocktakes TO {quoted}",
         f"GRANT SELECT, INSERT ON trade_return_lines, inventory_stocktake_lines, "
         f"inventory_lot_serials, inventory_consignments, commercial_contracts, "
-        f"commercial_price_rules, commercial_credit_limits, replenishment_suggestions "
+        f"commercial_price_rules, replenishment_suggestions "
         f"TO {quoted}",
+        f"REVOKE INSERT ON commercial_credit_limits FROM {quoted}",
+        f"GRANT SELECT ON commercial_credit_limits TO {quoted}",
         f"GRANT SELECT, INSERT ON inventory_replenishment_policies TO {quoted}",
         f"GRANT UPDATE (minimum_quantity, maximum_quantity, lead_time_days, enabled, version, "
         f"updated_by, updated_at) ON inventory_replenishment_policies TO {quoted}",

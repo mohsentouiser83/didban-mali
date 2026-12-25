@@ -45,10 +45,11 @@ export function InvoiceRegisterView({ kind, returns = false, services = false }:
           const path = tradeOrderPath(id, row.kind);
           const invoice = row.is_service ? `${path}/services/${row.order_id}/${row.invoice_id}`
             : `${path}/${row.order_id}/documents/invoice/${row.invoice_id}`;
-          return <TR key={row.id}>
+          const href = returns ? `${invoice}?return_id=${encodeURIComponent(row.id)}` : invoice;
+          return <TR key={row.id} detail={href}>
             <TD>{row.counterparty_name}</TD>
             <TD><Link className="inline-flex min-h-11 items-center text-primary hover:underline"
-              href={returns ? `${invoice}?return_id=${encodeURIComponent(row.id)}` : invoice}>
+              href={href}>
               {row.number ? <bdi dir="ltr">{row.number}</bdi> : row.reference ?? row.invoice_id.slice(0, 8)}
             </Link></TD>
             {!kind && <TD>{row.kind === 'purchase' ? 'خرید' : 'فروش'}</TD>}

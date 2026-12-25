@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.fixed_assets import impairment_basis
+from didban.fixed_assets import impairment_basis, schedule
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import required_text
 from didban.ledger.journal_references import get_accounts, require_branch
@@ -30,7 +30,10 @@ from didban.persistence.models import ChartAccount
 from didban.trade.orders import lock_current_membership
 
 Basis = Literal["acquired", "opening"]
-Method = Literal["straight_line", "nondepreciable"]
+DepreciationMethod = Literal[
+    "straight_line", "declining_balance", "double_declining", "sum_of_years", "units_of_production"
+]
+Method = DepreciationMethod | Literal["nondepreciable"]
 RIAL_PATTERN: Final = r"^[0-9]{1,24}$"
 _RIAL = re.compile(RIAL_PATTERN)
 MAX_LIFE_DAYS: Final = 365250
@@ -43,6 +46,8 @@ class CategoryInput:
     cost_account_id: uuid.UUID
     accumulated_account_id: uuid.UUID | None
     expense_account_id: uuid.UUID | None
+    life_days: int | None = None
+    depreciation_method: DepreciationMethod | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +76,7 @@ class CommissioningInput:
     life_days: int | None
     residual_irr: str
     evidence: str
+    expected_units: str | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,16 @@ def create_category(
             "provide both depreciation accounts for a depreciable category",
             field_name="expense_account_id",
         )
+    if (values.life_days is None) != (values.depreciation_method is None):
+        raise InvalidInputError(
+            "provide both useful life and depreciation method",
+            field_name="life_days" if values.life_days is None else "depreciation_method",
+        )
+    if values.depreciation_method and expense is None:
+        raise InvalidInputError(
+            "provide both depreciation accounts for a depreciable category",
+            field_name="accumulated_account_id",
+        )
     chart.lock_chart(session, access.company_id, for_posting=True)
     ids = {
         account_id for account_id in (values.cost_account_id, accumulated, expense) if account_id
@@ -199,6 +215,8 @@ def create_category(
         cost_account_id=values.cost_account_id,
         accumulated_account_id=accumulated,
         expense_account_id=expense,
+        life_days=values.life_days,
+        depreciation_method=values.depreciation_method,
         created_by=access.actor.user_id,
     )
     session.add(row)
@@ -407,7 +425,7 @@ def _require_register_action(
     access: CompanyAccess, action: Literal["create", "edit", "import"]
 ) -> None:
     if action == "import":
-        access.require("fixed_assets", "import")
+        access.require("fixed_assets", "create")
         access.require("asset_register", "view")
     else:
         access.require("asset_register", action)
@@ -511,6 +529,14 @@ def register(
     return row
 
 
+def _capacity(values: CommissioningInput) -> Decimal | None:
+    if values.method == "units_of_production":
+        return _rial(values.expected_units or "", "expected_units", positive=True)
+    if values.expected_units is not None:
+        raise InvalidInputError("unexpected production capacity", field_name="expected_units")
+    return None
+
+
 def commission(
     session: Session,
     access: CompanyAccess,
@@ -546,11 +572,14 @@ def commission(
         raise InvalidInputError(
             "residual value exceeds the starting carrying amount", field_name="residual_irr"
         )
-    if values.method == "straight_line":
+    expected_units = _capacity(values)
+    if values.method != "nondepreciable":
         if values.life_days is None or not 1 <= values.life_days <= MAX_LIFE_DAYS:
             raise InvalidInputError(
                 "enter the approved useful life in days", field_name="life_days"
             )
+        if values.method in ("declining_balance", "double_declining", "sum_of_years"):
+            schedule.validate_life(max(values.in_service_on, row.recognized_on), values.life_days)
         classification = category(session, access, row.category_id)
         if classification.expense_account_id is None:
             raise InvalidInputError(
@@ -567,6 +596,7 @@ def commission(
         in_service_on=values.in_service_on,
         method=values.method,
         life_days=values.life_days,
+        expected_units=expected_units,
         residual_irr=residual,
         evidence=required_text(values.evidence, "evidence", maximum=240),
         recorded_by=access.actor.user_id,

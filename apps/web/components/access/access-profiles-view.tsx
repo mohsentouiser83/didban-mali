@@ -20,7 +20,7 @@ import { useToast } from '@/components/ui/toast';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
-import { ACTION_ORDER, actionLabel, moduleLabel, permissionLabel } from '@/lib/access-labels';
+import { ACTION_ORDER, actionLabel, permissionLabel } from '@/lib/access-labels';
 import { accessApi } from '@/lib/api/access';
 import { errorMessage } from '@/lib/api/messages';
 import type { AccessProfile, Catalog } from '@/lib/api/types';
@@ -57,7 +57,12 @@ export function AccessProfilesView() {
           onCancel={() => setEditing(null)}
         />
       ) : null}
-      <Panel>
+      {editing && !catalog.data && (
+        catalog.loading ? <SkeletonRows rows={3} /> : <ErrorState message={errorMessage(catalog.error)}
+          action={<><Button onClick={catalog.reload} variant="secondary">تلاش دوباره</Button>
+            <Button onClick={() => setEditing(null)} variant="secondary">انصراف</Button></>} />
+      )}
+      {!editing && <Panel>
         {profiles.loading && profiles.data === undefined ? <SkeletonRows rows={4} />
           : profiles.data === undefined ? <ErrorState message={errorMessage(profiles.error)}
               action={<Button variant="secondary" onClick={profiles.reload}>تلاش دوباره</Button>} />
@@ -73,18 +78,14 @@ export function AccessProfilesView() {
                       <RowActions label={`عملیات ${profile.name}`} actions={[
                         { id: 'open', label: can('members', 'edit') ? 'ویرایش' : 'مشاهده',
                           icon: can('members', 'edit') ? <PencilSimpleIcon size={16} /> : <EyeIcon size={16} />,
-                          disabled: editing !== null || !catalog.data, onSelect: () => setEditing(profile) },
+                          onSelect: () => setEditing(profile) },
                       ]} />
                     </TD>
                   </TR>
                 ))}
               </tbody>
             </Table>}
-        {editing && !catalog.data && (
-          catalog.loading ? <SkeletonRows rows={3} /> : <ErrorState message={errorMessage(catalog.error)}
-            action={<Button onClick={catalog.reload} variant="secondary">تلاش دوباره</Button>} />
-        )}
-      </Panel>
+      </Panel>}
     </>
   );
 }
@@ -101,8 +102,7 @@ function ProfileForm({ profile, catalog, readOnly, onSaved, onCancel }: {
   const [name, setName] = useState(profile?.name ?? '');
   const [grants, setGrants] = useState(() => new Set(profile?.permissions.map(([module, action]) => `${module}.${action}`)));
   const { busy, fieldErrors, formError, reject, submit } = useFormSubmit('access-profile');
-  const actions = [...new Set([...ACTION_ORDER, ...catalog.modules.flatMap((module) => module.actions)])]
-    .filter((action) => catalog.modules.some((module) => module.actions.includes(action)));
+  const actions = ACTION_ORDER.filter((action) => action !== 'post');
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -131,20 +131,28 @@ function ProfileForm({ profile, catalog, readOnly, onSaved, onCancel }: {
             error={fieldErrors.name} onChange={(event) => setName(event.target.value)} />
         </div>
         {profile && !readOnly ? <FormMessage tone="warning">تغییر مجوزهای این دسترسی بر دسترسی اعضای دارای آن اعمال می‌شود.</FormMessage> : null}
-        <Table stickyFirstColumn interactive={false} caption="انتخاب مجوز هر موجودیت و عملیات">
-          <THead><tr><TH>موجودیت</TH>{actions.map((action) => <TH key={action}>{actionLabel(action)}</TH>)}</tr></THead>
+        <Table tree fixedColumns stickyFirstColumn searchScope="all" caption="انتخاب مجوز هر موجودیت و عملیات">
+          <THead><tr><TH>ماژول و موجودیت</TH>{actions.map((action) => (
+            <TH key={action} className="text-center">{action === 'approve' ? 'تأیید و ثبت قطعی' : actionLabel(action)}</TH>
+          ))}</tr></THead>
           <tbody>
-            {catalog.modules.map(({ module, actions: supported }) => (
-              <TR key={module}>
-                <TD className="whitespace-nowrap font-medium">{moduleLabel(module)}</TD>
+            {catalog.modules.map(({ module, label, parent, actions: supported }) => (
+              <TR key={module} hoverable={false} treeNode={{ id: module, parentId: parent, label }}>
+                <TD className={parent ? 'min-w-44 sm:whitespace-nowrap' : 'min-w-44 font-bold sm:whitespace-nowrap'}>{label}</TD>
                 {actions.map((action) => {
-                  const key = `${module}.${action}`;
-                  return <TD key={action}>
-                    {supported.includes(action) ? <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
-                      <Checkbox aria-label={permissionLabel(module, action)} disabled={busy || readOnly} checked={grants.has(key)}
+                  const operations = supported.filter((item) => item === action || (action === 'approve' && item === 'post'));
+                  const keys = operations.map((item) => `${module}.${item}`);
+                  const selected = keys.filter((key) => grants.has(key));
+                  return <TD key={action} className="py-1 text-center" value={selected.length ? 'مجاز' : ''}>
+                    {keys.length ? <label className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
+                      <Checkbox aria-label={permissionLabel(label, operations.map(actionLabel).join(' و '))}
+                        disabled={busy || readOnly} checked={selected.length === keys.length}
+                        indeterminate={selected.length > 0 && selected.length < keys.length}
                         onChange={(event) => setGrants((previous) => {
                           const next = new Set(previous);
-                          if (event.target.checked) next.add(key); else next.delete(key);
+                          for (const key of keys) {
+                            if (event.target.checked) next.add(key); else next.delete(key);
+                          }
                           return next;
                         })} />
                     </label> : <span className="block text-center text-muted">—</span>}

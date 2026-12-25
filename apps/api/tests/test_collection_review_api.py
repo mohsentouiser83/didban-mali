@@ -77,7 +77,9 @@ def test_promise_review_preserves_history_and_compares_the_same_invoice_once(
     assert row["approved_timing"]["missing"] == "insufficient_receipt_history"
     assert row["payment_evidence"]["source_path"] == history
     assert row["in_horizon_promise_scenario_inflow_irr"] == "400"
-    assert _ok(manager.get(row["credit_review_path"]))["open_receivables_irr"] == "800"
+    assert {item["invoice_id"] for item in _ok(manager.get(row["open_items_path"]))} == {
+        invoice, second,
+    }
     assert _ok(manager.get(history)) == [promise]
     _check_comparison(manager, base, known_cutoff, invoice, reviewed["source_version"], promised_on)
     assert _trial(source) == trial

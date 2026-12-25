@@ -2,7 +2,6 @@
 // caller's current membership and permissions.
 
 import { apiRequest } from './client';
-import type { TaxUnitValues } from './company';
 import type {
   AccessProfile,
   Branch,
@@ -40,13 +39,12 @@ export const accessApi = {
 
   listBranches: (companyId: string, { signal }: Opts = {}) =>
     apiRequest<Branch[]>(`${company(companyId)}/branches`, { signal }),
-  createBranch: (companyId: string, body: { code: string; name: string; tax_unit?: TaxUnitValues }) =>
+  createBranch: (companyId: string, body: { code: string; name: string }) =>
     apiRequest<Branch>(`${company(companyId)}/branches`, { method: 'POST', body }),
   updateBranch: (companyId: string, branchId: string, body: {
     version: number;
     name?: string;
     is_active?: boolean;
-    tax_unit?: TaxUnitValues & { version: number };
   }) =>
     apiRequest<Branch>(`${company(companyId)}/branches/${encodeURIComponent(branchId)}`, { method: 'PATCH', body }),
 

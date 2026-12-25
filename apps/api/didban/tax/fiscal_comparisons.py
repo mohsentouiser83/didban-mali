@@ -270,7 +270,7 @@ def compare(
 ) -> FiscalInvoiceComparison:
     access = lock_current_membership(session, access)
     _read_access(access, value.direction)
-    access.require("fiscal_comparisons", "import")
+    access.require("fiscal_comparisons", "create")
     if value.invoice is not None:
         access.require("fiscal_comparisons", "approve")
     require_branch(session, access, value.branch_id, allow_inactive=True)

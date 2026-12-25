@@ -11,24 +11,29 @@ import { useResource } from '@/hooks/use-resource';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { chartApi } from '@/lib/api/chart';
 import { masterApi } from '@/lib/api/master-data';
-import { fixedAssetsApi,type AssetPosition,type CommissionInput,type Retirement,type Impairment } from '@/lib/api/fixed-assets';
+import { fixedAssetsApi,type AssetCategory,type AssetPosition,type CommissionInput,type Retirement,type Impairment } from '@/lib/api/fixed-assets';
 import { journalDateInput,journalDateToIso,latinDigits } from '@/lib/journal-format';
-import { accountOptions,methodLabels,validRial } from './asset-shared';
+import { toPersianDigits } from '@/lib/format';
+import { accountOptions,methodLabels,validRial,validLife } from './asset-shared';
 
-export function CommissionDialog({position,onClose,onSaved}:{position:AssetPosition;onClose:()=>void;onSaved:()=>void}){
+export function CommissionDialog({category,position,onClose,onSaved}:{category?:AssetCategory;position:AssetPosition;onClose:()=>void;onSaved:()=>void}){
   const {company:{company_id:id}}=useCompany();
-  const [date,setDate]=useState(()=>journalDateInput(position.asset.acquired_on)),[method,setMethod]=useState<CommissionInput['method']>('straight_line'),[days,setDays]=useState(''),[residual,setResidual]=useState('0'),[evidence,setEvidence]=useState('');
+  const [date,setDate]=useState(()=>journalDateInput(position.asset.acquired_on)),[method,setMethod]=useState<CommissionInput['method']>(category?.depreciation_method??'straight_line'),[days,setDays]=useState(category?.life_days?toPersianDigits(String(category.life_days)):''),[units,setUnits]=useState(''),[residual,setResidual]=useState('0'),[evidence,setEvidence]=useState('');
   const form=useFormSubmit('commission');
   async function save(){
     const iso=journalDateToIso(date),life=Number(latinDigits(days)),errors:Record<string,string>={};
-    if(!iso)errors.in_service_on='تاریخ معتبر وارد کنید.';if(method==='straight_line'&&(!Number.isInteger(life)||life<1||life>365250))errors.life_days='عمر مفید معتبر به روز وارد کنید.';if(!validRial(residual))errors.residual_irr='مبلغ معتبر وارد کنید.';if(!evidence.trim())errors.evidence='مدرک الزامی است.';
+    if(!iso)errors.in_service_on='تاریخ معتبر وارد کنید.';if(method!=='nondepreciable'&&!validLife(latinDigits(days)))errors.life_days='عمر مفید معتبر به روز وارد کنید.';if(!validRial(residual))errors.residual_irr='مبلغ معتبر وارد کنید.';if(!evidence.trim())errors.evidence='مدرک الزامی است.';
+    if(method==='units_of_production' && (!validRial(latinDigits(units)) || BigInt(latinDigits(units))===0n))
+      errors.expected_units='کل تولید مورد انتظار را به صورت عدد صحیح مثبت وارد کنید.';
     if(!iso||Object.keys(errors).length){form.reject(errors);return;}
-    const result=await form.submit(()=>fixedAssetsApi.commission(id,position.asset.id,{in_service_on:iso,method,life_days:method==='straight_line'?life:null,residual_irr:residual,evidence}));if(result)onSaved();
+    const result=await form.submit(()=>fixedAssetsApi.commission(id,position.asset.id,{in_service_on:iso,method,life_days:method==='nondepreciable'?null:life,expected_units:method==='units_of_production'?latinDigits(units):null,residual_irr:residual,evidence}));if(result)onSaved();
   }
   return <Dialog open title="ثبت بهره‌برداری دارایی" onClose={()=>{if(!form.busy)onClose();}} footer={<Button busy={form.busy} onClick={save}>ثبت بهره‌برداری</Button>}><div className="grid gap-3">
     <TextField id="commission-in_service_on" label="تاریخ شروع بهره‌برداری (شمسی)" calendar ltr required value={date} onChange={event=>setDate(event.target.value)} error={form.fieldErrors.in_service_on}/>
     <SelectField id="commission-method" label="روش استهلاک" value={method} options={Object.entries(methodLabels).map(([value,label])=>({value,label}))} onChange={event=>{const value=event.target.value as CommissionInput['method'];setMethod(value);if(value==='nondepreciable')setResidual(position.carrying_irr);}} error={form.fieldErrors.method}/>
-    {method==='straight_line'&&<TextField id="commission-life_days" label="عمر مفید (روز)" required ltr inputMode="numeric" value={days} onChange={event=>setDays(event.target.value)} error={form.fieldErrors.life_days}/>}
+    {method!=='nondepreciable'&&<TextField id="commission-life_days" label="عمر مفید (روز)" required inputMode="numeric" value={days} onChange={event=>setDays(event.target.value)} error={form.fieldErrors.life_days}/>}
+    {method==='units_of_production'&&<TextField id="commission-expected_units" label="کل تولید مورد انتظار طی عمر مفید"
+      required inputMode="numeric" value={units} onChange={event=>setUnits(event.target.value)} error={form.fieldErrors.expected_units}/>}
     <AmountField id="commission-residual_irr" label="ارزش اسقاط (ریال)" required value={residual} onValueChange={setResidual} error={form.fieldErrors.residual_irr}/>
     <TextAreaField id="commission-evidence" label="مدرک بهره‌برداری و مبنای برآورد" required value={evidence} onChange={event=>setEvidence(event.target.value)} maxLength={240} error={form.fieldErrors.evidence}/><FormMessage>{form.formError}</FormMessage>
   </div></Dialog>;

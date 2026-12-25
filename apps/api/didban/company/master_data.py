@@ -4,19 +4,26 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Final, Literal
+from decimal import Decimal
+from typing import Final, Literal, TypedDict
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, with_expression
 
 from didban.access.service import CompanyAccess, record_audit
-from didban.company import currencies
+from didban.company import currencies, measurement_units
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
-from didban.persistence.inventory_ledger_models import InventoryItemProfile, InventoryStockBalance
+from didban.inventory import unit_conversions
+from didban.inventory.ledger import current_profile
+from didban.persistence.inventory_ledger_models import (
+    InventoryItemProfile,
+    InventoryStockBalance,
+    InventoryUnitConversion,
+)
 from didban.persistence.master_data_models import CounterpartyCommercialProfile, MasterDataRecord
 from didban.persistence.models import Branch
 
@@ -45,6 +52,8 @@ MODULE_BY_KIND: Final = {
 _BRANCHED: Final = frozenset({"warehouse", "bank_account", "cash_box"})
 _MONETARY: Final = frozenset({"bank_account", "cash_box"})
 _CODE_UNIQUE: Final = "master_data_record_code_unique"
+_MAX_VAT_PERCENT: Final = 100
+_VAT_DECIMAL_PLACES: Final = 4
 
 
 BankAccountType = Literal["current", "savings", "deposit", "other"]
@@ -60,6 +69,12 @@ class BankDetailsInput:
     account_type: BankAccountType | None = None
 
 
+class ItemFields(TypedDict, total=False):
+    secondary_unit: str | None
+    tax_item_id: str | None
+    vat_percent: Decimal | None
+
+
 @dataclass(frozen=True)
 class RecordInput:
     code: str
@@ -73,6 +88,7 @@ class RecordInput:
     tracks_serials: bool = False
     parent_warehouse_id: uuid.UUID | None = None
     bank_details: BankDetailsInput | None = None
+    item_fields: ItemFields = field(default_factory=ItemFields)
 
 
 def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
@@ -168,6 +184,21 @@ def _bank_details(kind: str, data: BankDetailsInput | None) -> dict[str, str | N
     }
 
 
+def _item_fields(fields: ItemFields) -> ItemFields:
+    tax_id = fields.get("tax_item_id")
+    if tax_id is not None and not re.fullmatch(r"[0-9]{13}", tax_id):
+        raise InvalidInputError("invalid tax item identifier", field_name="tax_item_id")
+    rate = fields.get("vat_percent")
+    if rate is not None and (
+        not rate.is_finite() or not 0 <= rate <= _MAX_VAT_PERCENT
+        or rate != rate.quantize(Decimal(1).scaleb(-_VAT_DECIMAL_PLACES))
+    ):
+        raise InvalidInputError("invalid item VAT percent", field_name="vat_percent")
+    if rate is not None:
+        fields = {**fields, "vat_percent": rate.normalize()}
+    return fields
+
+
 def _record_data(
     session: Session,
     access: CompanyAccess,
@@ -175,7 +206,7 @@ def _record_data(
     values: RecordInput,
     *,
     existing: MasterDataRecord | None = None,
-) -> dict[str, str | uuid.UUID | None]:
+) -> dict[str, str | uuid.UUID | Decimal | None]:
     branch_id, parent_id = _warehouse_location_scope(session, access, kind, values, existing)
     if branch_id is not None:
         if kind not in _BRANCHED:
@@ -202,8 +233,12 @@ def _record_data(
         raise InvalidInputError("this record cannot specify a currency", field_name="currency_code")
 
     unit = values.unit
+    item_fields: ItemFields = {}
     if kind == "item":
         unit = _required(unit or "", "unit", 40)
+        item_fields = _item_fields(values.item_fields)
+    elif values.item_fields:
+        raise InvalidInputError("item fields require an item", field_name="kind")
     elif unit is not None:
         raise InvalidInputError("this record cannot specify a unit", field_name="unit")
     return {
@@ -213,6 +248,7 @@ def _record_data(
         "parent_warehouse_id": parent_id,
         "currency_code": currency,
         "unit": unit,
+        **item_fields,
         **_bank_details(kind, values.bank_details),
     }
 
@@ -244,9 +280,25 @@ def list_records(
     session: Session, access: CompanyAccess, *, kind: str, branch_id: uuid.UUID | None = None,
     permission: Literal["view", "export"] = "view",
 ) -> list[MasterDataRecord]:
-    return list(session.scalars(_visible_records(
+    query = _visible_records(
         session, access, kind=kind, branch_id=branch_id, permission=permission
-    )))
+    )
+    if kind == "counterparty" and permission == "view":
+        profile = CounterpartyCommercialProfile
+        latest_role = (
+            select(profile.role)
+            .where(
+                profile.company_id == MasterDataRecord.company_id,
+                profile.counterparty_id == MasterDataRecord.id,
+            )
+            .order_by(profile.version.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        query = query.options(
+            with_expression(MasterDataRecord.counterparty_role, func.coalesce(latest_role, "both"))
+        )
+    return list(session.scalars(query))
 
 
 def reference_options(
@@ -332,9 +384,8 @@ def create_record(
     *,
     kind: str,
     values: RecordInput,
-    action: Literal["create", "import"] = "create",
 ) -> MasterDataRecord:
-    _require_action(access, kind, action)
+    _require_action(access, kind, "create")
     if values.is_service and (kind != "item" or values.tracks_lots or values.tracks_serials):
         raise InvalidInputError("services cannot track inventory", field_name="is_service")
     if values.tracks_lots or values.tracks_serials:
@@ -345,6 +396,7 @@ def create_record(
     if not values.is_active:
         _require_action(access, kind, "delete")
     data = _record_data(session, access, kind, values)
+    factor = _selection_factor(session, access, values) if kind == "item" else None
     query = (
         insert(MasterDataRecord)
         .values(
@@ -365,8 +417,42 @@ def create_record(
         raise _duplicate_code()
     if kind == "item" and not values.is_service:
         _create_item_profile(session, access, record, values)
+    _apply_unit_selection(session, access, record, factor)
     _audit_record(session, access, record, "created")
     return record
+
+
+def _selection_factor(
+    session: Session, access: CompanyAccess, values: RecordInput,
+    existing: MasterDataRecord | None = None,
+) -> Decimal | None:
+    previous = existing.secondary_unit if existing else None
+    secondary = values.item_fields.get("secondary_unit", previous)
+    if "secondary_unit" not in values.item_fields and secondary is None:
+        return None
+    base = (values.unit or "").strip()
+    if existing is not None and existing.unit == base and existing.secondary_unit == secondary:
+        if secondary is None or existing.is_service or "secondary_unit" not in values.item_fields:
+            return None
+        # A legacy item can already have a selected child but no inventory mapping.
+        if session.get(InventoryUnitConversion, (access.company_id, existing.id, secondary)):
+            return None
+    return measurement_units.factor_for(
+        session, access.company_id, base, secondary, required=True,
+    )
+
+
+def _apply_unit_selection(
+    session: Session, access: CompanyAccess, record: MasterDataRecord, factor: Decimal | None,
+) -> None:
+    if record.is_service or record.secondary_unit is None or factor is None:
+        return
+    profile = current_profile(session, access.company_id, record.id)
+    if profile.base_unit != record.unit:
+        raise InvalidInputError("unit differs from inventory profile", field_name="unit")
+    unit_conversions.register(
+        session, access, profile, record.secondary_unit, factor, field="secondary_unit",
+    )
 
 
 def _create_item_profile(
@@ -398,7 +484,7 @@ def _editable_record(
     version: int,
     action: str,
 ) -> MasterDataRecord:
-    _require_action(access, kind, action)
+    _require_action(access, kind, "create")
     record = _lookup_record(session, access, record_id, kind, editing=True)
     if record is None:
         raise NotFoundError("record not found")
@@ -422,13 +508,14 @@ def update_record(
     record_id: uuid.UUID,
     version: int,
     values: RecordInput,
-    touch: bool = False,
 ) -> MasterDataRecord:
     record = _editable_record(
         session, access, kind=kind, record_id=record_id, version=version, action="edit"
     )
     data = _record_data(session, access, kind, values, existing=record)
-    if not touch and all(getattr(record, field) == value for field, value in data.items()):
+    factor = _selection_factor(session, access, values, record) if kind == "item" else None
+    unchanged = all(getattr(record, field) == value for field, value in data.items())
+    if factor is None and unchanged:
         return record
     try:
         with session.begin_nested():
@@ -437,6 +524,7 @@ def update_record(
                     setattr(record, field, value)
             _touch_record(record, access)
             session.flush()
+            _apply_unit_selection(session, access, record, factor)
     except IntegrityError as exc:
         if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) == _CODE_UNIQUE:
             raise _duplicate_code() from None
@@ -509,7 +597,7 @@ def set_record_activity(
     return record
 
 
-CounterpartyRole = Literal["customer", "supplier", "both"]
+CounterpartyRole = Literal["customer", "supplier", "both", "employee"]
 
 
 def current_commercial_profile(
@@ -524,24 +612,26 @@ def current_commercial_profile(
 
 
 def commercial_profile_details(profile: CounterpartyCommercialProfile) -> dict[str, object]:
-    details = dict(profile.details)
-    # Older immutable profile versions retain their original credit-group evidence.
-    details.pop("credit_group", None)
-    return details
+    # Older immutable versions retain their original commercial terms and classification.
+    return {key: profile.details.get(key, []) for key in ("contacts", "addresses")}
 
 
 def set_commercial_profile(
     session: Session, access: CompanyAccess, counterparty_id: uuid.UUID, *,
     version: int, role: CounterpartyRole, details: dict[str, object],
+    creating: bool = False,
 ) -> CounterpartyCommercialProfile:
-    access.require("counterparties", "edit")
+    if creating:
+        access.require("counterparties", "create")
+    else:
+        access.require("counterparties", "edit")
     record = _lookup_record(session, access, counterparty_id, "counterparty", editing=True)
     if record is None:
         raise NotFoundError("counterparty not found")
     _require_write_scope(access, record.branch_id)
     prior = current_commercial_profile(session, access, counterparty_id)
-    if version != (prior.version if prior else 0):
-        raise ConflictError("counterparty profile changed", field_name="version")
+    if (creating and prior is not None) or version != (prior.version if prior else 0):
+        raise ConflictError("counterparty profile changed", field_name="commercial_profile.version")
     if prior and prior.role == role and commercial_profile_details(prior) == details:
         return prior
     profile = CounterpartyCommercialProfile(

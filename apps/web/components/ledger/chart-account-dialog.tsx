@@ -14,21 +14,18 @@ import { useToast } from '@/components/ui/toast';
 import { VersionReview } from '@/components/ui/version-review';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import {
-  chartApi, type AccountInput, type AccountLevel, type ChartAccount, type DetailPosition,
-  type DetailType, type NormalBalance,
+  chartApi, type AccountInput, type AccountLevel, type ChartAccount, type NormalBalance,
 } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
-import { balanceLabels, detailLabels, levelLabels } from '@/lib/chart-labels';
+import { balanceLabels, levelLabels } from '@/lib/chart-labels';
 import { latinDigits } from '@/lib/journal-format';
 
 const levels: AccountLevel[] = ['group', 'general', 'subsidiary'];
 const balanceOptions = (Object.keys(balanceLabels) as NormalBalance[])
   .map((value) => ({ value, label: balanceLabels[value] }));
-const knownDetailTypes = (Object.keys(detailLabels) as DetailType[])
-  .map((value) => ({ value, label: detailLabels[value] }));
 const parentLevelByLevel = { general: 'group', subsidiary: 'general' } as const;
-const codeLength = { group: 1, general: 3, subsidiary: 5 };
-const errorFields = { 'detail1.type': 'detail1', 'detail2.type': 'detail2' };
+const codeLength = { group: 2, general: 4, subsidiary: 6 };
+const errorFields = { 'detail1.type': 'detail1', detail2: 'detail1', 'detail2.type': 'detail1' };
 
 export function ChartAccountDialog({
   companyId, accounts, account, current, onClose, onSaved, onConflict,
@@ -49,8 +46,7 @@ export function ChartAccountDialog({
   const [code, setCode] = useState(account?.code ?? '');
   const [title, setTitle] = useState(account?.title ?? '');
   const [balance, setBalance] = useState<NormalBalance | ''>(account?.normal_balance ?? '');
-  const [detail1, setDetail1] = useState<DetailPosition | null>(account?.detail1 ?? null);
-  const [detail2, setDetail2] = useState<DetailPosition | null>(account?.detail2 ?? null);
+  const [hasDetail, setHasDetail] = useState(Boolean(account?.detail1));
   const [parentQuery, setParentQuery] = useState('');
   const hasNewVersion = current && current.version > version;
   const isSubsidiary = level === 'subsidiary';
@@ -63,14 +59,15 @@ export function ChartAccountDialog({
   const filteredParents = parents.filter(
     (parent) => parent.id === parentId || `${parent.code} ${parent.title}`.toLocaleLowerCase('fa').includes(normalizedQuery),
   );
-  const detail1Options = knownDetailTypes.filter((option) => option.value !== detail2?.type);
-  const detail2Options = knownDetailTypes.filter((option) => option.value !== detail1?.type);
+  const maxLength = codeLength[level];
+  const legacyCode = account && code === account.code;
 
   function chooseLevel(nextLevel: AccountLevel) {
     setLevel(nextLevel);
     setParentId('');
     setCode('');
     setParentQuery('');
+    setHasDetail(false);
   }
 
   function chooseParent(id: string) {
@@ -79,7 +76,7 @@ export function ChartAccountDialog({
       ? code.slice(selectedParent.code.length)
       : '';
     setParentId(id);
-    setCode(parent ? `${parent.code}${suffix}` : '');
+    setCode(parent ? `${parent.code}${suffix}`.slice(0, maxLength) : '');
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -87,7 +84,8 @@ export function ChartAccountDialog({
     if (hasNewVersion) return;
     const errors: FieldErrors = {};
     if (level !== 'group' && !parentId) errors.parent_id = 'حساب بالادستی را انتخاب کنید.';
-    if (code.length !== codeLength[level] || !/^[1-9][0-9]*$/.test(code) || code.endsWith('00')) {
+    if (!/^[1-9][0-9]*$/.test(code) || code.endsWith('00') || code.length > maxLength
+      || (level !== 'group' && !legacyCode && code.length !== maxLength)) {
       errors.code = 'کد کامل این سطح را وارد کنید.';
     } else if (selectedParent && !code.startsWith(selectedParent.code)) {
       errors.code = `کد باید با ${selectedParent.code} شروع شود.`;
@@ -98,7 +96,8 @@ export function ChartAccountDialog({
     const body: AccountInput = {
       level, code, title: title.trim(), parent_id: level === 'group' ? null : parentId,
       normal_balance: isSubsidiary && balance ? balance : null,
-      detail1: isSubsidiary ? detail1 : null, detail2: isSubsidiary ? detail2 : null,
+      detail1: isSubsidiary && hasDetail ? account?.detail1 ?? { type: 'any', required: false } : null,
+      detail2: isSubsidiary && hasDetail ? account?.detail2 ?? null : null,
     };
     const saved = await submit(async () => {
       try {
@@ -137,8 +136,8 @@ export function ChartAccountDialog({
         ) : null}
         <div className="grid gap-4 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)]">
           <TextField id="chart-account-code" label="کد کامل" icon={<HashIcon size={16} />} required ltr
-            inputMode="numeric" maxLength={codeLength[level]} value={code} readOnly={account?.has_postings}
-            error={fieldErrors.code} onChange={(event) => setCode(latinDigits(event.target.value))} />
+            inputMode="numeric" maxLength={maxLength} value={code} readOnly={account?.has_postings}
+            error={fieldErrors.code} onChange={(event) => setCode(latinDigits(event.target.value).slice(0, maxLength))} />
           <TextField id="chart-account-title" label="عنوان" icon={<TextAaIcon size={16} />} required
             maxLength={200} value={title} error={fieldErrors.title} data-initial-focus={account ? true : undefined}
             onChange={(event) => setTitle(event.target.value)} />
@@ -148,31 +147,13 @@ export function ChartAccountDialog({
             <SelectField id="chart-account-normal_balance" label="ماهیت" required icon={<ListBulletsIcon size={16} />}
               placeholder="انتخاب ماهیت" options={balanceOptions} value={balance} error={fieldErrors.normal_balance}
               onChange={(event) => setBalance(event.target.value as NormalBalance)} />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <SelectField id="chart-account-detail1" label="تفصیلی ۱" icon={<ListBulletsIcon size={16} />}
-                  options={[{ value: '', label: 'بدون تفصیلی' }, ...detail1Options]}
-                  value={detail1?.type ?? ''} error={fieldErrors.detail1}
-                  onChange={(event) => {
-                    const type = event.target.value as DetailType | '';
-                    setDetail1(type ? { type, required: detail1?.required ?? false } : null);
-                    if (!type) setDetail2(null);
-                  }} />
-                {detail1 ? <CheckboxField id="chart-account-detail1-required" label="تفصیلی ۱ الزامی است"
-                  checked={detail1.required} onChange={(event) => setDetail1({ ...detail1, required: event.target.checked })} /> : null}
-              </div>
-              <div>
-                <SelectField id="chart-account-detail2" label="تفصیلی ۲" icon={<ListBulletsIcon size={16} />}
-                  options={[{ value: '', label: 'بدون تفصیلی' }, ...detail2Options]} disabled={!detail1}
-                  value={detail2?.type ?? ''} error={fieldErrors.detail2}
-                  onChange={(event) => {
-                    const type = event.target.value as DetailType | '';
-                    setDetail2(type ? { type, required: detail2?.required ?? false } : null);
-                  }} />
-                {detail2 ? <CheckboxField id="chart-account-detail2-required" label="تفصیلی ۲ الزامی است"
-                  checked={detail2.required} onChange={(event) => setDetail2({ ...detail2, required: event.target.checked })} /> : null}
-              </div>
-            </div>
+            <CheckboxField id="chart-account-detail1" label="دارای تفصیلی"
+              checked={hasDetail} aria-invalid={Boolean(fieldErrors.detail1)}
+              aria-describedby={fieldErrors.detail1 ? 'chart-account-detail-error' : undefined}
+              onChange={(event) => setHasDetail(event.target.checked)} />
+            {fieldErrors.detail1 ? (
+              <div id="chart-account-detail-error"><FormMessage>{fieldErrors.detail1}</FormMessage></div>
+            ) : null}
           </>
         ) : null}
         {hasNewVersion ? (
@@ -182,8 +163,7 @@ export function ChartAccountDialog({
               {current.normal_balance ? `، ${balanceLabels[current.normal_balance]}` : ''}
               {current.is_active ? '، فعال' : '، بایگانی'}
             </p>
-            {current.detail1 ? <p>تفصیلی ۱: {detailLabels[current.detail1.type]}، {current.detail1.required ? 'الزامی' : 'اختیاری'}</p> : null}
-            {current.detail2 ? <p>تفصیلی ۲: {detailLabels[current.detail2.type]}، {current.detail2.required ? 'الزامی' : 'اختیاری'}</p> : null}
+            {current.level === 'subsidiary' ? <p>{current.detail1 ? 'دارای تفصیلی' : 'بدون تفصیلی'}</p> : null}
           </VersionReview>
         ) : null}
         <FormMessage>{formError}</FormMessage>

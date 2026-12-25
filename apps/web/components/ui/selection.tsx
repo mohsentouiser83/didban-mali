@@ -84,7 +84,8 @@ export function Checkbox({ indeterminate = false, className, ...props }: Checkbo
         'grid size-5 shrink-0 cursor-pointer appearance-none place-content-center rounded-sm border border-muted bg-surface text-surface transition-colors motion-control',
         'checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary disabled:cursor-not-allowed disabled:opacity-55',
         'before:block before:h-2.5 before:w-1.5 before:rotate-45 before:border-b-2 before:border-r-2 before:border-current before:opacity-0 checked:before:opacity-100',
-        'indeterminate:before:h-0 indeterminate:before:w-2.5 indeterminate:before:rotate-0 indeterminate:before:border-r-0 indeterminate:before:opacity-100',
+        'before:motion-safe:scale-50 before:motion-safe:transition-[opacity,scale,rotate] before:motion-control',
+        'checked:before:scale-100 indeterminate:before:scale-100 indeterminate:before:h-0 indeterminate:before:w-2.5 indeterminate:before:rotate-0 indeterminate:before:border-r-0 indeterminate:before:opacity-100',
         className,
       )}
       {...props}

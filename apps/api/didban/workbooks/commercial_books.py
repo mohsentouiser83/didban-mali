@@ -136,7 +136,10 @@ def filing_workbook(
             count += 1
             if count > _EXCEL_MAX_DATA_ROWS:
                 raise InvalidInputError("export a shorter filing interval", field_name="end_date")
-            descr, general = revision.description, line.account_code[:3]
+            descr = revision.description
+            general = line.account_code[:-2]
+            if general not in titles:
+                general = line.account_code[:-3]
             amount = int(line.amount_irr)
             if general not in titles:
                 raise ConflictError("the approved chart lacks a general account title")

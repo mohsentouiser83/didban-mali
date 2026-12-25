@@ -23,7 +23,9 @@ TEMPLATES_DIR: Final = Path(__file__).parent / "templates"
 LEVELS: Final = ("group", "general", "subsidiary")
 DETAIL_TYPES: Final = frozenset({"counterparty", "bank_account", "cash_box", "employee"})
 BALANCES: Final = frozenset({"debit", "credit", "either"})
-_CODE_LENGTH: Final = {"group": 1, "general": 3, "subsidiary": 5}
+# Existing charts and the versioned commercial template use the shorter codes.
+_CODE_LENGTH: Final = {"group": 2, "general": 4, "subsidiary": 6}
+_MIN_SUFFIX_LENGTH: Final = 2
 _CODE_PATTERN: Final = re.compile(r"[1-9][0-9]*")
 MAX_ACCOUNT_TITLE_LENGTH: Final = 200
 
@@ -74,7 +76,7 @@ def _detail(raw: dict[str, Any] | None) -> DetailPosition | None:
 def _parent_code(level: str, code: str) -> str | None:
     if level == "group":
         return None
-    return code[: _CODE_LENGTH[level] - 2]
+    return code[:-2]
 
 
 def _validate_subsidiary(account: TemplateAccount, roles: set[str]) -> None:
@@ -100,7 +102,7 @@ def validate_template(template: ChartTemplate) -> None:
     for account in template.accounts:
         if account.level not in LEVELS:
             raise ValueError(f"unknown level for {account.code}")
-        if len(account.code) != _CODE_LENGTH[account.level] or not account.code.isdigit():
+        if len(account.code) != _CODE_LENGTH[account.level] - 1 or not account.code.isdigit():
             raise ValueError(f"invalid code {account.code}")
         if account.code in codes:
             raise ValueError(f"duplicate code {account.code}")
@@ -277,7 +279,7 @@ def _validate_code(spec: AccountSpec) -> None:
     if expected_length is None:
         raise InvalidInputError("invalid level", field_name="level")
     if (
-        len(spec.code) != expected_length
+        len(spec.code) not in (expected_length - 1, expected_length)
         or _CODE_PATTERN.fullmatch(spec.code) is None
         or spec.code.endswith("00")
     ):
@@ -294,6 +296,8 @@ def _validate_posting_fields(spec: AccountSpec) -> None:
         return
     if spec.normal_balance not in BALANCES:
         raise InvalidInputError("normal balance is required", field_name="normal_balance")
+    if spec.detail1 == DetailPosition("any", False) and spec.detail2 is None:
+        return
     for field in ("detail1", "detail2"):
         detail = getattr(spec, field)
         if detail is not None and detail.type not in DETAIL_TYPES:
@@ -334,7 +338,8 @@ def _validate_account(
             )
         if spec.is_active and not parent.is_active:
             raise InvalidInputError("an active parent account is required", field_name="parent_id")
-        if parent.code != _parent_code(spec.level, spec.code):
+        suffix_length = len(spec.code) - len(parent.code)
+        if not spec.code.startswith(parent.code) or suffix_length < _MIN_SUFFIX_LENGTH:
             raise InvalidInputError("the code must extend the parent code", field_name="code")
 
     if existing is None or existing.code != spec.code:
@@ -379,7 +384,7 @@ def create_account(
     spec: AccountSpec,
     action: Literal["create", "import"] = "create",
 ) -> ChartAccount:
-    access.require("chart_of_accounts", action)
+    access.require("chart_of_accounts", "create")
     if not spec.is_active:
         access.require("chart_of_accounts", "delete")
     lock_chart(session, access.company_id)
@@ -548,10 +553,8 @@ def operating_roles() -> tuple[str, ...]:
     return tuple(sorted(template_roles | added_roles))
 
 
-def list_roles(
-    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
-) -> list[ChartAccountRole]:
-    access.require("chart_of_accounts", permission)
+def list_roles(session: Session, access: CompanyAccess) -> list[ChartAccountRole]:
+    access.require("chart_of_accounts", "view")
     return list(
         session.scalars(
             select(ChartAccountRole)
@@ -561,30 +564,22 @@ def list_roles(
     )
 
 
-def set_role_account(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    role: str,
-    account_id: uuid.UUID,
-    version: int,
-    action: Literal["edit", "import"] = "edit",
-) -> ChartAccountRole:
-    """Map an operating role to another active subsidiary account."""
-    access.require("chart_of_accounts", action)
+def import_role_account(
+    session: Session, access: CompanyAccess, *, role: str, account_id: uuid.UUID
+) -> None:
+    access.require("chart_of_accounts", "create")
     if lock_chart(session, access.company_id) is None:
         raise NotFoundError("chart not found")
-    if action == "import":
-        _require_unposted_chart(session, access.company_id)
+    _require_unposted_chart(session, access.company_id)
     mapping = session.get(
         ChartAccountRole,
         (access.company_id, role),
         with_for_update=True,
         populate_existing=True,
     )
-    if mapping is None and (version != 0 or role not in operating_roles()):
+    if mapping is None and role not in operating_roles():
         raise NotFoundError("operating role not found")
-    if mapping is not None and mapping.version != version:
+    if mapping is not None:
         raise ConflictError("the role was changed by someone else")
     account = session.scalar(_account_query(access.company_id, account_id))
     if account is None:
@@ -593,23 +588,13 @@ def set_role_account(
         raise InvalidInputError(
             "an operating role needs an active subsidiary account", field_name="account_id"
         )
-    if mapping is None:
-        mapping = ChartAccountRole(
-            company_id=access.company_id,
-            role=role,
-            account_id=account.id,
-            updated_by=access.actor.user_id,
-        )
-        session.add(mapping)
-        previous = None
-    elif mapping.account_id == account.id:
-        return mapping
-    else:
-        previous = str(mapping.account_id)
-        mapping.account_id = account.id
-        mapping.version += 1
-        mapping.updated_by = access.actor.user_id
-        mapping.updated_at = func.now()  # type: ignore[assignment]
+    mapping = ChartAccountRole(
+        company_id=access.company_id,
+        role=role,
+        account_id=account.id,
+        updated_by=access.actor.user_id,
+    )
+    session.add(mapping)
     session.flush()
     session.refresh(mapping)
     record_audit(
@@ -619,8 +604,7 @@ def set_role_account(
         detail={
             "role": role,
             "version": mapping.version,
-            "from": previous,
+            "from": None,
             "to": str(account.id),
         },
     )
-    return mapping

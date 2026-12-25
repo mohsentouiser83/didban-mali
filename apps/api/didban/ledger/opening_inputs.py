@@ -1,4 +1,4 @@
-"""Opening amounts collected in master-data forms for later journal review."""
+"""Review previously recorded opening amounts and verify opening journals."""
 
 from __future__ import annotations
 
@@ -6,14 +6,13 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess, record_audit
+from didban.access.service import CompanyAccess
 from didban.company.master_data import MODULE_BY_KIND
 from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
 from didban.ledger import fiscal_carryforward
@@ -21,25 +20,15 @@ from didban.ledger.journal_inputs import LineInput, Side, digest, line_amount
 from didban.persistence.master_data_models import MasterDataRecord, OpeningBalanceInput
 from didban.persistence.models import Branch, ChartAccount, ChartAccountRole, FiscalPeriod
 
-INPUT_KINDS = frozenset({"bank_account", "cash_box", "counterparty"})
+# Previously recorded party amounts remain part of journal review and draft verification.
 ROLES = {
-    "bank_account": "bank",
-    "cash_box": "cash",
     "receivable_irr": "receivable_trade",
     "payable_irr": "payable_trade",
 }
 SOURCE = "opening_inputs"
 REVERSAL = "opening_inputs_reversal"
-FIELDS = ("balance_irr", "receivable_irr", "payable_irr")
-Issue = Literal["inactive", "currency", "mapping"]
-
-
-@dataclass(frozen=True)
-class Values:
-    balance_irr: str | None = None
-    receivable_irr: str | None = None
-    payable_irr: str | None = None
-    reference: str = ""
+FIELDS = ("receivable_irr", "payable_irr")
+Issue = Literal["inactive", "mapping"]
 
 
 @dataclass(frozen=True)
@@ -85,7 +74,6 @@ def _records(
     session: Session,
     company_id: uuid.UUID,
     year: int,
-    kind: str | None = None,
 ) -> Iterable[tuple[OpeningBalanceInput, MasterDataRecord]]:
     query = (
         select(OpeningBalanceInput, MasterDataRecord)
@@ -97,99 +85,13 @@ def _records(
             ),
         )
         .where(
-            OpeningBalanceInput.company_id == company_id, OpeningBalanceInput.fiscal_year == year
+            OpeningBalanceInput.company_id == company_id,
+            OpeningBalanceInput.fiscal_year == year,
+            MasterDataRecord.kind == "counterparty",
         )
         .order_by(MasterDataRecord.kind, MasterDataRecord.code, MasterDataRecord.id)
     )
-    if kind is not None:
-        query = query.where(MasterDataRecord.kind == kind)
     return session.execute(query).tuples()
-
-
-def list_for_form(
-    session: Session,
-    access: CompanyAccess,
-    year: int,
-    kind: str,
-) -> tuple[bool, dict[uuid.UUID, Values]]:
-    access.require("journals", "create")
-    if kind not in INPUT_KINDS:
-        raise InvalidInputError("this record does not support opening inputs")
-    access.require(MODULE_BY_KIND[kind], "view")
-    period = fiscal_carryforward.period_for_year(session, access.company_id, year)
-    return availability(session, period), {
-        record.id: Values(
-            *(
-                str(amount) if (amount := getattr(row, field)) is not None else None
-                for field in FIELDS
-            ),
-            reference=row.reference,
-        )
-        for row, record in _records(session, access.company_id, year, kind)
-        if access.branch_scope == "all" or record.branch_id in access.branch_ids
-    }
-
-
-def save(
-    session: Session,
-    access: CompanyAccess,
-    year: int,
-    record: MasterDataRecord,
-    values: Values,
-) -> None:
-    if record.kind not in INPUT_KINDS or not record.is_active:
-        raise InvalidInputError(
-            "select an active record that supports opening inputs", field_name="opening_inputs"
-        )
-    monetary = record.kind != "counterparty"
-    invalid_field = next(
-        (
-            field
-            for field in FIELDS
-            if getattr(values, field) is not None
-            and (
-                monetary != (field == "balance_irr") or (monetary and record.currency_code != "IRR")
-            )
-        ),
-        None,
-    )
-    if invalid_field is not None:
-        raise InvalidInputError("opening input does not match the record", field_name=invalid_field)
-    key = access.company_id, year, record.id
-    row = session.get(OpeningBalanceInput, key)
-    data = {
-        field: Decimal(value) if (value := getattr(values, field)) is not None else None
-        for field in FIELDS
-    }
-    reference = (
-        values.reference.strip() if any(value is not None for value in data.values()) else ""
-    )
-    if row is None:
-        if all(value is None for value in data.values()):
-            return
-        row = OpeningBalanceInput(company_id=key[0], fiscal_year=year, record_id=record.id)
-        session.add(row)
-    if (
-        all(getattr(row, field) == value for field, value in data.items())
-        and row.reference == reference
-    ):
-        return
-    for field, value in data.items():
-        setattr(row, field, value)
-    row.reference = reference
-    row.updated_by = access.actor.user_id
-    row.updated_at = datetime.now(UTC)
-    record_audit(
-        session,
-        access,
-        event="opening_input.updated",
-        detail={
-            "fiscal_year": year,
-            "record_id": str(record.id),
-            **asdict(values),
-            "reference": reference,
-        },
-    )
 
 
 def _accounts(session: Session, company_id: uuid.UUID) -> dict[str, ChartAccount]:
@@ -222,21 +124,20 @@ def _review_row(
     if amount:
         if not record.is_active:
             issue = "inactive"
-        elif record.kind != "counterparty" and record.currency_code != "IRR":
-            issue = "currency"
         elif (
             account is None
             or account.level != "subsidiary"
             or not account.is_active
-            or record.kind not in (account.detail1_type, account.detail2_type)
+            or (
+                account.detail1_type != "any"
+                and record.kind not in (account.detail1_type, account.detail2_type)
+            )
             or (account.detail1_required and account.detail1_type != record.kind)
             or (account.detail2_required and account.detail2_type != record.kind)
         ):
             issue = "mapping"
         else:
-            field_label = {"balance_irr": "موجودی", "receivable_irr": "طلب", "payable_irr": "بدهی"}[
-                field
-            ]
+            field_label = {"receivable_irr": "طلب", "payable_irr": "بدهی"}[field]
             description = f"{field_label} اول دوره · {record.name}"
             if row.reference:
                 description += f" · {row.reference}"
@@ -245,7 +146,7 @@ def _review_row(
                 side,
                 str(abs(amount)),
                 "rial",
-                detail1_id=record.id if account.detail1_type == record.kind else None,
+                detail1_id=record.id if account.detail1_type in ("any", record.kind) else None,
                 detail2_id=record.id if account.detail2_type == record.kind else None,
                 description=description,
             )
@@ -305,9 +206,7 @@ def review(
                     record,
                     field,
                     amount,
-                    accounts.get(
-                        ROLES[record.kind if field == "balance_irr" else field],
-                    ),
+                    accounts.get(ROLES[field]),
                     branches.get(record.branch_id) if record.branch_id is not None else None,
                 )
             )

@@ -66,7 +66,7 @@ function DocumentList({ scope, listPage, canCreate }: { scope: TradeDocumentScop
           <THead><tr><TH>تاریخ</TH><TH>انبار</TH><TH>تعداد اقلام</TH><TH>وضعیت</TH></tr></THead>
           <tbody>
             {rows.length ? rows.map((document) => (
-              <TR key={document.id}>
+              <TR key={document.id} detail={withOrderListPage(`${path}/${document.id}`, listPage)}>
                 <TD className="whitespace-nowrap">
                   <Link href={withOrderListPage(`${path}/${document.id}`, listPage)}
                     className="inline-flex min-h-11 items-center gap-2 font-medium text-primary hover:underline"

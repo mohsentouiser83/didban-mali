@@ -1,15 +1,17 @@
 import { apiRequest } from './client';
 import type { Journal } from './journals';
 
-export type CategoryInput = { code:string;name:string;cost_account_id:string;accumulated_account_id:string|null;expense_account_id:string|null };
+export type DepreciationMethod = 'straight_line' | 'declining_balance' | 'double_declining' | 'sum_of_years' | 'units_of_production';
+export type Production = {version:number;units:string;evidence:string};
+export type CategoryInput = { life_days:number|null;depreciation_method:DepreciationMethod|null; code:string;name:string;cost_account_id:string;accumulated_account_id:string|null;expense_account_id:string|null };
 export type AssetCategory = CategoryInput & {id:string};
 export type AssetInput = {code:string;name:string;category_id:string;parent_asset_id:string|null;serial_number:string|null;location:string;custodian:string|null;acquired_on:string;basis:'acquired'|'opening';source_journal_id:string;cost_position:number;cost_irr:string;accumulated_position:number|null;opening_accumulated_irr:string;evidence:string};
 export type Asset = AssetInput & {id:string;branch_id:string|null;source_version:number;recognized_on:string};
-export type CommissionInput = {in_service_on:string;method:'straight_line'|'nondepreciable';life_days:number|null;residual_irr:string;evidence:string};
+export type CommissionInput = {in_service_on:string;method:DepreciationMethod|'nondepreciable';expected_units:string|null;life_days:number|null;residual_irr:string;evidence:string};
 export type Commission = CommissionInput & {id:string};
 export type Custody = {version:number;moved_on:string;location:string;custodian:string|null;evidence:string|null};
 export type AssetPosition = {asset:Asset;as_of:string|null;commissioning:Commission|null;custody:Custody;retired_on:string|null;accumulated_irr:string;impairment_irr:string;carrying_irr:string};
-export type DepreciationQuote = {asset_id:string;fiscal_year:number;month:number;period_start:string;period_end:string;in_service_on:string;basis_start:string;method:string;useful_days:number|null;cost_irr:string;residual_irr:string;opening_accumulated_irr:string;prior_accumulated_irr:string;depreciation_irr:string;ending_accumulated_irr:string;ending_carrying_irr:string;earlier_charge_in_period_irr:string;impairment_irr:string};
+export type DepreciationQuote = {expected_units:string|null;period_units:string|null;production_version:number|null;production_evidence:string|null;asset_id:string;fiscal_year:number;month:number;period_start:string;period_end:string;in_service_on:string;basis_start:string;method:string;useful_days:number|null;cost_irr:string;residual_irr:string;opening_accumulated_irr:string;prior_accumulated_irr:string;depreciation_irr:string;ending_accumulated_irr:string;ending_carrying_irr:string;earlier_charge_in_period_irr:string;impairment_irr:string};
 export type Depreciation = {depreciation_id:string;quote:DepreciationQuote;journal:Journal};
 export type RetirementInput = {version:number|null;retired_on:string;reason:string;evidence:string;proceeds_irr:string;instrument_kind:'bank_account'|'cash_box'|null;instrument_id:string|null};
 export type Retirement = Omit<RetirementInput,'version'> & {retirement_id:string;gain_irr:string;loss_irr:string;journal:Journal};
@@ -33,6 +35,8 @@ export const fixedAssetsApi={
   commission:(id:string,record:string,body:CommissionInput)=>apiRequest<Commission>(`${asset(id,record)}/commission`,{method:'POST',body}),
   custody:(id:string,record:string,signal?:AbortSignal)=>all<Custody>(`${asset(id,record)}/custody`,signal),
   move:(id:string,record:string,body:Custody)=>apiRequest<Custody>(`${asset(id,record)}/custody`,{method:'POST',body}),
+  production:(id:string,record:string,year:number,month:number,signal?:AbortSignal)=>apiRequest<Production|null>(`${period(id,record,year,month)}/production`,{signal}),
+  saveProduction:(id:string,record:string,year:number,month:number,body:Production)=>apiRequest<Production>(`${period(id,record,year,month)}/production`,{method:'PUT',body}),
   preview:(id:string,record:string,year:number,month:number,signal?:AbortSignal)=>apiRequest<DepreciationQuote>(`${period(id,record,year,month)}/preview`,{signal}),
   depreciation:(id:string,record:string,year:number,month:number,signal?:AbortSignal)=>apiRequest<Depreciation>(period(id,record,year,month),{signal}),
   prepareDepreciation:(id:string,record:string,year:number,month:number,version:number|null)=>apiRequest<Depreciation>(period(id,record,year,month),{method:'PUT',body:{version}}),

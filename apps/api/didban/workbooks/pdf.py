@@ -27,7 +27,6 @@ _COMPACT_FOOTER_LENGTH = 250
 _FONT_NAMES = {400: "Regular", 500: "Medium", 600: "DemiBold", 700: "Bold", 800: "ExtraBold"}
 _TITLES: dict[str, str] = {
     "chart": "سرفصل حساب‌ها",
-    "account-roles": "نقش‌های عملیاتی حساب‌ها",
     "counterparties": "طرف‌های حساب",
     "items": "کالا‌ها",
     "warehouses": "انبار‌ها",

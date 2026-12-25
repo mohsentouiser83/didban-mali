@@ -17,7 +17,7 @@ import { XIcon } from '@phosphor-icons/react/dist/csr/X';
 import { cloneElement, useEffect, useId, useRef, useState, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes, type PointerEvent as ReactPointerEvent } from 'react';
 import { cn } from '@/lib/cn';
 import { useOptionalCompany } from '@/components/workspace/company-access-provider';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Button } from './button';
 import { EmptyState } from './states';
 import { AmountField } from './amount-field';
@@ -37,7 +37,8 @@ type View = { hidden: number[]; pinned: number[]; order: number[]; widths: Recor
 const initialView: View = { hidden: [], pinned: [], order: [], widths: {}, sort: null };
 
 type TableProps = {
-  caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean;
+  treeExpansion?: { open: Set<string>; onChange: (open: Set<string>) => void };
+  caption: string; children: ReactNode; className?: string; stickyFirstColumn?: boolean; actions?: ReactNode; interactive?: boolean; searchScope?: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree?: boolean; fixedColumns?: boolean;
 };
 
 export function Table(props: TableProps) {
@@ -45,7 +46,7 @@ export function Table(props: TableProps) {
   return scope ? <TableContent {...props}/> : <TableToolbarScope><TableContent {...props}/></TableToolbarScope>;
 }
 
-function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false }: TableProps) {
+function TableContent({ caption, children, className, stickyFirstColumn = false, actions, interactive = true, searchScope = 'page', serverSearch, serverFilters, emptyContent, tree = false, fixedColumns = false, treeExpansion }: TableProps) {
   const exchangeScope = useTableExchangeScope();
   const sections = elements(children);
   const head = sections.find(section => section.type === THead || section.type === 'thead');
@@ -64,13 +65,16 @@ function TableContent({ caption, children, className, stickyFirstColumn = false,
     </div>
     {body && rows.length === 0 && (emptyContent ?? <EmptyState title="ردیفی ثبت نشده است" />)}
   </div>;
-  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} />;
+  return <InteractiveTable key={JSON.stringify([caption, headers.map(header => tableText(header.props.children))])} caption={caption} head={head} body={body} headers={headers} rows={rows} className={className} stickyFirstColumn={stickyFirstColumn} actions={actions} searchScope={searchScope} serverSearch={serverSearch} serverFilters={serverFilters} emptyContent={emptyContent} tree={tree} fixedColumns={fixedColumns} treeExpansion={treeExpansion} />;
 }
 
-function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree }: {
-  caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree: boolean;
+function InteractiveTable({ caption, head, body, headers, rows, className, stickyFirstColumn, actions, searchScope, serverSearch, serverFilters, emptyContent, tree, fixedColumns, treeExpansion }: {
+  treeExpansion?: TableProps['treeExpansion'];
+  caption: string; head: ReturnType<typeof elements>[number]; body: ReturnType<typeof elements>[number]; headers: ReturnType<typeof elements>; rows: ReturnType<typeof elements>; className?: string; stickyFirstColumn: boolean; actions?: ReactNode; searchScope: 'page' | 'all'; serverSearch?: ServerSearch; serverFilters?: Record<number, ServerFilter>; emptyContent?: ReactNode; tree: boolean; fixedColumns: boolean;
 }) {
-  const [openNodes, setOpenNodes] = useState<Set<string>>(() => new Set());
+  const [localOpen, setLocalOpen] = useState<Set<string>>(() => new Set());
+  const openNodes = treeExpansion?.open ?? localOpen;
+  const setOpenNodes = treeExpansion?.onChange ?? setLocalOpen;
   const [view, setView] = useState<View>(initialView);
   const pageSizeId = useId();
   const [page, setPage] = useState(0);
@@ -102,7 +106,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
   const values = (cells: typeof headers, index: number) => cells[index]?.props.value ?? tableText(cells[index]?.props.children);
   const columns = headers.map((header, index) => {
     const label = tableText(header.props.children).trim();
-    return { index, label, type: serverFilters?.[index] && 'options' in serverFilters[index] ? 'options' as const : headers[index].props.type as ColumnType | undefined ?? columnType(label, data.map(({ cells }) => values(cells, index))), canFilter: Boolean(label) && !/^(عملیات|عملیات ردیف|انتخاب|بررسی|جزئیات|رسیدگی|شواهد|ردیف)$/.test(label) };
+    return { index, label, type: serverFilters?.[index] && 'options' in serverFilters[index] ? 'options' as const : headers[index].props.type as ColumnType | undefined ?? columnType(label, data.map(({ cells }) => values(cells, index))), canFilter: !fixedColumns && Boolean(label) && !/^(عملیات|عملیات ردیف|انتخاب|بررسی|جزئیات|رسیدگی|شواهد|ردیف)$/.test(label) };
   });
   const pins = [...new Set([...(stickyFirstColumn ? [0] : []), ...view.pinned])].filter(index => index < columns.length && !view.hidden.includes(index));
   const columnOrder = [...new Set([...view.order, ...columns.map(column => column.index)])].filter(index => index < columns.length);
@@ -238,14 +242,14 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3 py-3 sm:px-4">
       <div className="w-full sm:w-96"><SearchInput label={searchLabel} placeholder="جست‌وجو در جدول" value={search} onChange={event => setSearch(event.target.value)} className="border border-border bg-surface" /></div>
       <TableToolGroup>
-        <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />
+        {!fixedColumns && <TableToolButton label="نما‌های جدول" icon={<BookmarkSimpleIcon size={18}/>} aria-haspopup="dialog" onClick={openViews} />}
         {tree && <>
           <TableToolButton label="باز کردن همه" icon={<CaretDoubleDownIcon size={18}/>} disabled={filteringTree || !branchIds.length} onClick={() => setOpenNodes(new Set(branchIds))} />
           <TableToolButton label="بستن همه" icon={<CaretDoubleUpIcon size={18}/>} disabled={filteringTree || !branchIds.length} onClick={() => setOpenNodes(new Set())} />
         </>}
         {actions}<TableExchangeSlot/>
         <TableToolButton label={expanded ? 'خروج از تمام‌صفحه' : 'تمام‌صفحه'} aria-pressed={expanded} icon={expanded ? <CornersInIcon size={18}/> : <CornersOutIcon size={18}/>} onClick={() => setExpanded(!expanded)} />
-        <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />
+        {!fixedColumns && <TableToolButton label="ستون‌های قابل مشاهده" aria-haspopup="dialog" icon={<ColumnsIcon size={18}/>} aria-expanded={dialog === 'columns'} onClick={event => { setColumnAnchor(event.currentTarget); setDialog('columns'); }} />}
       </TableToolGroup>
     </div>
     {(search || Object.keys(activeFilters).length > 0) && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-1 text-xs">
@@ -254,7 +258,9 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
       <Button variant="ghost" onClick={() => { setSearch(''); setFilters({}); Object.keys(serverFilters ?? {}).forEach(index => applyServerFilter(Number(index), { query: '' })); }}>پاک کردن فیلتر‌ها</Button>
       {searchScope === 'page' && (Object.keys(filters).length > 0 || !serverSearch && search) && <span className="text-muted">فیلتر روی ردیف‌های نمایش‌داده‌شده</span>}
     </div>}
-    <div className="relative min-w-0 overflow-auto">
+    <div className="relative min-w-0 overflow-auto" style={stickyFirstColumn && fixedColumns
+      ? { scrollPaddingInlineStart: widths[0], scrollPaddingInlineEnd: 12 }
+      : undefined}>
       <table className="w-full border-separate border-spacing-0 text-sm tabular-nums">
         <caption className="sr-only">{caption}</caption>
         {cloneElement(head, {}, <tr>{order.map(index => {
@@ -263,7 +269,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
           const sort = view.sort?.index === index ? view.sort.direction : null;
           return <TH key={index} data-table-column={index} aria-sort={sort === 1 ? 'ascending' : sort === -1 ? 'descending' : undefined} style={{ insetInlineStart: offset, width: view.widths?.[index], minWidth: view.widths?.[index] }} className={cn('relative border-e border-border last:border-e-0', offset !== undefined && 'sticky z-[2] bg-canvas', draggedColumn === index && 'opacity-60', dropColumn === index && 'bg-primary-soft', headers[index].props.className)}
             onDragOver={event => { if (draggedColumn !== null && column.canFilter && !pins.includes(index)) { event.preventDefault(); setDropColumn(index); } }} onDrop={event => { event.preventDefault(); finishDrag(index); }}>
-            <div className="flex items-center justify-between gap-1">
+            <div className={cn("flex items-center gap-1", fixedColumns && index !== 0 ? "justify-center" : "justify-between")}>
               <div className="flex items-center gap-1"><span draggable={column.canFilter && !pins.includes(index)} className={cn(column.canFilter && !pins.includes(index) && 'cursor-grab active:cursor-grabbing')} onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggedColumn(index); }} onDragEnd={() => { setDraggedColumn(null); setDropColumn(null); }}>{headers[index].props.children}</span>
               {column.canFilter &&
                 <TableToolButton label={`مرتب‌سازی ${column.label}`} aria-pressed={!!sort} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={sort === 1 ? <ArrowUpIcon size={14}/> : sort === -1 ? <ArrowDownIcon size={14}/> : <ArrowsDownUpIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, sort: sort === -1 ? null : { index, direction: sort === 1 ? -1 : 1 } }))} />}</div>
@@ -289,15 +295,34 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
           const node = row.props.treeNode;
           const children = tree && index === 0 && node ? (
             <div className="flex items-center gap-1" style={{ paddingInlineStart: (depth ?? 0) * 20 }}>
-              {branch ? <Button variant="ghost" className="shrink-0 px-0" aria-label={`${open ? 'بستن' : 'باز کردن'} ${node.label}`} aria-expanded={open} disabled={filteringTree} onClick={() => setOpenNodes(previous => {
-                const next = new Set(previous);
+              {branch ? <Button variant="ghost" className="shrink-0 px-0" aria-label={`${open ? 'بستن' : 'باز کردن'} ${node.label}`} aria-expanded={open} disabled={filteringTree} onClick={() => {
+                const next = new Set(openNodes);
                 if (next.has(node.id)) next.delete(node.id); else next.add(node.id);
-                return next;
-              })} icon={<CaretLeftIcon size={16} aria-hidden className={cn('transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
+                setOpenNodes(next);
+              }} icon={<CaretLeftIcon size={16} aria-hidden className={cn('transition-transform motion-control', open && '-rotate-90')} />} /> : <span aria-hidden className="size-11 shrink-0" />}
               {cells[index].props.children}
             </div>
           ) : cells[index].props.children;
-          return cloneElement(cells[index], { key: index, className: cn(cells[index].props.className, offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover:bg-canvas'), ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}) } as typeof cells[number]['props'], children);
+          const animateBranch = tree && fixedColumns && Boolean(depth);
+          const content = animateBranch ? (
+            <div className={cn(
+              'grid motion-safe:transition-[grid-template-rows] motion-safe:duration-(--duration-content) motion-safe:ease-(--ease-reveal)',
+              collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr] motion-safe:starting:grid-rows-[0fr]',
+            )}>
+              <div className="min-h-0 overflow-clip">
+                <div className={index === 0 ? 'py-2.5' : 'py-1'}>{children}</div>
+              </div>
+            </div>
+          ) : children;
+          return cloneElement(cells[index], {
+            key: index,
+            className: cn(
+              cells[index].props.className,
+              animateBranch && 'py-0',
+              offset !== undefined && 'sticky z-[1] bg-surface transition-colors motion-control group-hover/row-highlight:bg-canvas',
+            ),
+            ...(offset !== undefined ? { style: { insetInlineStart: offset } } : {}),
+          } as typeof cells[number]['props'], content);
         }))))}
       </table>
     </div>
@@ -350,5 +375,29 @@ function ColumnFilterDialog({ anchor, column, value, options, singleOption, vali
 
 export function THead({ children }: { children: ReactNode }) { return <thead className="sticky top-0 z-[3] bg-canvas text-xs text-muted">{children}</thead>; }
 export function TH({ className, type, ...props }: ThHTMLAttributes<HTMLTableCellElement> & { type?: ColumnType }) { return <th data-column-type={type} scope="col" className={cn('whitespace-nowrap border-b border-border px-3 py-2.5 text-start font-medium', className)} {...props} />; }
-export function TR({ className, treeNode, ...props }: HTMLAttributes<HTMLTableRowElement> & { treeNode?: TableTreeNode }) { return <tr data-tree-node={treeNode?.id} className={cn('group hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', className)} {...props} />; }
+const rowControls = 'a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="checkbox"], [role="menuitem"], [contenteditable], [data-row-control]';
+
+type RowProps = HTMLAttributes<HTMLTableRowElement> & {
+  treeNode?: TableTreeNode;
+  hoverable?: boolean;
+  detail?: string | (() => void);
+};
+
+export function TR({ className, treeNode, detail, hoverable = true, onClick, ...props }: RowProps) {
+  const router = useRouter();
+
+  function openDetail(event: React.MouseEvent<HTMLTableRowElement>) {
+    onClick?.(event);
+    if (!detail || event.defaultPrevented || event.button !== 0) return;
+    const { target, currentTarget } = event;
+    if (!(target instanceof Element) || !currentTarget.contains(target) || target.closest(rowControls)) return;
+    if (target.closest('tr') !== currentTarget || window.getSelection()?.isCollapsed === false) return;
+    if (typeof detail === 'string') router.push(detail);
+    else detail();
+  }
+
+  return <tr data-tree-node={treeNode?.id}
+    className={cn('group', hoverable && 'group/row-highlight hover:bg-canvas focus-within:bg-canvas transition-colors motion-control', detail && 'cursor-pointer', className)}
+    onClick={detail ? openDetail : onClick} {...props} />;
+}
 export function TD({ className, value, ...props }: TdHTMLAttributes<HTMLTableCellElement> & { value?: string }) { return <td data-table-value={value} className={cn('border-b border-border/70 px-3 py-2.5 align-middle', className)} {...props} />; }

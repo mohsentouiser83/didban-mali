@@ -1,4 +1,4 @@
-"""Straight-line book depreciation posted through the financial journal workflow."""
+"""Book depreciation posted through the financial journal workflow."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
-from didban.fixed_assets import impairment_basis, register
+from didban.fixed_assets import impairment_basis, production, register, schedule
 from didban.ledger import chart, journals
 from didban.ledger.journal_inputs import DraftInput, LineInput, money
 from didban.ledger.journal_references import get_accounts
@@ -47,6 +47,10 @@ class Quote:
     ending_carrying_irr: str
     earlier_charge_in_period_irr: str = "0"
     impairment_irr: str = "0"
+    expected_units: str | None = None
+    period_units: str | None = None
+    production_version: int | None = None
+    production_evidence: str | None = None
 
 
 @dataclass(frozen=True)
@@ -108,19 +112,22 @@ def accumulated(
     return row.opening_accumulated_irr + Decimal(session.scalar(query) or 0)
 
 
-def unimpaired_target(row: FixedAsset, service: FixedAssetService, through_date: date) -> int:
+def unimpaired_target(
+    session: Session, row: FixedAsset, service: FixedAssetService, through_date: date,
+) -> int:
     starting = max(service.in_service_on, row.recognized_on)
     days = max(0, (through_date - starting).days + 1)
     if service.life_days is None:
         return 0
-    base = int(row.cost_irr - row.opening_accumulated_irr - service.residual_irr)
-    earned = min(days, service.life_days)
-    return _prorated(base, earned, service.life_days)
-
-
-def _prorated(base: int, elapsed: int, life: int) -> int:
-    # Cumulative rounding preserves the full depreciable basis across periods.
-    return (2 * base * min(elapsed, life) + life) // (2 * life) if life else 0
+    carrying = int(row.cost_irr - row.opening_accumulated_irr)
+    if service.expected_units is not None:
+        units = production.total(session, row, starting, through_date)
+        return schedule.prorate(
+            carrying - int(service.residual_irr), units, int(service.expected_units)
+        )
+    return schedule.target(
+        service.method, starting, service.life_days, days, carrying, int(service.residual_irr)
+    )
 
 
 def expected_accumulated(
@@ -128,7 +135,7 @@ def expected_accumulated(
 ) -> Decimal:
     assessment = impairment_basis.latest(session, row, through)
     if assessment is None:
-        target = unimpaired_target(row, service, through) if service is not None else 0
+        target = unimpaired_target(session, row, service, through) if service is not None else 0
         return row.opening_accumulated_irr + target
     carried = assessment.accumulated_depreciation_irr
     if service is None or service.life_days is None:
@@ -140,7 +147,16 @@ def expected_accumulated(
         service.residual_irr if starting > assessment.effective_on else assessment.residual_irr
     )
     elapsed = max(0, (through - first_future).days + 1)
-    return carried + _prorated(max(0, int(assessment.carrying_irr - residual)), elapsed, life)
+    if service.expected_units is not None:
+        used = production.total(session, row, starting, first_future - timedelta(days=1))
+        units = production.total(session, row, first_future, through)
+        return carried + schedule.prorate(
+            max(0, int(assessment.carrying_irr - residual)), units,
+            int(service.expected_units) - used,
+        )
+    return carried + schedule.target(
+        service.method, first_future, life, elapsed, int(assessment.carrying_irr), int(residual)
+    )
 
 
 def _earlier_charge(session: Session, row: FixedAsset, period: FiscalMonth) -> Decimal:
@@ -187,6 +203,9 @@ def _quote(
         if assessment is not None and service.in_service_on <= assessment.effective_on
         else service.residual_irr
     )
+    output = (
+        production.current(session, row, period) if service.expected_units is not None else None
+    )
     return Quote(
         row.id,
         period.fiscal_year,
@@ -206,6 +225,12 @@ def _quote(
         money(row.cost_irr - ending - impairment),
         money(earlier_charge),
         money(impairment),
+        expected_units=(
+            money(service.expected_units) if service.expected_units is not None else None
+        ),
+        period_units=money(output.units) if output else None,
+        production_version=output.version if output else None,
+        production_evidence=output.evidence if output else None,
     )
 
 
@@ -216,6 +241,7 @@ def preview(
     year: int,
     month: int,
 ) -> Quote:
+    access.require("asset_depreciation", "view")
     row = register.asset(session, access, asset_id)
     return _quote(session, row, _period(session, access, year, month), for_posting=False)
 
@@ -241,6 +267,10 @@ def _quote_dict(quote: Quote) -> dict[str, object]:
         key: str(value) if isinstance(value, (date, uuid.UUID)) else value
         for key, value in asdict(quote).items()
     }
+    # Preserve the signed representation of existing drafts.
+    for field in ("expected_units", "period_units", "production_version", "production_evidence"):
+        if result[field] is None:
+            del result[field]
     for field in ("earlier_charge_in_period_irr", "impairment_irr"):
         if result[field] == "0":
             del result[field]
@@ -306,6 +336,7 @@ def get(
     year: int,
     month: int,
 ) -> DepreciationRecord:
+    access.require("asset_depreciation", "view")
     row = register.asset(session, access, asset_id)
     entry = _entry(session, row, year, month)
     if entry is None:
@@ -323,6 +354,7 @@ def prepare(
     version: int | None,
 ) -> DepreciationRecord:
     access = lock_current_membership(session, access)
+    access.require("asset_depreciation", "view")
     access.require("asset_depreciation", "create")
     row = register.asset(session, access, asset_id)
     register.lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")

@@ -510,7 +510,7 @@ class OpeningReviewRowOut(_Out):
     name: str
     branch_id: uuid.UUID | None
     branch_name: str | None
-    field: Literal["balance_irr", "receivable_irr", "payable_irr"]
+    field: Literal["receivable_irr", "payable_irr"]
     amount_irr: str
     side: Side
     reference: str

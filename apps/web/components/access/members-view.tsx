@@ -38,8 +38,8 @@ import { BranchScopeFields } from './branch-scope-fields';
 
 export function MembersView() {
   const { company, can } = useCompany();
-  const router = useRouter();
   const companyId = company.company_id;
+  const memberHref = (id: string) => `/companies/${companyId}/settings/members/${id}`;
   const members = useResource(`members:${companyId}`, (signal) => accessApi.listMembers(companyId, { signal }));
   const [adding, setAdding] = useState(false);
   const canAdd = can('members', 'create');
@@ -91,7 +91,7 @@ export function MembersView() {
             </THead>
             <tbody>
               {!(members.data.length === 0) ? members.data.map((member) => (
-                <TR key={member.membership_id} className="hover:bg-canvas">
+                <TR key={member.membership_id} detail={memberHref(member.membership_id)} className="hover:bg-canvas">
                   <TD>
                     <span className="block font-medium">{member.display_name}</span>
                     <span dir="ltr" className="block text-xs text-muted">
@@ -108,7 +108,7 @@ export function MembersView() {
                   <TD className="text-end w-px whitespace-nowrap">
                     <RowActions label={`عملیات ${member.display_name}`} actions={[
                       { id: 'details', label: 'جزئیات و مجوز‌ها', icon: <EyeIcon size={16} />,
-                        onSelect: () => router.push(`/companies/${companyId}/settings/members/${member.membership_id}`) },
+                        href: memberHref(member.membership_id) },
                     ]} />
                   </TD>
                 </TR>

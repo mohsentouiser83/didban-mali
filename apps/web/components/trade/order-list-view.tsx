@@ -44,7 +44,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
         ) : null}
       />
       <TableToolbarScope><Panel aria-label={`فهرست سفارش‌های ${config.title}`} className="flex min-w-0 flex-col gap-4" aria-busy={resource.loading}>
-        <TableExchange>{can(config.module, 'import') ? <WorkbookImportButton
+        <TableExchange>{can(config.module, 'create') ? <WorkbookImportButton
           kind={kind === 'purchase' ? 'purchase-orders' : 'sales-orders'}
           onConfirmed={resource.reload}
           renderResult={(item) => item.effects.map((effect) => (
@@ -62,10 +62,11 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
             <tbody>
               {rows.length ? rows.map((row) => {
                 const date = formatDate(row.order_date);
+                const href = withOrderListPage(`${path}/${row.id}`, page);
                 return (
-                  <TR key={row.id}>
+                  <TR key={row.id} detail={href}>
                     <TD><Link className="inline-flex min-h-11 items-center font-medium text-primary hover:underline"
-                      href={withOrderListPage(`${path}/${row.id}`, page)} aria-label={`سفارش ${config.title} ${row.counterparty_name}، ${date}`}>
+                      href={href} aria-label={`سفارش ${config.title} ${row.counterparty_name}، ${date}`}>
                       {row.counterparty_name}
                     </Link></TD>
                     <TD><bdi dir="ltr">{row.number ?? '—'}</bdi></TD>

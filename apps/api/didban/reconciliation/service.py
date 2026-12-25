@@ -384,7 +384,7 @@ def create(
     source: WorkbookSource | None = None,
 ) -> LineRecord:
     """Record one bank statement line. A repeated identical request returns the same line."""
-    access.require("reconciliation", "import" if source else "create")
+    access.require("reconciliation", "create")
     key = _text(request_key, "idempotency_key", MAX_REQUEST_KEY)
     amount = _amount(values.amount_irr, "amount_irr")
     external_id = _text(values.external_id, "external_id", MAX_REFERENCE)

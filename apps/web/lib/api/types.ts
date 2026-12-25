@@ -34,7 +34,7 @@ export type CompanyAccess = {
 };
 
 export type Catalog = {
-  modules: { module: string; actions: string[] }[];
+  modules: { module: string; label: string; parent: string | null; actions: string[] }[];
 };
 
 export type Branch = {
@@ -65,6 +65,7 @@ export type Member = {
 
 export type PermissionEntry = {
   module: string;
+  label: string;
   action: string;
   profile_grant: boolean;
   profile_names: string[];
