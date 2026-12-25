@@ -27,7 +27,7 @@ export function StandardReportPanel({ kind, query }: { kind: string; query: stri
       {report.loading && !data ? <SkeletonRows /> : report.error && !data ? (
         <ErrorState message={errorMessage(report.error)} action={<Button variant="secondary" onClick={report.reload}>تلاش مجدد</Button>} />
       ) : !data || !query ? (
-        <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="بازهٔ گزارش را مشخص کنید" />
+        <EmptyState icon={<ChartBarIcon size={40} />} title="بازهٔ گزارش را مشخص کنید" />
       ) : (
         <>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -63,7 +63,7 @@ export function ReportTable({ report, journalPath, amountIndices = [0, 1, 2], ac
   const hasStatus = rows.some((row) => row.status);
   const columnCount = 1 + amountIndices.length + Number(hasReference) + Number(hasDate) + Number(hasStatus);
   return (
-    <Table stickyFirstColumn interactive={false} actions={actions} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داده‌ای برای این بازه ثبت نشده است" />} caption={`${report.title} به ${unitLabel[report.basis.display_unit]}`}>
+    <Table stickyFirstColumn interactive={false} actions={actions} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="داده‌ای برای این بازه ثبت نشده است" />} caption={`${report.title} به ${unitLabel[report.basis.display_unit]}`}>
       <THead><tr><TH>شرح</TH>{hasReference && <TH>مرجع</TH>}{hasDate && <TH>تاریخ</TH>}{hasStatus && <TH>وضعیت</TH>}
         {amountIndices.map((index) => <TH key={index} className="text-end">{report.columns[index]}</TH>)}</tr></THead>
       <tbody>{rows.length > 0 && report.sections.map((section, sectionIndex) => (

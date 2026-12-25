@@ -15,6 +15,7 @@ from didban.persistence.models import OutboxMessage
 from didban.reporting import delivery
 from didban.worker.runner import run_once
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 
 
@@ -171,6 +172,7 @@ def test_finance_work_and_recurring_template_do_not_post(books):  # noqa: F811
     assert manager.put(f"{work}/{case['id']}", json=payload).status_code == 409
     assert _ok(manager.get(f"{books.base}/journals/{draft['id']}"))["status"] == "draft"
 
+    post_zero_opening(books)
     source = _ok(_post(books, draft))
     automation = f"{books.base}/finance-automation"
     rule = _created(
@@ -507,10 +509,10 @@ def test_assisted_reconciliation_abstains_and_prepares_only_reviewed_bank_fee(bo
     [("گزارش سود و زیان را نشان بده", "period"), ("پیش‌نویس فاکتور فروش را بساز", "order_id")],
 )
 def test_voice_is_private_and_requires_review_before_forwarding_an_intent(
-    books,
+    books,  # noqa: F811
     monkeypatch,
     transcript,
-    field,  # noqa: F811
+    field,
 ):
     from didban.settings import get_settings
 
@@ -605,6 +607,7 @@ def test_voice_is_private_and_requires_review_before_forwarding_an_intent(
 
 
 def test_commercial_review_connects_month_to_date_margin_to_ledger_evidence(books):  # noqa: F811
+    post_zero_opening(books)
     manager = books.manager
     draft = books.draft("Recognize commercial sale", "1000")
     draft["lines"][0]["side"] = "debit"
@@ -630,6 +633,7 @@ def test_commercial_review_connects_month_to_date_margin_to_ledger_evidence(book
 
 
 def test_margin_comparison_reconciles_accounts_to_gross_profit_change(books):  # noqa: F811
+    post_zero_opening(books)
     manager = books.manager
     for day, side, code, value in (
         ("2026-04-04", "credit", "60101", "1000"),
@@ -682,6 +686,7 @@ def test_margin_comparison_reconciles_accounts_to_gross_profit_change(books):  #
 
 
 def test_persian_financial_explanation_uses_reviewed_cutoff_and_current_evidence(books):  # noqa: F811
+    post_zero_opening(books)
     manager = books.manager
     base = f"{books.base}/financial-review/explanations"
     thread_id = _created(manager.post(f"{books.base}/assistant/threads"))["id"]

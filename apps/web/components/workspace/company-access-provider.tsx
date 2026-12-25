@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react';
 
-import { useResource } from '@/hooks/use-resource';
+import { ReadScopeContext, useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
 import type { Company, CompanyAccess } from '@/lib/api/types';
 import { rememberCompany } from '@/lib/last-company';
@@ -25,10 +25,12 @@ const CompanyContext = createContext<CompanyContextValue | null>(null);
 export function CompanyAccessProvider({
   company,
   userId,
+  initialAccess,
   children,
 }: {
   company: Company;
   userId: string;
+  initialAccess?: CompanyAccess;
   children: ReactNode;
 }) {
   // The enclosing server layout has already checked current company access.
@@ -38,6 +40,7 @@ export function CompanyAccessProvider({
 
   const resource = useResource(`access:${company.company_id}`, (signal) =>
     accessApi.myAccess(company.company_id, { signal }),
+    initialAccess,
   );
   const access = resource.data;
 
@@ -51,7 +54,10 @@ export function CompanyAccessProvider({
     () => ({ company, userId, access, loading: resource.loading, error: resource.error, reload: resource.reload, can }),
     [company, userId, access, resource.loading, resource.error, resource.reload, can],
   );
-  return <CompanyContext.Provider value={value}>{children}</CompanyContext.Provider>;
+  const scope = useMemo(() => access ? new Map() : null, [access]);
+  return <CompanyContext.Provider value={value}>
+    <ReadScopeContext.Provider value={scope}>{children}</ReadScopeContext.Provider>
+  </CompanyContext.Provider>;
 }
 
 export function useCompany() {

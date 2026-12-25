@@ -5,7 +5,7 @@ import { useResource } from '@/hooks/use-resource';
 import { inventoryReviewApi, type Valuation } from '@/lib/api/inventory-review';
 import { purchaseOperationsApi, type PurchaseCost } from '@/lib/api/purchase-operations';
 import { inventoryOperationsApi, type LinkedPurchaseCost } from '@/lib/api/inventory-operations';
-import { masterApi } from '@/lib/api/master-data';
+import { useInventoryScope } from './use-inventory-scope';
 
 export const adjustmentLabels = {
   write_down:'کاهش ارزش موجودی', reversal:'برگشت کاهش ارزش',
@@ -42,25 +42,27 @@ async function allPages<T>(load:(offset:number)=>Promise<T[]>,count:(rows:T[])=>
   }
 }
 export function useInventoryAdjustments() {
-  const {company:{company_id:id},can}=useCompany();
-  const costAllowed=can('journals','view');
-  const linkedAllowed=costAllowed&&can('purchasing','view');
-  const records=useResource(`inventory-adjustments:${id}:${costAllowed}:${linkedAllowed}`,async signal=>{
+  const { can } = useCompany();
+  const scope = useInventoryScope();
+  const { id, scoped, valid, warehouse } = scope;
+  const valuationAllowed = can('stock_allowances', 'view');
+  const costAllowed = !scoped && can('journals', 'view') && can('purchasing', 'view');
+  const linkedAllowed = costAllowed && can('linked_purchase_costs', 'view');
+  const records=useResource(valid ? `inventory-adjustments:${id}:${warehouse?.id}:${valuationAllowed}:${costAllowed}:${linkedAllowed}` : null,async signal=>{
     const [valuations,costs,linked]=await Promise.all([
-      allPages(offset=>inventoryReviewApi.valuations(id,offset,signal)),
+      valuationAllowed ? allPages(offset=>inventoryReviewApi.valuations(id,offset,signal)) : Promise.resolve([]),
       costAllowed?allPages(offset=>purchaseOperationsApi.listCosts(id,offset,signal)):Promise.resolve([]),
       linkedAllowed?allPages(offset=>inventoryOperationsApi.linkedCosts(id,offset,signal),rows=>new Set(rows.map(row=>row.plan_digest)).size):Promise.resolve([]),
     ]);
+    const applicable = warehouse ? valuations.filter(row => row.warehouse_id === warehouse.id) : valuations;
     const groups=new Map<string,LinkedPurchaseCost[]>();
     for(const row of linked){
       const group=groups.get(row.plan_digest)??[];
       if(!group.some(member=>member.journal.id===row.journal.id))group.push(row);
       groups.set(row.plan_digest,group);
     }
-    const rows:Adjustment[]=[...valuations.map(record=>({kind:'valuation' as const,record})),...costs.map(record=>({kind:'purchase' as const,record})),...Array.from(groups.values(),records=>({kind:'linked' as const,records}))];
+    const rows:Adjustment[]=[...applicable.map(record=>({kind:'valuation' as const,record})),...costs.map(record=>({kind:'purchase' as const,record})),...Array.from(groups.values(),records=>({kind:'linked' as const,records}))];
     return rows.sort((a,b)=>adjustmentDate(b).localeCompare(adjustmentDate(a))||adjustmentId(a).localeCompare(adjustmentId(b)));
   });
-  const items=useResource(can('items','view')?`inventory-items:${id}`:null,signal=>masterApi.stockItems(id, signal));
-  const warehouses=useResource(can('warehouses','view')?`inventory-warehouses:${id}`:null,signal=>masterApi.list(id,'warehouse',signal));
-  return {records,items,warehouses,costAllowed,linkedAllowed};
+  return { ...scope, records, valuationAllowed, costAllowed, linkedAllowed };
 }

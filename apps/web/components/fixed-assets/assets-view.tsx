@@ -18,23 +18,31 @@ import { fixedAssetsApi } from '@/lib/api/fixed-assets';
 import { chartApi } from '@/lib/api/chart';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate,toPersianDigits } from '@/lib/format';
+import { findSettingsEntry, settingsHref } from '@/lib/settings-catalog';
 import { formatOrderAmount } from '@/lib/trade-orders';
 import { CategoryDialog,AssetRegisterDialog } from './asset-register-forms';
 import { basisLabels } from './asset-shared';
 import { DialogPresence } from '@/components/ui/dialog';
 
+function canCreateCategory(can: ReturnType<typeof useCompany>['can']) {
+  return can('asset_categories', 'view') && can('asset_categories', 'create') && can('chart_of_accounts', 'view');
+}
+
 export function FixedAssetsView(){
   const {company:{company_id:id},can}=useCompany(),router=useRouter();
   const assets=useResource(`fixed-assets:${id}`,signal=>fixedAssetsApi.list(id,signal));
-  const categories=useResource(`asset-categories:${id}`,signal=>fixedAssetsApi.categories(id,signal));
+  const categories=useResource(can('asset_categories','view') ? `asset-categories:${id}` : null,signal=>fixedAssetsApi.categories(id,signal));
   const [creating,setCreating]=useState<"acquired"|"opening"|null>(null);
   const base=`/companies/${id}/fixed-assets`;
   const rows=assets.data??[];
+  const showCategoryLink = !categories.loading && !categories.error && categories.data?.length === 0 && canCreateCategory(can);
   const createAction=can('fixed_assets','create')&&can('journals','view')&&categories.data?.length?<div className="flex flex-wrap gap-2"><Button onClick={()=>setCreating("acquired")}>ثبت دارایی جدید</Button><Button onClick={()=>setCreating("opening")}>ثبت دارایی افتتاحیه</Button></div>:null;
   return <><PageHeader icon={<BuildingsIcon size={24}/>} title="دارایی‌های ثابت" actions={<> {createAction}</>}/>
     <TableToolbarScope><Panel className="grid gap-3"><TableExchange>{can('fixed_assets','import')&&<WorkbookImportButton kind="opening-assets" title="ورود دارایی‌های افتتاحیه" label="ورود افتتاحیه از اکسل" onConfirmed={assets.reload}/>}</TableExchange>
     {!!categories.error&&<ErrorState message={errorMessage(categories.error)} action={<Button onClick={categories.reload}>تلاش مجدد</Button>}/>}
-    {assets.loading?<SkeletonRows/>:assets.error?<ErrorState message={errorMessage(assets.error)} action={<Button onClick={assets.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn searchScope="all" caption="دفتر دارایی‌های ثابت" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40} weight="duotone"/>} title="دارایی ثابتی ثبت نشده است" action={createAction??<ButtonLink href={`${base}/categories`}>مشاهده گروه‌های دارایی</ButtonLink>}/>}><THead><tr><TH>نام و کد دارایی</TH><TH>گروه</TH><TH>مبنای شناسایی</TH><TH>تاریخ تحصیل</TH><TH>بهای ثبت‌شده</TH><TH>شماره سریال</TH></tr></THead><tbody>{rows.length ? rows.map(row=><TR key={row.id}><TD><TableDataLink href={`${base}/${row.id}`}>{row.name}</TableDataLink><p className="text-xs text-muted"><bdi>{row.code}</bdi></p></TD><TD>{categories.data?.find(cat=>cat.id===row.category_id)?.name??'—'}</TD><TD>{basisLabels[row.basis]}</TD><TD>{formatDate(row.acquired_on)}</TD><TD>{formatOrderAmount(row.cost_irr)}</TD><TD><bdi>{row.serial_number??'—'}</bdi></TD></TR>) : null}</tbody></Table>}
+    {assets.loading?<SkeletonRows/>:assets.error?<ErrorState message={errorMessage(assets.error)} action={<Button onClick={assets.reload}>تلاش مجدد</Button>}/>:<Table stickyFirstColumn searchScope="all" caption="دفتر دارایی‌های ثابت" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="دارایی ثابتی ثبت نشده است" action={showCategoryLink && (
+      <ButtonLink href={settingsHref(id, findSettingsEntry('asset-categories'))}>تعریف گروه دارایی</ButtonLink>
+    )}/>}><THead><tr><TH>نام و کد دارایی</TH><TH>گروه</TH><TH>مبنای شناسایی</TH><TH>تاریخ تحصیل</TH><TH>بهای ثبت‌شده</TH><TH>شماره سریال</TH></tr></THead><tbody>{rows.length ? rows.map(row=><TR key={row.id}><TD><TableDataLink href={`${base}/${row.id}`}>{row.name}</TableDataLink><p className="text-xs text-muted"><bdi>{row.code}</bdi></p></TD><TD>{categories.data?.find(cat=>cat.id===row.category_id)?.name??'—'}</TD><TD>{basisLabels[row.basis]}</TD><TD>{formatDate(row.acquired_on)}</TD><TD>{formatOrderAmount(row.cost_irr)}</TD><TD><bdi>{row.serial_number??'—'}</bdi></TD></TR>) : null}</tbody></Table>}
     </Panel></TableToolbarScope><DialogPresence>{creating&&categories.data&&assets.data&&<AssetRegisterDialog basis={creating} categories={categories.data} assets={assets.data} onClose={()=>setCreating(null)} onSaved={row=>router.push(`${base}/${row.id}`)}/>}</DialogPresence></>;
 }
 
@@ -44,9 +52,9 @@ export function CategoriesView(){
   const categories=useResource(`asset-categories:${id}`,signal=>fixedAssetsApi.categories(id,signal));
   const accounts=useResource(can('chart_of_accounts','view')?`asset-chart:${id}`:null,signal=>chartApi.accounts(id,{signal}));
   const display=(account:string|null)=>account?accounts.data?.find(row=>row.id===account)?.title??'—':'—';
-  const create=can('fixed_assets','create')&&can('chart_of_accounts','view')?<Button onClick={()=>setCreating(true)}>ثبت گروه</Button>:null;
+  const create=canCreateCategory(can)?<Button onClick={()=>setCreating(true)}>ثبت گروه</Button>:null;
   return <><PageHeader icon={<BuildingsIcon size={24}/>} title="گروه‌های دارایی ثابت" actions={<>{create}</>}/><Panel>
-    {categories.loading?<SkeletonRows/>:categories.error?<ErrorState message={errorMessage(categories.error)} action={<Button onClick={categories.reload}>تلاش مجدد</Button>}/>:<Table caption="گروه‌های دارایی" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40} weight="duotone"/>} title="گروهی تعریف نشده است" action={create}/>}><THead><tr><TH>کد و نام</TH><TH>بهای دارایی</TH><TH>استهلاک انباشته</TH><TH>هزینه استهلاک</TH></tr></THead><tbody>{categories.data?.length ? categories.data.map(row=><TR key={row.id}><TD>{row.name} <bdi>{row.code}</bdi></TD><TD>{display(row.cost_account_id)}</TD><TD>{display(row.accumulated_account_id)}</TD><TD>{display(row.expense_account_id)}</TD></TR>) : null}</tbody></Table>}
+    {categories.loading?<SkeletonRows/>:categories.error?<ErrorState message={errorMessage(categories.error)} action={<Button onClick={categories.reload}>تلاش مجدد</Button>}/>:<Table caption="گروه‌های دارایی" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="گروهی تعریف نشده است"/>}><THead><tr><TH>کد و نام</TH><TH>بهای دارایی</TH><TH>استهلاک انباشته</TH><TH>هزینه استهلاک</TH></tr></THead><tbody>{categories.data?.length ? categories.data.map(row=><TR key={row.id}><TD>{row.name} <bdi>{row.code}</bdi></TD><TD>{display(row.cost_account_id)}</TD><TD>{display(row.accumulated_account_id)}</TD><TD>{display(row.expense_account_id)}</TD></TR>) : null}</tbody></Table>}
   </Panel><DialogPresence>{creating&&<CategoryDialog onClose={()=>setCreating(false)} onSaved={()=>{setCreating(false);categories.reload();toast.success('گروه دارایی ثبت شد.');}}/>}</DialogPresence></>;
 }
 
@@ -59,6 +67,6 @@ export function AssetReconciliationView(){
     {report.loading?<SkeletonRows/>:report.error?<ErrorState message={errorMessage(report.error)} action={<Button onClick={report.reload}>تلاش مجدد</Button>}/>:report.data&&<>
     <div className="flex flex-wrap justify-between gap-2"><p className="text-sm text-muted">از {formatDate(report.data.fiscal_start_date)} تا {formatDate(report.data.through_date)}</p><p className={report.data.differences?'text-warning':'text-success'}>{toPersianDigits(String(report.data.differences))} حساب دارای اختلاف</p></div>
     {report.data.coverage_limits.map(limit=><p key={limit} className="rounded-control bg-warning-soft p-3 text-warning text-sm">{limit==='branch_scope'?'پوشش محدود به شعب مجاز':limit==='confidential_scope'?'پوشش محدود به دسترسی اطلاعات محرمانه':limit}</p>)}
-    {<Table stickyFirstColumn caption="مقایسه مانده‌ها" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40} weight="duotone"/>} title="حسابی برای تطبیق یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>نوع</TH><TH>دفتر دارایی</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.accounts.length ? report.data.accounts.map(row=><TR key={`${row.account_id}:${row.control}`}><TD><bdi>{row.account_code}</bdi> · {row.account_title}</TD><TD>{controls[row.control]}</TD><TD>{formatOrderAmount(row.register_irr)}</TD><TD>{formatOrderAmount(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{formatOrderAmount(row.difference_irr)}</TD></TR>) : null}</tbody></Table>}</>}
+    {<Table stickyFirstColumn caption="مقایسه مانده‌ها" className="[&_table]:min-w-[650px]" emptyContent={<EmptyState icon={<BuildingsIcon size={40}/>} title="حسابی برای تطبیق یافت نشد"/>}><THead><tr><TH>حساب</TH><TH>نوع</TH><TH>دفتر دارایی</TH><TH>دفتر کل</TH><TH>اختلاف</TH></tr></THead><tbody>{report.data.accounts.length ? report.data.accounts.map(row=><TR key={`${row.account_id}:${row.control}`}><TD><bdi>{row.account_code}</bdi> · {row.account_title}</TD><TD>{controls[row.control]}</TD><TD>{formatOrderAmount(row.register_irr)}</TD><TD>{formatOrderAmount(row.ledger_irr)}</TD><TD className={row.difference_irr!=='0'?'text-warning':''}>{formatOrderAmount(row.difference_irr)}</TD></TR>) : null}</tbody></Table>}</>}
   </Panel></>;
 }

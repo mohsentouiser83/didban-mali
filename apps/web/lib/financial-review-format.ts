@@ -56,8 +56,7 @@ export function evidenceLocation(companyId: string, path: string, sourceId?: str
     return `${base}/treasury/${open[1] === 'receipt' ? 'receivables' : 'payables'}?${params}`;
   }
 
-  if (rest === 'inventory/cardex') { params.set('view','cardex'); return `${base}/inventory?${params}`; }
-  if (rest === 'stage2/replenishment/preview' || rest === 'stage2/replenishment/transfer-preview') { params.set('view','planning'); return `${base}/inventory?${params}`; }
+  if (rest === 'inventory/cardex') return `${base}/inventory/cardex?${params}`;
   if (/^trade\/sale\/quotes\/[\w-]+$/.test(rest)) return `${base}/sales/quotes?quote=${rest.split('/').at(-1)}`;
   if (rest === 'financial-review/collections-priority' || rest === 'financial-review/idle-stock' || rest === 'financial-review/margin-variance') {
     params.set('view', rest.split('/').at(-1)!);

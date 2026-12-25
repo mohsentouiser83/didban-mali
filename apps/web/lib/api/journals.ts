@@ -40,7 +40,7 @@ type JournalReplacement = {
 };
 
 export type PeriodAdjustmentKind = 'expense_accrual' | 'income_accrual' | 'provision' | 'period_adjustment' | 'prepayment_recognition';
-export type PeriodAdjustmentInput = {
+type PeriodAdjustmentInput = {
   kind: PeriodAdjustmentKind;
   source_reference: string;
   basis: string;
@@ -57,7 +57,13 @@ export type PeriodAdjustment = PeriodAdjustmentInput & {
   recognized_irr: string | null;
 };
 
+export const journalPageSize = 25;
+
+export type JournalSummary = Pick<Journal, 'id' | 'number' | 'provisional_number' | 'status' |
+  'kind' | 'document_date' | 'display_unit' | 'total_debit_irr'>;
+
 export type Journal = {
+  opening_from_records?: boolean;
   id: string;
   provisional_number: string;
   number: string | null;
@@ -165,19 +171,52 @@ const company = (id: string) => `/api/companies/${encodeURIComponent(id)}`;
 const journals = (id: string) => `${company(id)}/journals`;
 const record = (id: string, journal: string) => `${journals(id)}/${encodeURIComponent(journal)}`;
 
+export type OpeningReviewRow = {
+  record_id: string;
+  kind: 'bank_account' | 'cash_box' | 'counterparty';
+  code: string;
+  name: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  field: 'balance_irr' | 'receivable_irr' | 'payable_irr';
+  amount_irr: string;
+  side: JournalSide;
+  reference: string;
+  account_code: string | null;
+  account_title: string | null;
+  issue: 'inactive' | 'currency' | 'mapping' | null;
+};
+export type OpeningReview = {
+  rows: OpeningReviewRow[];
+  token: string | null;
+  editable: boolean;
+  limited: boolean;
+};
+
+type JournalFilters = { year?: number; status?: JournalStatus; search?: string; offset: number; limit: number };
+
+function journalQuery(filters: JournalFilters) {
+  const query = new URLSearchParams({ offset: String(filters.offset), limit: String(filters.limit) });
+  if (filters.year) query.set('fiscal_year', String(filters.year));
+  if (filters.status) query.set('status', filters.status);
+  if (filters.search) query.set('search', filters.search);
+  return query;
+}
+
 export const journalsApi = {
-  list(id: string, filters: { year?: number; status?: JournalStatus; search?: string; offset: number; limit: number }, signal?: AbortSignal) {
-    const query = new URLSearchParams({ offset: String(filters.offset), limit: String(filters.limit) });
-    if (filters.year) query.set('fiscal_year', String(filters.year));
-    if (filters.status) query.set('status', filters.status);
-    if (filters.search) query.set('search', filters.search);
-    return apiRequest<Journal[]>(`${journals(id)}?${query}`, { signal });
+  list(id: string, filters: JournalFilters, signal?: AbortSignal) {
+    return apiRequest<Journal[]>(`${journals(id)}?${journalQuery(filters)}`, { signal });
+  },
+  summaries(id: string, filters: JournalFilters, signal?: AbortSignal) {
+    return apiRequest<JournalSummary[]>(`${journals(id)}/summaries?${journalQuery(filters)}`, { signal });
   },
   get: (id: string, journal: string, signal?: AbortSignal) =>
     apiRequest<Journal>(record(id, journal), { signal }),
   create: (id: string, body: JournalInput & { request_key: string; kind: 'manual' | 'template' }) =>
     apiRequest<Journal>(journals(id), { method: 'POST', body }),
-  createInitialOpening: (id: string, fiscalYear: number, body: Omit<JournalInput, 'document_date'> & { request_key: string }) =>
+  openingInputs: (id: string, year: number, signal?: AbortSignal) =>
+    apiRequest<OpeningReview>(`${journals(id)}/opening-balances/${year}/inputs`, { signal }),
+  createInitialOpening: (id: string, fiscalYear: number, body: Omit<JournalInput, 'document_date'> & { request_key: string; zero_balance_confirmed?: boolean; opening_inputs_token?: string; opening_line_branches?: (string | null)[] }) =>
     apiRequest<Journal>(`${journals(id)}/opening-balances/${fiscalYear}`, { method: 'POST', body }),
   update: (id: string, journal: string, body: JournalInput & { version: number }) =>
     apiRequest<Journal>(record(id, journal), { method: 'PUT', body }),
@@ -206,11 +245,4 @@ export const journalsApi = {
     apiRequest<LedgerResult<LedgerDimensionRow>>(
       `${company(id)}/ledger/dimension-balances?${ledgerQuery(basis, { ...filters, dimension })}`, { signal },
     ),
-};
-
-export const periodAdjustmentsApi = {
-  create: (id: string, body: JournalInput & { adjustment: PeriodAdjustmentInput }) =>
-    apiRequest<Journal>(`/api/companies/${id}/period-adjustments`, { method: 'POST', body }),
-  update: (id: string, journal: string, body: JournalInput & { version: number; adjustment: PeriodAdjustmentInput }) =>
-    apiRequest<Journal>(`/api/companies/${id}/period-adjustments/${journal}`, { method: 'PUT', body }),
 };

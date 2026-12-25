@@ -44,7 +44,7 @@ export function TransferCreateDialog({ original, onClose, onCreated }: {
     .filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch));
   const options = instruments.map((row) => ({ value: row.id, label: `${row.kind === 'cash_box' ? 'صندوق' : 'بانک'} · ${row.name}` }));
   const branchOptions = [
-    { value: '', label: 'سطح شرکت' },
+    { value: '', label: 'شعبه مرکزی' },
     ...(branches.data ?? []).filter((row) => row.is_active && (access?.branch_scope !== 'selected' || access.branch_ids.includes(row.id)))
       .map((row) => ({ value: row.id, label: row.name })),
   ];

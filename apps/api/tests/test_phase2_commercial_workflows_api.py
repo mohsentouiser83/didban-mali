@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from sqlalchemy import Engine, text
+
 from tests import test_purchase_invoice_posting_api as purchases
 from tests import test_sales_return_posting_api as sales
 from tests import test_settlements_api as settlements
+from tests.journal_helpers import post_zero_opening
 from tests.test_inventory_reports_api import _post_landed_cost
 from tests.test_journals_api import _OPENING_DATE
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
@@ -21,13 +24,46 @@ books = sales.books
 sales_books = sales.sales_books
 
 
+def _post_opening_stock(books: TradeDrafts, item: str, *, quantity: str, value: str) -> None:
+    manager = books.manager
+    branches = _ok(manager.get(f"{books.base}/branches"))
+    branch_code = next(branch["code"] for branch in branches if branch["id"] == books.north)
+    source = {
+        "date": _OPENING_DATE, "amount": value, "unit": "rial", "branch_code": branch_code,
+    }
+    path = f"{books.base}/imports/opening-inventory"
+    preview = _upload(
+        manager,
+        path,
+        _standard(
+            manager,
+            path,
+            {
+                **source,
+                "side": "debit",
+                "account_code": "10501",
+                "stock_item_id": item,
+                "stock_warehouse_id": books.warehouse,
+                "stock_quantity": quantity,
+            },
+            {**source, "side": "credit", "account_code": "50402"},
+        ),
+    )
+    [effect] = _confirm(manager, path, preview)["effects"]
+    journal_path = f"{books.base}/journals/{effect['id']}"
+    opening = _ok(manager.get(journal_path))
+    _ok(manager.post(f"{journal_path}/post", json=_approval(opening)))
+
+
 def test_confirmed_order_transfers_credit_to_delivery_and_invoice_once(
     sales_books: TradeDrafts,
 ) -> None:
     books = sales_books
     manager = books.manager
-    sales.sales_api._stock(books, "2", "401")
     documents, order_line, customer = sales.sales_api._sale_order(books, "credit-order", "2")
+    order_path = documents.removesuffix("/documents/movement")
+    item = _ok(manager.get(order_path))["lines"][0]["item_id"]
+    _post_opening_stock(books, item, quantity="2", value="802")
     credit = f"{books.base}/stage2"
     _ok(
         manager.post(
@@ -56,7 +92,6 @@ def test_confirmed_order_transfers_credit_to_delivery_and_invoice_once(
     contracts = _ok(manager.get(f"{credit}/contracts", params={"counterparty_id": customer}))
     assert [row["id"] for row in contracts] == [contract["id"]]
     assert _ok(manager.get(f"{credit}/contracts")) == contracts
-    order_path = documents.removesuffix("/documents/movement")
     quote = _ok(manager.get(f"{order_path}/approval"))
     assert quote["approved_at"] is None
     approval = {key: quote[key] for key in ("version", "digest")}
@@ -174,6 +209,7 @@ def test_consignment_moves_physical_stock_at_zero_value_without_sellable_stock(
 def test_inventory_allowance_posts_and_reverses_without_repricing_fifo(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     sales.sales_api._stock(books, "2", "400")
@@ -224,31 +260,7 @@ def test_sale_of_opening_stock_requires_approval_of_the_fifo_margin_exception(
     manager = books.manager
     documents, _, customer = sales.sales_api._sale_order(books, "opening-margin-party", "1")
     item = _ok(manager.get(documents.removesuffix("/documents/movement")))["lines"][0]["item_id"]
-    branches = _ok(manager.get(f"{books.base}/branches"))
-    branch_code = next(branch["code"] for branch in branches if branch["id"] == books.north)
-    source = {"date": _OPENING_DATE, "amount": "200", "unit": "rial", "branch_code": branch_code}
-    path = f"{books.base}/imports/opening-inventory"
-    preview = _upload(
-        manager,
-        path,
-        _standard(
-            manager,
-            path,
-            {
-                **source,
-                "side": "debit",
-                "account_code": "10501",
-                "stock_item_id": item,
-                "stock_warehouse_id": books.warehouse,
-                "stock_quantity": "1",
-            },
-            {**source, "side": "credit", "account_code": "50402"},
-        ),
-    )
-    [effect] = _confirm(manager, path, preview)["effects"]
-    journal_path = f"{books.base}/journals/{effect['id']}"
-    opening = _ok(manager.get(journal_path))
-    _ok(manager.post(f"{journal_path}/post", json=_approval(opening)))
+    _post_opening_stock(books, item, quantity="1", value="200")
     price = _ok(
         manager.post(
             f"{books.base}/stage2/price-rules",
@@ -308,6 +320,7 @@ def test_sale_of_opening_stock_requires_approval_of_the_fifo_margin_exception(
 def test_posted_writeoff_consumes_allowance_and_reduces_the_open_receivable(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     _, invoice, customer = sales._sold(books)
     manager = books.manager
@@ -507,6 +520,7 @@ def _check_discount_scenarios(books: TradeDrafts, quote: dict, source_path: str)
 
 
 def test_matching_review_surfaces_exact_receipt_and_price_evidence(books: TradeDrafts) -> None:
+    post_zero_opening(books)
     manager = books.manager
     order = _ok(manager.get(books.documents.removesuffix("/documents")))
     supplier = order["counterparty_id"]
@@ -633,6 +647,7 @@ def _customer_advance(books: TradeDrafts, order_id: str, customer: str) -> str:
 def test_sales_advance_and_return_reconcile_credit_inventory_and_ledger(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     invoice_path, references, customer = sales._sold(books)
@@ -742,6 +757,7 @@ def test_sales_advance_and_return_reconcile_credit_inventory_and_ledger(
 
 
 def test_approved_stocktake_surplus_supports_sale_and_return(sales_books: TradeDrafts) -> None:
+    post_zero_opening(sales_books)
     books, manager = sales_books, sales_books.manager
     documents, order_line, _ = sales.sales_api._sale_order(books, "surplus-sale", "1")
     item = _ok(manager.get(documents.removesuffix("/documents/movement")))["lines"][0]["item_id"]
@@ -990,71 +1006,62 @@ def test_contract_price_is_applied_only_to_the_selected_contract(sales_books: Tr
     assert order["subtotal_irr"] == "720" and order["contract_id"] == contract["id"]
 
 
-def test_credit_group_default_is_independent_with_personal_override(
-    sales_books: TradeDrafts,
+def test_legacy_group_limit_is_retired_and_personal_credit_is_enforced(
+    sales_books: TradeDrafts, owner_engine: Engine,
 ) -> None:
     from tests.test_trade_orders_api import _register
 
     books = sales_books
     manager = books.manager
-    first = _register(manager, books.base, "counterparty", "credit-group-first")
-    second = _register(manager, books.base, "counterparty", "credit-group-second")
-    for party in (first, second):
-        _ok(
-            manager.put(
-                f"{books.base}/master-data/counterparty/{party}/commercial-profile",
-                json={
-                    "version": 0,
-                    "role": "customer",
-                    "details": {"credit_group": "Retail"},
-                },
-            )
+    customer = _register(manager, books.base, "counterparty", "legacy-credit-customer")
+    profile_path = f"{books.base}/master-data/counterparty/{customer}/commercial-profile"
+    profile = _ok(manager.put(
+        profile_path,
+        json={"version": 0, "role": "customer", "details": {"price_group": "retail"}},
+    ))
+    with owner_engine.begin() as conn:
+        conn.execute(
+            text("SELECT set_config('didban.company_id', :company, true)"),
+            {"company": books.company},
         )
+        conn.execute(text("""
+            UPDATE counterparty_commercial_profiles
+            SET details = details || '{"credit_group": "Retail"}'::jsonb
+            WHERE company_id = :company AND counterparty_id = :customer
+        """), {"company": books.company, "customer": customer})
+        conn.execute(text("""
+            INSERT INTO commercial_credit_limits
+                (id, company_id, credit_group, limit_irr, valid_from, version, created_by)
+            SELECT gen_random_uuid(), company_id, 'Retail', 100, DATE '2026-12-01', 1, created_by
+            FROM counterparty_commercial_profiles
+            WHERE company_id = :company AND counterparty_id = :customer
+        """), {"company": books.company, "customer": customer})
+
+    assert _ok(manager.get(profile_path)) == profile
+    assert _ok(manager.put(profile_path, json=profile)) == profile
     root = f"{books.base}/stage2"
-    limit = _ok(
-        manager.post(
-            f"{root}/credit-group-limits",
-            json={
-                "credit_group": "Retail",
-                "limit_irr": "500",
-                "valid_from": "2026-12-01",
-            },
-        )
-    )
-    assert _ok(manager.get(f"{root}/credit-group-limits"))[0]["id"] == limit["id"]
+    assert manager.get(f"{root}/credit-group-limits").status_code == 404
+    assert manager.post(f"{root}/credit-group-limits", json={}).status_code == 404
+    assert _ok(manager.get(f"{root}/credit-limits")) == []
+    params = {"counterparty_id": customer, "as_of": "2026-12-19"}
+    snapshot = _ok(manager.get(f"{root}/credit-snapshot", params=params))
+    assert snapshot["limit_id"] is None and snapshot["available_credit_irr"] is None
+    assert "credit_group" not in snapshot
 
-    def snapshot(party):
-        return _ok(
-            manager.get(
-                f"{root}/credit-snapshot", params={"counterparty_id": party, "as_of": "2026-12-19"}
-            )
-        )
-
-    def approve(party, key, quantity):
-        docs, _, _ = sales.sales_api._sale_order(books, key, quantity, customer_id=party)
+    def approve(key: str):
+        docs, _, _ = sales.sales_api._sale_order(books, key, "1", customer_id=customer)
         path = docs.removesuffix("/documents/movement")
         review = _ok(manager.get(f"{path}/approval"))
         return manager.post(f"{path}/approve", json={k: review[k] for k in ("version", "digest")})
 
-    assert snapshot(first)["credit_group"] == "Retail"
-    assert Decimal(snapshot(first)["available_credit_irr"]) == 500
-    approved = _ok(approve(first, "group-first-order", "1"))
-    assert approved["credit_basis"]["credit_group"] == "Retail"
-    assert approved["credit_basis"]["commercial_profile_version"] == 1
-    _ok(approve(second, "group-second-order", "1"))
-    assert Decimal(snapshot(first)["available_credit_irr"]) == 100
-    assert Decimal(snapshot(second)["available_credit_irr"]) == 100
-    _reject(approve(first, "group-excess-order", "0.5"), "exception_reason", status=409)
-    personal = _ok(
-        manager.post(
-            f"{root}/credit-limits",
-            json={"counterparty_id": second, "limit_irr": "300", "valid_from": "2026-12-01"},
-        )
-    )
-    personal_snapshot = snapshot(second)
-    assert (
-        personal_snapshot["limit_id"] == personal["id"]
-        and personal_snapshot["credit_group"] is None
-    )
-    assert Decimal(personal_snapshot["available_credit_irr"]) == -100
-    assert Decimal(snapshot(first)["available_credit_irr"]) == 100
+    approval = _ok(approve("retired-group-order"))
+    assert approval["credit_basis"]["limit_irr"] is None
+    assert "credit_group" not in approval["credit_basis"]
+    limit = _ok(manager.post(
+        f"{root}/credit-limits",
+        json={"counterparty_id": customer, "limit_irr": "500", "valid_from": "2026-12-01"},
+    ))
+    snapshot = _ok(manager.get(f"{root}/credit-snapshot", params=params))
+    assert snapshot["limit_id"] == limit["id"]
+    assert Decimal(snapshot["available_credit_irr"]) == 100
+    _reject(approve("personal-limit-order"), "exception_reason", status=409)

@@ -1,3 +1,8 @@
-import { CategoriesView } from '@/components/fixed-assets/assets-view';
-import { RequirePermission } from '@/components/workspace/require-permission';
-export default function Page(){return <RequirePermission module="fixed_assets" action="view"><CategoriesView/></RequirePermission>;}
+import { redirect } from 'next/navigation';
+
+import { findSettingsEntry, settingsHref } from '@/lib/settings-catalog';
+
+export default async function Page({ params }: { params: Promise<{ companyId: string }> }) {
+  const { companyId } = await params;
+  redirect(settingsHref(companyId, findSettingsEntry('asset-categories')));
+}

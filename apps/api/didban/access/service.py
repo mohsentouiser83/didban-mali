@@ -431,7 +431,7 @@ def resolve_session(
     ).first()
     if row is None:
         return None
-    auth_session, user = row.tuple()
+    auth_session, user = row._tuple()
     if (
         auth_session.revoked_at is not None
         or auth_session.expires_at <= moment
@@ -502,6 +502,22 @@ def list_companies(session: Session, actor: Actor) -> list[CompanySummary]:
         select(Company).where(Company.status == "active").order_by(Company.name, Company.id)
     )
     return [CompanySummary(c.id, c.name, c.profile, c.id in member_companies) for c in companies]
+
+
+def lock_current_membership(session: Session, access: CompanyAccess) -> CompanyAccess:
+    # Access changes update the membership row under an update lock. Hold a
+    # shared lock while reviewing and committing the currently allowed effect.
+    user = session.get(
+        User, access.actor.user_id, with_for_update={"read": True}, populate_existing=True
+    )
+    if user is None or not user.is_active:
+        raise PermissionDeniedError("user is not active")
+    if access.membership_id is None:
+        raise PermissionDeniedError("this action requires company membership")
+    session.get(
+        Membership, access.membership_id, with_for_update={"read": True}, populate_existing=True
+    )
+    return load_access(session, access.actor, access.company_id)
 
 
 def load_access(session: Session, actor: Actor, company_id: uuid.UUID) -> CompanyAccess:
@@ -691,7 +707,7 @@ def _membership(
     row = session.execute(query).first()
     if row is None:
         raise NotFoundError("member not found")
-    membership, user = row.tuple()
+    membership, user = row._tuple()
     return membership, user
 
 

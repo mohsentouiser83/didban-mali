@@ -8,18 +8,18 @@ import type { DisplayUnit } from '@/lib/api/company';
 import type { Journal, JournalLineInput, JournalSide } from '@/lib/api/journals';
 import { journalAmountIsValid, journalDateInput, journalDateToIso, journalTotals, normalizeAmount } from '@/lib/journal-format';
 
-type Line = JournalLineInput & { key: number };
+type Line = JournalLineInput & { key: number; opening_branch_id?: string };
 type EditorKind = 'manual' | 'opening' | 'closing' | 'template';
 const blankLine = (key: number, side: JournalSide, unit: Line['unit']): Line =>
   ({ key, account_id: '', side, amount: '', unit });
 
-export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual", initialDate?: string) {
+export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit, correction: boolean, initialKind: EditorKind = "manual", initialDate?: string, startWithoutLines = false) {
   const editingCorrection = journal?.kind === 'reversal';
   const fallbackUnit = unit === 'IRT' ? 'toman' : 'rial';
   const initialLines = editingCorrection ? journal.replacement?.lines : journal?.lines;
   const [lines, setLines] = useState<Line[]>(() => initialLines?.length
     ? initialLines.map((line, index) => ({ ...line, key: index }))
-    : [blankLine(0, 'debit', fallbackUnit), blankLine(1, 'credit', fallbackUnit)]);
+    : startWithoutLines ? [] : [blankLine(0, 'debit', fallbackUnit), blankLine(1, 'credit', fallbackUnit)]);
   const [nextKey, setNextKey] = useState(lines.length);
   const kind: EditorKind = journal?.kind === 'opening' || journal?.kind === 'closing' || journal?.kind === 'template' ? journal.kind : initialKind;
   const [date, setDate] = useState(() => journalDateInput(!correction || editingCorrection ? journal?.document_date ?? initialDate : undefined));
@@ -56,10 +56,12 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     const index = lines.findIndex((line) => line.key === key);
     const neighbor = lines[index + 1] ?? lines[index - 1];
     setLines((current) => current.filter((line) => line.key !== key));
-    window.setTimeout(() => document.getElementById(`journal-lines.${neighbor.key}.account_id`)?.focus(), 0);
+    window.setTimeout(() => (neighbor
+      ? document.getElementById(`journal-lines.${neighbor.key}.account_id`)
+      : document.getElementById('journal-add-line'))?.focus(), 0);
   }
 
-  function changeLine(key: number, changes: Partial<JournalLineInput>) {
+  function changeLine(key: number, changes: Partial<Line>) {
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...changes } : line));
   }
 

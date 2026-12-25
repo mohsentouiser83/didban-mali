@@ -18,19 +18,25 @@ import { VersionReview } from '@/components/ui/version-review';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useJournalEditor, type JournalEditor } from '@/hooks/use-journal-editor';
 import { useJournalOptions } from '@/hooks/use-journal-options';
-import { usePeriodAdjustment } from '@/hooks/use-period-adjustment';
-import { adjustmentLabels, PeriodAdjustmentFields } from './period-adjustment-fields';
 import type { ChartAccount } from '@/lib/api/chart';
 import { isApiError } from '@/lib/api/client';
 import type { DisplayUnit } from '@/lib/api/company';
 import type { FiscalPeriod } from '@/lib/api/periods';
-import { journalsApi, periodAdjustmentsApi, type Journal } from '@/lib/api/journals';
+import { accountRoleSettingsPath } from '@/lib/settings-catalog';
+import { journalsApi, type Journal, type OpeningReview } from '@/lib/api/journals';
 import { masterDataKind, type MasterKind, type MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
-import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
+import { formatJournalAmount, journalTotals, kindLabel, unitLabel } from '@/lib/journal-format';
 
-type Props = { journal?: Journal; correction?: boolean; adjustment?: boolean; openingPeriod?: FiscalPeriod; adjustmentKind?: import("@/lib/api/journals").PeriodAdjustmentKind };
+type Props = {
+  journal?: Journal;
+  correction?: boolean;
+  openingPeriod?: FiscalPeriod;
+  embedded?: boolean;
+  openingReview?: OpeningReview;
+  openingReviewPending?: boolean;
+};
 type Options = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
 const treatmentOptions = [
   { value: '', label: 'تعدیلات سنواتی (پیش‌فرض)' },
@@ -44,7 +50,9 @@ export function JournalEditorView(props: Props) {
   return <Editor {...props} options={options.data} />;
 }
 
-function Editor({ journal, correction = false, adjustment = false, adjustmentKind, openingPeriod, options }: Props & { options: Options }) {
+function Editor({
+  journal, correction = false, openingPeriod, embedded, options, openingReview, openingReviewPending,
+}: Props & { options: Options }) {
   const { company, access, can } = useCompany();
   const router = useRouter();
   const request = useRef<string>(null);
@@ -52,32 +60,53 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
   const [newer, setNewer] = useState<Journal>();
   const unit = options.displayUnit ?? journal?.display_unit ?? 'IRR';
   const base = `/companies/${company.company_id}/journals`;
-  const editor = useJournalEditor(journal, unit, correction, openingPeriod ? 'opening' : 'manual', openingPeriod?.start_date);
-  const adjusting = !correction && (adjustment || !!journal?.adjustment);
-  const adjustmentEditor = usePeriodAdjustment(adjusting,journal?.adjustment,editor.branch,adjustmentKind);
+  const sourcedRows = openingReview?.rows.filter(row => row.amount_irr !== '0') ?? [];
+  const hasSources = sourcedRows.length > 0;
+  const cannotSubmitOpening = Boolean(openingReviewPending || openingReview?.limited ||
+    (hasSources && (!openingReview?.token || sourcedRows.some(row => row.issue))));
+  const editor = useJournalEditor(journal, unit, correction, openingPeriod ? 'opening' : 'manual', openingPeriod?.start_date, hasSources);
+  const sourcedAmounts = sourcedRows.map(row => ({
+    account_id: '', side: row.side, unit: 'rial' as const, amount: row.amount_irr.replace(/^-/, ''),
+    opening_branch_id: row.branch_id ?? '',
+  }));
+  const allOpeningLines = [...editor.lines, ...sourcedAmounts];
+  const totals = hasSources ? journalTotals(allOpeningLines) : editor.totals;
+  const branchBalances = hasSources ? [...new Set(allOpeningLines.map(line => line.opening_branch_id ?? ''))]
+    .map(branch => ({
+      branch,
+      ...journalTotals(allOpeningLines.filter(line => (line.opening_branch_id ?? '') === branch)),
+    })) : [];
   const branches = options.branches.map(({ id, code, name }) => ({ value: id, label: `${name} · ${code}` }));
   const branchRequired = access?.branch_scope === 'selected';
-  if (!branchRequired) branches.unshift({ value: '', label: 'بدون تخصیص شعبه' });
+  if (!branchRequired) branches.unshift({ value: '', label: 'شعبه مرکزی' });
   if (editor.branch && !branches.some(({ value }) => value === editor.branch)) {
     branches.push({ value: editor.branch, label: 'شعبهٔ ثبت‌شده' });
   }
 
-  const title = openingPeriod ? 'مانده‌های افتتاحیه اولیه' : correction
+  for (const row of sourcedRows) {
+    if (row.branch_id && !branches.some(option => option.value === row.branch_id)) {
+      branches.push({ value: row.branch_id, label: row.branch_name ?? 'شعبهٔ ثبت‌شده' });
+    }
+  }
+
+  const title = openingPeriod ? 'مانده‌های شروع کار' : correction
     ? (editor.editingCorrection ? 'ویرایش اصلاح سند' : 'اصلاح سند')
-    : adjusting ? (journal?'ویرایش تعدیل دوره':adjustmentLabels[adjustmentEditor.kind]) : journal ? 'ویرایش پیش‌نویس سند' : `ثبت سند ${kindLabel[editor.kind]}`;
-  const back = openingPeriod ? `/companies/${company.company_id}/settings/periods` : journal ? `${base}/${journal.id}` : adjusting ? `/companies/${company.company_id}/journals/adjustments` : base;
+    : journal ? 'ویرایش پیش‌نویس سند' : `ثبت سند ${kindLabel[editor.kind]}`;
+  const back = openingPeriod ? `/companies/${company.company_id}/settings/periods` : journal ? `${base}/${journal.id}` : base;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (newer) return;
+    if (newer || cannotSubmitOpening) return;
     const values = editor.validate(options.accounts, branchRequired);
     if (!values) return;
-    if (openingPeriod && editor.totals.difference !== '0') {
+    if (branchBalances.some(branch => branch.difference !== '0')) {
+      editor.reject({ lines: 'جمع بدهکار و بستانکار هر شعبه باید برابر باشد.' });
+      return;
+    }
+    if (openingPeriod && totals.difference !== '0') {
       editor.reject({ lines: 'جمع مانده‌های بدهکار و بستانکار باید برابر باشد.' });
       return;
     }
-    const reviewed = adjusting ? adjustmentEditor.validate(values.document_date) : null;
-    if (reviewed && !reviewed.value) { editor.reject(reviewed.errors); return; }
     const saved = await editor.submit(async () => {
       request.current ??= crypto.randomUUID();
       const id = company.company_id;
@@ -94,11 +123,14 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             ? journalsApi.editCorrection(id, journal.id, { ...correctionBody, version: baseVersion })
             : journalsApi.correct(id, journal, { ...correctionBody, request_key: request.current }));
         }
-        if (reviewed?.value) return await (journal ? periodAdjustmentsApi.update(id,journal.id,{...values,version:baseVersion,adjustment:reviewed.value}) : periodAdjustmentsApi.create(id,{...values,adjustment:reviewed.value}));
         if (openingPeriod) {
           const { branch_id, description, lines } = values;
           return await journalsApi.createInitialOpening(id, openingPeriod.fiscal_year, {
             branch_id, description, lines, request_key: request.current,
+            ...(hasSources && openingReview?.token ? {
+              opening_inputs_token: openingReview.token,
+              opening_line_branches: editor.lines.map(line => line.opening_branch_id || null),
+            } : {}),
           });
         }
         return await (journal
@@ -117,15 +149,13 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
 
   return (
     <>
-      <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title={title}
-        actions={<>
-          {openingPeriod && can('journals', 'import') && <WorkbookImportButton
-            kind="opening-balances" title="ورود مانده‌های افتتاحیه از اکسل" label="ورود از اکسل" showLabel
-            onConfirmed={item => { const effect = item.effects.find(row => row.resource === 'journal'); if (effect) router.push(`${base}/${effect.id}`); }}
-            renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>)}
-          />}
-          <ButtonLink href={back}>بازگشت</ButtonLink>
-        </>} />
+      {!embedded && <PageHeader icon={<NotebookIcon size={24} />} title={title}
+        actions={<ButtonLink href={back}>بازگشت</ButtonLink>} />}
+      {openingPeriod && can('journals', 'import') && <div className="flex justify-end"><WorkbookImportButton
+        kind="opening-balances" title="ورود مانده‌های افتتاحیه از اکسل" label="ورود از اکسل" showLabel
+        onConfirmed={item => { const effect = item.effects.find(row => row.resource === 'journal'); if (effect) router.push(`${base}/${effect.id}`); }}
+        renderResult={item => item.effects.map(effect => <ButtonLink key={effect.id} href={`${base}/${effect.id}`}>مشاهدهٔ پیش‌نویس سند افتتاحیه</ButtonLink>)}
+      /></div>}
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
         <Panel className="grid gap-4 sm:grid-cols-2" aria-label="مشخصات سند">
           {openingPeriod ? <div className="grid gap-1">
@@ -133,8 +163,8 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             <p className="font-medium tabular-nums">{formatDate(openingPeriod.start_date)}</p>
           </div> : <TextField id="journal-document_date" label="تاریخ سند (شمسی)" calendar inputMode="text" required ltr
             value={editor.date} onChange={(event) => editor.setDate(event.target.value)} error={editor.fieldErrors.document_date} />}
-          {!correction ? (
-            <SelectField id="journal-branch_id" label="شعبه" required={branchRequired} disabled={adjusting&&!!journal}
+          {!correction && !hasSources ? (
+            <SelectField id="journal-branch_id" label="شعبه" required={branchRequired}
               placeholder={branchRequired ? 'انتخاب شعبه' : undefined} value={editor.branch} options={branches}
               onChange={(event) => editor.setBranch(event.target.value)} error={editor.fieldErrors.branch_id} />
           ) : null}
@@ -149,13 +179,18 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
               <p id="journal-treatment-help" className="mb-3 text-xs leading-6 text-muted">
                 فقط وقتی اثر دارد که تاریخ اصلاح در سال مالی بعد از سند اصلی باشد. در غیر این صورت گزینه را تغییر ندهید.
               </p>
+              {can('chart_of_accounts', 'view') && !editor.treatment
+                ? <ButtonLink variant="ghost" href={accountRoleSettingsPath(company.company_id)}>حساب‌های پیش‌فرض عملیات</ButtonLink>
+                : null}
               {editor.treatment === 'current_profit_loss' ? (
                 <TextAreaField id="journal-treatment_reason" label="دلیل ثبت در سود و زیان سال جاری" required maxLength={500}
                   value={editor.treatmentReason} onChange={(event) => editor.setTreatmentReason(event.target.value)}
                   error={editor.fieldErrors.treatment_reason} />
               ) : null}
-              <CheckboxField id="journal-replacement" label="سند جایگزین هم ساخته شود" checked={editor.withReplacement}
-                onChange={(event) => editor.setWithReplacement(event.target.checked)} />
+              {journal?.opening_from_records
+                ? <p className="text-sm text-muted">پس از ثبت سند برگشتی، پیش‌نویس جدید را از بخش افتتاحیه تهیه کنید.</p>
+                : <CheckboxField id="journal-replacement" label="سند جایگزین هم ساخته شود" checked={editor.withReplacement}
+                  onChange={(event) => editor.setWithReplacement(event.target.checked)} />}
             </div>
           ) : null}
           {!correction || editor.withReplacement ? (
@@ -166,11 +201,11 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             </div>
           ) : null}
         </Panel>
-        {adjusting && <PeriodAdjustmentFields editor={adjustmentEditor} errors={editor.fieldErrors} editing={!!journal}/>}
         {!correction || editor.withReplacement ? (
           <Panel id="journal-lines" tabIndex={-1} aria-describedby={editor.fieldErrors.lines ? "journal-lines-error" : undefined} className="flex flex-col gap-4" aria-labelledby="journal-lines-title">
-            <PanelTitle id="journal-lines-title">{openingPeriod ? 'مانده حساب‌ها' : 'ردیف‌ها'}</PanelTitle>
-            {openingPeriod && <p className="text-sm text-muted">مانده‌های ابتدای سال یا سیستم قبلی را وارد کنید. پس از تراز مانده‌ها، سند افتتاحیه برای تأیید ساخته می‌شود.</p>}
+            <PanelTitle id="journal-lines-title" actions={<Button id="journal-add-line" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
+              onClick={editor.addLine} disabled={editor.lines.length + sourcedRows.length >= 500}>{openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف'}</Button>}>{openingPeriod ? hasSources ? 'مانده‌های تکمیلی' : 'مانده حساب‌ها' : 'ردیف‌ها'}</PanelTitle>
+            {openingPeriod && <p className="text-sm text-muted">{hasSources ? 'مانده‌های بالا در جمع سند لحاظ شده‌اند. حساب‌هایی مثل سرمایه یا وام را اینجا اضافه کنید.' : 'مانده‌های حساب‌ها را در شروع دوره وارد کنید.'}</p>}
             {options.incomplete ? <FormMessage tone="warning">بعضی گزینه‌های حساب یا تفصیلی در دسترس نیستند.</FormMessage> : null}
             {options.accounts.length === 0 && !journal ? (
               <FormMessage tone="warning">
@@ -182,13 +217,17 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
             ) : null}
             <ol className="flex flex-col gap-3">
               {editor.lines.map((line, index) => (
-                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} />
+                <JournalLineFields key={line.key} line={line} index={index} editor={editor} options={options} journal={journal} opening={Boolean(openingPeriod)} branchChoices={hasSources ? branches : undefined} />
               ))}
             </ol>
-            <Button className="self-start" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
-              onClick={editor.addLine} disabled={editor.lines.length >= 500}>{openingPeriod ? 'افزودن مانده حساب' : 'افزودن ردیف'}</Button>
             <div id="journal-lines-error"><FormMessage>{editor.fieldErrors.lines}</FormMessage></div>
-            <JournalTotals debit={editor.totals.debit} credit={editor.totals.credit} difference={editor.totals.difference} unit={unit} />
+            {branchBalances.length > 1 && <ul className="space-y-1 text-sm">
+              {branchBalances.map(({ branch, difference }) => <li key={branch} className={difference === '0' ? 'text-muted' : 'text-warning'}>
+                {branches.find(option => option.value === branch)?.label ?? 'شعبهٔ ثبت‌شده'}
+                {' · '}{difference === '0' ? 'تراز' : `اختلاف ${formatJournalAmount(difference, unit)} ${unitLabel[unit]}`}
+              </li>)}
+            </ul>}
+            <JournalTotals debit={totals.debit} credit={totals.credit} difference={totals.difference} unit={unit} />
           </Panel>
         ) : null}
         <FormMessage>{editor.formError}</FormMessage>
@@ -211,8 +250,8 @@ function Editor({ journal, correction = false, adjustment = false, adjustmentKin
           </VersionReview>
         ) : newer ? <FormMessage>نسخهٔ فعلی ثبت قطعی شده است. جزئیات سند را باز کنید.</FormMessage> : null}
         <div className="flex flex-wrap justify-end gap-2">
-          <ButtonLink href={back}>انصراف</ButtonLink>
-          <Button type="submit" busy={editor.busy} disabled={Boolean(newer)} busyLabel="در حال ذخیره">{openingPeriod ? 'تولید پیش‌نویس افتتاحیه' : 'ذخیرهٔ پیش‌نویس'}</Button>
+          {!openingPeriod && <ButtonLink href={back}>انصراف</ButtonLink>}
+          <Button type="submit" busy={editor.busy} disabled={Boolean(newer) || cannotSubmitOpening} busyLabel="در حال ذخیره">{openingPeriod ? 'تولید پیش‌نویس افتتاحیه' : 'ذخیرهٔ پیش‌نویس'}</Button>
         </div>
       </form>
     </>
@@ -226,13 +265,14 @@ function recordOptions(items: MasterRecord[], code: string | null | undefined, b
   return [{ value: '', label: 'تخصیص داده نشده' }, ...options];
 }
 
-function JournalLineFields({ line, index, editor, options, journal, opening }: {
+function JournalLineFields({ line, index, editor, options, journal, opening, branchChoices }: {
   line: JournalEditor['lines'][number];
   index: number;
   editor: JournalEditor;
   options: Options;
   journal?: Journal;
   opening: boolean;
+  branchChoices?: { value: string; label: string }[];
 }) {
   const prefix = `lines.${line.key}`;
   const errors = editor.fieldErrors;
@@ -240,6 +280,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening }: {
   const change = (values: Partial<typeof line>) => editor.changeLine(line.key, values);
   const number = toPersianDigits(String(index + 1));
   const lineLabel = opening ? 'مانده' : 'ردیف';
+  const lineBranch = branchChoices ? line.opening_branch_id ?? '' : editor.branch;
   const accounts = options.accounts.map((item) => ({ value: item.id, label: `${item.code} · ${item.title}` }));
   if (line.account_id && !account) {
     const historical = [...journal?.lines ?? [], ...journal?.replacement?.lines ?? []].find(({ account_id }) => account_id === line.account_id);
@@ -259,7 +300,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening }: {
     return (
       <SelectField id={`journal-${prefix}.${field}`} label={position ? `${label} · ${masterDataKind[position.type].label}` : label}
         required={position?.required} value={line[field] ?? ''} error={errors[`${prefix}.${field}`]}
-        options={recordOptions(position ? options.records[position.type] ?? [] : [], line[field], editor.branch)}
+        options={recordOptions(position ? options.records[position.type] ?? [] : [], line[field], lineBranch)}
         onChange={(event) => change({ [field]: event.target.value })} />
     );
   }
@@ -284,16 +325,23 @@ function JournalLineFields({ line, index, editor, options, journal, opening }: {
         <SelectField id={`journal-${prefix}.unit`} label="واحد مبلغ" value={line.unit}
           options={[{ value: 'rial', label: 'ریال' }, { value: 'toman', label: 'تومان' }]}
           onChange={(event) => change({ unit: event.target.value === 'toman' ? 'toman' : 'rial' })} />
+        {branchChoices && branchChoices.length > 1 ? <SelectField
+          id={`journal-${prefix}.branch`} label="شعبه" options={branchChoices} value={lineBranch}
+          onChange={event => change({
+            opening_branch_id: event.target.value,
+            detail1_id: null, detail2_id: null, project_id: null, cost_center_id: null, sales_channel_id: null,
+          })}
+        /> : null}
         {detail('detail1_id', account?.detail1, 'تفصیلی اول')}
         {detail('detail2_id', account?.detail2, 'تفصیلی دوم')}
         {dimensions.map(({ kind, field }) => options.records[kind]?.length || line[field] ? (
           <SelectField key={kind} id={`journal-${prefix}.${field}`} label={masterDataKind[kind].label}
-            value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], editor.branch)}
+            value={line[field] ?? ''} options={recordOptions(options.records[kind] ?? [], line[field], lineBranch)}
             error={errors[`${prefix}.${field}`]} onChange={(event) => change({ [field]: event.target.value })} />
         ) : null)}
         <TextField id={`journal-${prefix}.description`} label={opening ? "شرح مانده" : "شرح ردیف"} maxLength={500} value={line.description ?? ''}
           onChange={(event) => change({ description: event.target.value })} error={errors[`${prefix}.description`]} />
-        {editor.lines.length > 2 ? (
+        {(editor.kind === 'opening' || editor.lines.length > 2) ? (
           <Button className="self-end justify-self-end" variant="destructive" icon={<TrashIcon size={17} aria-hidden />}
             aria-label={`حذف ${lineLabel} ${number}`} onClick={() => editor.removeLine(line.key)}>حذف {lineLabel}</Button>
         ) : null}

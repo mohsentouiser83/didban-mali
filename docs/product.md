@@ -66,7 +66,9 @@ The product should help finance teams complete their work faster through a fluen
 
 ### Treasury, payroll, and statutory workflows
 
-Under D57, the Receipts and Payments workspace (دریافت و پرداخت) presents customer receipts, supplier payments, open receivables and payables, and the treasury workflows below from one navigation group. Invoice and counterparty links provide access to the underlying commercial evidence.
+Under D65 and D66, Receipts and Payments (دریافت و پرداخت) opens authorized balances and documents in two direct lists. In «مطالبات و بدهی‌های باز», review upcoming and overdue invoices together, see separate receivable and payable totals, and start a receipt or payment from a row. In «اسناد دریافت و پرداخت», review both directions chronologically and select the document type when creating a draft. Use the type column to filter either list. Invoice and counterparty links provide access to the underlying commercial evidence.
+
+Banking (بانکداری) has its own sidebar entry. Review account activity, transfers, checks, payment channels, liquidity, exchange and commitments. In «عملیات بانک و صندوق», filter the common register by operation type and record cash counts, bank fees or petty cash funding, expenditure and returns. Each operation retains its own evidence and approval workflow.
 
 | Area | Required capability |
 | --- | --- |

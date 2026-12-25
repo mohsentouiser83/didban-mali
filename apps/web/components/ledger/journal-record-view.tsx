@@ -34,7 +34,8 @@ import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format'
 
 import { JournalEditorView, JournalTotals } from './journal-editor-view';
 import { JournalStatusBadge } from './journal-list-view';
-import { AdjustmentEvidence,adjustmentLabels } from './period-adjustment-fields';
+import { AdjustmentEvidence } from './adjustment-evidence';
+import { adjustmentLabels } from '@/lib/period-adjustment-labels';
 
 function tradeJournalTitle(journal: Journal) {
   if (journal.purchase_cost_reclassification) return 'سند مرتبط اصلاح بهای خرید';
@@ -59,7 +60,7 @@ export function JournalRecordView({ journalId, mode = 'read', initialVersion }: 
   if (!journal) return <Panel><ErrorState message={errorMessage(resource.error)} /></Panel>;
   const tradeDocument = Boolean(tradeJournalTitle(journal));
 
-  if (mode === 'edit' && journal.status === 'draft' && !journal.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit')) {
+  if (mode === 'edit' && journal.status === 'draft' && !journal.opening_from_records && !(journal.kind === 'opening' && !journal.lines.length) && !journal.adjustment && !journal.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit')) {
     return <JournalEditorView journal={journal} correction={journal.kind === 'reversal'} />;
   }
   if (mode === 'correct' && journal.status === 'posted' && !tradeDocument && can('journals', 'create') && !journal.reversal_id) {
@@ -136,9 +137,9 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
 
   return (
     <>
-      <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="سند حسابداری"
+      <PageHeader icon={<NotebookIcon size={24} />} title="سند حسابداری"
         actions={<>
-          {!version && current.status === 'draft' && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') ? (
+          {!version && current.status === 'draft' && !current.opening_from_records && !(current.kind === 'opening' && !current.lines.length) && !current.adjustment && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') ? (
             <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
           ) : null}
           {!version && current.status === 'posted' && !tradeDocument && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
@@ -230,6 +231,7 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
             <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
             {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
             {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
+            {approval.kind === 'opening' && !approval.lines.length ? <p>افتتاحیهٔ بدون مانده و بدون ردیف مالی</p> : null}
             <JournalTotals debit={approval.total_debit_irr} credit={approval.total_credit_irr} unit={approval.display_unit} />
             <JournalLinesTable lines={approval.lines} unit={approval.display_unit} caption="ردیف‌های نسخهٔ در حال تأیید" />
             {approval.replacement ? <JournalLinesTable lines={approval.replacement.lines} unit={approval.display_unit}

@@ -35,7 +35,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
   return (
     <>
       <PageHeader
-        icon={<Icon size={24} weight="duotone" />}
+        icon={<Icon size={24} />}
         title={`سفارش‌های ${config.title}`}
         actions={can(config.module, 'create') ? (
           <ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>
@@ -56,7 +56,7 @@ export function OrderListView({ kind, page }: { kind: OrderKind; page: number })
           <ErrorState message={errorMessage(resource.error)} action={
             <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>
           } />
-        ) : <Table stickyFirstColumn caption={`تاریخ، طرف حساب، جمع و وضعیت سفارش‌های ${config.title}`} emptyContent={<EmptyState icon={<Icon size={40} weight="duotone" />}
+        ) : <Table stickyFirstColumn caption={`تاریخ، طرف حساب، جمع و وضعیت سفارش‌های ${config.title}`} emptyContent={<EmptyState icon={<Icon size={40} />}
             title={page ? 'سفارشی در این صفحه نیست' : `هنوز سفارش ${config.title} ثبت نشده است`} />}>
             <THead><tr><TH>{config.party}</TH><TH>شماره سفارش</TH><TH>تاریخ سفارش</TH><TH className="text-end">جمع سفارش</TH><TH>وضعیت</TH></tr></THead>
             <tbody>

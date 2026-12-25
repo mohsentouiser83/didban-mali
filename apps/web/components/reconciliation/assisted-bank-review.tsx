@@ -88,7 +88,7 @@ export function AssistedBankReview({ record, accountName, onMatch }: { record: B
 function CandidateList({companyId,suggestions,matchInput,editable,onMatch}:{companyId:string;suggestions:AssistedBankAnalysis['candidates'];matchInput?:AssistedBankAnalysis['match_input'];editable:boolean;onMatch:(candidate:MatchCandidate,note?:string)=>void}){
   return <div className="space-y-3">
       <h4 className="font-medium">اسناد پیشنهادی برای تطبیق</h4>
-      {!suggestions.candidates.length ? <EmptyState icon={<BankIcon size={40} weight="duotone"/>} title="سند پیشنهادی یافت نشد"/> : suggestions.candidates.map((candidate) => {
+      {!suggestions.candidates.length ? <EmptyState icon={<BankIcon size={40}/>} title="سند پیشنهادی یافت نشد"/> : suggestions.candidates.map((candidate) => {
         const suggested = matchInput && matchInput.journal_id === candidate.journal_id && matchInput.journal_position === candidate.journal_position;
         return <div key={`${candidate.journal_id}:${candidate.journal_position}`} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3 text-sm">
           <div className="space-y-1"><p className="font-medium">سند {candidate.journal_number ?? 'بدون شماره'} · {formatDate(candidate.journal_date)}</p>

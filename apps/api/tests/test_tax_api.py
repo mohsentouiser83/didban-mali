@@ -20,6 +20,8 @@ from tests.test_sales_dispatch_posting_api import _dispatch, _evidence, _receipt
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 from tests.test_trade_orders_api import _branch
 
+pytestmark = pytest.mark.usefixtures("opened_ledger")
+
 admin = purchases.admin
 drafts = purchases.drafts
 books = purchases.books
@@ -120,6 +122,55 @@ def test_dated_vat_rate_versions_apply_to_the_posted_invoice_basis(
     )
     assert _ok(manager.get(preview))["calculated_vat_irr"] is None
     assert _trial(books) == trial
+
+
+def test_direct_purchase_discount_sets_stock_payable_and_vat_basis(books: TradeDrafts) -> None:
+    manager, base = books.manager, books.base
+    order = _order(books)
+    day = "2026-12-14"
+    lines = [{
+        "item_id": order["lines"][0]["item_id"], "quantity": "2",
+        "unit_price_irr": "250", "unit_discount": "50",
+    }]
+    preview = f"{base}/trade/purchase/direct-invoice-vat"
+    body = {"document_date": day, "lines": lines}
+    assert _ok(manager.post(preview, json=body)) == {
+        "basis_irr": "400", "calculated_vat_irr": None, "fractional_rial": False,
+    }
+    _ok(_approve_rule(books, _rule(books)))
+    assert _ok(manager.post(preview, json=body)) == {
+        "basis_irr": "400", "calculated_vat_irr": "40", "fractional_rial": False,
+    }
+    direct = f"{base}/trade/purchase/direct-invoices"
+    body.update(
+        branch_id=books.north, warehouse_id=books.warehouse,
+        counterparty_id=order["counterparty_id"],
+    )
+    _reject(_submit(manager, direct, {**body, "lines": [
+        {**lines[0], "unit_discount": "251"},
+    ]}, "invalid-discount"), "lines.0.unit_discount")
+    result = _created(_submit(manager, direct, body, "discounted-purchase"))
+    assert _created(_submit(manager, direct, body, "discounted-purchase")) == result
+    invoice = result["invoice"]
+    [line] = invoice["lines"]
+    assert (line["unit_discount"], line["unit_price_irr"]) == ("50", "200")
+    documents = f"{base}/trade/purchase/orders/{result['order_id']}/documents"
+    receipt = _created(_submit(manager, f"{documents}/movement", _document(
+        books.warehouse, _line(line["order_line_id"], "2", (line["id"], "2")),
+    ), "discounted-receipt"))
+    receipt_posting = f"{documents}/movement/{receipt['id']}/posting"
+    draft = _ok(manager.put(receipt_posting, json=purchases._preparation(receipt, "400")))
+    _ok(manager.post(f"{receipt_posting}/post", json=_approval(draft)))
+    path = f"{documents}/invoice/{invoice['id']}/posting"
+    evidence = {
+        **purchases._invoice_evidence("DISCOUNTED-BILL"),
+        "no_vat_confirmed": False, "recoverable_vat_confirmed": True,
+    }
+    _reject(manager.put(path, json={**evidence, "expected_vat_irr": "50"}), "expected_vat_irr")
+    reviewed = _ok(manager.put(path, json={**evidence, "expected_vat_irr": "40"}))
+    assert reviewed["payable_irr"] == "440"
+    posted = _ok(manager.post(f"{path}/post", json=_approval(reviewed)))
+    assert posted["outstanding_irr"] == "440"
 
 
 def test_vat_preview_uses_the_discount_in_the_current_invoice_journal_draft(

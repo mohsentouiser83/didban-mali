@@ -8,6 +8,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from didban.ledger.journal_inputs import digest
@@ -37,6 +38,7 @@ def _post_receipt(
     _ok(books.manager.post(f"{path}/post", json=_approval(draft)))
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_approved_order_supplies_its_window_and_only_its_unreceived_quantity(
     sales_books: TradeDrafts, admin: TestClient,
 ) -> None:
@@ -143,6 +145,7 @@ def test_pending_requisition_from_before_purchase_approvals_remains_reviewable(
     assert response["evidence"] == snapshot
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_purchase_workflow_tracks_posted_receipts_and_invoices(sales_books: TradeDrafts) -> None:
     from tests.test_purchase_invoice_posting_api import _invoice_evidence
     from tests.test_trade_documents_api import _document, _line

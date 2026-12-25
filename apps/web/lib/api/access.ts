@@ -2,9 +2,9 @@
 // caller's current membership and permissions.
 
 import { apiRequest } from './client';
+import type { TaxUnitValues } from './company';
 import type {
   AccessProfile,
-  AuditEvent,
   Branch,
   BranchScope,
   Catalog,
@@ -40,9 +40,14 @@ export const accessApi = {
 
   listBranches: (companyId: string, { signal }: Opts = {}) =>
     apiRequest<Branch[]>(`${company(companyId)}/branches`, { signal }),
-  createBranch: (companyId: string, body: { code: string; name: string }) =>
+  createBranch: (companyId: string, body: { code: string; name: string; tax_unit?: TaxUnitValues }) =>
     apiRequest<Branch>(`${company(companyId)}/branches`, { method: 'POST', body }),
-  updateBranch: (companyId: string, branchId: string, body: { version: number; name?: string; is_active?: boolean }) =>
+  updateBranch: (companyId: string, branchId: string, body: {
+    version: number;
+    name?: string;
+    is_active?: boolean;
+    tax_unit?: TaxUnitValues & { version: number };
+  }) =>
     apiRequest<Branch>(`${company(companyId)}/branches/${encodeURIComponent(branchId)}`, { method: 'PATCH', body }),
 
   listMembers: (companyId: string, { signal }: Opts = {}) =>
@@ -68,7 +73,4 @@ export const accessApi = {
     apiRequest<AccessProfile>(`${company(companyId)}/access-profiles/${encodeURIComponent(profileId)}`, { method: 'PUT', body }),
   assignAccessProfiles: (companyId: string, membershipId: string, body: { version: number; profile_ids: string[] }) =>
     apiRequest<MemberDetail>(`${company(companyId)}/members/${encodeURIComponent(membershipId)}/access-profiles`, { method: 'PUT', body }),
-
-  accessAudit: (companyId: string, { signal, limit = 200 }: Opts & { limit?: number } = {}) =>
-    apiRequest<AuditEvent[]>(`${company(companyId)}/access-audit?limit=${limit}`, { signal }),
 };

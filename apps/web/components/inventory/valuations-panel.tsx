@@ -20,9 +20,9 @@ import { formatOrderAmount, parseOrderDecimal } from '@/lib/trade-orders';
 import { JournalPostingReview } from '@/components/trade/journal-posting-review';
 
 const labels={write_down:'کاهش ارزش',reversal:'برگشت کاهش ارزش'};
-export function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:ValuationInput["action_kind"];items:MasterRecord[];warehouses:MasterRecord[];onClose:()=>void;onSaved:(row:Valuation)=>void}){
+export function ValuationEditor({kind,items,warehouses,fixedWarehouse,onClose,onSaved}:{kind:ValuationInput["action_kind"];items:MasterRecord[];warehouses:MasterRecord[];fixedWarehouse?:MasterRecord;onClose:()=>void;onSaved:(row:Valuation)=>void}){
   const {company:{company_id:id},access}=useCompany();
-  const [item,setItem]=useState(''),[warehouse,setWarehouse]=useState(''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[nrv,setNrv]=useState(''),[evidence,setEvidence]=useState('');
+  const [item,setItem]=useState(''),[warehouse,setWarehouse]=useState(fixedWarehouse?.id ?? ''),[date,setDate]=useState(journalDateInput),[amount,setAmount]=useState(''),[nrv,setNrv]=useState(''),[evidence,setEvidence]=useState('');
   const {busy,fieldErrors,formError,submit,reject}=useFormSubmit('valuation');
   async function save(){
     const as_of=journalDateToIso(date),value=parseOrderDecimal(amount),net=parseOrderDecimal(nrv);
@@ -32,7 +32,7 @@ export function ValuationEditor({kind,items,warehouses,onClose,onSaved}:{kind:Va
   }
   return <Dialog open placement="end" title={labels[kind]} onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} onClick={()=>void save()}>ثبت پیش‌نویس</Button>}><div className="space-y-3">
     <SelectField id="valuation-item_id" label="کالا" required value={item} placeholder="انتخاب" options={items.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))} onChange={(e)=>setItem(e.target.value)} error={fieldErrors.item_id}/>
-    <SelectField id="valuation-warehouse_id" label="انبار" value={warehouse} required={access?.branch_scope!=='all'} options={[{value:'',label:'کل شرکت'},...warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))]} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
+    <SelectField id="valuation-warehouse_id" label="انبار" value={warehouse} required={!!fixedWarehouse || access?.branch_scope!=='all'} disabled={!!fixedWarehouse} options={fixedWarehouse ? [{value:fixedWarehouse.id,label:fixedWarehouse.name}] : [{value:'',label:'کل شرکت'},...warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:row.name}))]} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
 
     <TextField id="valuation-as_of" label="تاریخ ارزیابی (شمسی)" calendar required ltr value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.as_of}/>
     <AmountField id="valuation-amount_irr" label="مبلغ تعدیل (ریال)" required value={amount} onValueChange={setAmount} error={fieldErrors.amount_irr}/>
@@ -48,8 +48,8 @@ export function ValuationReview({record,onClose,onUpdated}:{record:Valuation;onC
   const journal=draft??saved.data?.journal;
   return <Dialog open placement="end" title={labels[record.action_kind]} onClose={()=>{if(!busy)onClose();}}><div className="space-y-4"><p>{formatDate(record.as_of)} · {formatOrderAmount(record.amount_irr)}</p><p>خالص ارزش بازیافتنی {formatOrderAmount(record.net_realizable_value_irr)}</p>
     {saved.loading?<SkeletonRows/>:saved.error?<FormMessage>{errorMessage(saved.error)}</FormMessage>:null}
-    {record.status!=='posted'&&journal?.status!=='posted'&&can('inventory','create')?<Button busy={busy} variant="secondary" onClick={async()=>{const result=await submit(()=>inventoryReviewApi.prepareValuation(id,record));if(result){setDraft(result.journal);onUpdated();}}}>آماده‌سازی سند</Button>:null}
-    {journal?<><JournalPostingReview journal={journal}/>{journal.status==='draft'&&can('inventory','approve')&&can('journals','approve')&&can('journals','post')?<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryReviewApi.postValuation(id,record,journal));if(result){setDraft(result.journal);onUpdated();}}}>تأیید نسخه و ثبت قطعی</Button>:null}</>:null}
+    {record.status!=='posted'&&journal?.status!=='posted'&&can('stock_allowances','create')?<Button busy={busy} variant="secondary" onClick={async()=>{const result=await submit(()=>inventoryReviewApi.prepareValuation(id,record));if(result){setDraft(result.journal);onUpdated();}}}>آماده‌سازی سند</Button>:null}
+    {journal?<><JournalPostingReview journal={journal}/>{journal.status==='draft'&&can('stock_allowances','approve')&&can('journals','approve')&&can('journals','post')?<Button busy={busy} onClick={async()=>{const result=await submit(()=>inventoryReviewApi.postValuation(id,record,journal));if(result){setDraft(result.journal);onUpdated();}}}>تأیید نسخه و ثبت قطعی</Button>:null}</>:null}
     <FormMessage>{formError}</FormMessage>
   </div></Dialog>;
 }

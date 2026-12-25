@@ -63,7 +63,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
 
   return (
     <>
-      <PageHeader icon={<Icon size={24} weight="duotone" />} title={label}
+      <PageHeader icon={<Icon size={24} />} title={label}
         actions={<>
           {!invoice&&sourceInvoiceId&&document?.lines.some(line=>line.matches.some(match=>match.document_id===sourceInvoiceId))?<ButtonLink href={`${oppositePath}/${sourceInvoiceId}`}>بازگشت به فاکتور</ButtonLink>:null}
           <ButtonLink href={orderPath}>گردش سفارش</ButtonLink>
@@ -98,7 +98,7 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
               <THead><tr>
                 <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>{document.status === 'posted' ? 'مقدار ثبت‌شده' : 'مقدار پیش‌نویس'}</TH>
-                {invoice ? <><TH className="text-end">قیمت واحد سفارش</TH><TH className="text-end">قیمت واحد فاکتور</TH></> : null}
+                {invoice ? <><TH className="text-end">قیمت واحد سفارش</TH><TH className="text-end">{document.lines.some(line => line.unit_discount) ? 'قیمت خالص واحد فاکتور' : 'قیمت واحد فاکتور'}</TH></> : null}
                 {canViewOpposite ? <TH>تطبیق پیشنهادی</TH> : null}
               </tr></THead>
               <tbody>
@@ -116,7 +116,11 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
                       <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
                       {invoice ? <>
                         <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.order_unit_price_irr)}</TD>
-                        <TD className="whitespace-nowrap text-end">{line.unit_price_irr !== null ? formatOrderAmount(line.unit_price_irr) : '—'}</TD>
+                        <TD className="whitespace-nowrap text-end">{line.unit_price_irr !== null ? formatOrderAmount(line.unit_price_irr) : '—'}
+                          {line.unit_discount ? <p className="text-xs text-muted">تخفیف هر واحد {document.currency_code
+                            ? `${formatOrderQuantity(line.unit_discount)} ${document.currency_code}`
+                            : formatOrderAmount(line.unit_discount)}</p> : null}
+                        </TD>
                       </> : null}
                       {canViewOpposite ? <TD>{line.matches.length ? (
                         <ul className="flex flex-col">

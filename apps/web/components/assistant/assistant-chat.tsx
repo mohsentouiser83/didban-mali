@@ -147,11 +147,11 @@ export function AssistantChat() {
   return <>
     <Button ref={trigger} aria-label="باز کردن دستیار هوشمند" aria-expanded={open} onClick={() => open ? close() : setOpen(true)}
       className="fixed bottom-4 left-4 z-40 size-14 rounded-full px-0 shadow-overlay sm:bottom-6 sm:left-6"
-      icon={<ChatCircleDotsIcon size={28} weight="duotone" aria-hidden />}><span className="sr-only">دستیار هوشمند</span></Button>
+      icon={<ChatCircleDotsIcon size={28} aria-hidden />}><span className="sr-only">دستیار هوشمند</span></Button>
     <section data-open={open} inert={!open} role="dialog" aria-modal="false" aria-labelledby="assistant-title" onKeyDown={(e) => { if (e.key === 'Escape' && !question && !voiceReview && !attachment && !batchQuestion && !sourceReview) { e.stopPropagation(); close(); } }}
       className="fixed bottom-4 left-4 z-40 hidden h-[min(640px,calc(100dvh-2rem))] w-[min(440px,calc(100vw-2rem))] flex-col overflow-hidden rounded-summary border border-border bg-surface shadow-overlay motion-panel origin-bottom-left data-[open=true]:flex sm:bottom-6 sm:left-6">
       <header className="flex items-center justify-between gap-2 border-b border-border p-3">
-        <div className="flex items-center gap-2"><ChatCircleDotsIcon size={27} weight="duotone" className="text-primary" aria-hidden /><div><h2 id="assistant-title" className="font-semibold">دستیار هوشمند</h2><p className="max-w-56 truncate text-xs text-muted">{company.name}</p></div></div>
+        <div className="flex items-center gap-2"><ChatCircleDotsIcon size={27} className="text-primary" aria-hidden /><div><h2 id="assistant-title" className="font-semibold">دستیار هوشمند</h2><p className="max-w-56 truncate text-xs text-muted">{company.name}</p></div></div>
         <Button variant="ghost" aria-label="بستن دستیار" icon={<XIcon size={18} aria-hidden />} onClick={close}><span className="sr-only">بستن</span></Button>
       </header>
       {(threads.data?.length ?? 0) > 1 && <div className="border-b border-border px-3 py-2"><SelectField id="assistant-thread" label="گفت‌وگو" value={thread ?? ''} disabled={busy} onChange={(e) => { setThread(e.target.value); setError(''); }}

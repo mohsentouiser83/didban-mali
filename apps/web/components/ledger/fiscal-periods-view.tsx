@@ -93,7 +93,7 @@ export function FiscalPeriodsView() {
   return (
     <>
       <PageHeader
-        icon={<CalendarBlankIcon size={24} weight="duotone" />}
+        icon={<CalendarBlankIcon size={24} />}
         title="دوره‌های مالی"
         actions={<><ButtonLink href={`/companies/${companyId}/journals/locks`}>بستن بازه اسناد</ButtonLink>{can('periods', 'create') && data ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setDialog({ kind: 'create' })}>
@@ -110,7 +110,7 @@ export function FiscalPeriodsView() {
         ) : !data ? (
           <ErrorState message={errorMessage(resource.error)} />
         ) : <Table stickyFirstColumn caption="سال، تاریخ آغاز، تاریخ پایان و وضعیت هر دورهٔ مالی" emptyContent={<EmptyState
-            icon={<CalendarBlankIcon size={40} weight="duotone" />}
+            icon={<CalendarBlankIcon size={40} />}
             title="هنوز دوره‌ای تعریف نشده است"
           />}>
             <THead>
@@ -199,7 +199,7 @@ function CreatePeriodDialog({ companyId, currentYear, onClose, onSaved }: {
       open
       onClose={busy ? () => undefined : onClose}
       title="دورهٔ مالی جدید"
-      icon={<CalendarBlankIcon size={22} weight="duotone" />}
+      icon={<CalendarBlankIcon size={22} />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <TextField
@@ -320,7 +320,7 @@ function PeriodHistoryDialog({ companyId, year, onClose }: {
       open
       onClose={onClose}
       title={`تاریخچهٔ دورهٔ ${yearLabel(year)}`}
-      icon={<ClockCounterClockwiseIcon size={22} weight="duotone" />}
+      icon={<ClockCounterClockwiseIcon size={22} />}
     >
       {can('periods', 'export') ? (
         <div className="mb-4 flex flex-wrap gap-2">

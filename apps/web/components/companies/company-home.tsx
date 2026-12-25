@@ -10,7 +10,7 @@ export function CompanyHome() {
   const { company } = useCompany();
   return (
     <>
-      <PageHeader icon={<HouseIcon size={24} weight="duotone" />} title="میز کار" description={company.name} />
+      <PageHeader icon={<HouseIcon size={24} />} title="میز کار" description={company.name} />
       <DefaultDashboard />
     </>
   );

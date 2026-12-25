@@ -15,6 +15,7 @@ from openpyxl import load_workbook
 from didban.reporting import delivery_margin, margin_variance
 from tests import test_sales_dispatch_posting_api as dispatch_api
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_access_api import _login, _member, _user
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts, _created, _order, _register, _submit
@@ -120,6 +121,7 @@ def _book_adjustments(source: TradeDrafts) -> str:
 def test_variance_separates_price_volume_mix_fifo_and_booked_adjustments(
     admin: TestClient, sales_books: TradeDrafts, tmp_path: Path
 ) -> None:
+    post_zero_opening(sales_books)
     source = sales_books
     manager, company = source.manager, source.base
     second_docs, second_lines = _order(manager, company, "purchase", source.north, "Variance B")

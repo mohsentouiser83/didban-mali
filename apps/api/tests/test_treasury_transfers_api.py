@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from httpx import Response
+from httpx2 import Response
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _CORRECTION_DATE,
     _DOCUMENT_DATE,
@@ -68,6 +69,7 @@ def _entries(stage: dict) -> list[tuple[str, str, str]]:
 
 
 def test_transfer_moves_exact_amount_through_funds_in_transit(books: Books) -> None:
+    post_zero_opening(books)
     cash, bank = books.cash_box_id, _bank(books)
 
     created = _created(_transfer(books, "first", cash, bank, "500"))

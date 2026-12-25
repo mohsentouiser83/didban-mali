@@ -11,6 +11,9 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from sqlalchemy.exc import IntegrityError
 
+from didban.access import service as access_service
+from didban.http.journal_routes import CreateJournalRequest, journal_out
+from didban.ledger import journals as journal_service
 from didban.persistence.database import transaction
 from didban.persistence.period_close_package_models import PeriodClosePackageJournal
 from didban.workbooks.workbook import MEDIA_TYPE
@@ -82,20 +85,31 @@ def _setup_closed_books(books: journals.Books) -> tuple[dict, dict, dict]:
     revenue["lines"][1].update(account_id=books.chart["60101"], side="credit")
     _posted_journal(books, revenue)
 
-    adjustment = books.draft("unbilled expense", "100")
-    adjustment.pop("request_key")
-    adjustment.pop("kind")
-    adjustment["adjustment"] = {
-        "kind": "period_adjustment",
-        "source_reference": "adjustment-001",
-        "basis": "Approved expense reconciliation",
-        "reason": "Recognize reviewed expense",
-        "covered_from": "2026-04-04",
-        "covered_through": "2026-04-04",
-    }
-    source = _ok(
-        _post(books, _created(manager.post(f"{base}/period-adjustments", json=adjustment)))
-    )
+    # Seed evidence saved by the former workflow without restoring its API.
+    body = CreateJournalRequest.model_validate(books.draft("unbilled expense", "100"))
+    with transaction() as session:
+        actor = access_service.authenticate(
+            session, email="manager@example.com", passphrase=journals._PASSPHRASE,
+        ).actor
+    assert actor is not None
+    with transaction() as session:
+        access = access_service.load_access(session, actor, UUID(base.rsplit("/", 1)[1]))
+        historical = journal_service.create_controlled_draft(
+            session, access, request_key="system:historical-adjustment", draft=body.draft(),
+            operation={
+                "workflow": "period_adjustment",
+                "kind": "period_adjustment",
+                "source_reference": "adjustment-001",
+                "basis": "Approved expense reconciliation",
+                "reason": "Recognize reviewed expense",
+                "covered_from": "2026-04-04",
+                "covered_through": "2026-04-04",
+                "source_journal_id": None,
+                "source_version": None,
+            },
+        )
+        draft = journal_out(historical).model_dump(mode="json")
+    source = _ok(_post(books, draft))
     pending = _case(books, "open-item")
     _resolve(books, _case(books, "resolved-item"))
     closing = _ok(_post(books, closes._close_draft(books, "close-for-report")))

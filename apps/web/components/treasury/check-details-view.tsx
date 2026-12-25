@@ -29,7 +29,7 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
   const result=useResource(`check:${id}:${checkId}`,(signal)=>creditInstrumentsApi.check(id,checkId,signal));
   const row=result.data;
   const refs=useCreditReferences(row?.branch_id??'');
-  const books=useResource(row?.checkbook_id?`checkbooks:${id}`:null,(signal)=>creditInstrumentsApi.checkbooks(id,signal));
+  const books=useResource(row?.checkbook_id && can('checkbooks','view')?`checkbooks:${id}`:null,(signal)=>creditInstrumentsApi.checkbooks(id,signal));
   const presentment=useResource(row?.presentment_id?`check-presentment:${id}:${row.presentment_id}`:null,(signal)=>treasuryDocumentsApi.get(id,row!.presentment_id!,signal));
   const [cancel,setCancel]=useState(false),[replace,setReplace]=useState(false),[event,setEvent]=useState<CheckEventKind|null>(null);
   const base=`/companies/${id}/treasury`;
@@ -43,7 +43,7 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
       <Panel className="grid gap-4">
         <div className="flex items-center justify-between gap-2"><PanelTitle>{row.reference}{row.number && <> · <bdi dir="ltr">{row.number}</bdi></>}</PanelTitle><CheckStatusBadge status={row.status}/></div>
         <dl className="grid gap-3 sm:grid-cols-3">
-          {[[ 'نوع',row.direction==='receipt'?'دریافتی':'پرداختی'],['طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ چک',formatDate(row.instrument_date)],['سررسید',formatDate(row.due_date)],['شعبه',refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'سطح شرکت'], ...(row.leaf_number?[['شماره برگ',String(row.leaf_number)]]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
+          {[[ 'نوع',row.direction==='receipt'?'دریافتی':'پرداختی'],['طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ چک',formatDate(row.instrument_date)],['سررسید',formatDate(row.due_date)],['شعبه',refs.branches.data?.find(b=>b.id===row.branch_id)?.name??'شعبه مرکزی'], ...(row.leaf_number?[['شماره برگ',String(row.leaf_number)]]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
         </dl>
         <p className="text-sm">{row.evidence}</p>
         {row.cancellation_reason&&<p className="text-sm">علت ابطال: {row.cancellation_reason}</p>}
@@ -51,8 +51,8 @@ export function CheckDetailsView({checkId}:{checkId:string}) {
           {row.replaces_check_id&&<ButtonLink href={`${base}/checks/${row.replaces_check_id}`}>چک اصلی</ButtonLink>}
           {row.opening_journal_id&&can('journals','view')&&<ButtonLink href={`/companies/${id}/journals/${row.opening_journal_id}`}>سند افتتاحیه</ButtonLink>}
           {can('settlements','view')&&can('counterparties','view')&&can(row.direction==='receipt'?'sales':'purchasing','view')&&((row.status==='registered'&&can('settlements','create')&&create)||row.settlement_id)&&<ButtonLink href={`${settlePath}?${row.settlement_id?`settlement=${row.settlement_id}`:`check=${row.id}`}`}>{row.settlement_id?'مشاهدهٔ تسویه مرتبط':'ثبت دریافت یا پرداخت چک'}</ButtonLink>}
-          {row.status==='registered'&&can('treasury','approve')&&<Button variant="destructive" onClick={()=>setCancel(true)}>ابطال چک</Button>}
-          {create&&(row.status==='returned'||row.status==='cancelled')&&<Button onClick={()=>setReplace(true)}>ثبت جایگزین</Button>}
+          {row.status==='registered'&&can('checks','approve')&&<Button variant="destructive" onClick={()=>setCancel(true)}>ابطال چک</Button>}
+          {can('checks','create')&&(row.status==='returned'||row.status==='cancelled')&&<Button onClick={()=>setReplace(true)}>ثبت جایگزین</Button>}
           {create&&eventReady&&row.direction==='receipt'&&row.status==='outstanding'&&<Button onClick={()=>setEvent('check_presentment')}>واگذاری به بانک</Button>}
           {create&&eventReady&&(row.status==='outstanding'||row.status==='presented')&&<Button onClick={()=>setEvent('check_clearance')}>{row.direction==='receipt'?'ثبت وصول':'ثبت پرداخت چک'}</Button>}
         </div>

@@ -56,10 +56,7 @@ export function AccountRolesView() {
 
   return (
     <>
-      <PageHeader
-        icon={<LinkSimpleIcon size={24} weight="duotone" />}
-        title="حساب‌های پیش‌فرض عملیات"
-      />
+      <PageHeader icon={<LinkSimpleIcon size={24} />} title="حساب‌های پیش‌فرض عملیات" />
       <TableToolbarScope><Panel aria-label="حساب‌های پیش‌فرض عملیات" className="flex flex-col gap-4">
         {can('chart_of_accounts', 'export') ? <TableExchange>
           <WorkbookExportLink companyId={companyId} kind="account-roles" />
@@ -71,7 +68,7 @@ export function AccountRolesView() {
         ) : (
           <>
             <Table emptyContent={<EmptyState
-            icon={<TreeStructureIcon size={40} weight="duotone" />}
+            icon={<TreeStructureIcon size={40} />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
               <ButtonLink href={settingsHref(companyId, findSettingsEntry('chart-of-accounts'))}>
@@ -214,7 +211,7 @@ function ChangeRoleDialog({
       open
       onClose={busy ? () => undefined : onClose}
       title={`حساب پیش‌فرض ${roleLabel(role.role)}`}
-      icon={<LinkSimpleIcon size={22} weight="duotone" />}
+      icon={<LinkSimpleIcon size={22} />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         {options.length > 10 ? (

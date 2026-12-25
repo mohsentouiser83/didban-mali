@@ -453,3 +453,47 @@ def test_create_user_with_company_access_is_atomic_and_admin_only(admin: TestCli
     assert response.status_code == 201, response.text
     assert response.json()["profile_ids"] == ["viewer"]
     assert _login(body["email"]).get(f"/api/companies/{company}/access").status_code == 200
+
+
+def test_system_logs_capture_attributed_activity_without_payloads(admin: TestClient) -> None:
+    _user(admin, "viewer")
+    company = _company(admin, "Activity test")
+    _member(admin, company, "viewer", "viewer")
+    viewer = _login("viewer@example.com")
+    assert viewer.get(f"/api/companies/{company}/access").status_code == 200
+    assert viewer.get("/api/system-logs").status_code == 403
+    assert viewer.get("/api/system-logs/export").status_code == 403
+    assert viewer.post("/api/auth/logout").status_code == 204
+
+    filters = {"actor_email": "viewer@example.com", "limit": 1}
+    page = admin.get("/api/system-logs", params=filters)
+    assert page.status_code == 200, page.text
+    first = page.json()
+    assert first["rows"][0]["operation"] == "/api/auth/logout"
+    assert first["rows"][0]["status_code"] == 204
+    following = admin.get("/api/system-logs", params={**filters, **first["next"]})
+    assert following.json()["rows"][0]["status_code"] == 403
+
+    rows = admin.get(
+        "/api/system-logs",
+        params={"actor_email": "viewer@example.com", "company_name": "Activity test"},
+    ).json()["rows"]
+    assert [(row["operation"], row["status_code"]) for row in rows] == [
+        ("/api/companies/{company_id}/access", 200),
+    ]
+    assert PASSPHRASE not in page.text
+    assert company not in str(rows)
+    download = admin.get(
+        "/api/system-logs/export", params={"actor_email": "viewer@example.com", "method": "POST"}
+    )
+    assert download.status_code == 200
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(BytesIO(download.content), read_only=True).active
+    assert sheet is not None
+    data = list(sheet.values)
+    assert {row[4] for row in data if row[1] == "viewer@example.com"} == {
+        "/api/auth/login", "/api/auth/logout"
+    }

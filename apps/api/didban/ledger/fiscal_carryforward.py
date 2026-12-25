@@ -299,7 +299,7 @@ def active_close(session: Session, company_id: uuid.UUID, year: int) -> FiscalCa
     )
 
 
-def opening_available(session: Session, company_id: uuid.UUID, year: int) -> None:
+def has_effective_opening(session: Session, company_id: uuid.UUID, year: int) -> bool:
     effective = (
         _posted_revisions(company_id, year)
         .where(
@@ -309,7 +309,11 @@ def opening_available(session: Session, company_id: uuid.UUID, year: int) -> Non
         )
         .limit(1)
     )
-    if session.scalar(effective) is not None:
+    return session.scalar(effective) is not None
+
+
+def opening_available(session: Session, company_id: uuid.UUID, year: int) -> None:
+    if has_effective_opening(session, company_id, year):
         raise ConflictError("the fiscal year already has an effective opening journal")
 
 

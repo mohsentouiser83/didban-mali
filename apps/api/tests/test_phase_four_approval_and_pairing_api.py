@@ -88,6 +88,15 @@ def test_bot_company_choices_require_same_active_identity_and_pairing(books, mon
     assert len(_ok(books.manager.post(path, json=chat, headers=headers))) == 1
     assert books.manager.post(request_path, json=text, headers=headers).status_code == 404
 
+    logs = _ok(
+        books.admin.get(
+            "/api/system-logs",
+            params={"channel": channel, "actor_email": "manager@example.com", "operation": "/text"},
+        )
+    )["rows"]
+    assert {row["status_code"] for row in logs} == {200, 404}
+    assert all(row["operation"].endswith("/threads/{thread_id}/text") for row in logs)
+
 
 def _routing_payload(draft, due, tiers):
     return {

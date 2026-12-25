@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { OpeningInventoryImport } from './opening-inventory-import';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -32,7 +33,7 @@ export function InventoryDocumentWorkflow({type,onChanged}: {type: InventoryDocu
   if (type === 'purchase_receipt' || type === 'purchase_return' || type === 'purchase_arrival') return can('purchasing','view') ? <ButtonLink href={`${base}/purchases`}>انتخاب سند خرید</ButtonLink> : <p>دسترسی مشاهده خرید لازم است.</p>;
   if (type === 'sales_issue' || type === 'sales_return') return can('sales','view') ? <ButtonLink href={`${base}/sales`}>انتخاب سند فروش</ButtonLink> : <p>دسترسی مشاهده فروش لازم است.</p>;
   if (type === 'stocktake_surplus' || type === 'stocktake_shortage') return <ButtonLink href={`${base}/inventory/operations/counts`}>انتخاب شمارش انبار</ButtonLink>;
-  if (type === 'opening') return <ButtonLink href={`${base}/inventory`}>موجودی افتتاحیه</ButtonLink>;
+  if (type === 'opening') return <OpeningInventoryImport onConfirmed={onChanged} showLabel/>;
   return null;
 }
 

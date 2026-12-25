@@ -141,7 +141,7 @@ export function FiscalMonthsDialog({ companyId, period, onClose }: {
       size="lg"
       onClose={locking ? () => undefined : onClose}
       title={title}
-      icon={<CalendarBlankIcon size={22} weight="duotone" />}
+      icon={<CalendarBlankIcon size={22} />}
     >
       {view.kind === 'lock' && active ? (
         <MonthLockForm

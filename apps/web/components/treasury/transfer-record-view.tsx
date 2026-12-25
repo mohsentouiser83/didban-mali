@@ -37,7 +37,7 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
   }
 
   return <>
-    <PageHeader title="جزئیات انتقال وجه" icon={<WalletIcon size={24} weight="duotone" />}
+    <PageHeader title="جزئیات انتقال وجه" icon={<WalletIcon size={24} />}
       actions={<>
         {record?.status === 'reversed' && can('treasury', 'create') && transfers.data && !replacement && !transfers.error &&
           <Button onClick={() => setReplacing(true)}>ثبت جایگزین</Button>}</>} />

@@ -136,19 +136,6 @@ class CreditRequest(BaseModel):
     valid_to: date | None = None
 
 
-class CreditGroupRequest(BaseModel):
-    credit_group: str = Field(min_length=1, max_length=40)
-    limit_irr: Decimal = Field(ge=0)
-    valid_from: date
-    valid_to: date | None = None
-
-
-class CreditGroupOut(CreditGroupRequest):
-    model_config = ConfigDict(from_attributes=True)
-    id: uuid.UUID
-    version: int
-
-
 class EffectivePriceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -171,7 +158,6 @@ class CreditSnapshotOut(BaseModel):
     coverage: Literal["company", "visible_branches"]
     limit_id: uuid.UUID | None
     limit_irr: Decimal | None
-    credit_group: str | None = None
     open_receivables_irr: Decimal
     unbilled_deliveries_irr: Decimal
     posted_headroom_irr: Decimal | None
@@ -464,23 +450,6 @@ def list_credit_limits(
         return [CreditOut.model_validate(row) for row in rows]
 
 
-@router.get("/credit-group-limits", response_model=list[CreditGroupOut])
-def list_credit_group_limits(company_id: uuid.UUID, actor: CurrentActor) -> list[CreditGroupOut]:
-    with company_scope(actor, company_id) as (session, access):
-        return [
-            CreditGroupOut.model_validate(row)
-            for row in commercial.list_credit_group_limits(session, access)
-        ]
-
-
-@router.post("/credit-group-limits", response_model=CreditGroupOut)
-def create_credit_group_limit(company_id: uuid.UUID, body: CreditGroupRequest, actor: CurrentActor):
-    with company_scope(actor, company_id) as (session, access):
-        return CreditGroupOut.model_validate(
-            commercial.create_credit_group_limit(session, access, **body.model_dump())
-        )
-
-
 @router.post("/contracts")
 def create_contract(company_id: uuid.UUID, body: ContractRequest, actor: CurrentActor):
     with company_scope(actor, company_id) as (session, access):
@@ -544,7 +513,6 @@ def credit_snapshot(
             coverage="company" if access.branch_scope == "all" else "visible_branches",
             limit_id=rule.id if rule is not None else None,
             limit_irr=rule.limit_irr if rule is not None else None,
-            credit_group=rule.credit_group if rule is not None else None,
             open_receivables_irr=opened,
             unbilled_deliveries_irr=unbilled,
             posted_headroom_irr=headroom,

@@ -16,6 +16,7 @@ from sqlalchemy.exc import ProgrammingError
 
 from didban.persistence.migrator import MIGRATIONS_DIR
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts
 
@@ -56,6 +57,7 @@ def _rerun_backfill(conn: Connection) -> None:
 
 
 def _post_history(books: TradeDrafts) -> dict[str, UUID]:
+    post_zero_opening(books)
     manager = books.manager
     first, second = books.order_lines
     newer_path, newer, newer_draft = dispatch_api._receipt(

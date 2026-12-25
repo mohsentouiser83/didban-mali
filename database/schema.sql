@@ -846,7 +846,7 @@ $$;
 
 CREATE FUNCTION public.didban_guard_fiscal_branch_lines() RETURNS trigger
     LANGUAGE plpgsql
-    AS $$
+    AS $_$
 DECLARE
     reviewed journal_versions%ROWTYPE;
     scopes jsonb;
@@ -874,6 +874,9 @@ BEGIN
        OR NOT coalesce(
            (workflow = 'fiscal_year_close' AND NEW.kind = 'closing' AND NOT reviewed.is_opening)
            OR (workflow = 'fiscal_carryforward' AND NEW.kind = 'opening' AND reviewed.is_opening)
+           OR (workflow IS NULL AND NEW.kind = 'opening' AND reviewed.is_opening
+               AND NEW.reverses_id IS NULL
+               AND reviewed.operation ->> 'opening_inputs' ~ '^[0-9a-f]{64}$')
            OR (workflow = 'fiscal_year_close_reversal' AND NEW.reverses_id IS NOT NULL AND NOT reviewed.is_opening)
            OR (workflow = 'fiscal_carryforward_reversal' AND NEW.reverses_id IS NOT NULL AND reviewed.is_opening),
            false
@@ -904,7 +907,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$$;
+$_$;
 
 
 --
@@ -1667,11 +1670,24 @@ BEGIN
         OR period_month.is_closed IS DISTINCT FROM false
         OR NEW.posted_month_version IS DISTINCT FROM period_month.version
         OR NOT (revision.document_date BETWEEN period.start_date AND period.end_date)
-        OR NOT EXISTS (
+        OR (period.requires_opening_sequence AND NEW.sequence = 1 AND NEW.kind <> 'opening')
+        OR (NOT (
+            (NEW.kind = 'opening' AND revision.is_opening
+                AND revision.operation->>'zero_opening' IS NOT DISTINCT FROM 'true')
+            OR (NEW.kind = 'reversal' AND revision.is_opening
+                AND EXISTS (
+                    SELECT 1 FROM journals AS source
+                    JOIN journal_versions AS original ON original.company_id = source.company_id
+                        AND original.journal_id = source.id AND original.version = source.current_version
+                    WHERE source.company_id = NEW.company_id AND source.id = NEW.reverses_id
+                        AND source.kind = 'opening' AND source.posted_at IS NOT NULL
+                        AND original.operation->>'zero_opening' = 'true'
+                ))
+        ) AND NOT EXISTS (
             SELECT 1 FROM journal_lines
             WHERE company_id = NEW.company_id AND journal_id = NEW.id
               AND version = NEW.current_version AND NOT is_replacement
-        )
+        ))
         OR EXISTS (
             SELECT 1 FROM journal_lines AS line
             JOIN chart_accounts AS account
@@ -6714,6 +6730,24 @@ ALTER TABLE ONLY public.bank_statement_lines FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: branch_insurance_units; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.branch_insurance_units (
+    company_id uuid NOT NULL,
+    branch_id uuid NOT NULL,
+    insurance_code character varying(40) NOT NULL,
+    version integer NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT branch_insurance_units_insurance_code_check CHECK ((length(btrim((insurance_code)::text)) > 0)),
+    CONSTRAINT branch_insurance_units_version_check CHECK ((version >= 1))
+);
+
+ALTER TABLE ONLY public.branch_insurance_units FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: branch_tax_units; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -7159,7 +7193,7 @@ CREATE TABLE public.document_number_series (
     CONSTRAINT document_number_series_document_type_check CHECK (((document_type)::text ~ '^[a-z][a-z0-9_]{1,39}$'::text)),
     CONSTRAINT document_number_series_fiscal_year_check CHECK (((fiscal_year >= 1300) AND (fiscal_year <= 1700))),
     CONSTRAINT document_number_series_last_number_check CHECK ((last_number >= 0)),
-    CONSTRAINT document_number_series_prefix_check CHECK (((prefix)::text ~ '^[A-Z][A-Z0-9]{0,9}$'::text)),
+    CONSTRAINT document_number_series_prefix_check CHECK ((((prefix)::text ~ '^[A-Z][A-Z0-9]{0,9}$'::text) OR (((prefix)::text = ''::text) AND ((document_type)::text <> ALL ((ARRAY['journal'::character varying, 'sales_invoice'::character varying])::text[]))))),
     CONSTRAINT document_number_series_version_check CHECK ((version >= 1))
 );
 
@@ -7676,6 +7710,7 @@ CREATE TABLE public.fiscal_periods (
     version integer DEFAULT 1 NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    requires_opening_sequence boolean DEFAULT true NOT NULL,
     CONSTRAINT fiscal_periods_check CHECK ((end_date > start_date)),
     CONSTRAINT fiscal_periods_version_check CHECK ((version >= 1))
 );
@@ -8733,6 +8768,12 @@ CREATE TABLE public.master_data_records (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     parent_warehouse_id uuid,
     is_service boolean DEFAULT false NOT NULL,
+    bank_account_number character varying(80),
+    bank_iban character varying(34),
+    bank_account_type character varying(12),
+    CONSTRAINT master_data_bank_account_type_values CHECK (((bank_account_type)::text = ANY ((ARRAY['current'::character varying, 'savings'::character varying, 'deposit'::character varying, 'other'::character varying])::text[]))),
+    CONSTRAINT master_data_bank_details_only_for_bank CHECK ((((kind)::text = 'bank_account'::text) OR ((bank_account_number IS NULL) AND (bank_iban IS NULL) AND (bank_account_type IS NULL)))),
+    CONSTRAINT master_data_bank_iban_shape CHECK (((bank_iban)::text ~ '^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$'::text)),
     CONSTRAINT master_data_records_check CHECK (((branch_id IS NULL) OR ((kind)::text = ANY ((ARRAY['warehouse'::character varying, 'bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check1 CHECK (((currency_code IS NOT NULL) = ((kind)::text = ANY ((ARRAY['bank_account'::character varying, 'cash_box'::character varying])::text[])))),
     CONSTRAINT master_data_records_check2 CHECK (((unit IS NOT NULL) = ((kind)::text = 'item'::text))),
@@ -8815,6 +8856,28 @@ CREATE TABLE public.messenger_pairings (
 );
 
 ALTER TABLE ONLY public.messenger_pairings FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: opening_balance_inputs; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.opening_balance_inputs (
+    company_id uuid NOT NULL,
+    fiscal_year integer NOT NULL,
+    record_id uuid NOT NULL,
+    balance_irr numeric(24,0),
+    receivable_irr numeric(24,0),
+    payable_irr numeric(24,0),
+    reference character varying(200) NOT NULL,
+    updated_by uuid NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT opening_balance_inputs_balance_irr_check CHECK (((balance_irr > '-1000000000000000000000000'::numeric) AND (balance_irr < '1000000000000000000000000'::numeric))),
+    CONSTRAINT opening_balance_inputs_payable_irr_check CHECK ((payable_irr >= (0)::numeric)),
+    CONSTRAINT opening_balance_inputs_receivable_irr_check CHECK ((receivable_irr >= (0)::numeric))
+);
+
+ALTER TABLE ONLY public.opening_balance_inputs FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -10142,6 +10205,26 @@ ALTER TABLE ONLY public.studio_reports FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: system_activity; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.system_activity (
+    id uuid NOT NULL,
+    company_id uuid,
+    actor_user_id uuid,
+    channel character varying(16) NOT NULL,
+    operation character varying(300) NOT NULL,
+    method character varying(8),
+    status_code smallint,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT system_activity_channel_check CHECK (((channel)::text = ANY ((ARRAY['application'::character varying, 'telegram'::character varying, 'bale'::character varying, 'system'::character varying])::text[]))),
+    CONSTRAINT system_activity_status_code_check CHECK (((status_code >= 100) AND (status_code <= 599)))
+);
+
+ALTER TABLE ONLY public.system_activity FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: trade_document_lines; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -10159,8 +10242,10 @@ CREATE TABLE public.trade_document_lines (
     unit_price_currency numeric(30,10),
     lot_id uuid,
     service_account_id uuid,
+    unit_discount numeric,
     CONSTRAINT trade_document_lines_check CHECK (((unit_price_irr IS NOT NULL) = ((document_type)::text = 'invoice'::text))),
     CONSTRAINT trade_document_lines_check1 CHECK (((lot_id IS NULL) OR ((document_type)::text = 'movement'::text))),
+    CONSTRAINT trade_document_lines_check2 CHECK (((unit_discount IS NULL) OR ((unit_discount > (0)::numeric) AND ((document_type)::text = 'invoice'::text)))),
     CONSTRAINT trade_document_lines_currency_price_check CHECK (((unit_price_currency IS NULL) OR (unit_price_currency >= (0)::numeric))),
     CONSTRAINT trade_document_lines_position_check CHECK ((("position" >= 1) AND ("position" <= 100))),
     CONSTRAINT trade_document_lines_quantity_check CHECK (((quantity > (0)::numeric) AND (quantity < '1000000000000000000'::numeric) AND (scale(quantity) <= 6))),
@@ -10857,6 +10942,14 @@ ALTER TABLE ONLY public.bank_statement_lines
 
 
 --
+-- Name: branch_insurance_units branch_insurance_units_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_insurance_units
+    ADD CONSTRAINT branch_insurance_units_pkey PRIMARY KEY (company_id, branch_id);
+
+
+--
 -- Name: branch_tax_units branch_tax_units_company_id_tax_branch_code_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -11086,14 +11179,6 @@ ALTER TABLE ONLY public.customer_payment_promises
 
 ALTER TABLE ONLY public.customer_payment_promises
     ADD CONSTRAINT customer_payment_promises_pkey PRIMARY KEY (company_id, invoice_id, version);
-
-
---
--- Name: document_number_series document_number_series_company_id_fiscal_year_prefix_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.document_number_series
-    ADD CONSTRAINT document_number_series_company_id_fiscal_year_prefix_key UNIQUE (company_id, fiscal_year, prefix);
 
 
 --
@@ -11849,19 +11934,19 @@ ALTER TABLE ONLY public.issued_document_numbers
 
 
 --
--- Name: issued_document_numbers issued_document_numbers_company_id_fiscal_year_number_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.issued_document_numbers
-    ADD CONSTRAINT issued_document_numbers_company_id_fiscal_year_number_key UNIQUE (company_id, fiscal_year, number);
-
-
---
 -- Name: issued_document_numbers issued_document_numbers_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.issued_document_numbers
     ADD CONSTRAINT issued_document_numbers_pkey PRIMARY KEY (company_id, document_type, source_id);
+
+
+--
+-- Name: issued_document_numbers issued_document_numbers_type_display_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.issued_document_numbers
+    ADD CONSTRAINT issued_document_numbers_type_display_key UNIQUE (company_id, document_type, fiscal_year, number);
 
 
 --
@@ -12206,6 +12291,14 @@ ALTER TABLE ONLY public.messenger_pairings
 
 ALTER TABLE ONLY public.messenger_pairings
     ADD CONSTRAINT messenger_pairings_pkey PRIMARY KEY (company_id, id);
+
+
+--
+-- Name: opening_balance_inputs opening_balance_inputs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_balance_inputs
+    ADD CONSTRAINT opening_balance_inputs_pkey PRIMARY KEY (company_id, fiscal_year, record_id);
 
 
 --
@@ -13062,6 +13155,14 @@ ALTER TABLE ONLY public.advance_applications
 
 ALTER TABLE ONLY public.advance_applications
     ADD CONSTRAINT supplier_advance_applications_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: system_activity system_activity_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_activity
+    ADD CONSTRAINT system_activity_pkey PRIMARY KEY (id);
 
 
 --
@@ -14308,6 +14409,13 @@ CREATE INDEX supplier_advance_applications_invoice ON public.advance_application
 
 
 --
+-- Name: system_activity_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX system_activity_recent ON public.system_activity USING btree (created_at DESC, id DESC);
+
+
+--
 -- Name: trade_document_matches_movement; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -15335,6 +15443,22 @@ ALTER TABLE ONLY public.bank_statement_lines
 
 ALTER TABLE ONLY public.bank_statement_lines
     ADD CONSTRAINT bank_statement_workbook_source FOREIGN KEY (company_id, source_workbook_id, source_workbook_version) REFERENCES public.workbook_import_versions(company_id, import_id, version);
+
+
+--
+-- Name: branch_insurance_units branch_insurance_units_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_insurance_units
+    ADD CONSTRAINT branch_insurance_units_company_id_branch_id_fkey FOREIGN KEY (company_id, branch_id) REFERENCES public.branches(company_id, id);
+
+
+--
+-- Name: branch_insurance_units branch_insurance_units_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.branch_insurance_units
+    ADD CONSTRAINT branch_insurance_units_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
 
 
 --
@@ -17386,6 +17510,30 @@ ALTER TABLE ONLY public.messenger_pairings
 
 
 --
+-- Name: opening_balance_inputs opening_balance_inputs_company_id_fiscal_year_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_balance_inputs
+    ADD CONSTRAINT opening_balance_inputs_company_id_fiscal_year_fkey FOREIGN KEY (company_id, fiscal_year) REFERENCES public.fiscal_periods(company_id, fiscal_year);
+
+
+--
+-- Name: opening_balance_inputs opening_balance_inputs_company_id_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_balance_inputs
+    ADD CONSTRAINT opening_balance_inputs_company_id_record_id_fkey FOREIGN KEY (company_id, record_id) REFERENCES public.master_data_records(company_id, id);
+
+
+--
+-- Name: opening_balance_inputs opening_balance_inputs_updated_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.opening_balance_inputs
+    ADD CONSTRAINT opening_balance_inputs_updated_by_fkey FOREIGN KEY (updated_by) REFERENCES public.users(id);
+
+
+--
 -- Name: opening_invoices opening_invoices_company_id_branch_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -18850,6 +18998,22 @@ ALTER TABLE ONLY public.advance_applications
 
 
 --
+-- Name: system_activity system_activity_actor_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_activity
+    ADD CONSTRAINT system_activity_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES public.users(id);
+
+
+--
+-- Name: system_activity system_activity_company_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.system_activity
+    ADD CONSTRAINT system_activity_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.companies(id);
+
+
+--
 -- Name: trade_document_lines trade_document_lines_company_id_document_id_order_id_docum_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -19614,6 +19778,19 @@ ALTER TABLE public.bank_statement_lines ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY bank_statement_lines_company_isolation ON public.bank_statement_lines USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: branch_insurance_units; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.branch_insurance_units ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: branch_insurance_units branch_insurance_units_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY branch_insurance_units_company_isolation ON public.branch_insurance_units USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
 
 
 --
@@ -20639,6 +20816,19 @@ CREATE POLICY memberships_company_isolation ON public.memberships USING ((compan
 ALTER TABLE public.messenger_pairings ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: opening_balance_inputs; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.opening_balance_inputs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: opening_balance_inputs opening_balance_inputs_company_isolation; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY opening_balance_inputs_company_isolation ON public.opening_balance_inputs USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
 -- Name: opening_invoices; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -21254,6 +21444,28 @@ ALTER TABLE public.studio_reports ENABLE ROW LEVEL SECURITY;
 --
 
 CREATE POLICY supplier_advance_applications_company ON public.advance_applications USING ((company_id = public.didban_current_company())) WITH CHECK ((company_id = public.didban_current_company()));
+
+
+--
+-- Name: system_activity; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.system_activity ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: system_activity system_activity_admin_read; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY system_activity_admin_read ON public.system_activity FOR SELECT USING ((EXISTS ( SELECT 1
+   FROM public.users
+  WHERE ((users.id = (NULLIF(current_setting('didban.activity_viewer'::text, true), ''::text))::uuid) AND users.is_active AND users.is_installation_admin))));
+
+
+--
+-- Name: system_activity system_activity_append; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY system_activity_append ON public.system_activity FOR INSERT WITH CHECK (true);
 
 
 --

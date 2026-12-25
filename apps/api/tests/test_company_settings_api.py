@@ -100,7 +100,7 @@ def test_settings_round_trip_with_fiscal_year_and_versions(
     assert snapshot["snapshot"]["fiscal_year_start_month"] == 1
 
 
-def test_number_series_and_templates(company: tuple[TestClient, str]) -> None:
+def test_number_series(company: tuple[TestClient, str]) -> None:
     owner, company_id = company
     base = f"/api/companies/{company_id}"
     series = owner.get(f"{base}/number-series").json()
@@ -124,12 +124,30 @@ def test_number_series_and_templates(company: tuple[TestClient, str]) -> None:
     )
     assert unknown.status_code == 422
     assert unknown.json()["error"]["field"] == "document_type"
-    template = owner.put(
-        f"{base}/document-templates/journal",
-        json={"version": 0, "title": "سند روزانه", "show_logo": True, "show_tax_identity": False},
-    )
-    assert template.status_code == 200, template.text
-    assert owner.get(f"{base}/document-templates").json()[0]["version"] == 1
+    assert owner.get(f"{base}/document-templates").status_code == 404
+
+
+def test_letterhead_footer_is_versioned_and_requires_edit_access(
+    company: tuple[TestClient, str]
+) -> None:
+    owner, company_id = company
+    base = f"/api/companies/{company_id}/company-settings"
+    path = f"{base}/letterhead-footer"
+    initial = owner.get(base).json()
+    viewer = _login("viewer@example.com")
+    body = {"version": initial["version"], "footer": "  پاورقی شرکت  "}
+    assert viewer.put(path, json=body).status_code == 403
+    response = owner.put(path, json=body)
+    assert response.status_code == 200, response.text
+    changed = response.json()
+    assert changed["letterhead_footer"] == "پاورقی شرکت"
+    assert changed["legal_name"] == initial["legal_name"]
+    assert owner.put(path, json=body).status_code == 409
+    version = owner.get(f"{base}/versions/{changed['version']}").json()
+    assert version["snapshot"]["letterhead_footer"] == "پاورقی شرکت"
+    cleared = owner.put(path, json={"version": changed["version"], "footer": None})
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["letterhead_footer"] is None
 
 
 def test_tax_unit_for_a_branch(company: tuple[TestClient, str]) -> None:
@@ -144,6 +162,78 @@ def test_tax_unit_for_a_branch(company: tuple[TestClient, str]) -> None:
     assert (unit.json()["branch_code"], unit.json()["branch_name"]) == ("TEH01", "Tehran")
     listed = owner.get(f"{base}/tax-units").json()
     assert [(u["tax_branch_code"], u["branch_name"]) for u in listed] == [("001", "Tehran")]
+
+
+def test_branch_form_saves_tax_unit_atomically(company: tuple[TestClient, str]) -> None:
+    owner, company_id = company
+    base = f"/api/companies/{company_id}"
+    branches = f"{base}/branches"
+    tax = {
+        "tax_branch_code": "\u06f0\u06f0\u06f1", "postal_code": "1234567890", "address": "Tehran",
+    }
+    created = owner.post(branches, json={"code": "TEH", "name": "Tehran", "tax_unit": tax})
+    assert created.status_code == 201, created.text
+    branch_id = created.json()["id"]
+    unit_url = f"{base}/tax-units/{branch_id}"
+    unit = owner.get(unit_url).json()
+    assert (unit["tax_branch_code"], unit["postal_code"], unit["address"], unit["version"]) == (
+        "001", "1234567890", "Tehran", 1,
+    )
+    duplicate = owner.post(branches, json={"code": "DUP", "name": "Duplicate", "tax_unit": tax})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["field"] == "tax_branch_code"
+    assert [row["code"] for row in owner.get(branches).json()] == ["TEH"]
+
+    updated = owner.patch(f"{branches}/{branch_id}", json={
+        "version": 1, "name": "Tehran Central",
+        "tax_unit": {"version": 1, **tax, "tax_branch_code": "002"},
+    })
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["version"] == 2
+    assert owner.get(unit_url).json()["tax_branch_code"] == "002"
+    stale = owner.patch(f"{branches}/{branch_id}", json={
+        "version": 2, "name": "Stale", "tax_unit": {"version": 1, **tax},
+    })
+    assert stale.status_code == 409
+    assert owner.get(branches).json()[0]["name"] == "Tehran Central"
+    assert owner.get(unit_url).json()["version"] == 2
+
+
+def test_branch_form_keeps_tax_permissions_independent(company: tuple[TestClient, str]) -> None:
+    owner, company_id = company
+    base = f"/api/companies/{company_id}"
+    branches = f"{base}/branches"
+    profile = owner.post(f"{base}/access-profiles", json={
+        "name": "Branch editor", "permissions": [
+            ["branches", "view"], ["branches", "create"], ["branches", "edit"],
+        ],
+    })
+    assert profile.status_code == 201, profile.text
+    added = owner.post(f"{base}/members", json={
+        "email": "outsider@example.com", "profile_ids": [profile.json()["id"]],
+    })
+    assert added.status_code == 201, added.text
+    editor = _login("outsider@example.com")
+    tax = {"tax_branch_code": "001"}
+    denied = editor.post(branches, json={"code": "TEH", "name": "Tehran", "tax_unit": tax})
+    assert denied.status_code == 403
+    created = editor.post(branches, json={"code": "TEH", "name": "Tehran"})
+    assert created.status_code == 201, created.text
+    branch_id = created.json()["id"]
+    unit_url = f"{base}/tax-units/{branch_id}"
+    assert owner.get(unit_url).status_code == 200
+    assert owner.get(unit_url).json() is None
+    assert owner.put(unit_url, json={"version": 0, **tax}).status_code == 200
+    assert editor.get(unit_url).status_code == 403
+    assert "tax_unit" not in editor.get(branches).json()[0]
+    denied = editor.patch(f"{branches}/{branch_id}", json={
+        "version": 1, "name": "Renamed", "tax_unit": {"version": 1, **tax},
+    })
+    assert denied.status_code == 403
+    assert editor.get(branches).json()[0]["name"] == "Tehran"
+    renamed = editor.patch(f"{branches}/{branch_id}", json={"version": 1, "name": "Renamed"})
+    assert renamed.status_code == 200, renamed.text
+    assert owner.get(unit_url).json()["version"] == 1
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64

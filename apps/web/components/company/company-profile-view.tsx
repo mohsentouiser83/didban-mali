@@ -115,7 +115,7 @@ export function CompanyProfileView() {
   return (
     <>
       <PageHeader
-        icon={<BuildingsIcon size={24} weight="duotone" />}
+        icon={<BuildingsIcon size={24} />}
         title="مشخصات شرکت"
         description="هویت حقوقی و مالیاتی که در اسناد رسمی، فاکتور‌ها و سربرگ به کار می‌رود"
       />

@@ -38,6 +38,7 @@ export type TradeDocumentLine = Omit<TradeDocumentLineInput, 'unit_price_irr' | 
   unit: string;
   unit_price_irr: string | null;
   order_unit_price_irr: string;
+  unit_discount?: string | null;
   available_match_quantity?: string | null;
   matches: (TradeDocumentMatch & { document_id: string })[];
 };
@@ -323,8 +324,22 @@ export function createServiceInvoice(id: string, body: ServiceInvoiceInput, key:
 
 export type DirectInvoiceInput = Omit<TradeDocumentInput,'lines'> & {
   branch_id:string|null; counterparty_id:string;
-  lines: {item_id:string;quantity:string;unit_price_irr?:string|null;unit_price_currency?:string|null}[];
+  lines: {item_id:string;quantity:string;unit_price_irr?:string|null;unit_price_currency?:string|null;unit_discount?:string|null}[];
 };
 export function createDirectInvoice(id:string,kind:OrderKind,body:DirectInvoiceInput,key:string) {
   return apiRequest<{order_id:string;invoice:TradeDocument}>(`/api/companies/${id}/trade/${kind}/direct-invoices`,{method:'POST',body,headers:{'Idempotency-Key':key}});
+}
+
+
+export type PurchaseVatDraft = {
+  document_date: string;
+  lines: { item_id: string; quantity: string; unit_price_irr: string; unit_discount: string }[];
+};
+
+export function previewDirectPurchaseVat(id: string, body: PurchaseVatDraft, signal: AbortSignal) {
+  return apiRequest<{
+    basis_irr: string;
+    calculated_vat_irr: string | null;
+    fractional_rial: boolean;
+  }>(`/api/companies/${id}/trade/purchase/direct-invoice-vat`, { method: 'POST', body, signal });
 }

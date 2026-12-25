@@ -3,6 +3,7 @@
 import pytest
 
 from tests import test_settlements_api as settlements
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts, _created, _submit
 
@@ -29,6 +30,7 @@ def test_trade_balances_reconcile_and_show_ledger_only_postings(
     normal_side: str,
     opposite_side: str,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     if direction == "receipt":

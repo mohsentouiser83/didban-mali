@@ -7,7 +7,7 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -23,6 +23,8 @@ from tests.test_purchase_receipt_posting_api import (
 )
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 from tests.test_trade_orders_api import _register
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = test_purchase_receipt_posting_api.admin
 drafts = test_purchase_receipt_posting_api.drafts

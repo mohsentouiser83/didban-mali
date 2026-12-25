@@ -17,23 +17,25 @@ import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useCompanyPeriod } from '@/components/workspace/company-period-provider';
 import { useResource } from '@/hooks/use-resource';
-import { journalsApi, type JournalStatus } from '@/lib/api/journals';
+import { journalPageSize as pageSize, journalsApi, type JournalStatus, type JournalSummary } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
-
-const pageSize = 25;
 
 export function JournalStatusBadge({ status }: { status: JournalStatus }) {
   return <Badge tone={status === 'posted' ? 'success' : 'neutral'}>{status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge>;
 }
 
-export function JournalListView() {
+export function JournalListView({ initial }: { initial?: { year?: number; rows: JournalSummary[] } }) {
   const { year, loading } = useCompanyPeriod();
-  return <JournalList key={year ?? 'unselected'} year={year} periodLoading={loading} />;
+  return <JournalList key={year ?? 'unselected'} year={year} periodLoading={loading} initial={initial?.year === year ? initial?.rows : undefined} />;
 }
 
-function JournalList({ year, periodLoading }: { year?: number; periodLoading: boolean }) {
+function JournalList({ year, periodLoading, initial }: {
+  year?: number;
+  periodLoading: boolean;
+  initial?: JournalSummary[];
+}) {
   const { company, can } = useCompany();
   const [status, setStatus] = useState<JournalStatus>();
   const [page, setPage] = useState(0);
@@ -46,7 +48,8 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
   const companyId = company.company_id;
   const path = `/companies/${companyId}/journals`;
   const result = useResource(periodLoading ? null : `journals:${companyId}:${year ?? ''}:${status ?? ''}:${search}:${page}`, (signal) =>
-    journalsApi.list(companyId, { year, status, search, limit: pageSize + 1, offset: page * pageSize }, signal),
+    journalsApi.summaries(companyId, { year, status, search, limit: pageSize + 1, offset: page * pageSize }, signal),
+    initial,
   );
   const rows = result.data?.slice(0, pageSize);
   const canImport = can('journals', 'import') && can('journals', 'create');
@@ -54,7 +57,7 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
 
   return (
     <>
-      <PageHeader icon={<NotebookIcon size={24} weight="duotone" />} title="اسناد حسابداری"
+      <PageHeader icon={<NotebookIcon size={24} />} title="اسناد حسابداری"
         actions={<>{can('journals','create')&&<ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سند جدید</ButtonLink>}</>} />
       <TableToolbarScope><Panel aria-label="فهرست اسناد حسابداری" className="flex flex-col gap-4" aria-busy={result.loading}>
         {canImport || canExport ? (
@@ -80,7 +83,7 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
         <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری"
           serverSearch={{ value: searchText, onChange: setSearchText }}
           serverFilters={{ 4: { value: status === 'posted' ? 'ثبت قطعی' : status === 'draft' ? 'پیش‌نویس' : '', options: ['پیش‌نویس', 'ثبت قطعی'], onChange: value => { setStatus(value === 'ثبت قطعی' ? 'posted' : value === 'پیش‌نویس' ? 'draft' : undefined); setPage(0); } } }}
-          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} weight="duotone" />} title={year || status || search ? 'سندی با این فیلتر‌ها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
+          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} />} title={year || status || search ? 'سندی با این فیلتر‌ها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
             <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (
@@ -96,7 +99,7 @@ function JournalList({ year, periodLoading }: { year?: number; periodLoading: bo
             </tbody>
           </Table>
         {result.data && (page > 0 || result.data.length > pageSize) ? (
-          <nav aria-label="صفحات اسناد" className="flex items-center justify-between gap-2">
+          <nav aria-label="صفحات اسناد" className="mb-16 flex items-center justify-between gap-2">
             <Button disabled={!page} variant="secondary" onClick={() => setPage((value) => value - 1)}>قبلی</Button>
             <span className="text-sm text-muted">صفحهٔ {toPersianDigits(String(page + 1))}</span>
             <Button disabled={result.data.length <= pageSize} variant="secondary" onClick={() => setPage((value) => value + 1)}>بعدی</Button>

@@ -94,14 +94,15 @@ export function ChartOfAccountsView() {
   const failed = origin.error ?? accounts.error;
   const chart = origin.data?.chart ?? null;
 
+  const createAction = canCreate ? (
+    <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن حساب</Button>
+  ) : null;
   return (
     <>
       <PageHeader
-        icon={<TreeStructureIcon size={24} weight="duotone" />}
+        icon={<TreeStructureIcon size={24} />}
         title="سرفصل حساب‌ها"
-        actions={canCreate ? (
-          <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن حساب</Button>
-        ) : null}
+        actions={createAction}
       />
       <TableToolbarScope><Panel aria-label="سرفصل حساب‌ها" className="flex flex-col gap-4">
         {canImport || canExport ? (
@@ -117,7 +118,7 @@ export function ChartOfAccountsView() {
         ) : (
           <>
             <Table key={companyId} emptyContent={<EmptyState
-            icon={<TreeStructureIcon size={40} weight="duotone" />}
+            icon={<TreeStructureIcon size={40} />}
             title="سرفصل حساب‌ها هنوز ساخته نشده است"
             action={
               canApplyTemplate ? (

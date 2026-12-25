@@ -46,7 +46,7 @@ export function PriceRulesPanel({ item, standalone = false }: { item?: MasterRec
     {items.loading || prices.loading ? <SkeletonRows /> : items.error ?
       <ErrorState message={errorMessage(items.error)} action={<Button variant="secondary" onClick={items.reload}>تلاش دوباره</Button>} /> : prices.error ?
       <ErrorState message={errorMessage(prices.error)} action={<Button variant="secondary" onClick={prices.reload}>تلاش دوباره</Button>} /> :
-      <Table stickyFirstColumn={!item} caption="قواعد قیمت" emptyContent={<EmptyState icon={<TagIcon size={40} weight="duotone" />} title="قاعده قیمتی ثبت نشده است" />}>
+      <Table stickyFirstColumn={!item} caption="قواعد قیمت" emptyContent={<EmptyState icon={<TagIcon size={40} />} title="قاعده قیمتی ثبت نشده است" />}>
         <THead><tr>{!item && <TH type="options">کالا</TH>}<TH>گروه</TH><TH>شعبه</TH><TH>کانال فروش</TH><TH>قرارداد</TH><TH>حداقل مقدار</TH><TH>قیمت واحد</TH><TH>حداقل حاشیه سود واحد</TH><TH>از تاریخ</TH><TH>تا تاریخ</TH></tr></THead>
         <tbody>{prices.data?.map(row => <TR key={row.id}>
           {!item && <TD>{itemLabel(row.item_id)}</TD>}

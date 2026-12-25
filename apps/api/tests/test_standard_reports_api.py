@@ -5,6 +5,7 @@ from io import BytesIO
 from openpyxl import load_workbook
 
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 from tests.test_period_close_packages_api import _setup_closed_books
 
@@ -79,6 +80,7 @@ def test_statements_reconcile_after_a_posted_close_and_export_the_same_version(b
 
 
 def test_standard_catalog_and_workflows_recheck_permissions_and_report_drafts(books):  # noqa: F811
+    post_zero_opening(books)
     base = f"{books.base}/standard-reports"
     _created(books.manager.post(f"{books.base}/journals", json=books.draft("pending", "100")))
     before = _report(books, "profit-and-loss")

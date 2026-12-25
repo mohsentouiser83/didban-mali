@@ -42,7 +42,7 @@ _ACCESS_ERRORS: tuple[tuple[type[AccessError], int, str], ...] = (
     (NotFoundError, status.HTTP_404_NOT_FOUND, "not_found"),
     (PermissionDeniedError, status.HTTP_403_FORBIDDEN, "forbidden"),
     (ConflictError, status.HTTP_409_CONFLICT, "conflict"),
-    (InvalidInputError, status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid_input"),
+    (InvalidInputError, status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid_input"),
 )
 
 
@@ -64,7 +64,7 @@ def install_error_handlers(app: FastAPI) -> None:
         first = exc.errors()[0] if exc.errors() else {}
         location = [str(part) for part in first.get("loc", ()) if part not in ("body", "query")]
         return error_response(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "invalid_input",
             str(first.get("msg", "invalid request")),
             ".".join(location) or None,

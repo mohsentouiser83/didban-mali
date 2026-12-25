@@ -183,6 +183,8 @@ def create_checkbook(
         ):
             raise ConflictError("checkbook reference is already used", field_name="reference")
         return existing
+    if instrument.bank_account_type != "current":
+        raise InvalidInputError("select a current bank account", field_name="bank_account_id")
     if (
         session.scalar(
             base.where(Checkbook.first_leaf <= last_leaf, Checkbook.last_leaf >= first_leaf)

@@ -19,6 +19,8 @@ from sqlalchemy.orm import Session
 from didban.access import service
 from didban.access.permissions import CATALOG
 from didban.access.service import Actor, CompanyAccess
+from didban.company import service as company_settings
+from didban.http.activity_middleware import attribute
 from didban.http.errors import ApiError
 from didban.http.security import (
     SESSION_COOKIE,
@@ -26,6 +28,7 @@ from didban.http.security import (
     clear_session_cookie,
     set_session_cookie,
 )
+from didban.http.tax_unit_schema import TaxUnitFields, TaxUnitRequest
 from didban.persistence.database import transaction
 
 
@@ -119,12 +122,14 @@ class BranchOut(_Out):
 class CreateBranchRequest(BaseModel):
     code: str = Field(min_length=1, max_length=20)
     name: str = Field(min_length=1, max_length=200)
+    tax_unit: TaxUnitFields | None = None
 
 
 class UpdateBranchRequest(BaseModel):
     version: int = Field(ge=1)
     name: str | None = Field(default=None, min_length=1, max_length=200)
     is_active: bool | None = None
+    tax_unit: TaxUnitRequest | None = None
 
 
 class MemberOut(_Out):
@@ -222,7 +227,7 @@ def _user_out(actor: Actor) -> UserOut:
     return UserOut.model_validate(actor)
 
 
-def _login(response: Response, email: str, passphrase: str) -> UserOut:
+def _login(request: Request, response: Response, email: str, passphrase: str) -> UserOut:
     with transaction() as session:
         result = service.authenticate(session, email=email, passphrase=passphrase)
     if result.status == "locked":
@@ -232,6 +237,7 @@ def _login(response: Response, email: str, passphrase: str) -> UserOut:
             status.HTTP_401_UNAUTHORIZED, "invalid_credentials", "email or passphrase is wrong"
         )
     assert result.expires_at is not None  # noqa: S101 - set with every issued token
+    attribute(request, result.actor.user_id)
     set_session_cookie(response, result.token, result.expires_at)
     return _user_out(result.actor)
 
@@ -249,7 +255,7 @@ def setup_status() -> SetupStatus:
 
 
 @setup_router.post("", response_model=UserOut, status_code=status.HTTP_201_CREATED)
-def setup(body: SetupRequest, response: Response) -> UserOut:
+def setup(body: SetupRequest, request: Request, response: Response) -> UserOut:
     with transaction() as session:
         service.bootstrap(
             session,
@@ -258,12 +264,12 @@ def setup(body: SetupRequest, response: Response) -> UserOut:
             display_name=body.display_name,
             passphrase=body.passphrase,
         )
-    return _login(response, body.email, body.passphrase)
+    return _login(request, response, body.email, body.passphrase)
 
 
 @auth_router.post("/login", response_model=UserOut)
-def login(body: LoginRequest, response: Response) -> UserOut:
-    return _login(response, body.email, body.passphrase)
+def login(body: LoginRequest, request: Request, response: Response) -> UserOut:
+    return _login(request, response, body.email, body.passphrase)
 
 
 @auth_router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -272,6 +278,7 @@ def logout(request: Request, response: Response) -> Response:
     with transaction() as session:
         actor = service.resolve_session(session, token)
         if actor is not None:
+            attribute(request, actor.user_id)
             service.revoke_session(session, actor)
     response.status_code = status.HTTP_204_NO_CONTENT
     clear_session_cookie(response)
@@ -341,16 +348,20 @@ company_router = APIRouter(prefix="/api/companies/{company_id}", tags=["company 
 @company_router.get("/access", response_model=AccessOut)
 def my_access(company_id: uuid.UUID, actor: CurrentActor) -> AccessOut:
     with company_scope(actor, company_id) as (_session, access):
-        return AccessOut(
-            company_id=access.company_id,
-            membership_id=access.membership_id,
-            profile_ids=list(access.profile_ids),
-            profile_names=list(access.profile_names),
-            branch_scope=access.branch_scope,
-            branch_ids=sorted(access.branch_ids),
-            is_installation_admin=actor.is_installation_admin,
-            permissions=[PermissionOut(module=m, action=a) for m, a in sorted(access.permissions)],
-        )
+        return access_out(access)
+
+
+def access_out(access: CompanyAccess) -> AccessOut:
+    return AccessOut(
+        company_id=access.company_id,
+        membership_id=access.membership_id,
+        profile_ids=list(access.profile_ids),
+        profile_names=list(access.profile_names),
+        branch_scope=access.branch_scope,
+        branch_ids=sorted(access.branch_ids),
+        is_installation_admin=access.actor.is_installation_admin,
+        permissions=[PermissionOut(module=m, action=a) for m, a in sorted(access.permissions)],
+    )
 
 
 @company_router.get("/branches", response_model=list[BranchOut])
@@ -365,6 +376,10 @@ def create_branch(
 ) -> BranchOut:
     with company_scope(actor, company_id) as (session, access):
         branch = service.create_branch(session, access, code=body.code, name=body.name)
+        if body.tax_unit is not None:
+            company_settings.set_tax_unit(
+                session, access, branch.id, version=0, data=body.tax_unit.to_input()
+            )
         return BranchOut.model_validate(branch)
 
 
@@ -381,6 +396,11 @@ def update_branch(
             name=body.name,
             is_active=body.is_active,
         )
+        if body.tax_unit is not None:
+            company_settings.set_tax_unit(
+                session, access, branch.id,
+                version=body.tax_unit.version, data=body.tax_unit.to_input(),
+            )
         return BranchOut.model_validate(branch)
 
 

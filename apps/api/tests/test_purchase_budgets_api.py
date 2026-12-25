@@ -14,6 +14,7 @@ from tests import test_purchase_receipt_posting_api as receipt_api
 from tests import test_purchase_return_posting_api as return_api
 from tests import test_sales_dispatch_posting_api as dispatch_api
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_access_api import _company, _login, _member, _user
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
@@ -86,6 +87,7 @@ def _amounts(row: dict, *keys: str) -> tuple[Decimal, ...]:
 def test_overlapping_budget_dimensions_pin_each_policy_and_track_the_same_receipt(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     manager = books.manager
     project = {"project_id": _register(manager, books.base, "project", "expansion")}
     center = {"cost_center_id": _register(manager, books.base, "cost_center", "operations")}
@@ -152,6 +154,7 @@ def test_budget_versions_and_partial_receipt_use_the_order_branch_once(
     books: TradeDrafts,
     admin: TestClient,
 ) -> None:
+    post_zero_opening(books)
     manager = books.manager
     budget = _budget(books)
     original = _revision(books, "1500")
@@ -336,6 +339,7 @@ def test_simultaneous_approvals_and_exact_budget_overrun_permission(
 def test_purchase_return_reduces_actual_without_reopening_order_quantity(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     _activate(books, _revision(books, "2000"))
     manager = books.manager
     path = books.documents.removesuffix("/documents")

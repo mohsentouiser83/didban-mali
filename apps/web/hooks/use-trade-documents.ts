@@ -50,11 +50,11 @@ export function useOppositeTradeDocuments(scope: TradeDocumentScope, warehouseId
   });
 }
 
-export function useTradeDocumentWarehouses(companyId: string) {
+export function useTradeDocumentWarehouses(companyId: string, enabled = true) {
   const { access } = useCompany();
   const restricted = access?.branch_scope === 'selected';
   const branchIds = new Set(access?.branch_ids ?? []);
-  return useResource(`trade-warehouses:${companyId}:${restricted}:${access?.branch_ids.join(',') ?? ''}`, async (signal) => {
+  return useResource(enabled ? `trade-warehouses:${companyId}:${restricted}:${access?.branch_ids.join(',') ?? ''}` : null, async (signal) => {
     const warehouses = await masterApi.list(companyId, 'warehouse', signal);
     return warehouses.filter((warehouse) => warehouse.is_active && (
       !warehouse.branch_id || !restricted || branchIds.has(warehouse.branch_id)

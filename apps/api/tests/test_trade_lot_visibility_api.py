@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from tests import test_sales_dispatch_posting_api as dispatch
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _preparation
 from tests.test_trade_documents_api import TradeDrafts, _created, _submit
 from tests.test_trade_orders_api import _register
@@ -132,6 +133,7 @@ def _check_replenishment_scenarios(books: TradeDrafts, item: str) -> None:
 def test_lot_expiry_and_quantity_follow_real_purchase_and_sales_documents(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     item = _created(

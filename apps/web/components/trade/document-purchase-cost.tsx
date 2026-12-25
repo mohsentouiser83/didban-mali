@@ -27,11 +27,10 @@ export function DocumentPurchaseCost({ scope, document }: { scope: TradePostingS
   const receiptLines = document.document_type === 'movement' ? (document.status==='posted' ? Object.fromEntries(document.lines.map(line => [line.id, line.item_name])) : {}) :
     Object.fromEntries(document.lines.flatMap(line => line.matches.map(match => [match.document_line_id, line.item_name])));
   return <Panel className="space-y-3" aria-label="هزینه‌های خرید و حمل">
-    <PanelTitle>هزینه‌های خرید و حمل</PanelTitle>
-    <div className="flex flex-wrap gap-2">
+    <PanelTitle actions={<div className="flex flex-wrap gap-2">
       {document.status!=='withdrawn'&&can('inventory', 'create') && !creating && <Button variant="secondary" onClick={() => setCreating(true)}>افزودن هزینه حمل و خرید</Button>}
       <ButtonLink href={`/companies/${scope.companyId}/inventory/adjustments?type=purchase_cost`}>سوابق تخصیص هزینه‌ها</ButtonLink>
-    </div>
+    </div>}>هزینه‌های خرید و حمل</PanelTitle>
     {creating && <CostEditor inline sourceDocument={document.id} initialBranch={document.branch_id} onClose={() => setCreating(false)} onSaved={cost => { setCreating(false); setReview(cost); records.reload(); }}/>}
     <Table caption="هزینه‌های مرتبط با این سند" emptyContent={records.loading?<SkeletonRows/>:records.error?<ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>}/>:<EmptyState title="هزینه‌ای برای این سند ثبت نشده است."/>}>
       <THead><tr><TH>مرجع هزینه</TH><TH>مبلغ</TH><TH>وضعیت</TH></tr></THead><tbody>{(!records.loading&&!records.error?records.data:undefined)?.slice(0,25).map(row=><TR key={row.id}><TD><TableDataButton onClick={()=>setReview(row)}>{row.reference}</TableDataButton></TD><TD>{formatOrderAmount(row.amount_irr)}</TD><TD><Badge tone={row.status==='posted'?'success':'neutral'}>{row.status==='posted'?'ثبت قطعی':row.status==='draft'?'پیش‌نویس':'آماده‌نشده'}</Badge></TD></TR>)}</tbody>

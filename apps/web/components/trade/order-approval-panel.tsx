@@ -115,7 +115,7 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
           <p>مطالبات باز: {formatOrderAmount(credit.data.open_receivables_irr)}</p>
           <p>تحویل بدون فاکتور: {formatOrderAmount(credit.data.unbilled_deliveries_irr)}</p>
           <p>تعهد سفارش‌ها: {formatOrderAmount(credit.data.order_commitments_irr)}</p>
-          <p>سقف اعتبار{credit.data.credit_group?` گروه ${credit.data.credit_group}`:''}: {credit.data.limit_irr === null ? 'تعریف نشده' : formatOrderAmount(credit.data.limit_irr)}</p>
+          <p>سقف اعتبار: {credit.data.limit_irr === null ? 'تعریف نشده' : formatOrderAmount(credit.data.limit_irr)}</p>
           <p>اعتبار قابل استفاده: {credit.data.available_credit_irr === null ? 'نامشخص' : formatOrderAmount(credit.data.available_credit_irr)}</p>
           {credit.data.coverage === 'visible_branches' ? <p className="text-warning">پوشش محدود به شعب قابل دسترسی است.</p> : null}
         </div> : null}

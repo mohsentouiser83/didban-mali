@@ -1,10 +1,6 @@
-import type { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
-import { OpeningBalancesView } from '@/components/ledger/opening-balances-view';
-import { RequirePermission } from '@/components/workspace/require-permission';
-
-export const metadata: Metadata = { title: 'مانده‌های افتتاحیه اولیه' };
-
-export default function Page() {
-  return <RequirePermission module="journals" action="create"><OpeningBalancesView /></RequirePermission>;
+export default async function Page({ params }: PageProps<'/companies/[companyId]/settings/opening-balances'>) {
+  const { companyId } = await params;
+  redirect(`/companies/${encodeURIComponent(companyId)}/journals/open-close`);
 }

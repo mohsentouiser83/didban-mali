@@ -15,8 +15,8 @@ from didban.access.service import Actor, CompanyAccess
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.http.standard_report_routes import REPORT_DOWNLOADS, ReportFormat, download
+from didban.http.workbook_export_routes import company_letterhead
 from didban.ledger.statement_rows import ReportRow
-from didban.persistence.models import Company
 from didban.reporting import report_language, standard, studio, studio_charts
 
 router = APIRouter(prefix="/api/companies/{company_id}/report-studio", tags=["report studio"])
@@ -181,10 +181,8 @@ def export(
 ) -> Response:
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         saved = studio.read(session, access, report_id, version=version, export=True)
-        company = session.get(Company, company_id)
-        assert company is not None  # noqa: S101 - company scope has already loaded the company
-        company_name = company.name
-    return download(saved.report, company_name, file_format)
+        letterhead = company_letterhead(session, company_id) if file_format == "pdf" else None
+    return download(saved.report, file_format, letterhead=letterhead)
 
 
 @router.get("/{report_id}/versions/{version}/widgets/{widget_index}/evidence")

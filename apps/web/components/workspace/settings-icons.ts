@@ -7,8 +7,8 @@ import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 import { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
 import { IdentificationCardIcon } from '@phosphor-icons/react/dist/csr/IdentificationCard';
 import { ListNumbersIcon } from '@phosphor-icons/react/dist/csr/ListNumbers';
+import { LinkSimpleIcon } from '@phosphor-icons/react/dist/csr/LinkSimple';
 import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
-import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { PackageIcon } from '@phosphor-icons/react/dist/csr/Package';
 import { StorefrontIcon } from '@phosphor-icons/react/dist/csr/Storefront';
 import { TreeStructureIcon } from '@phosphor-icons/react/dist/csr/TreeStructure';
@@ -36,10 +36,9 @@ export const settingsCategoryIcons = {
 export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> = {
   'messenger-connections': PlugsConnectedIcon,
   counterparty: UsersThreeIcon,
-  'customer-credit': WalletIcon,
-  pricing: CurrencyCircleDollarIcon,
   item: PackageIcon,
   warehouse: WarehouseIcon,
+  'asset-categories': BuildingsIcon,
   bank_account: BankIcon,
   cash_box: WalletIcon,
   project: FoldersIcon,
@@ -47,9 +46,8 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   sales_channel: StorefrontIcon,
   currencies: CurrencyCircleDollarIcon,
   periods: CalendarDotsIcon,
-  'opening-balances': NotebookIcon,
   'chart-of-accounts': TreeStructureIcon,
-  'account-roles': NotebookIcon,
+  'account-roles': LinkSimpleIcon,
   'company-profile': IdentificationCardIcon,
   numbering: ListNumbersIcon,
   'document-templates': FileTextIcon,
@@ -57,5 +55,5 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   members: UsersThreeIcon,
   'access-profiles': IdentificationCardIcon,
   branches: BuildingsIcon,
-  'access-audit': ClockCounterClockwiseIcon,
+  'system-logs': ClockCounterClockwiseIcon,
 };

@@ -113,7 +113,7 @@ function LedgerReports({report}: {report?: string}) {
 
   return (
     <>
-      <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title={reportOptions.find(([value])=>value===view)?.[1] ?? "گزارش"}
+      <PageHeader icon={<ChartBarIcon size={24} />} title={reportOptions.find(([value])=>value===view)?.[1] ?? "گزارش"}
         actions={<>
         {view === 'dimension-balances' ? <CompactSelect className="w-full sm:w-48" id="report-dimension" label="بُعد تحلیلی" value={dimension}
           options={Object.entries(dimensionLabels).map(([value, label]) => ({ value, label }))}
@@ -140,7 +140,7 @@ function LedgerReports({report}: {report?: string}) {
         ) : null}
         {data?.coverage_limited ? <FormMessage tone="warning">{scopeNotes.join(' ') || 'پوشش گزارش محدود است.'}</FormMessage> : null}
         {active.loading ? <SkeletonRows /> : active.error ? <ErrorState message={errorMessage(active.error)} /> : !data ? (
-          <EmptyState icon={<ChartBarIcon size={40} weight="duotone" />}
+          <EmptyState icon={<ChartBarIcon size={40} />}
             title={filters ? 'گردشی برای این بازه ثبت نشده است' : 'بازهٔ گزارش را مشخص کنید'} />
         ) : (
           <>
@@ -167,7 +167,7 @@ function LedgerReports({report}: {report?: string}) {
 
 function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: DisplayUnit; onAccount: (account: Account) => void }) {
   return (
-    <Table stickyFirstColumn caption={`تراز آزمایشی به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
+    <Table stickyFirstColumn caption={`تراز آزمایشی به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>حساب</TH><TH>اول دوره بدهکار</TH><TH>اول دوره بستانکار</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH>
         <TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
@@ -188,7 +188,7 @@ function TrialTable({ rows, unit, onAccount }: { rows: LedgerTrialRow[]; unit: D
 
 function ActivityTable({ rows, unit, companyPath, branchLabel, serverFilters }: { rows: LedgerActivityRow[]; unit: DisplayUnit; companyPath?: string; branchLabel: (id: string | null) => string; serverFilters: ComponentProps<typeof Table>['serverFilters'] }) {
   return (
-    <Table stickyFirstColumn serverFilters={serverFilters} caption={`دفتر و گردش حساب به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
+    <Table stickyFirstColumn serverFilters={serverFilters} caption={`دفتر و گردش حساب به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>سند</TH><TH>تاریخ</TH><TH type="options">حساب</TH><TH type="options">شعبه</TH><TH>بدهکار</TH><TH>بستانکار</TH><TH>شرح</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={`${row.journal_id}:${row.position}`}>
@@ -211,7 +211,7 @@ function ActivityTable({ rows, unit, companyPath, branchLabel, serverFilters }: 
 
 function DimensionsTable({ rows, unit, dimension, serverFilters }: { rows: LedgerDimensionRow[]; unit: DisplayUnit; dimension: LedgerDimension; serverFilters?: ComponentProps<typeof Table>['serverFilters'] }) {
   return (
-    <Table stickyFirstColumn serverFilters={serverFilters} caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گردشی برای این بازه ثبت نشده است" />}>
+    <Table stickyFirstColumn serverFilters={serverFilters} caption={`گردش ${dimensionLabels[dimension]} به ${unitLabel[unit]}`} emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گردشی برای این بازه ثبت نشده است" />}>
       <THead><tr><TH>{dimensionLabels[dimension]}</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH></tr></THead>
       <tbody>{rows.map((row) => (
         <TR key={row.dimension_id ?? 'unallocated'}>

@@ -15,7 +15,6 @@ from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from didban.access.permissions import TRADE_ORDER_MODULES
 from didban.access.service import CompanyAccess
-from didban.company import service as numbering
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.fx_rates import service as fx_rates
 from didban.inventory.ledger import current_profile
@@ -24,6 +23,7 @@ from didban.persistence.currency_rate_models import CurrencyRate
 from didban.persistence.inventory_ledger_models import InventoryLot
 from didban.persistence.journal_models import Journal, JournalVersion
 from didban.persistence.master_data_models import MasterDataRecord
+from didban.persistence.models import IssuedDocumentNumber
 from didban.persistence.purchase_invoice_models import PurchaseInvoicePayable, PurchaseReturnPosting
 from didban.persistence.sales_invoice_models import SalesInvoiceReceivable, SalesReturnPosting
 from didban.persistence.stage2_models import TradeReturn
@@ -56,6 +56,7 @@ class LineInput:
     unit_price_currency: str | None = None
     matches: tuple[MatchInput, ...] = ()
     lot_id: uuid.UUID | None = None
+    unit_discount: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,7 @@ class LineRecord:
     matches: tuple[MatchRecord, ...]
     lot_id: uuid.UUID | None = None
     available_match_quantity: str | None = None
+    unit_discount: str | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +134,7 @@ class _PreparedLine:
     unit_price_currency: Decimal | None
     matches: tuple[tuple[uuid.UUID, Decimal], ...]
     lot_id: uuid.UUID | None
+    unit_discount: Decimal | None = None
 
 
 def _branch_visible(access: CompanyAccess, branch_id: uuid.UUID | None) -> bool:
@@ -225,6 +228,49 @@ def _document_record(
     )
 
 
+def _document_states(
+    session: Session, access: CompanyAccess, document_type: DocumentType,
+    document_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, tuple[DocumentStatus, str | None]]:
+    if not document_ids:
+        return {}
+    sources = (
+        (Journal.purchase_receipt_id, Journal.sales_dispatch_id)
+        if document_type == "movement"
+        else (Journal.purchase_invoice_id, Journal.sales_invoice_id)
+    )
+    posted_query = select(*sources, Journal.approval).where(
+        Journal.company_id == access.company_id,
+        or_(*(source.in_(document_ids) for source in sources)),
+        Journal.posted_at.is_not(None),
+    )
+    posted = {
+        source_id: (approval or {}).get("source_number")
+        for first, second, approval in session.execute(posted_query)
+        for source_id in (first, second)
+        if source_id is not None
+    }
+    withdrawn = (
+        set(
+            session.scalars(
+                select(PurchaseInvoiceWithdrawal.invoice_id).where(
+                    PurchaseInvoiceWithdrawal.company_id == access.company_id,
+                    PurchaseInvoiceWithdrawal.invoice_id.in_(document_ids),
+                )
+            )
+        )
+        if document_type == "invoice"
+        else set()
+    )
+    return {
+        key: (
+            "withdrawn" if key in withdrawn else "posted" if key in posted else "draft",
+            posted.get(key),
+        )
+        for key in document_ids
+    }
+
+
 def _load_records(
     session: Session,
     access: CompanyAccess,
@@ -273,6 +319,7 @@ def _load_records(
                 if line.unit_price_currency is not None
                 else None,
                 order_unit_price_irr=money(order_line.unit_price_irr),
+                unit_discount=money(line.unit_discount) if line.unit_discount is not None else None,
                 matches=tuple(matches.get(line.id, ())),
                 lot_id=line.lot_id,
                 available_match_quantity=(
@@ -284,44 +331,13 @@ def _load_records(
                 ),
             )
         )
-    sources = (
-        (Journal.purchase_receipt_id, Journal.sales_dispatch_id)
-        if document_type == "movement"
-        else (Journal.purchase_invoice_id, Journal.sales_invoice_id)
-    )
-    posted_query = select(*sources, Journal.approval).where(
-        Journal.company_id == access.company_id,
-        or_(*(source.in_(document_ids) for source in sources)),
-        Journal.posted_at.is_not(None),
-    )
-    posted = {
-        source_id: (approval or {}).get("source_number")
-        for first, second, approval in session.execute(posted_query)
-        for source_id in (first, second)
-        if source_id is not None
-    }
-    withdrawn = (
-        set(
-            session.scalars(
-                select(PurchaseInvoiceWithdrawal.invoice_id).where(
-                    PurchaseInvoiceWithdrawal.company_id == access.company_id,
-                    PurchaseInvoiceWithdrawal.invoice_id.in_(document_ids),
-                )
-            )
-        )
-        if document_type == "invoice"
-        else set()
-    )
+    states = _document_states(session, access, document_type, document_ids)
     return [
         _document_record(
             document,
             by_document[document.id],
-            number=posted.get(document.id),
-            status="withdrawn"
-            if document.id in withdrawn
-            else "posted"
-            if document.id in posted
-            else "draft",
+            number=states[document.id][1],
+            status=states[document.id][0],
         )
         for document in documents
     ]
@@ -485,6 +501,16 @@ def list_invoice_register(
         )
         if access.branch_scope != "all":
             query = query.where(TradeReturn.branch_id.in_(access.branch_ids))
+        query = query.add_columns(IssuedDocumentNumber.number).outerjoin(
+            IssuedDocumentNumber,
+            and_(
+                IssuedDocumentNumber.company_id == TradeReturn.company_id,
+                IssuedDocumentNumber.document_type == (
+                    "purchase_return" if kind == "purchase" else "sales_return"
+                ),
+                IssuedDocumentNumber.source_id == TradeReturn.id,
+            ),
+        )
         rows = session.execute(
             query.order_by(TradeReturn.document_date.desc(), TradeReturn.id.desc())
             .offset(offset)
@@ -503,17 +529,16 @@ def list_invoice_register(
                 money(return_amount) if return_amount is not None else None,
                 doc.currency_code,
                 money(return_original) if return_original is not None else None,
-                numbering.document_number(session, access.company_id,
-                    "purchase_return" if kind == "purchase" else "sales_return", row.id),
+                number,
             )
-            for doc, name, _, _, _, row, return_amount, return_original in rows
+            for doc, name, _, _, _, row, return_amount, return_original, number in rows
         ]
     rows = session.execute(
         query.order_by(TradeDocument.document_date.desc(), TradeDocument.id.desc())
         .offset(offset)
         .limit(limit)
     ).all()
-    records = _load_records(session, access, "invoice", [doc for doc, _, _, _, _ in rows])
+    states = _document_states(session, access, "invoice", [doc.id for doc, *_ in rows])
     return [
         RegisterRow(
             doc.id,
@@ -522,14 +547,14 @@ def list_invoice_register(
             name,
             reference,
             doc.document_date,
-            record.status,
+            states[doc.id][0],
             doc.warehouse_id is None,
             money(amount) if amount is not None else None,
             doc.currency_code,
             money(original) if original is not None else None,
-            record.number,
+            states[doc.id][1],
         )
-        for (doc, name, reference, amount, original), record in zip(rows, records, strict=True)
+        for doc, name, reference, amount, original in rows
     ]
 
 
@@ -596,6 +621,17 @@ def document_lines(
     return list(session.execute(query).tuples())
 
 
+def _net_unit_price(
+    gross: Decimal, discount: Decimal | None, path: str, *, foreign: bool = False,
+) -> Decimal:
+    net = gross - (discount or 0)
+    if net < 0 or (foreign and net == 0):
+        raise InvalidInputError(
+            "unit discount exceeds the supported price", field_name=f"{path}.unit_discount"
+        )
+    return net
+
+
 def _prepare_line(
     line: LineInput,
     index: int,
@@ -609,6 +645,10 @@ def _prepare_line(
         raise InvalidInputError("too many matches for this line", field_name=f"{path}.matches")
     quantity = orders.parse_decimal(line.quantity, f"{path}.quantity", positive=True)
     price_field = f"{path}.unit_price_irr"
+    discount = (
+        orders.parse_decimal(line.unit_discount, f"{path}.unit_discount")
+        if line.unit_discount is not None else None
+    ) or None
     if document_type == "invoice":
         if line.lot_id is not None:
             raise InvalidInputError("select lots on stock movements", field_name=f"{path}.lot_id")
@@ -620,6 +660,7 @@ def _prepare_line(
             price_currency = orders.parse_decimal(
                 line.unit_price_currency, f"{path}.unit_price_currency", positive=True
             )
+            price_currency = _net_unit_price(price_currency, discount, path, foreign=True)
             with localcontext() as context:
                 context.prec = 65
                 price = (price_currency * rate_irr).normalize()
@@ -631,7 +672,9 @@ def _prepare_line(
         else:
             if line.unit_price_irr is None:
                 raise InvalidInputError("invoice unit price is required", field_name=price_field)
-            price = orders.parse_decimal(line.unit_price_irr, price_field)
+            price = _net_unit_price(
+                orders.parse_decimal(line.unit_price_irr, price_field), discount, path,
+            )
             price_currency = None
     else:
         if line.unit_price_irr is not None or line.unit_price_currency is not None:
@@ -649,7 +692,9 @@ def _prepare_line(
         )
         for match_index, match in enumerate(line.matches)
     )
-    return _PreparedLine(line.order_line_id, quantity, price, price_currency, matches, line.lot_id)
+    return _PreparedLine(
+        line.order_line_id, quantity, price, price_currency, matches, line.lot_id, discount,
+    )
 
 
 def _prepare_lines(draft: DraftInput, document_type: DocumentType) -> tuple[_PreparedLine, ...]:
@@ -669,6 +714,12 @@ def _prepare_lines(draft: DraftInput, document_type: DocumentType) -> tuple[_Pre
         )
         for index, line in enumerate(draft.lines)
     )
+
+
+def rial_invoice_line_amounts(lines: tuple[LineInput, ...]) -> tuple[Decimal, ...]:
+    prepared = _prepare_lines(DraftInput(date.min, None, lines), "invoice")
+    with localcontext(prec=65):
+        return tuple(line.quantity * line.unit_price_irr for line in prepared)
 
 
 def _validate_currency_rate(
@@ -766,6 +817,10 @@ def _request_digest(draft: DraftInput, lines: Sequence[_PreparedLine]) -> str:
                     [(target, money(quantity)) for target, quantity in line.matches],
                 )
                 + ((line.lot_id,) if line.lot_id is not None else ())
+                + (
+                    (("unit_discount", money(line.unit_discount)),)
+                    if line.unit_discount is not None else ()
+                )
                 for line in lines
             ],
         ) + ((draft.costs,) if draft.costs else ())
@@ -982,6 +1037,7 @@ def _save_document(
             quantity=line.quantity,
             unit_price_currency=line.unit_price_currency,
             unit_price_irr=line.unit_price_irr,
+            unit_discount=line.unit_discount,
         )
         for position, line in enumerate(lines, start=1)
     ]
@@ -1207,6 +1263,8 @@ def create_direct_invoice(
     access.require("warehouses", "view")
     access.require("counterparties", "view")
     access.require("items", "view")
+    if kind != "purchase" and any(line.unit_discount is not None for line in draft.lines):
+        raise InvalidInputError("unit discounts require a purchase invoice", field_name="lines")
     key = required_text(request_key, "idempotency_key", maximum=orders.MAX_REQUEST_KEY)
     warehouse = get_active_warehouse(session, access, draft.warehouse_id)
     if warehouse.branch_id is not None and warehouse.branch_id != branch_id:

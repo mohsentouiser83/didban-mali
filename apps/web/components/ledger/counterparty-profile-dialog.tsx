@@ -15,15 +15,21 @@ import { errorMessage } from '@/lib/api/messages';
 import { toPersianDigits } from '@/lib/format';
 
 export function CounterpartyProfileDialog({record,canEdit,onClose}:{record:MasterRecord;canEdit:boolean;onClose:()=>void}){
-  const {company:{company_id:id},can}=useCompany();
-  const profile=useResource(`counterparty-commercial:${id}:${record.id}`,(signal)=>masterApi.counterpartyProfile(id,record.id,signal));
   return <Dialog open placement="end" title={`مشخصات تجاری ${record.name}`} onClose={onClose}>
-    {profile.loading?<SkeletonRows/>:profile.error?<ErrorState message={errorMessage(profile.error)}/>:profile.data?<ProfileEditor key={profile.data.version} profile={profile.data} recordId={record.id} canEdit={canEdit} onSaved={onClose}/>:null}
-  {can('sales','view') && profile.data && profile.data.role !== 'supplier' && <div className="mt-5 border-t border-border pt-4"><CreditLimitsPanel party={record}/></div>}
+    <CounterpartyProfilePanel record={record} canEdit={canEdit}/>
   </Dialog>;
 }
-function ProfileEditor({profile,recordId,canEdit,onSaved}:{profile:CounterpartyCommercialProfile;recordId:string;canEdit:boolean;onSaved:()=>void}){
+
+export function CounterpartyProfilePanel({record,canEdit}:{record:MasterRecord;canEdit:boolean}){
   const {company:{company_id:id},can}=useCompany();
+  const profile=useResource(`counterparty-commercial:${id}:${record.id}`,(signal)=>masterApi.counterpartyProfile(id,record.id,signal));
+  return <>
+    {profile.loading?<SkeletonRows/>:profile.error?<ErrorState message={errorMessage(profile.error)} action={<Button onClick={profile.reload}>تلاش مجدد</Button>}/>:profile.data?<ProfileEditor key={profile.data.version} profile={profile.data} recordId={record.id} canEdit={canEdit} onSaved={profile.setData}/>:null}
+    {can('customer_credit','view') && profile.data && profile.data.role !== 'supplier' && <div className="mt-5 border-t border-border pt-4"><CreditLimitsPanel party={record}/></div>}
+  </>;
+}
+function ProfileEditor({profile,recordId,canEdit,onSaved}:{profile:CounterpartyCommercialProfile;recordId:string;canEdit:boolean;onSaved:(profile:CounterpartyCommercialProfile)=>void}){
+  const {company:{company_id:id}}=useCompany();
   const [role,setRole]=useState(profile.role);
   const [details,setDetails]=useState(profile.details);
   const {busy,formError,fieldErrors,submit,reject}=useFormSubmit('commercial-profile');
@@ -34,23 +40,27 @@ function ProfileEditor({profile,recordId,canEdit,onSaved}:{profile:CounterpartyC
     const invalidAddress=details.addresses.findIndex((address)=>!address.label.trim()||!address.address.trim());
     if(invalidAddress>=0)return reject({[`details.addresses.${invalidAddress}.address`]:'عنوان و نشانی را وارد کنید.'});
     const saved=await submit(()=>masterApi.saveCounterpartyProfile(id,recordId,{version:profile.version,role,details}));
-    if(saved)onSaved();
+    if(saved)onSaved(saved);
   }
   return <div className="space-y-4">
     <SelectField id="commercial-profile-role" label="نقش طرف حساب" value={role} options={[{value:'customer',label:'مشتری'},{value:'supplier',label:'تأمین‌کننده'},{value:'both',label:'مشتری و تأمین‌کننده'}]} disabled={disabled} onChange={(e)=>setRole(e.target.value as typeof role)}/>
-    <div className="grid gap-3 sm:grid-cols-2">
-      <TextField id="commercial-profile-details.price_group" label="گروه قیمت" value={details.price_group} disabled={disabled} onChange={(e)=>setDetails({...details,price_group:e.target.value})}/>
-      <TextField id="commercial-profile-details.credit_group" label="گروه اعتباری" value={details.credit_group} disabled={disabled||!can('sales','approve')} onChange={(e)=>setDetails({...details,credit_group:e.target.value})}/>
-    </div>
+    <SelectField id="commercial-profile-classification" label="دسته‌بندی طرف حساب" value={details.classification ?? ''} disabled={disabled}
+      options={[{ value: '', label: 'بدون دسته‌بندی' }, { value: 'employee', label: 'کارمند' }, { value: 'other', label: 'سایر' }]}
+      error={fieldErrors['details.classification']}
+      onChange={event => {
+        const value = event.target.value;
+        setDetails({ ...details, classification: value === 'employee' || value === 'other' ? value : null });
+      }}/>
+    <TextField id="commercial-profile-details.price_group" label="گروه قیمت" value={details.price_group} disabled={disabled} onChange={(e)=>setDetails({...details,price_group:e.target.value})}/>
     <TextField id="commercial-profile-details.payment_terms" label="شرایط پرداخت" value={details.payment_terms} disabled={disabled} onChange={(e)=>setDetails({...details,payment_terms:e.target.value})}/>
     <TextField id="commercial-profile-details.guarantee_evidence" label="شرح و مرجع تضمین" value={details.guarantee_evidence} disabled={disabled} onChange={(e)=>setDetails({...details,guarantee_evidence:e.target.value})}/>
-    <section className="space-y-3" aria-label="مخاطبان"><div className="flex items-center justify-between"><h3 className="font-medium">مخاطبان</h3>{canEdit?<Button variant="secondary" disabled={disabled||details.contacts.length>=20} onClick={()=>setDetails({...details,contacts:[...details.contacts,{name:'',phone:'',email:''}]})}>افزودن مخاطب</Button>:null}</div>
-      {details.contacts.length===0?<p className="text-sm text-muted">مخاطبی ثبت نشده است.</p>:null}
+    <section className="space-y-3" aria-label="اطلاعات تماس"><div className="flex items-center justify-between"><h3 className="font-medium">اطلاعات تماس</h3>{canEdit?<Button variant="secondary" disabled={disabled||details.contacts.length>=20} onClick={()=>setDetails({...details,contacts:[...details.contacts,{name:'',phone:'',email:''}]})}>افزودن اطلاعات تماس</Button>:null}</div>
+      {details.contacts.length===0?<p className="text-sm text-muted">اطلاعات تماسی ثبت نشده است.</p>:null}
       {details.contacts.map((contact,index)=><div key={index} className="grid gap-2 rounded-control border border-border p-3 sm:grid-cols-2">
         <TextField id={`commercial-profile-details.contacts.${index}.name`} label={`نام مخاطب ${toPersianDigits(String(index+1))}`} required value={contact.name} disabled={disabled} error={fieldErrors[`details.contacts.${index}.name`]} onChange={(e)=>setDetails({...details,contacts:details.contacts.map((row,i)=>i===index?{...row,name:e.target.value}:row)})}/>
         <TextField id={`commercial-profile-details.contacts.${index}.phone`} label="تلفن" ltr value={contact.phone} disabled={disabled} onChange={(e)=>setDetails({...details,contacts:details.contacts.map((row,i)=>i===index?{...row,phone:e.target.value}:row)})}/>
         <TextField id={`commercial-profile-details.contacts.${index}.email`} label="ایمیل" ltr value={contact.email} disabled={disabled} onChange={(e)=>setDetails({...details,contacts:details.contacts.map((row,i)=>i===index?{...row,email:e.target.value}:row)})}/>
-        {canEdit?<Button className="self-end" variant="secondary" disabled={disabled} onClick={()=>setDetails({...details,contacts:details.contacts.filter((_,i)=>i!==index)})}>حذف مخاطب</Button>:null}
+        {canEdit?<Button className="self-end" variant="secondary" disabled={disabled} onClick={()=>setDetails({...details,contacts:details.contacts.filter((_,i)=>i!==index)})}>حذف اطلاعات تماس</Button>:null}
       </div>)}
     </section>
     <section className="space-y-3" aria-label="نشانی‌ها"><div className="flex items-center justify-between"><h3 className="font-medium">نشانی‌ها</h3>{canEdit?<Button variant="secondary" disabled={disabled||details.addresses.length>=20} onClick={()=>setDetails({...details,addresses:[...details.addresses,{label:'',address:''}]})}>افزودن نشانی</Button>:null}</div>

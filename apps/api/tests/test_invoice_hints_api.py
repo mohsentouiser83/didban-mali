@@ -8,6 +8,7 @@ from didban.integrations.contracts import InferenceResult, ProviderResult
 from didban.worker.runner import run_once
 from tests import test_daily_liquidity_api as cash_tests
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created
 
@@ -21,6 +22,7 @@ def test_extracted_counterparty_account_and_duplicate_hints_are_source_bound(
     sales_books: TradeDrafts,
     admin: TestClient,
 ) -> None:
+    post_zero_opening(sales_books)
     source = sales_books
     manager = source.manager
     cash_tests._stock(source, "2", "200")

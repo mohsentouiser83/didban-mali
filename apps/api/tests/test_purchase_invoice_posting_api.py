@@ -25,6 +25,8 @@ from tests.test_purchase_receipt_posting_api import (
 )
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 
+pytestmark = pytest.mark.usefixtures("opened_ledger")
+
 if TYPE_CHECKING:
     from didban.persistence.purchase_invoice_models import (
         PurchaseInvoiceAllocation,
@@ -204,7 +206,8 @@ def test_invoice_rejects_unposted_incomplete_and_inconsistent_receipt_allocation
     assert _trial(books) == {_INVENTORY_ACCOUNT: ("901", "0"), _CLEARING_ACCOUNT: ("0", "901")}
     journals = books.manager.get(f"{books.base}/journals")
     assert journals.status_code == 200, journals.text
-    assert len(journals.json()) == 4
+    assert len(journals.json()) == 5
+    assert sum(row["kind"] == "opening" for row in journals.json()) == 1
 
 
 def test_database_rolls_back_invoice_journal_without_its_payable_and_allocations(

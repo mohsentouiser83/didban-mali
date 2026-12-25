@@ -102,7 +102,7 @@ def test_settings_exports_reuse_selected_year_and_membership(admin: TestClient) 
     settings = _rows(manager, f"{exported}/number-series", fiscal_year=1407)
     assert all("-1407-" in row[1] for row in settings[1:])
     assert _rows(manager, f"{exported}/currencies")[1][0] == "IRR"
-    assert _rows(manager, f"{exported}/document-templates")[1:]
+    assert manager.get(f"{exported}/document-templates").status_code == 422
     assert _rows(manager, f"{exported}/tax-units")[1:] == []
     records = _rows(manager, f"{exported}/members")
     assert records[1][1] == "manager@example.com"
@@ -116,6 +116,52 @@ def test_settings_exports_reuse_selected_year_and_membership(admin: TestClient) 
         f"{exported}/member-permissions", params={"membership_id": other_member["membership_id"]}
     )
     assert hidden.status_code == 404
+
+
+def test_company_pdf_uses_letterhead_with_export_permission(
+    admin: TestClient, monkeypatch: MonkeyPatch
+) -> None:
+    from didban.workbooks import exports, pdf
+
+    _user(admin, "owner")
+    _user(admin, "viewer")
+    company = _company(admin, "Alpha")
+    _member(admin, company, "owner", "owner")
+    viewer_member = _member(admin, company, "viewer", "viewer")["member"]
+    owner = _login("owner@example.com")
+    viewer = _login("viewer@example.com")
+    base = f"/api/companies/{company}"
+    path = f"{base}/company-settings"
+    settings = owner.get(path).json()
+    updated = owner.put(
+        f"{path}/letterhead-footer", json={"version": settings["version"], "footer": "Alpha footer"}
+    )
+    assert updated.status_code == 200, updated.text
+    permissions = f"{base}/members/{viewer_member['membership_id']}/permissions"
+    override = f"{permissions}/branches/export"
+    granted = change_access(admin, override, json={"version": 1, "effect": "allow"})
+    assert granted.status_code == 200, granted.text
+    settings_view = f"{permissions}/company_settings/view"
+    denied = change_access(admin, settings_view, json={"version": 2, "effect": "deny"})
+    assert denied.status_code == 200, denied.text
+    assert viewer.get(path).status_code == 403
+
+    def render(
+        *, company: str, kind: str, table: exports.ExportTable, title: str,
+        letterhead: pdf.Letterhead | None,
+    ) -> bytes:
+        assert company == "Alpha"
+        assert kind == "branches"
+        assert table.columns and title
+        assert letterhead is not None
+        assert letterhead.name == "Alpha"
+        assert letterhead.footer == "Alpha footer"
+        return b"%PDF-1.7"
+
+    monkeypatch.setattr(pdf, "render_pdf", render)
+    response = viewer.get(f"{base}/exports/branches", params={"format": "pdf"})
+    assert response.status_code == 200, response.text
+    assert response.content.startswith(b"%PDF-")
 
 
 def test_audit_export_reads_all_events_through_safe_projection(admin: TestClient) -> None:
@@ -190,7 +236,11 @@ def test_installation_user_exports_follow_current_administrator_session(
     assert owner.get(export, params={"format": "pdf"}).status_code == 403
     assert _client().get(export).status_code == 401
 
-    def render(*, company: str, kind: str, table: exports.ExportTable, title: str) -> bytes:
+    def render(
+        *, company: str, kind: str, table: exports.ExportTable, title: str,
+        letterhead: pdf.Letterhead | None,
+    ) -> bytes:
+        assert letterhead is None
         assert company == "دیدبان مالی"
         assert kind == "users"
         assert title == "کاربران نصب"

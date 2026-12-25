@@ -4,6 +4,7 @@ import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
+import { OpeningInventoryImport } from './opening-inventory-import';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
@@ -21,7 +22,7 @@ import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
 import { InventoryPagination } from './inventory-pagination';
 import { InventoryDocumentWorkflow } from './inventory-document-workflow';
 
-export function InventoryDocumentsView({direction,embedded=false}: {direction: InventoryDirection;embedded?:boolean}) {
+export function InventoryDocumentsView({direction}: {direction: InventoryDirection}) {
   const {company: {company_id: id}, can} = useCompany();
   const params = useSearchParams();
   const types = direction === 'in' ? receiptTypes : issueTypes;
@@ -31,7 +32,7 @@ export function InventoryDocumentsView({direction,embedded=false}: {direction: I
   const [workflow, setWorkflow] = useState(false);
   const [workflowType, setWorkflowType] = useState('');
   const {records, items, warehouses, itemLabel, warehouseLabel} = useInventoryDocuments(direction, type, page);
-  const title = direction === 'in' ? 'رسید انبار' : 'حواله انبار';
+  const title = direction === 'in' ? 'رسید انبار' : 'خروج انبار';
   const options = Object.entries(types).map(([value, label]) => ({value, label}));
   const startWorkflow = () => {setWorkflowType(type === 'other' ? '' : type); setWorkflow(true);};
   const closeWorkflow = () => {setWorkflow(false); records.reload();};
@@ -40,10 +41,12 @@ export function InventoryDocumentsView({direction,embedded=false}: {direction: I
   const empty = loading ? <SkeletonRows/> : error ? <ErrorState message={errorMessage(error)} action={<Button onClick={() => {records.reload();items.reload();warehouses.reload();}}>تلاش مجدد</Button>}/> : <EmptyState title={type ? "سندی مطابق فیلتر یافت نشد." : "سندی برای نمایش وجود ندارد."}/>;
 
   return <>
-    {embedded?<div className="flex justify-end"><Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button></div>:<PageHeader icon={<ArchiveBoxIcon size={24} weight="duotone"/>} title={title}
-      actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>}
+    <PageHeader icon={<ArchiveBoxIcon size={24}/>} title={title}
+      actions={<Button onClick={startWorkflow}>ثبت و بازبینی {title}</Button>}/>
     <Panel className="space-y-4">
-      <Table stickyFirstColumn caption={`ردیف‌های قطعی ${title}`} emptyContent={empty} serverFilters={{ 0: {
+      <Table stickyFirstColumn
+        actions={direction === 'in' ? <OpeningInventoryImport onConfirmed={records.reload}/> : null}
+        caption={`ردیف‌های قطعی ${title}`} emptyContent={empty} serverFilters={{ 0: {
         value: options.find(option => option.value === type)?.label ?? '',
         options: options.map(option => option.label),
         onChange: label => { setType(options.find(option => option.label === label)?.value ?? ''); setPage(0); },

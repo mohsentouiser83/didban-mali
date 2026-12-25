@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from didban.http import (
     access_routes,
+    activity_routes,
     assistant_routes,
     assistant_voice_routes,
     assisted_reconciliation_routes,
@@ -61,6 +62,7 @@ from didban.http import (
     workbook_export_routes,
     workbook_routes,
 )
+from didban.http.activity_middleware import ActivityMiddleware
 from didban.http.errors import install_error_handlers
 from didban.http.security import REQUEST_HEADER, CrossSiteGuard
 from didban.settings import get_settings
@@ -75,6 +77,7 @@ def create_app() -> FastAPI:
         redoc_url=None,
         openapi_url=None if settings.production else "/api/openapi.json",
     )
+    app.add_middleware(ActivityMiddleware)
     app.add_middleware(CrossSiteGuard)
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(workbook_export_routes.router)
     for router in (
         *access_routes.ROUTERS,
+        activity_routes.router,
         assistant_routes.router,
         assistant_voice_routes.router,
         assisted_reconciliation_routes.router,

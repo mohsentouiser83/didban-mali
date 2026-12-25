@@ -13,6 +13,13 @@ export const masterDataKind = {
 } as const;
 
 export type MasterKind = keyof typeof masterDataKind;
+export const bankAccountTypes = {
+  current: 'جاری',
+  savings: 'پس‌انداز',
+  deposit: 'سپرده',
+  other: 'سایر',
+} as const;
+export type BankAccountType = keyof typeof bankAccountTypes;
 export type MasterRecord = {
   id: string;
   kind: MasterKind;
@@ -24,6 +31,9 @@ export type MasterRecord = {
   branch_id: string | null;
   parent_warehouse_id?: string | null;
   currency_code: string | null;
+  bank_account_number?: string | null;
+  bank_iban?: string | null;
+  bank_account_type?: BankAccountType | null;
   unit: string | null;
 };
 
@@ -34,10 +44,21 @@ export function warehouseLabel(warehouses: MasterRecord[], warehouseId: string):
   return parent?`${parent.name} / ${warehouse.name}`:warehouse.name;
 }
 
-export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'parent_warehouse_id' | 'currency_code' | 'unit'>;
+export type OpeningInputValues = {
+  balance_irr: string | null;
+  receivable_irr: string | null;
+  payable_irr: string | null;
+  reference: string;
+};
+export type OpeningInputRegister = { editable: boolean; rows: Record<string, OpeningInputValues> };
+
+export type MasterInput = Pick<MasterRecord, 'code' | 'name' | 'branch_id' | 'parent_warehouse_id' | 'currency_code' | 'unit'> & {
+  bank_details?: { account_number: string | null; iban: string | null; account_type: BankAccountType | null };
+  opening_inputs?: OpeningInputValues & { fiscal_year: number };
+};
 export type UnitConversion={unit:string;base_quantity:string};
 export type ItemBarcode={barcode:string;unit:string|null};
-export type CounterpartyCommercialDetails={contacts:{name:string;phone:string;email:string}[];addresses:{label:string;address:string}[];payment_terms:string;guarantee_evidence:string;credit_group:string;price_group:string};
+export type CounterpartyCommercialDetails={contacts:{name:string;phone:string;email:string}[];addresses:{label:string;address:string}[];payment_terms:string;guarantee_evidence:string;price_group:string;classification?:'employee'|'other'|null};
 export type CounterpartyCommercialProfile={version:number;role:'customer'|'supplier'|'both';details:CounterpartyCommercialDetails};
 export type InventoryProfile={item_id:string;version:number;base_unit:string;quantity_scale:number;valuation_method:string;tracks_lots:boolean;tracks_serials:boolean;valuation_start_date:string;weight_per_base_unit:string|null};
 export type Currency = {
@@ -49,7 +70,17 @@ export type Currency = {
 
 const root = (id: string) => `/api/companies/${encodeURIComponent(id)}/master-data`;
 
+export type ReferenceKind = 'item' | 'service' | 'counterparty';
+export type ReferenceOption = Pick<MasterRecord, 'id' | 'name' | 'code' | 'unit'>;
+
 export const masterApi = {
+  options(id: string, kind: ReferenceKind, signal: AbortSignal | undefined, search = '', offset = 0, recordId?: string) {
+    const query = new URLSearchParams({ search, offset: String(offset) });
+    if (recordId) query.set('record_id', recordId);
+    return apiRequest<ReferenceOption[]>(`${root(id)}/options/${kind}?${query}`, { signal });
+  },
+  openingInputs: (id: string, year: number, kind: MasterKind, signal?: AbortSignal) =>
+    apiRequest<OpeningInputRegister>(`${root(id)}/opening-inputs/${year}/${kind}`, { signal }),
   list(id: string, kind: MasterKind, signal?: AbortSignal, branchId?: string) {
     const filter = branchId ? `?branch_id=${encodeURIComponent(branchId)}` : '';
     return apiRequest<MasterRecord[]>(`${root(id)}/${kind}${filter}`, { signal });

@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
@@ -32,6 +33,8 @@ from tests.test_sales_dispatch_posting_api import (
     _sale_order,
 )
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = test_sales_dispatch_posting_api.admin
 drafts = test_sales_dispatch_posting_api.drafts

@@ -294,13 +294,14 @@ def test_counterparty_commercial_profile_versions_and_order_roles(admin: TestCli
         "addresses": [{"label": "Delivery", "address": "Synthetic address"}],
         "payment_terms": "30 days",
         "guarantee_evidence": "Synthetic guarantee",
-        "credit_group": "standard",
         "price_group": "retail",
+        "classification": "employee",
     }
     profile = manager.put(path, json={"version": 0, "role": "customer", "details": details})
     assert profile.status_code == 200, profile.text
     assert profile.json()["version"] == 1
     assert profile.json()["details"]["contacts"][0]["phone"] == "0123"
+    assert profile.json()["details"]["classification"] == "employee"
     assert (
         manager.put(path, json={"version": 0, "role": "supplier", "details": details}).status_code
         == 409

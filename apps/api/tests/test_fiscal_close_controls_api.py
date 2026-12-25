@@ -10,6 +10,7 @@ from tests import test_payroll_accruals_api as payroll
 from tests import test_purchase_invoice_posting_api as purchases
 from tests import test_sales_dispatch_posting_api as dispatches
 from tests import test_sales_invoice_posting_api as sales
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject
 
@@ -42,6 +43,7 @@ def _check_monthly_blockers(books: TradeDrafts, case: dict) -> None:
 
 
 def test_close_freezes_interim_comparison_and_exact_case_assignment(books: TradeDrafts) -> None:
+    post_zero_opening(books)
     manager, base = books.manager, books.base
     _created(manager.post(f"{base}/periods", json={"fiscal_year": 1406}))
     purchases._post_receipt(books, "grni-receipt", "1.25", "250")
@@ -159,6 +161,7 @@ def test_close_freezes_interim_comparison_and_exact_case_assignment(books: Trade
 
 
 def test_unbilled_sales_reconcile_before_and_after_invoicing(sales_books: TradeDrafts) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     sales._stock(books, "4", "800")
@@ -194,6 +197,7 @@ def test_unbilled_sales_reconcile_before_and_after_invoicing(sales_books: TradeD
 def test_check_reconciliation_uses_the_effective_posted_bank_stage(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     invoice, customer = checks._posted_invoice(books, "close-check")
     bank = checks._bank(books)
@@ -216,6 +220,7 @@ def test_check_reconciliation_uses_the_effective_posted_bank_stage(
 def test_year_end_payroll_compares_net_payable_after_posted_payment(
     payroll_books: payroll.Books,
 ) -> None:
+    post_zero_opening(payroll_books)
     books = payroll_books
     manager = books.manager
     employee = payroll._employee_path(books)

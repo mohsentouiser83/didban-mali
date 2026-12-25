@@ -1,16 +1,15 @@
 'use client';
 
 import { GitBranchIcon } from '@phosphor-icons/react/dist/csr/GitBranch';
-import { HashIcon } from '@phosphor-icons/react/dist/csr/Hash';
-import { MapPinIcon } from '@phosphor-icons/react/dist/csr/MapPin';
 import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
 import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { ReceiptIcon } from '@phosphor-icons/react/dist/csr/Receipt';
 import { useState, type FormEvent } from 'react';
 
+import { TaxUnitFields } from '@/components/company/tax-unit-fields';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { FormMessage, TextField } from '@/components/ui/field';
+import { FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { RowActions } from '@/components/ui/row-actions';
@@ -51,7 +50,7 @@ export function TaxUnitsView() {
   return (
     <>
       <PageHeader
-        icon={<ReceiptIcon size={24} weight="duotone" />}
+        icon={<ReceiptIcon size={24} />}
         title="واحد‌های مالیاتی شعبه"
         description="کد شعبهٔ مالیاتی و نشانی شعبه‌هایی که جداگانه در سامانهٔ مالیاتی ثبت شده‌اند"
         actions={addButton}
@@ -72,10 +71,9 @@ export function TaxUnitsView() {
         ) : units.data === undefined ? (
           <SkeletonRows rows={3} />
         ) : <Table stickyFirstColumn searchScope="all" caption="واحد‌های مالیاتی شعبه با کد و نشانی" emptyContent={<EmptyState
-            icon={<ReceiptIcon size={40} weight="duotone" />}
+            icon={<ReceiptIcon size={40} />}
             title="هنوز واحد مالیاتی شعبه‌ای ثبت نشده است"
             description="اگر شعبه‌ها کد مالیاتی جداگانه ندارند، اسناد با هویت مالیاتی خود شرکت صادر می‌شوند."
-            action={addButton}
           />}>
             <THead>
               <tr>
@@ -222,7 +220,7 @@ function TaxUnitDialog({
       open
       onClose={close}
       title={creating ? 'واحد مالیاتی جدید' : `واحد مالیاتی ${unit.branch_name}`}
-      icon={<ReceiptIcon size={22} weight="duotone" />}
+      icon={<ReceiptIcon size={22} />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         {creating ? (
@@ -259,40 +257,17 @@ function TaxUnitDialog({
             </span>
           </div>
         )}
-        <TextField
-          id="tax-unit-tax_branch_code"
-          label="کد شعبهٔ مالیاتی"
-          icon={<HashIcon size={18} />}
-          required
-          ltr
-          inputMode="numeric"
-          maxLength={20}
-          data-initial-focus={creating ? undefined : true}
-          hint="حداکثر ۱۰ رقم، همان‌طور که در سامانهٔ مالیاتی ثبت شده است."
-          value={code}
-          onChange={(event) => setCode(event.target.value)}
-          error={fieldErrors.tax_branch_code}
-        />
-        <TextField
-          id="tax-unit-postal_code"
-          label="کد پستی"
-          icon={<HashIcon size={18} />}
-          ltr
-          inputMode="numeric"
-          maxLength={40}
-          hint="۱۰ رقم"
-          value={postal}
-          onChange={(event) => setPostal(event.target.value)}
-          error={fieldErrors.postal_code}
-        />
-        <TextField
-          id="tax-unit-address"
-          label="نشانی"
-          icon={<MapPinIcon size={18} />}
-          maxLength={500}
-          value={address}
-          onChange={(event) => setAddress(event.target.value)}
-          error={fieldErrors.address}
+        <TaxUnitFields
+          prefix="tax-unit"
+          values={{ tax_branch_code: code, postal_code: postal, address }}
+          errors={fieldErrors}
+          codeRequired
+          initialFocus={!creating}
+          onChange={(values) => {
+            setCode(values.tax_branch_code);
+            setPostal(values.postal_code ?? '');
+            setAddress(values.address ?? '');
+          }}
         />
         <FormMessage>{formError}</FormMessage>
         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">

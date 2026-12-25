@@ -17,7 +17,6 @@ export type SalesReview = ApprovalReview & { approved_at: string | null; excepti
 export type CreditSnapshot = {
   coverage: 'company' | 'visible_branches';
   limit_irr: string | null;
-  credit_group?:string|null;
   open_receivables_irr: string;
   unbilled_deliveries_irr: string;
   order_commitments_irr: string;

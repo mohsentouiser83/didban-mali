@@ -11,7 +11,7 @@ import { CompanyPeriodProvider, WorkspacePeriod } from '@/components/workspace/c
 import { SettingsWorkspace } from '@/components/workspace/settings-workspace';
 import { WorkspaceNavigation } from '@/components/workspace/workspace-navigation';
 import { CompanySwitcher } from '@/components/workspace/company-switcher';
-import { getSessionState } from '@/lib/server-session';
+import { getSessionState, getWorkspace } from '@/lib/server-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -28,15 +28,15 @@ export default async function CompanyLayout({
 }) {
   const { companyId } = await params;
   if (!UUID.test(companyId)) notFound();
-  const state = await getSessionState();
+  const [state, workspace] = await Promise.all([getSessionState(), getWorkspace(companyId)]);
   if (state.kind === 'signed_out') redirect(state.initialized ? '/login' : '/setup');
   if (state.kind === 'api_unreachable') redirect('/');
   const company = state.me.companies.find((item) => item.company_id === companyId);
   if (!company) notFound();
 
   return (
-    <CompanyAccessProvider key={company.company_id} company={company} userId={state.me.user.user_id}>
-      <CompanyPeriodProvider>
+    <CompanyAccessProvider key={state.me.user.user_id + company.company_id} initialAccess={workspace?.access} company={company} userId={state.me.user.user_id}>
+      <CompanyPeriodProvider initialPeriods={workspace?.periods ?? undefined}>
         <AppHeader
           user={state.me.user}
           activeCompany={company}

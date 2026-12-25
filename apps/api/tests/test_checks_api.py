@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from io import BytesIO
 
+import pytest
 from openpyxl import load_workbook
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_settlements_api import (
     _SETTLEMENT_DATE,
@@ -25,7 +27,7 @@ _PRESENT_DATE = "2026-12-21"
 _CLEAR_DATE = "2026-12-22"
 
 
-def _bank(books: TradeDrafts, code: str = "BANK") -> str:
+def _bank(books: TradeDrafts, code: str = "BANK", account_type: str | None = "current") -> str:
     return _created(
         books.manager.post(
             f"{books.base}/master-data/bank_account",
@@ -33,6 +35,7 @@ def _bank(books: TradeDrafts, code: str = "BANK") -> str:
                 "code": code,
                 "name": f"Bank {code}",
                 "currency_code": "IRR",
+                "bank_details": {"account_type": account_type},
             },
         )
     )["id"]
@@ -116,6 +119,7 @@ def test_received_check_separates_invoice_settlement_presentment_and_bank_cleara
     sales_books: TradeDrafts,
 ) -> None:
     books = sales_books
+    post_zero_opening(books)
     invoice, customer = _posted_invoice(books, "incoming-check")
     bank = _bank(books)
     check = _created(_register(books, customer))
@@ -144,6 +148,7 @@ def test_check_return_reopens_only_from_return_date_and_preserves_replacement_li
     sales_books: TradeDrafts,
 ) -> None:
     books = sales_books
+    post_zero_opening(books)
     invoice, customer = _posted_invoice(books, "returned-check")
     check = _created(_register(books, customer))
     settled = _settle(books, check, invoice, "before-return")
@@ -195,10 +200,26 @@ def test_check_return_reopens_only_from_return_date_and_preserves_replacement_li
     assert {row["id"] for row in due} == {check["id"], replacement["id"]}
 
 
+@pytest.mark.parametrize("account_type", [None, "savings", "deposit", "other"])
+def test_checkbook_requires_a_current_account(
+    sales_books: TradeDrafts, account_type: str | None,
+) -> None:
+    books = sales_books
+    bank = _bank(books, account_type=account_type)
+    url = f"{books.base}/treasury/checkbooks"
+    response = books.manager.post(url, json={
+        "bank_account_id": bank, "branch_id": books.north,
+        "reference": "BOOK-01", "first_leaf": 101, "last_leaf": 110,
+    })
+    assert response.status_code == 422
+    assert books.manager.get(url).json() == []
+
+
 def test_outgoing_check_reserves_checkbook_leaf_and_debits_notes_on_clearance(
     sales_books: TradeDrafts,
 ) -> None:
     books = sales_books
+    post_zero_opening(books)
     bill, supplier = _posted_bill(books)
     bank = _bank(books)
     url = f"{books.base}/treasury/checkbooks"

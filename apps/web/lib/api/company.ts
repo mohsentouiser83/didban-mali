@@ -33,13 +33,16 @@ export type CompanySettings = CompanySettingsValues & {
   current_fiscal_year: FiscalYear;
 };
 
-export type TaxUnit = {
-  branch_id: string;
-  branch_code: string;
-  branch_name: string;
+export type TaxUnitValues = {
   tax_branch_code: string;
   postal_code: string | null;
   address: string | null;
+};
+
+export type TaxUnit = TaxUnitValues & {
+  branch_id: string;
+  branch_code: string;
+  branch_name: string;
   version: number;
 };
 
@@ -56,16 +59,6 @@ export type NumberSeries = {
   example: string;
 };
 
-export type DocumentTemplate = {
-  document_type: string;
-  label: string;
-  title: string;
-  show_logo: boolean;
-  show_tax_identity: boolean;
-  footer: string | null;
-  version: number;
-};
-
 type Opts = { signal?: AbortSignal };
 const company = (companyId: string) => `/api/companies/${encodeURIComponent(companyId)}`;
 
@@ -74,6 +67,11 @@ export const companyApi = {
     apiRequest<CompanySettings>(`${company(companyId)}/company-settings`, { signal }),
   updateSettings: (companyId: string, body: CompanySettingsValues & { version: number }) =>
     apiRequest<CompanySettings>(`${company(companyId)}/company-settings`, { method: 'PUT', body }),
+  updateLetterheadFooter: (companyId: string, version: number, footer: string | null) =>
+    apiRequest<CompanySettings>(`${company(companyId)}/company-settings/letterhead-footer`, {
+      method: 'PUT',
+      body: { version, footer },
+    }),
   uploadLogo: (companyId: string, version: number, file: Blob) =>
     apiRequest<CompanySettings>(`${company(companyId)}/company-settings/logo?version=${version}`, {
       method: 'PUT',
@@ -88,10 +86,12 @@ export const companyApi = {
 
   taxUnits: (companyId: string, { signal }: Opts = {}) =>
     apiRequest<TaxUnit[]>(`${company(companyId)}/tax-units`, { signal }),
+  taxUnit: (companyId: string, branchId: string, { signal }: Opts = {}) =>
+    apiRequest<TaxUnit | null>(`${company(companyId)}/tax-units/${encodeURIComponent(branchId)}`, { signal }),
   setTaxUnit: (
     companyId: string,
     branchId: string,
-    body: { version: number; tax_branch_code: string; postal_code: string | null; address: string | null },
+    body: TaxUnitValues & { version: number },
   ) =>
     apiRequest<TaxUnit>(`${company(companyId)}/tax-units/${encodeURIComponent(branchId)}`, {
       method: 'PUT',
@@ -114,17 +114,6 @@ export const companyApi = {
       { method: 'PUT', body },
     ),
 
-  templates: (companyId: string, { signal }: Opts = {}) =>
-    apiRequest<DocumentTemplate[]>(`${company(companyId)}/document-templates`, { signal }),
-  updateTemplate: (
-    companyId: string,
-    documentType: string,
-    body: { version: number; title: string; show_logo: boolean; show_tax_identity: boolean; footer: string | null },
-  ) =>
-    apiRequest<DocumentTemplate>(
-      `${company(companyId)}/document-templates/${encodeURIComponent(documentType)}`,
-      { method: 'PUT', body },
-    ),
 };
 
 export const jalaliMonths = [

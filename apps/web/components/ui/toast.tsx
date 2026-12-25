@@ -70,7 +70,7 @@ function ToastCard({ item, onDismiss, onExited }: { item: ToastItem; onDismiss: 
     <div inert={item.closing} onAnimationEnd={event => {
       if (event.target === event.currentTarget && item.closing) onExited(item.id);
     }} className={cn('flex w-full max-w-md items-center gap-3 rounded-control border border-border bg-surface py-2 ps-4 pe-2 shadow-overlay', item.closing ? 'pointer-events-none animate-content-close' : 'pointer-events-auto animate-content-reveal')}>
-      <Icon aria-hidden size={20} weight="duotone" className={cn('shrink-0', tones[item.tone])} />
+      <Icon aria-hidden size={20} className={cn('shrink-0', tones[item.tone])} />
       <p className="min-w-0 flex-1 text-sm leading-6">{item.message}</p>
       <button
         type="button"

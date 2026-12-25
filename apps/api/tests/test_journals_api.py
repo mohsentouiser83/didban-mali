@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from didban.http.app import create_app
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 
 _PASSPHRASE = "a local passphrase for posting tests"
 _PERIOD = 1405
@@ -149,9 +150,43 @@ def _post(books: Books, draft: dict, client: TestClient | None = None):
     )
 
 
+def test_ordinary_posting_requires_effective_opening_and_preserves_sequence(books: Books) -> None:
+    draft = _created(books.manager.post(
+        f"{books.base}/journals", json=books.draft("before opening", "50"),
+    ))
+    denied = _post(books, draft)
+    assert denied.status_code == 409
+    assert denied.json()["error"]["message"] == (
+        "post the fiscal year opening before other journals"
+    )
+    assert _ok(books.manager.get(f"{books.base}/journals/{draft['id']}")) == draft
+    post_zero_opening(books)
+    assert _ok(_post(books, draft))["number"] == "JV-1405-000002"
+
+
+def test_summary_matches_visible_current_journals(books: Books) -> None:
+    manager, base = books.manager, books.base
+    opening = _created(_create_journal(manager, base, books.draft("opening", "100", opening=True)))
+    _ok(_post(books, opening))
+    _created(_create_journal(manager, base, books.draft("draft", "100000000000000001")))
+    for params in ({}, {"status": "posted"}, {"search": "draft"}, {"limit": 1, "offset": 1}):
+        rows = _ok(manager.get(f"{base}/journals", params=params))
+        summaries = _ok(manager.get(f"{base}/journals/summaries", params=params))
+        fields = (
+            "id", "provisional_number", "number", "status", "kind", "document_date",
+            "display_unit", "total_debit_irr",
+        )
+        assert summaries == [{key: row[key] for key in fields} for row in rows]
+    assert manager.get(f"{books.other}/journals/summaries").status_code == 404
+    workspace = _ok(manager.get(f"{base}/periods/workspace"))
+    assert workspace["access"] == _ok(manager.get(f"{base}/access"))
+    assert workspace["periods"] == _ok(manager.get(f"{base}/periods"))
+
+
 def test_foreign_manual_journal_requires_confirmation_and_preserves_rate_on_reversal(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     _ok(
         manager.put(
@@ -404,12 +439,13 @@ def _verify_reports(
 
 
 def test_parallel_approval_and_competing_correction_apply_once(books: Books) -> None:
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     draft = _created(manager.post(f"{base}/journals", json=books.draft("one posting", "100")))
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(lambda value: _post(books, value), [draft, draft]))
     posted, replay = [_ok(result) for result in results]
-    assert posted["number"] == replay["number"] == "JV-1405-000001"
+    assert posted["number"] == replay["number"] == "JV-1405-000002"
 
     first, second = [
         _created(
@@ -430,13 +466,14 @@ def test_parallel_approval_and_competing_correction_apply_once(books: Books) -> 
         results = list(pool.map(lambda value: _post(books, value), [first, second]))
     assert sorted(result.status_code for result in results) == [200, 409]
     successful = next(result.json() for result in results if result.status_code == 200)
-    assert successful["number"] == "JV-1405-000002"
+    assert successful["number"] == "JV-1405-000003"
     entries = _ok(manager.get(f"{base}/ledger/activity", params={"fiscal_year": _PERIOD}))["rows"]
     assert len(entries) == 4
     assert {row["journal_id"] for row in entries} == {posted["id"], successful["id"]}
 
 
 def test_branch_and_confidential_posted_values_are_scoped(books: Books) -> None:
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     branch = _created(manager.post(f"{base}/branches", json={"code": "001", "name": "Main"}))
     other = _created(manager.post(f"{base}/branches", json={"code": "002", "name": "Other"}))
@@ -507,6 +544,7 @@ def test_branch_and_confidential_posted_values_are_scoped(books: Books) -> None:
 
 
 def test_copy_posted_journal_as_template_keeps_provenance(books: Books) -> None:
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     source = _created(manager.post(f"{base}/journals", json=books.draft("expense source", "10")))
     url = f"{base}/journals/{source['id']}/copy-as-template"
@@ -538,6 +576,7 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
 
     from openpyxl import load_workbook
 
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     draft = _created(manager.post(f"{base}/journals", json=books.draft("waiting", "7")))
     posted = _created(manager.post(f"{base}/journals", json=books.draft("approved", "18")))
@@ -548,7 +587,7 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
     assert workbook.status_code == 200, workbook.text
     rows = list(load_workbook(BytesIO(workbook.content), read_only=True).worksheets[0].values)
     assert len(rows) == 2
-    assert rows[1][0] == "JV-1405-000001"
+    assert rows[1][0] == "JV-1405-000002"
     assert rows[1][5] == rows[1][6] == "18"
     assert rows[1][11] == posted["digest"]
     assert rows[1][12] == posted["id"] != draft["id"]
@@ -560,7 +599,7 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
     assert pdf.content.startswith(b"%PDF-")
 
     # Search applies to all authorized records, before pagination and export.
-    number = "JV-1405-000001"
+    number = "JV-1405-000002"
     localized_numbers = [
         number.translate(str.maketrans("0123456789", "".join(chr(base + i) for i in range(10))))
         for base in (0x06F0, 0x0660)
@@ -572,7 +611,7 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
         result = manager.get(export_path, params=search_filters)
         assert result.status_code == 200
         filtered_rows = load_workbook(BytesIO(result.content), read_only=True).worksheets[0].values
-        assert list(filtered_rows) == rows
+        assert list(filtered_rows) == rows[:2]
     assert [
         row["id"]
         for row in _ok(
@@ -625,6 +664,7 @@ def test_ledger_amounts_are_whole_rials_and_closed_periods_accept_drafts(books: 
 
 def test_company_can_require_separate_preparer_and_poster(books: Books) -> None:
     """D27: off by default; when enabled the preparer cannot approve and post."""
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     first = _created(manager.post(f"{base}/journals", json=books.draft("own default", "5")))
     assert _post(books, first).status_code == 200
@@ -742,8 +782,10 @@ def test_opening_journal_date_and_single_effective_opening(books: Books) -> None
 
 def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> None:
     """D28: income and expense lines of a prior-year correction move to 50302."""
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     _created(manager.post(f"{base}/periods", json={"fiscal_year": _PERIOD + 1}))
+    post_zero_opening(books, _PERIOD + 1)
     posted = _ok(
         _post(
             books,
@@ -793,13 +835,14 @@ def test_prior_year_correction_uses_prior_period_adjustments(books: Books) -> No
 
 
 def test_journal_range_locks_block_date_or_sequence_and_preserve_number(books: Books) -> None:
+    post_zero_opening(books)
     base = f"{books.base}/periods/journal-ranges"
     payload = {
         "fiscal_year": _PERIOD,
         "start_date": _DOCUMENT_DATE,
         "end_date": _DOCUMENT_DATE,
-        "start_sequence": 2,
-        "end_sequence": 2,
+        "start_sequence": 3,
+        "end_sequence": 3,
         "reason": "Reviewed range",
     }
     assert books.owner.post(base, json=payload).status_code == 403
@@ -818,6 +861,10 @@ def test_journal_range_locks_block_date_or_sequence_and_preserve_number(books: B
     assert books.owner.post(reopen, json={"reason": "Correction"}).status_code == 403
     assert books.manager.post(reopen, json={"reason": "Correction"}).status_code == 200
     result = _ok(_post(books, third))
-    assert result["number"].endswith("000002")
+    assert result["number"].endswith("000003")
     assert _post(books, first).status_code == 200
     assert books.manager.get(base).json()[0]["reopen_reason"] == "Correction"
+
+
+def test_retired_period_adjustments_are_unavailable(books: Books) -> None:
+    assert books.manager.post(f"{books.base}/period-adjustments", json={}).status_code == 404

@@ -7,13 +7,13 @@ import { SelectField } from '@/components/ui/selection';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
-import { masterApi, type ItemBarcode, type MasterRecord } from '@/lib/api/master-data';
+import { masterApi, type ItemBarcode } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import type { QuantitySource } from '@/lib/api/trade-orders';
 import { convertTradeQuantity, formatOrderQuantity, parseOrderDecimal } from '@/lib/trade-orders';
 
-export function OrderQuantitySourceFields({fieldId,itemId,source,items,disabled,onItem,onApply,errors}:{
-  fieldId:string; itemId:string; source:QuantitySource|null; items:MasterRecord[]; disabled:boolean;
+export function OrderQuantitySourceFields({fieldId,itemId,source,disabled,onItem,onApply,errors}:{
+  fieldId:string; itemId:string; source:QuantitySource|null; disabled:boolean;
   onItem:(id:string)=>void; onApply:(id:string,quantity:string,source:QuantitySource)=>void; errors:FieldErrors;
 }){
   const {company:{company_id:id}}=useCompany();
@@ -31,9 +31,13 @@ export function OrderQuantitySourceFields({fieldId,itemId,source,items,disabled,
   const field=fieldId.replace('trade-order-','');
   async function lookup(){
     if(!barcode.trim())return reject({barcode:'بارکد را وارد کنید.'});
-    const record=await submit(()=>masterApi.lookupBarcode(id,barcode.trim()));
-    if(!record)return;
-    if(!items.some((item)=>item.id===record.item_id))return reject({barcode:'کالای قابل انتخاب برای این بارکد یافت نشد.'});
+    const record=await submit(async()=>{
+      const result=await masterApi.lookupBarcode(id,barcode.trim());
+      const options=await masterApi.options(id,'item',undefined,'',0,result.item_id);
+      return options.length ? result : null;
+    });
+    if(record===undefined)return;
+    if(!record)return reject({barcode:'کالای قابل انتخاب برای این بارکد یافت نشد.'});
     onItem(record.item_id);setScanned(record);setUnit(record.unit??'');setQuantity('1');
   }
   function apply(){

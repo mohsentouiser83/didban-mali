@@ -41,7 +41,7 @@ export function FinanceWorkView() {
   const members = useFinanceWorkMembers();
 
   return <>
-    <PageHeader icon={<ClipboardTextIcon size={24} weight="duotone"/>} title="صف کار‌های مالی" actions={<>
+    <PageHeader icon={<ClipboardTextIcon size={24}/>} title="صف کار‌های مالی" actions={<>
       <ButtonLink href={`/companies/${id}`}>میز کار</ButtonLink>
       {can('reports','view') && <ButtonLink href={`/companies/${id}/finance-work/automation`}>خودکارسازی</ButtonLink>}
     </>}/>
@@ -50,7 +50,7 @@ export function FinanceWorkView() {
         serverFilters={{
           0: { value: kind ? workKindLabels[kind] : '', options: Object.values(workKindLabels), onChange: value => { setKind((Object.entries(workKindLabels).find(([, label]) => label === value)?.[0] ?? '') as WorkKind | ''); setPage(0); } },
           4: { value: status ? workStatusLabels[status] : '', options: Object.entries(workStatusLabels).filter(([value]) => !mine || value !== 'resolved').map(([,label]) => label), onChange: value => { setStatus((Object.entries(workStatusLabels).find(([,label]) => label === value)?.[0] ?? '') as WorkStatus | ''); setPage(0); } },
-        }} emptyContent={list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<ClipboardTextIcon size={40} weight="duotone"/>} title={mine ? 'کاری در انتظار اقدام شما نیست' : status || kind ? 'کاری مطابق فیلتر یافت نشد' : 'کار مالی ثبت نشده است'} action={can('reports','create') && !mine && !status && !kind ? <div className="flex flex-wrap justify-center gap-2">{can('journals','view') && <ButtonLink href={`/companies/${id}/journals`}>اسناد حسابداری</ButtonLink>}{can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}{can('reconciliation','view') && <ButtonLink href={`/companies/${id}/reconciliation`}>مغایرت‌گیری</ButtonLink>}</div> : undefined}/>  }>
+        }} emptyContent={list.loading ? <SkeletonRows/> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button onClick={list.reload}>تلاش مجدد</Button>}/> : <EmptyState icon={<ClipboardTextIcon size={40}/>} title={mine ? 'کاری در انتظار اقدام شما نیست' : status || kind ? 'کاری مطابق فیلتر یافت نشد' : 'کار مالی ثبت نشده است'} action={can('reports','create') && !mine && !status && !kind ? <div className="flex flex-wrap justify-center gap-2">{can('journals','view') && <ButtonLink href={`/companies/${id}/journals`}>اسناد حسابداری</ButtonLink>}{can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/liquidity/forecast`}>پیش‌بینی نقدینگی</ButtonLink>}{can('reconciliation','view') && <ButtonLink href={`/companies/${id}/reconciliation`}>مغایرت‌گیری</ButtonLink>}</div> : undefined}/>  }>
         <THead><tr><TH type="options">کار و شرح</TH><TH>اثر مورد انتظار</TH><TH>مسئول</TH><TH>مهلت</TH><TH>وضعیت</TH></tr></THead>
           <tbody>{(list.data??[]).map((record) => <TR key={record.id}>
             <TD className="min-w-44"><TableDataLink className="justify-start px-0 text-start" aria-label={`جزئیات ${workKindLabels[record.evidence.source.kind]} ${record.current.note}`} href={`${path}?case=${record.id}`}>{workKindLabels[record.evidence.source.kind]}</TableDataLink><p className="max-w-64 truncate text-xs text-muted">{record.current.note}</p></TD>

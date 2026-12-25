@@ -62,14 +62,14 @@ function TreasuryActivity() {
         <SectionTabs label="گردش خزانه" sections={[
           { value: "balances", label: "مانده حساب‌ها", content: <>
             <PanelTitle>مانده و گردش دفتر به تفکیک حساب</PanelTitle>
-            <Table stickyFirstColumn caption="مانده و گردش دفتر" emptyContent={<EmptyState icon={<BankIcon size={40} weight="duotone"/>} title="حسابی ثبت نشده است"/>}>
+            <Table stickyFirstColumn caption="مانده و گردش دفتر" emptyContent={<EmptyState icon={<BankIcon size={40}/>} title="حسابی ثبت نشده است"/>}>
             <THead><tr><TH>حساب یا شخص</TH><TH>گردش بدهکار</TH><TH>گردش بستانکار</TH><TH>ماندهٔ بدهکار</TH><TH>ماندهٔ بستانکار</TH></tr></THead>
             <tbody>{data.map(row=><TR key={row.instrument_id}><TD>{instrumentName(row.instrument_id)}</TD><TD>{money(row.ledger_position?.debit_irr)}</TD><TD>{money(row.ledger_position?.credit_irr)}</TD><TD>{money(row.ledger_position?.closing_debit_irr)}</TD><TD>{money(row.ledger_position?.closing_credit_irr)}</TD></TR>)}</tbody>
             </Table>
           </> },
           { value: "transactions", label: "گردش حساب‌ها", content: <>
             <PanelTitle>گردش ثبت‌شده حساب‌ها</PanelTitle>
-            <Table stickyFirstColumn caption="گردش ثبت‌شده حساب‌ها" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BankIcon size={40} weight="duotone"/>} title="گردشی در بازهٔ انتخابی ثبت نشده است"/>}>
+            <Table stickyFirstColumn caption="گردش ثبت‌شده حساب‌ها" className="[&_table]:min-w-[700px]" emptyContent={<EmptyState icon={<BankIcon size={40}/>} title="گردشی در بازهٔ انتخابی ثبت نشده است"/>}>
             <THead><tr><TH>حساب یا شخص</TH><TH>سند</TH><TH>تاریخ</TH><TH>شعبه</TH><TH>شرح</TH><TH>بدهکار</TH><TH>بستانکار</TH></tr></THead>
             <tbody>{data.flatMap(instrument=>instrument.rows.map(row=><TR key={`${instrument.instrument_id}:${row.journal_id}:${row.position}`}>
             <TD>{instrumentName(instrument.instrument_id)}</TD>

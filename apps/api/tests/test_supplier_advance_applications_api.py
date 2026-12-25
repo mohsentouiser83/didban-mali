@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 from tests import test_settlements_api as settlements
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 
@@ -62,6 +63,7 @@ def _outstanding(books: TradeDrafts, day: str) -> str:
 
 
 def test_advance_can_be_applied_once_without_another_cash_movement(books: TradeDrafts) -> None:
+    post_zero_opening(books)
     manager = books.manager
     order = _ok(manager.get(books.documents.removesuffix("/documents")))
     cash = settlements._cash_box(books)
@@ -140,6 +142,7 @@ def test_advance_can_be_applied_once_without_another_cash_movement(books: TradeD
 def test_order_link_cannot_be_applied_to_another_order_of_the_same_supplier(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     manager = books.manager
     original = _ok(manager.get(books.documents.removesuffix("/documents")))
     invoice, supplier = settlements._posted_bill(books)

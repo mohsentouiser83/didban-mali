@@ -27,6 +27,7 @@ import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource } from '@/hooks/use-resource';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { accessApi } from '@/lib/api/access';
+import { useSettlementRegister } from '@/hooks/use-settlement-registers';
 import { masterApi } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { settlementsApi, type Direction, type Settlement, type SettlementInstrumentKind, type SettlementDraft } from '@/lib/api/settlements';
@@ -39,48 +40,81 @@ import { formatOrderAmount, formatOrderQuantity, parseOrderDecimal } from '@/lib
 const statusLabels = { unprepared: 'ثبت اولیه', draft: 'پیش‌نویس سند', posted: 'ثبت قطعی', reversed: 'برگشت‌خورده' };
 const money = (value: string | null) => value === null ? '—' : formatOrderAmount(value);
 
-export function SettlementWorkspace({ direction, initialCheckId, initialSettlementId }: { direction: Direction; initialCheckId?: string; initialSettlementId?: string }) {
+export function SettlementWorkspace({ direction: scope, initialCheckId, initialSettlementId }: { direction?: Direction; initialCheckId?: string; initialSettlementId?: string }) {
   const { company: { company_id: id }, can } = useCompany();
   const [creating, setCreating] = useState(Boolean(initialCheckId));
   const [checkContext, setCheckContext] = useState(initialCheckId);
   const [dismissedInitial, setDismissedInitial] = useState(false);
   const [selected, setSelected] = useState<Settlement | null>(null);
-  const list = useResource(`settlements:${id}:${direction}`, (signal) => settlementsApi.list(id, direction, signal));
+  const { directions, list } = useSettlementRegister(scope);
+  const direction = directions[0];
   const initialCheck = useResource(checkContext && creating && can('treasury','view') && can('treasury','create') && can('settlements','create') ? `settlement-check:${id}:${checkContext}` : null,
     (signal) => creditInstrumentsApi.check(id, checkContext!, signal));
   const active = selected ?? (!dismissedInitial && initialSettlementId ? list.data?.find((row) => row.id === initialSettlementId) : undefined);
-  const title = direction === 'receipt' ? 'اسناد دریافت' : 'اسناد پرداخت';
-  const createLabel = direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت';
+  if (!direction) return <EmptyState title="به این فهرست دسترسی ندارید." />;
+  const combined = directions.length === 2;
+  const title = combined ? 'اسناد دریافت و پرداخت' : direction === 'receipt' ? 'اسناد دریافت' : 'اسناد پرداخت';
+  const createLabel = combined ? 'ثبت سند' : direction === 'receipt' ? 'ثبت دریافت' : 'ثبت پرداخت';
   const refresh = (item: Settlement) => { setSelected(item); list.reload(); };
+  const check = initialCheck.data;
+  const validCheck = check?.direction === direction && check?.status === 'registered';
 
   return <>
-    <PageHeader icon={<ReceiptIcon size={24} />} title={title} actions={<>
-      {can('settlements', 'create') ? <Button onClick={() => {setCheckContext(undefined);setCreating(true);}}>{createLabel}</Button> : null}
-    </>} />
+    <PageHeader inlineActions icon={<ReceiptIcon size={24} />} title={title} actions={
+      can('settlements', 'create') && <Button onClick={() => { setCheckContext(undefined); setCreating(true); }}>{createLabel}</Button>
+    } />
     <TableToolbarScope><Panel className="grid gap-3">
       {can('settlements', 'import') && <TableExchange>
         <WorkbookImportButton kind="settlement-drafts" title="ورود پیش‌نویس دریافت و پرداخت" label="ورود پیش‌نویس از اکسل" onConfirmed={list.reload} />
       </TableExchange>}
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} /> : <Table stickyFirstColumn caption={title} emptyContent={<EmptyState icon={<ReceiptIcon size={40} weight="duotone" />} title={direction === 'receipt' ? 'دریافتی ثبت نشده است' : 'پرداختی ثبت نشده است'} />}><THead><tr><TH>طرف حساب</TH><TH>تاریخ</TH><TH>مبلغ</TH><TH>روش</TH><TH>وضعیت</TH><TH>سند</TH></tr></THead><tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
-          <TD><TableDataButton onClick={() => setSelected(item)}>{item.counterparty_name}</TableDataButton></TD><TD>{formatDate(item.settlement_date)}</TD>
-          <TD>{money(item.amount_irr)}</TD><TD>{item.instrument_name}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge></TD>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)}
+        action={<Button onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption={title}
+        emptyContent={<EmptyState icon={<ReceiptIcon size={40} />}
+          title={combined ? 'سندی ثبت نشده است' : direction === 'receipt' ? 'دریافتی ثبت نشده است' : 'پرداختی ثبت نشده است'} />}>
+        <THead><tr>
+          <TH>طرف حساب</TH><TH type="options">نوع سند</TH><TH>تاریخ</TH><TH>مبلغ</TH>
+          <TH>روش</TH><TH>وضعیت</TH><TH>سند</TH>
+        </tr></THead>
+        <tbody>{list.data?.map(item => <TR key={`${item.direction}:${item.id}`}>
+          <TD><TableDataButton onClick={() => setSelected(item)}>{item.counterparty_name}</TableDataButton></TD>
+          <TD>{item.direction === 'receipt' ? 'دریافت' : 'پرداخت'}</TD>
+          <TD>{formatDate(item.settlement_date)}</TD>
+          <TD>{money(item.amount_irr)}</TD>
+          <TD>{item.instrument_name}</TD>
+          <TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{statusLabels[item.status]}</Badge></TD>
           <TD><bdi dir="ltr">{item.number ?? item.journal_number ?? '—'}</bdi></TD>
-        </TR>) : null}</tbody></Table>}
+        </TR>)}</tbody>
+      </Table>}
     </Panel></TableToolbarScope>
-        {creating && initialCheck.loading ? <Panel><SkeletonRows rows={2}/></Panel> : null}
+    {creating && initialCheck.loading ? <Panel><SkeletonRows rows={2}/></Panel> : null}
     {creating && initialCheck.error ? <ErrorState message={errorMessage(initialCheck.error)} action={<Button onClick={() => setCreating(false)}>بستن</Button>}/> : null}
-    {creating && checkContext && !initialCheck.loading && !initialCheck.error && (!initialCheck.data || initialCheck.data.direction !== direction || initialCheck.data.status !== 'registered') ?
+    {creating && checkContext && !initialCheck.loading && !initialCheck.error && !validCheck ?
       <ErrorState message="چک برای این دریافت یا پرداخت در دسترس نیست." action={<Button onClick={() => {setCheckContext(undefined);setCreating(false);}}>بستن</Button>}/> : null}
-    {can('settlements','create') && <DialogPresence>{creating && !initialCheck.loading && !initialCheck.error && (!checkContext || (initialCheck.data?.direction === direction && initialCheck.data.status === 'registered')) ?
-      <CreateSettlement direction={direction} initialCheck={initialCheck.data} onClose={() => setCreating(false)} onCreated={(item) => { setCreating(false); setDismissedInitial(true); refresh(item); }} /> : null}</DialogPresence>}
-    <DialogPresence>{active ? <SettlementDetails key={active.id} item={active} onClose={() => {setSelected(null);setDismissedInitial(true);}} onUpdated={refresh} /> : null}</DialogPresence>
+    <DialogPresence>
+      {can('settlements', 'create') && creating && !initialCheck.loading && !initialCheck.error && (!checkContext || validCheck) &&
+        <CreateSettlement key={directions.join()} direction={direction} choices={directions} initialCheck={check}
+          onClose={() => setCreating(false)} onCreated={item => { setCreating(false); setDismissedInitial(true); refresh(item); }} />}
+    </DialogPresence>
+    <DialogPresence>
+      {active && directions.includes(active.direction) && <SettlementDetails key={`${active.direction}:${active.id}`} item={active}
+        onClose={() => { setSelected(null); setDismissedInitial(true); }} onUpdated={refresh} />}
+    </DialogPresence>
   </>;
 }
 
-export function CreateSettlement({ direction, initialCheck, onClose, onCreated, submitDraft }: { direction: Direction; initialCheck?: TreasuryCheck; onClose: () => void; onCreated?: (item: Settlement) => void; submitDraft?: (body: SettlementDraft) => Promise<void> }) {
+export function CreateSettlement({ direction: initialDirection, choices, initialParty, initialCheck, onClose, onCreated, submitDraft }: {
+  direction: Direction;
+  choices?: Direction[];
+  initialParty?: string;
+  initialCheck?: TreasuryCheck;
+  onClose: () => void;
+  onCreated?: (item: Settlement) => void;
+  submitDraft?: (body: SettlementDraft) => Promise<void>;
+}) {
+  const [direction, setDirection] = useState(initialDirection);
   const { company: { company_id: id }, can, access } = useCompany();
   const [date, setDate] = useState(() => {const today=journalDateInput();return initialCheck && initialCheck.instrument_date > (journalDateToIso(today)??'') ? journalDateInput(initialCheck.instrument_date) : today;});
-  const [party, setParty] = useState(initialCheck?.counterparty_id ?? '');
+  const [party, setParty] = useState(initialCheck?.counterparty_id ?? initialParty ?? '');
   const [orderId,setOrderId]=useState('');
   const orders=useResource(party&&can(direction==='receipt'?'sales':'purchasing','view')?`advance-orders:${id}:${direction}:${party}`:null,(signal)=>tradeOrdersApi.list(id,direction==='receipt'?'sale':'purchase',100,0,signal));
   const [branch, setBranch] = useState(initialCheck?.branch_id ?? '');
@@ -89,7 +123,7 @@ export function CreateSettlement({ direction, initialCheck, onClose, onCreated, 
   const [amount, setAmount] = useState(initialCheck?.amount_irr ?? '');
   const [reference, setReference] = useState(initialCheck?.reference ?? '');
   const [currency,setCurrency]=useState(''); const [rate,setRate]=useState<FxRate|null>(null); const [original,setOriginal]=useState('');
-  const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('settlement-create');
+  const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit('settlement-create');
   const requestKey = useTradeDraftRequestKey();
   const parties = useResource(can('counterparties','view') ? `settlement-parties:${id}` : null, (signal) => masterApi.list(id, 'counterparty', signal));
   const branches = useResource(can('branches','view') ? `settlement-branches:${id}` : null, (signal) => accessApi.listBranches(id,{signal}));
@@ -118,16 +152,29 @@ export function CreateSettlement({ direction, initialCheck, onClose, onCreated, 
       await submit(() => submitDraft(body));
       return;
     }
-    const item = await submit(() => settlementsApi.create(id, direction, body, requestKey(body)));
+    const item = await submit(() => settlementsApi.create(id, direction, body, requestKey({ direction, body })));
     if (item) onCreated?.(item);
+  }
+
+  function changeDirection(next: Direction) {
+    setDirection(next);
+    setOrderId('');
+    if (kind === 'check' || kind === 'payment_channel') {
+      setInstrument('');
+      if (kind === 'check') setAmount('');
+      if (kind === 'payment_channel') setKind('cash_box');
+    }
+    clearErrors();
   }
 
   return <Dialog open title={submitDraft ? "پاسخ به سؤال دستیار" : direction === "receipt" ? "ثبت اولیه دریافت" : "ثبت اولیه پرداخت"} placement={submitDraft ? "center" : "end"} onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} busyLabel="در حال ثبت" onClick={() => void save()}>ثبت اولیه</Button>}>
     <div className="flex flex-col gap-4">
+      {choices?.length === 2 && <ChoiceField label="نوع سند" value={direction} disabled={busy}
+        options={[{ value: 'receipt', label: 'دریافت' }, { value: 'payment', label: 'پرداخت' }]} onChange={changeDirection} />}
       <TextField id="settlement-create-settlement_date" label="تاریخ (شمسی)" calendar required value={date} onChange={(e) => {setDate(e.target.value);setRate(null);}} error={fieldErrors.settlement_date} />
       <SelectField id="settlement-create-counterparty_id" label="طرف حساب" required placeholder="انتخاب طرف حساب" value={party} options={(parties.data ?? []).filter((x) => x.is_active).map((x) => ({ value: x.id, label: x.name }))} onChange={(e) => {setParty(e.target.value);setOrderId('');if(kind==='check')setInstrument('');}} error={fieldErrors.counterparty_id} />
-      {party&&orders.data?.some((row)=>row.counterparty_id===party)?<SelectField id="settlement-create-order" label="سفارش مرتبط" value={orderId} options={[{value:'',label:'بدون سفارش'},...orders.data.filter((row)=>row.counterparty_id===party).map((row)=>({value:row.id,label:`${formatDate(row.order_date)} · ${money(row.subtotal_irr)}`}))]} onChange={(e)=>setOrderId(e.target.value)}/>:null}
+      {party&&orders.data?.some((row)=>row.counterparty_id===party)?<SelectField id="settlement-create-order" label={direction === 'receipt' ? 'سفارش فروش' : 'سفارش خرید'} value={orderId} options={[{value:'',label:'بدون سفارش'},...orders.data.filter((row)=>row.counterparty_id===party).map((row)=>({value:row.id,label:`${formatDate(row.order_date)} · ${money(row.subtotal_irr)}`}))]} onChange={(e)=>setOrderId(e.target.value)}/>:null}
       <SelectField id="settlement-create-branch_id" label="شعبه" required={branchRequired} value={branch} options={[{ value: '', label: 'بدون تخصیص' }, ...(branches.data ?? []).filter((x) => x.is_active && (!branchRequired || access.branch_ids.includes(x.id))).map((x) => ({ value: x.id, label: x.name }))]} onChange={(e) => { setBranch(e.target.value); setInstrument(''); }} error={fieldErrors.branch_id} />
       <ChoiceField label="روش تسویه" value={kind} options={[{value:"cash_box",label:"صندوق"},{value:"bank_account",label:"بانک"},...(!currency&&treasuryAllowed?[{value:"check",label:"چک"},...(direction==="receipt"?[{value:"payment_channel",label:"کانال پرداخت"}]:[])]:[])]} onChange={value=>{setKind(value as typeof kind);setInstrument("");}}/>
       <FxRateFields prefix="settlement-create" currency={currency} rate={rate} setCurrency={(value)=>{setCurrency(value);setInstrument('');if(value&&(kind==='check'||kind==='payment_channel'))setKind('cash_box');}} setRate={setRate} date={journalDateToIso(date)}/>

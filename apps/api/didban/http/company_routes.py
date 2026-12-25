@@ -1,4 +1,4 @@
-"""Company settings, branch tax units, number series, and document templates (D24).
+"""Company settings, branch tax units, number series, and PDF letterhead settings (D24).
 
 Routes validate input, open one transaction, call the company services, and
 shape responses. Every route rechecks current membership and permissions.
@@ -20,6 +20,7 @@ from didban.company.fiscal import fiscal_year_of
 from didban.errors import InvalidInputError
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
+from didban.http.tax_unit_schema import TaxUnitRequest
 
 COMPANY_TIMEZONE = ZoneInfo("Asia/Tehran")
 
@@ -95,13 +96,6 @@ class TaxUnitOut(_Out):
     version: int
 
 
-class TaxUnitRequest(BaseModel):
-    version: int = Field(ge=0)
-    tax_branch_code: str = Field(max_length=20)
-    postal_code: str | None = Field(default=None, max_length=40)
-    address: str | None = Field(default=None, max_length=500)
-
-
 class SeriesOut(BaseModel):
     document_type: str
     label: str
@@ -121,22 +115,9 @@ class SeriesRequest(BaseModel):
     digits: int = Field(ge=3, le=10)
 
 
-class TemplateOut(_Out):
-    document_type: str
-    label: str
-    title: str
-    show_logo: bool
-    show_tax_identity: bool
-    footer: str | None
-    version: int
-
-
-class TemplateRequest(BaseModel):
-    version: int = Field(ge=0)
-    title: str = Field(max_length=120)
-    show_logo: bool
-    show_tax_identity: bool
-    footer: str | None = Field(default=None, max_length=500)
+class LetterheadFooterRequest(BaseModel):
+    version: int = Field(ge=1)
+    footer: str | None = Field(max_length=500)
 
 
 _DERIVED_SETTINGS_FIELDS = frozenset({"has_logo", "current_fiscal_year"})
@@ -189,6 +170,17 @@ def put_settings(company_id: uuid.UUID, body: SettingsRequest, actor: CurrentAct
     data = service.SettingsInput(**body.model_dump(exclude={"version"}))
     with company_scope(actor, company_id) as (session, access):
         settings = service.update_settings(session, access, version=body.version, data=data)
+        return _settings_out(settings)
+
+
+@router.put("/company-settings/letterhead-footer", response_model=SettingsOut)
+def put_letterhead_footer(
+    company_id: uuid.UUID, body: LetterheadFooterRequest, actor: CurrentActor
+) -> SettingsOut:
+    with company_scope(actor, company_id) as (session, access):
+        settings = service.update_letterhead_footer(
+            session, access, version=body.version, footer=body.footer
+        )
         return _settings_out(settings)
 
 
@@ -283,6 +275,47 @@ def _tax_unit_out(unit: Any, branch: Any) -> TaxUnitOut:
     )
 
 
+class InsuranceUnitOut(BaseModel):
+    branch_id: uuid.UUID
+    branch_code: str
+    branch_name: str
+    insurance_code: str
+    version: int
+
+
+class InsuranceUnitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(strict=True, ge=0)
+    insurance_code: str = Field(min_length=1, max_length=40)
+
+
+def _insurance_unit_out(unit: Any, branch: Any) -> InsuranceUnitOut:
+    return InsuranceUnitOut(
+        branch_id=unit.branch_id, branch_code=branch.code, branch_name=branch.name,
+        insurance_code=unit.insurance_code, version=unit.version,
+    )
+
+
+@router.get("/insurance-units")
+def list_insurance_units(company_id: uuid.UUID, actor: CurrentActor) -> list[InsuranceUnitOut]:
+    with company_scope(actor, company_id) as (session, access):
+        return [
+            _insurance_unit_out(unit, branch)
+            for unit, branch in service.list_insurance_units(session, access)
+        ]
+
+
+@router.put("/insurance-units/{branch_id}")
+def put_insurance_unit(
+    company_id: uuid.UUID, branch_id: uuid.UUID, body: InsuranceUnitRequest, actor: CurrentActor,
+) -> InsuranceUnitOut:
+    with company_scope(actor, company_id) as (session, access):
+        return _insurance_unit_out(*service.set_insurance_unit(
+            session, access, branch_id, version=body.version, insurance_code=body.insurance_code,
+        ))
+
+
 @router.get("/tax-units", response_model=list[TaxUnitOut])
 def list_tax_units(company_id: uuid.UUID, actor: CurrentActor) -> list[TaxUnitOut]:
     with company_scope(actor, company_id) as (session, access):
@@ -290,13 +323,23 @@ def list_tax_units(company_id: uuid.UUID, actor: CurrentActor) -> list[TaxUnitOu
         return [_tax_unit_out(unit, branch) for unit, branch in rows]
 
 
+@router.get("/tax-units/{branch_id}")
+def get_tax_unit(
+    company_id: uuid.UUID, branch_id: uuid.UUID, actor: CurrentActor
+) -> TaxUnitOut | None:
+    with company_scope(actor, company_id) as (session, access):
+        unit, branch = service.get_tax_unit(session, access, branch_id)
+        return _tax_unit_out(unit, branch) if unit is not None else None
+
+
 @router.put("/tax-units/{branch_id}", response_model=TaxUnitOut)
 def put_tax_unit(
     company_id: uuid.UUID, branch_id: uuid.UUID, body: TaxUnitRequest, actor: CurrentActor
 ) -> TaxUnitOut:
-    data = service.TaxUnitInput(body.tax_branch_code, body.postal_code, body.address)
     with company_scope(actor, company_id) as (session, access):
-        unit = service.set_tax_unit(session, access, branch_id, version=body.version, data=data)
+        unit = service.set_tax_unit(
+            session, access, branch_id, version=body.version, data=body.to_input()
+        )
         return _tax_unit_out(unit, service.tax_unit_branch(session, access, branch_id))
 
 
@@ -333,24 +376,6 @@ def put_series(
             digits=body.digits,
         )
         return _series_out(view)
-
-
-@router.get("/document-templates", response_model=list[TemplateOut])
-def list_templates(company_id: uuid.UUID, actor: CurrentActor) -> list[TemplateOut]:
-    with company_scope(actor, company_id) as (session, access):
-        return [TemplateOut.model_validate(t) for t in service.list_templates(session, access)]
-
-
-@router.put("/document-templates/{document_type}", response_model=TemplateOut)
-def put_template(
-    company_id: uuid.UUID, document_type: str, body: TemplateRequest, actor: CurrentActor
-) -> TemplateOut:
-    data = service.TemplateInput(body.title, body.show_logo, body.show_tax_identity, body.footer)
-    with company_scope(actor, company_id) as (session, access):
-        view = service.update_template(
-            session, access, document_type, version=body.version, data=data
-        )
-        return TemplateOut.model_validate(view)
 
 
 ROUTERS = (router,)

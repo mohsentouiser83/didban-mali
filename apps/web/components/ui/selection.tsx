@@ -7,17 +7,20 @@ import { cn } from '@/lib/cn';
 import { ControlLabel, FieldError, fieldIds } from './field';
 import { Select, type SelectProps } from './select';
 
-export function SelectField({ id, label, icon, error, required, ...props }: SelectProps & {
+export function SelectField({ id, label, icon, error, hint, required, ...props }: SelectProps & {
   id: string;
   icon?: ReactNode;
   error?: string | null;
+  hint?: string;
 }) {
   const ids = fieldIds(id);
+  const describedBy = [error ? ids.error : null, hint ? ids.hint : null].filter(Boolean).join(' ');
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       <ControlLabel htmlFor={id} icon={icon} required={required}>{label}</ControlLabel>
       <Select id={id} label={label} required={required} aria-invalid={error ? true : undefined}
-        aria-describedby={error ? ids.error : undefined} {...props} />
+        aria-describedby={describedBy || undefined} {...props} />
+      {hint ? <p id={ids.hint} className="text-sm text-muted">{hint}</p> : null}
       <FieldError id={ids.error}>{error}</FieldError>
     </div>
   );

@@ -69,7 +69,12 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
       </div>
       {matching && line.order_line_id && (line.matches.length > 0 || available) ? (
         <div className="flex flex-col gap-3 border-t border-border pt-3">
-          <h3 className="text-sm font-medium">تطبیق پیشنهادی</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">تطبیق پیشنهادی</h3>
+            <Button variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
+            disabled={editor.busy || !available || line.matches.length >= tradeDocumentLimits.matchesPerLine || editor.matchCount >= tradeDocumentLimits.matchesPerDocument}
+            onClick={() => editor.addMatch(index)}>افزودن تطبیق</Button>
+          </div>
           {line.matches.map((match, matchIndex) => {
             const matchField = `${field}.matches.${matchIndex}`;
             const matchRow = toPersianDigits(String(matchIndex + 1));
@@ -97,9 +102,6 @@ export function DocumentLineFields({ editor, index, orderLines, invoice, matchin
               </div>
             );
           })}
-          <Button className="self-start" variant="secondary" icon={<PlusIcon aria-hidden size={18} />}
-            disabled={editor.busy || !available || line.matches.length >= tradeDocumentLimits.matchesPerLine || editor.matchCount >= tradeDocumentLimits.matchesPerDocument}
-            onClick={() => editor.addMatch(index)}>افزودن تطبیق</Button>
         </div>
       ) : null}
       {editor.lines.length > 1 ? (

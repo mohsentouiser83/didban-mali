@@ -86,9 +86,9 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
         <Button variant="secondary" busy={active.loading} onClick={refresh}>به‌روزرسانی</Button>
       </div>
       <TabContent value={view} className="space-y-4">{active.loading && !active.data ? <SkeletonRows rows={4} /> : active.error ? <ErrorState message={errorMessage(active.error)} action={<Button variant="secondary" onClick={active.reload}>تلاش مجدد</Button>} /> : view === 'history' ? <>
-        <DeliveryHistory rows={history.data?.slice(0, PAGE_SIZE) ?? []} onAction={(item, kind) => setAction({ item, kind })} onCreate={()=>setCreating("now")} onDetail={setDetail} />
+        <DeliveryHistory rows={history.data?.slice(0, PAGE_SIZE) ?? []} onAction={(item, kind) => setAction({ item, kind })} onDetail={setDetail} />
         {page > 0 || (history.data?.length ?? 0) > PAGE_SIZE ? <nav className="flex items-center justify-between gap-2" aria-label="صفحات تاریخچه"><Button variant="secondary" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>قبلی</Button><p className="text-sm text-muted">صفحهٔ {toPersianDigits(String(page + 1))}</p><Button variant="secondary" disabled={(history.data?.length ?? 0) <= PAGE_SIZE} onClick={() => setPage((value) => value + 1)}>بعدی</Button></nav> : null}
-      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCreate={can("reports","create")?()=>setCreating("recurring"):undefined} onCancel={setCancel} onHistory={setScheduleHistory} />}</TabContent>
+      </> : <DeliverySchedules rows={schedules.data ?? []} recipients={recipients.data ?? []} canCancel={can('reports', 'edit')} onCancel={setCancel} onHistory={setScheduleHistory} />}</TabContent>
     </Panel>
     <DialogPresence>{creating ? <ReportDeliveryDialog companyId={id} saved={saved} recipients={recipients.data ?? []} mode={creating} onClose={() => setCreating(null)} onCreated={created} /> : null}</DialogPresence>
     <DialogPresence>{detail ? <DeliveryDetailsDialog companyId={id} item={detail} onClose={() => setDetail(undefined)} /> : null}</DialogPresence>

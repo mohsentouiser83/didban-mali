@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from functools import partial
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, Request, Response
@@ -11,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from didban.assistant import batches, intake, pending, service, voice
 from didban.http.access_routes import CompanyOut, company_scope
+from didban.http.activity_middleware import attribute
 from didban.http.assistant_routes import Answer, Approval, Message, TextMessage
 from didban.http.assistant_voice_routes import MessageKey, read_audio
 from didban.http.invoice_intake_routes import read_invoice_source
@@ -81,6 +83,7 @@ def revoke(company_id: uuid.UUID, pairing_id: uuid.UUID, actor: CurrentActor) ->
 
 @router.post("/{channel}/gateway/pair")
 def confirm(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     body: Confirm,
@@ -88,11 +91,21 @@ def confirm(
 ) -> dict[str, uuid.UUID]:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        return {"id": messengers.confirm(session, company_id, channel, body.token, body.chat_id)}
+        return {
+            "id": messengers.confirm(
+                session,
+                company_id,
+                channel,
+                body.token,
+                body.chat_id,
+                identify=partial(attribute, request),
+            )
+        }
 
 
 @router.post("/{channel}/gateway/threads", status_code=201)
 def start(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     body: Chat,
@@ -100,12 +113,15 @@ def start(
 ) -> dict[str, uuid.UUID]:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return {"id": service.start(session, access)}
 
 
 @router.post("/{channel}/gateway/companies")
 def company_choices(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     body: Chat,
@@ -115,12 +131,15 @@ def company_choices(
     with transaction(company_id, consistent_snapshot=True) as session:
         return [
             CompanyOut.model_validate(company)
-            for company in messengers.paired_companies(session, company_id, channel, body.chat_id)
+            for company in messengers.paired_companies(
+                session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+            )
         ]
 
 
 @router.post("/{channel}/gateway/threads/{thread_id}/requests")
 def submit(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -129,7 +148,9 @@ def submit(
 ) -> service.Request:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return service.submit(
             session, access, thread_id, body.request_key, body.intent, channel=channel
         )
@@ -137,6 +158,7 @@ def submit(
 
 @router.post("/{channel}/gateway/threads/{thread_id}/requests/{request_id}/answer")
 def answer(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -146,7 +168,9 @@ def answer(
 ) -> service.Request:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return service.clarify(
             session, access, thread_id, request_id, body.version, body.answer, channel=channel
         )
@@ -154,6 +178,7 @@ def answer(
 
 @router.post("/{channel}/gateway/threads/{thread_id}/requests/{request_id}/analysis")
 def read_analysis(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -164,7 +189,9 @@ def read_analysis(
 ) -> Explanation:
     messengers.verify_gateway(channel, key)
     with transaction(company_id, consistent_snapshot=True) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return service.analysis(session, access, thread_id, request_id, source_version)
 
 
@@ -175,6 +202,7 @@ class ChannelApproval(Approval):
 
 @router.post("/{channel}/gateway/threads/{thread_id}/requests/{request_id}/post-invoice")
 def post_invoice(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -184,7 +212,9 @@ def post_invoice(
 ) -> service.Result:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return service.post_invoice(
             session,
             access,
@@ -203,6 +233,7 @@ class ChannelText(TextMessage):
 
 @router.post("/{channel}/gateway/threads/{thread_id}/text")
 def submit_text(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -211,7 +242,9 @@ def submit_text(
 ) -> service.Request:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return service.submit(
             session,
             access,
@@ -234,6 +267,7 @@ class ChannelBatchAction(Chat):
 
 @router.post("/{channel}/gateway/threads/{thread_id}/batches", status_code=201)
 def create_batch(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -242,7 +276,9 @@ def create_batch(
 ) -> batches.Batch:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return batches.create(
             session,
             access,
@@ -254,6 +290,7 @@ def create_batch(
 
 @router.post("/{channel}/gateway/threads/{thread_id}/batches/{batch_id}/read")
 def read_batch(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -263,12 +300,15 @@ def read_batch(
 ) -> batches.Batch:
     messengers.verify_gateway(channel, key)
     with transaction(company_id, consistent_snapshot=True) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return batches.get(session, access, thread_id, batch_id)
 
 
 @router.post("/{channel}/gateway/threads/{thread_id}/batches/{batch_id}/actions")
 def batch_action(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -278,12 +318,15 @@ def batch_action(
 ) -> batches.Batch:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return batches.apply(session, access, thread_id, batch_id, body.command, channel=channel)
 
 
 @router.post("/{channel}/gateway/pending-work")
 def pending_work(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     body: Chat,
@@ -291,7 +334,9 @@ def pending_work(
 ) -> list[pending.PendingWork]:
     messengers.verify_gateway(channel, key)
     with transaction(company_id, consistent_snapshot=True) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return pending.list_pending(session, access)
 
 
@@ -300,6 +345,7 @@ HeaderChatType = Annotated[Literal["private"], Header(alias="X-Didban-Chat-Type"
 
 
 def _start_voice(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -309,7 +355,9 @@ def _start_voice(
     content: bytes,
 ) -> voice.VoiceNote:
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, chat_id, identify=partial(attribute, request)
+        )
         return voice.start(
             session,
             access,
@@ -337,6 +385,7 @@ async def voice_input(
     media_type, content = await read_audio(request)
     return await run_in_threadpool(
         _start_voice,
+        request,
         company_id,
         channel,
         thread_id,
@@ -349,6 +398,7 @@ async def voice_input(
 
 @router.post("/{channel}/gateway/threads/{thread_id}/voice/{note_id}/read")
 def read_voice(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -358,7 +408,9 @@ def read_voice(
 ) -> voice.VoiceNote:
     messengers.verify_gateway(channel, key)
     with transaction(company_id, consistent_snapshot=True) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return voice.get(session, access, thread_id, note_id)
 
 
@@ -368,6 +420,7 @@ class ChannelVoiceResponse(Chat):
 
 @router.post("/{channel}/gateway/threads/{thread_id}/voice/{note_id}/respond")
 def respond_to_voice(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     thread_id: uuid.UUID,
@@ -377,11 +430,14 @@ def respond_to_voice(
 ) -> voice.VoiceNote:
     messengers.verify_gateway(channel, key)
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return voice.respond(session, access, thread_id, note_id, body.command, channel=channel)
 
 
 def _start_invoice_source(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     chat_id: str,
@@ -390,7 +446,9 @@ def _start_invoice_source(
     content: bytes,
 ) -> intake.Intake:
     with transaction(company_id) as session:
-        access = messengers.access_for(session, company_id, channel, chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, chat_id, identify=partial(attribute, request)
+        )
         return intake.start(
             session, access, kind, media_type, content, channel=channel, chat_id=chat_id
         )
@@ -410,6 +468,7 @@ async def upload_invoice_source(
     media_type, content = await read_invoice_source(request)
     return await run_in_threadpool(
         _start_invoice_source,
+        request,
         company_id,
         channel,
         chat_id,
@@ -421,6 +480,7 @@ async def upload_invoice_source(
 
 @router.post("/{channel}/gateway/invoice-intake/{source_id}/read")
 def read_invoice_source_status(
+    request: Request,
     company_id: uuid.UUID,
     channel: messengers.Channel,
     source_id: uuid.UUID,
@@ -429,5 +489,7 @@ def read_invoice_source_status(
 ) -> intake.Intake:
     messengers.verify_gateway(channel, key)
     with transaction(company_id, consistent_snapshot=True) as session:
-        access = messengers.access_for(session, company_id, channel, body.chat_id)
+        access = messengers.access_for(
+            session, company_id, channel, body.chat_id, identify=partial(attribute, request)
+        )
         return intake.get(session, access, source_id)

@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
@@ -124,6 +125,7 @@ def test_replenishment_review_creates_one_normal_purchase_draft(
 def test_stale_replenishment_evidence_does_not_create_an_order(
     sales_books: TradeDrafts, admin: TestClient,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     root, policy, original = _configure(books)
@@ -170,6 +172,7 @@ def test_stale_replenishment_evidence_does_not_create_an_order(
 
 
 def test_requisition_can_explicitly_account_for_stock_in_transit(sales_books: TradeDrafts) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     root, policy, _ = _configure(replace(books, warehouse=books.annex))

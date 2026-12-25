@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -121,6 +122,8 @@ def confirm(
     channel: Channel,
     token: str,
     chat_id: str,
+    *,
+    identify: Callable[[uuid.UUID], None] | None = None,
 ) -> uuid.UUID:
     if not _CHAT.fullmatch(chat_id):
         raise InvalidInputError("pairing requires a private chat", field_name="chat_id")
@@ -136,6 +139,8 @@ def confirm(
     now = datetime.now(UTC)
     if row is None or row.expires_at < now:
         raise NotFoundError("pairing challenge expired or invalid")
+    if identify is not None:
+        identify(row.user_id)
     access = authorize_user(
         session, user_id=row.user_id, company_id=company_id, module="reports", action="view"
     )
@@ -193,6 +198,8 @@ def access_for(
     company_id: uuid.UUID,
     channel: Channel,
     chat_id: str,
+    *,
+    identify: Callable[[uuid.UUID], None] | None = None,
 ) -> CompanyAccess:
     user_id = session.scalar(
         select(MessengerPairing.user_id).where(
@@ -205,6 +212,8 @@ def access_for(
     )
     if user_id is None:
         raise NotFoundError("messenger pairing not found")
+    if identify is not None:
+        identify(user_id)
     access = authorize_user(
         session, user_id=user_id, company_id=company_id, module="reports", action="view"
     )
@@ -214,10 +223,15 @@ def access_for(
 
 
 def paired_companies(
-    session: Session, anchor_id: uuid.UUID, channel: Channel, chat_id: str
+    session: Session,
+    anchor_id: uuid.UUID,
+    channel: Channel,
+    chat_id: str,
+    *,
+    identify: Callable[[uuid.UUID], None] | None = None,
 ) -> list[CompanySummary]:
     """Offer other active company pairings for the same linked application identity."""
-    origin = access_for(session, anchor_id, channel, chat_id)
+    origin = access_for(session, anchor_id, channel, chat_id, identify=identify)
     available = []
     try:
         for company in list_companies(session, origin.actor):

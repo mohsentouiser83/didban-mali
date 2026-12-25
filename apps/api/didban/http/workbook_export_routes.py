@@ -10,13 +10,14 @@ from typing import Annotated, Literal, cast
 from fastapi import APIRouter, Query, Response, status
 from sqlalchemy.orm import Session
 
+from didban import storage
 from didban.http.access_routes import company_scope
 from didban.http.errors import ApiError
 from didban.http.security import CurrentActor
 from didban.http.workbook_routes import XLSX_RESPONSE, workbook_file
 from didban.ledger.ledger_reports import Dimension, Filters
 from didban.persistence.database import transaction
-from didban.persistence.models import Company
+from didban.persistence.models import Company, CompanySettings
 from didban.workbooks import exports, pdf, settings_exports
 
 router = APIRouter(tags=["table exports"])
@@ -97,12 +98,11 @@ def export_table(
             )
         if file_format == "xlsx":
             return workbook_file(f"didban-{kind}.xlsx", exports.xlsx(table))
-        company = session.get(Company, company_id)
-        if company is None:
-            raise ApiError(status.HTTP_404_NOT_FOUND, "not_found", "company not found")
-        company_name = company.name
+        letterhead = company_letterhead(session, company_id)
         table = replace(table, rows=tuple(table.rows))
-    return pdf_file(kind=kind, table=table, context=company_name, title=title)
+    return pdf_file(
+        kind=kind, table=table, context=letterhead.name, title=title, letterhead=letterhead
+    )
 
 
 def pdf_file(
@@ -111,9 +111,12 @@ def pdf_file(
     table: exports.ExportTable,
     context: str,
     title: str | None,
+    letterhead: pdf.Letterhead | None = None,
 ) -> Response:
     try:
-        content = pdf.render_pdf(company=context, kind=kind, table=table, title=title)
+        content = pdf.render_pdf(
+            company=context, kind=kind, table=table, title=title, letterhead=letterhead
+        )
     except pdf.PdfUnavailableError as exc:
         raise ApiError(status.HTTP_503_SERVICE_UNAVAILABLE, "pdf_unavailable", str(exc)) from exc
     return Response(
@@ -127,6 +130,36 @@ def pdf_file(
     )
 
 
+def company_letterhead(session: Session, company_id: uuid.UUID) -> pdf.Letterhead:
+    """Load published stationery after the company export has been authorized."""
+    settings = session.get(CompanySettings, company_id)
+    if settings is None:
+        company = session.get(Company, company_id)
+        if company is None:
+            raise ApiError(status.HTTP_404_NOT_FOUND, "not_found", "company not found")
+        return pdf.Letterhead(company.name, None, None, None, None, None)
+
+    logo = None
+    if settings.logo_storage_key and settings.logo_sha256 and settings.logo_content_type:
+        try:
+            content = storage.read(settings.logo_storage_key, settings.logo_sha256)
+        except OSError as exc:
+            raise ApiError(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "pdf_unavailable",
+                "company letterhead logo is unavailable",
+            ) from exc
+        logo = (content, settings.logo_content_type)
+    return pdf.Letterhead(
+        name=settings.legal_name,
+        address=settings.address,
+        phone=settings.phone,
+        national_id=settings.national_id,
+        economic_code=settings.economic_code,
+        footer=settings.letterhead_footer,
+        logo=logo,
+    )
+
+
 def company_file(
     session: Session,
     company_id: uuid.UUID,
@@ -135,13 +168,13 @@ def company_file(
     table: exports.ExportTable,
     file_format: str,
 ) -> Response:
-    company = session.get(Company, company_id)
-    assert company is not None  # noqa: S101 - company scope has already loaded the company
     if file_format == "pdf":
+        letterhead = company_letterhead(session, company_id)
         return pdf_file(
             kind=key,
             table=replace(table, rows=tuple(table.rows)),
-            context=company.name,
+            context=letterhead.name,
             title=title,
+            letterhead=letterhead,
         )
     return workbook_file(f"didban-{key}.xlsx", exports.xlsx(table))

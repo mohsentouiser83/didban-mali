@@ -11,7 +11,6 @@ import { accessApi } from '@/lib/api/access';
 import { masterApi } from '@/lib/api/master-data';
 import { tradeOrdersApi, type OrderInput, type OrderKind, type OrderLineInput, type QuantitySource } from '@/lib/api/trade-orders';
 import { commercialApi, type PriceRule } from '@/lib/api/commercial';
-import { salesQuotesApi } from '@/lib/api/sales-quotes';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { orderDraftSubtotal, orderPageSize, parseOrderDecimal, tradeOrderKind, tradeOrderPath } from '@/lib/trade-orders';
 
@@ -55,14 +54,14 @@ export function useTradeOrderOptions() {
   const canChooseReferences = can('counterparties', 'view') && can('items', 'view') && (!branchRequired || branchesAllowed);
   const resource = useResource(canChooseReferences ? `trade-order-options:${id}:${branchRequired}:${branchesAllowed}` : null, async (signal) => {
     const [parties, items, branches] = await Promise.all([
-      masterApi.list(id, 'counterparty', signal),
-      masterApi.stockItems(id, signal),
+      masterApi.options(id, 'counterparty', signal),
+      masterApi.options(id, 'item', signal),
       branchesAllowed ? accessApi.listBranches(id, { signal }) : [],
     ]);
     const allowedBranches = branchRequired ? new Set(access?.branch_ids ?? []) : null;
     return {
-      parties: parties.filter((party) => party.is_active),
-      items: items.filter((item) => item.is_active),
+      parties,
+      items,
       branches: branches.filter((branch) => branch.is_active && (!allowedBranches || allowedBranches.has(branch.id))),
     };
   });
@@ -75,13 +74,12 @@ function newLine(key: number): DraftLine {
   return { key, item_id: '', quantity: '', unit_price_irr: '' };
 }
 
-export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, quote = false) {
+export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean) {
   const { company: { company_id: companyId }, can } = useCompany();
   const router = useRouter();
   const toast = useToast();
   const { busy, fieldErrors, formError, submit, reject, clearErrors } = useFormSubmit('trade-order');
   const [date, setDateValue] = useState(journalDateInput);
-  const [validUntil, setValidUntil] = useState(journalDateInput);
   const [branch, setBranchValue] = useState('');
   const [party, setPartyValue] = useState('');
   const [contract,setContractValue] = useState('');
@@ -91,9 +89,9 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, qu
   const requestKey = useTradeDraftRequestKey();
   const config = tradeOrderKind[kind];
 
-  const contracts = useResource(kind === 'sale' && !quote && party ? `order-contracts:${companyId}:${party}` : null,
+  const contracts = useResource(kind === 'sale' && party ? `order-contracts:${companyId}:${party}` : null,
     (signal) => commercialApi.contracts(companyId,party,signal));
-  const channels = useResource(kind === 'sale' && !quote && can('dimensions','view') ? `order-channels:${companyId}` : null,
+  const channels = useResource(kind === 'sale' && can('dimensions','view') ? `order-channels:${companyId}` : null,
     (signal) => masterApi.list(companyId,'sales_channel',signal));
   const commercialProfile = useResource(kind==='sale'&&party&&can('counterparties','view')?`order-party-profile:${companyId}:${party}`:null,(signal)=>masterApi.counterpartyProfile(companyId,party,signal));
 
@@ -155,8 +153,6 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, qu
 
     const errors: FieldErrors = {};
     const orderDate = journalDateToIso(date);
-    const validity = quote ? journalDateToIso(validUntil) : null;
-    if (quote && (!validity || (orderDate && validity < orderDate))) errors.valid_until = 'تاریخ اعتبار باید از تاریخ پیشنهاد عقب‌تر نباشد.';
     if (!orderDate) errors.order_date = 'تاریخ شمسی سفارش را وارد کنید.';
     if (branchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
     if (!party) errors.counterparty_id = `${config.party} را انتخاب کنید.`;
@@ -169,7 +165,7 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, qu
         errors[`lines.${index}.quantity`] = 'مقدار مثبت با حداکثر ۱۸ رقم صحیح و ۶ رقم اعشار وارد کنید.';
       }
       if (price === null) errors[`lines.${index}.unit_price_irr`] = 'قیمت را با حداکثر ۱۸ رقم صحیح و ۶ رقم اعشار وارد کنید.';
-      return { item_id: line.item_id, quantity: quantity ?? '', unit_price_irr: price ?? '', ...(line.price_rule_id ? {price_rule_id:line.price_rule_id} : {}), ...(!quote&&line.quantity_source?{quantity_source:line.quantity_source}:{}) };
+      return { item_id: line.item_id, quantity: quantity ?? '', unit_price_irr: price ?? '', ...(line.price_rule_id ? {price_rule_id:line.price_rule_id} : {}), ...(line.quantity_source?{quantity_source:line.quantity_source}:{}) };
     });
     if (!orderDate || Object.keys(errors).length) {
       reject(errors);
@@ -180,18 +176,9 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, qu
       order_date: orderDate,
       branch_id: branch || null,
       counterparty_id: party,
-      ...(kind === 'sale' && !quote ? {contract_id:contract||null,sales_channel_id:channel||null} : {}),
+      ...(kind === 'sale' ? {contract_id:contract||null,sales_channel_id:channel||null} : {}),
       lines: normalizedLines,
     };
-    if (quote && validity) {
-      const quoteBody = { quoted_on: orderDate, valid_until: validity, branch_id: body.branch_id, customer_id: party, lines: normalizedLines };
-      const saved = await submit(() => salesQuotesApi.create(companyId, quoteBody, requestKey(quoteBody)));
-      if (saved) {
-        toast.success('پیشنهاد فروش ثبت شد.');
-        router.push(can('sales', 'view') ? `${tradeOrderPath(companyId, kind)}/quotes` : `/companies/${companyId}`);
-      }
-      return;
-    }
     const saved = await submit(() => tradeOrdersApi.create(companyId, kind, body, requestKey(body)));
     if (saved) {
       toast.success(`پیش‌نویس سفارش ${config.title} ذخیره شد.`);
@@ -201,7 +188,7 @@ export function useTradeOrderEditor(kind: OrderKind, branchRequired: boolean, qu
   }
 
   return {
-    date, setDate, validUntil, setValidUntil, branch, setBranch, party, setParty, commercialProfile, lines, changeLine, addLine, removeLine, contracts, contract, setContract, channels, channel, setChannel, applyPrice, applyQuantity,
+    date, setDate, branch, setBranch, party, setParty, commercialProfile, lines, changeLine, addLine, removeLine, contracts, contract, setContract, channels, channel, setChannel, applyPrice, applyQuantity,
     subtotal: orderDraftSubtotal(lines), busy, fieldErrors, formError, onSubmit,
   };
 }

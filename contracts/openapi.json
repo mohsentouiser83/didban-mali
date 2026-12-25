@@ -1063,96 +1063,6 @@
         "title": "Adjustment",
         "type": "object"
       },
-      "AdjustmentEvidenceIn": {
-        "additionalProperties": false,
-        "properties": {
-          "basis": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Basis",
-            "type": "string"
-          },
-          "covered_from": {
-            "format": "date",
-            "title": "Covered From",
-            "type": "string"
-          },
-          "covered_through": {
-            "format": "date",
-            "title": "Covered Through",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "expense_accrual",
-              "income_accrual",
-              "provision",
-              "period_adjustment",
-              "prepayment_recognition"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "reason": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
-          },
-          "source_journal_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Journal Id"
-          },
-          "source_position": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Position"
-          },
-          "source_reference": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Source Reference",
-            "type": "string"
-          },
-          "source_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Version"
-          }
-        },
-        "required": [
-          "kind",
-          "source_reference",
-          "basis",
-          "reason",
-          "covered_from",
-          "covered_through"
-        ],
-        "title": "AdjustmentEvidenceIn",
-        "type": "object"
-      },
       "AdjustmentEvidenceOut": {
         "properties": {
           "basis": {
@@ -3012,6 +2922,52 @@
           "accounts"
         ],
         "title": "BankAccountStatusReport",
+        "type": "object"
+      },
+      "BankDetailsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Number"
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "savings",
+                  "deposit",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          }
+        },
+        "title": "BankDetailsInput",
         "type": "object"
       },
       "BankFee": {
@@ -8509,6 +8465,21 @@
             "title": "Addresses",
             "type": "array"
           },
+          "classification": {
+            "anyOf": [
+              {
+                "enum": [
+                  "employee",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification"
+          },
           "contacts": {
             "items": {
               "$ref": "#/components/schemas/CommercialContact"
@@ -8516,12 +8487,6 @@
             "maxItems": 20,
             "title": "Contacts",
             "type": "array"
-          },
-          "credit_group": {
-            "default": "",
-            "maxLength": 40,
-            "title": "Credit Group",
-            "type": "string"
           },
           "guarantee_evidence": {
             "default": "",
@@ -8791,114 +8756,6 @@
         "title": "Coverage",
         "type": "object"
       },
-      "CreateAdjustmentRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "adjustment": {
-            "$ref": "#/components/schemas/AdjustmentEvidenceIn"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "currency_code": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z]{3}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency Code"
-          },
-          "description": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Description",
-            "type": "string"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/didban__http__journal_routes__LineRequest"
-            },
-            "maxItems": 500,
-            "minItems": 2,
-            "title": "Lines",
-            "type": "array"
-          },
-          "rate_effective_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Effective Date"
-          },
-          "rate_irr": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Irr"
-          },
-          "rate_source": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Source"
-          },
-          "rate_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Version"
-          }
-        },
-        "required": [
-          "lines",
-          "document_date",
-          "adjustment"
-        ],
-        "title": "CreateAdjustmentRequest",
-        "type": "object"
-      },
       "CreateAdvanceApplicationRequest": {
         "additionalProperties": false,
         "properties": {
@@ -8972,6 +8829,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "tax_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxUnitFields"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10128,101 +9995,6 @@
         "title": "CreditBalance",
         "type": "object"
       },
-      "CreditGroupOut": {
-        "properties": {
-          "credit_group": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Credit Group",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "limit_irr": {
-            "title": "Limit Irr",
-            "type": "string"
-          },
-          "valid_from": {
-            "format": "date",
-            "title": "Valid From",
-            "type": "string"
-          },
-          "valid_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Valid To"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "credit_group",
-          "limit_irr",
-          "valid_from",
-          "id",
-          "version"
-        ],
-        "title": "CreditGroupOut",
-        "type": "object"
-      },
-      "CreditGroupRequest": {
-        "properties": {
-          "credit_group": {
-            "maxLength": 40,
-            "minLength": 1,
-            "title": "Credit Group",
-            "type": "string"
-          },
-          "limit_irr": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Limit Irr"
-          },
-          "valid_from": {
-            "format": "date",
-            "title": "Valid From",
-            "type": "string"
-          },
-          "valid_to": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Valid To"
-          }
-        },
-        "required": [
-          "credit_group",
-          "limit_irr",
-          "valid_from"
-        ],
-        "title": "CreditGroupRequest",
-        "type": "object"
-      },
       "CreditOut": {
         "properties": {
           "counterparty_id": {
@@ -10341,17 +10113,6 @@
             ],
             "title": "Coverage",
             "type": "string"
-          },
-          "credit_group": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Credit Group"
           },
           "limit_id": {
             "anyOf": [
@@ -10476,6 +10237,26 @@
           "version"
         ],
         "title": "CurrencyRequest",
+        "type": "object"
+      },
+      "Cursor": {
+        "properties": {
+          "before_id": {
+            "format": "uuid",
+            "title": "Before Id",
+            "type": "string"
+          },
+          "before_time": {
+            "format": "date-time",
+            "title": "Before Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "before_time",
+          "before_id"
+        ],
+        "title": "Cursor",
         "type": "object"
       },
       "CustodyOut": {
@@ -11074,6 +10855,18 @@
             "title": "Quantity",
             "type": "string"
           },
+          "unit_discount": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Discount"
+          },
           "unit_price_currency": {
             "anyOf": [
               {
@@ -11467,6 +11260,17 @@
           "unit": {
             "title": "Unit",
             "type": "string"
+          },
+          "unit_discount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Discount"
           },
           "unit_price_currency": {
             "anyOf": [
@@ -12296,6 +12100,84 @@
           "version"
         ],
         "title": "EffectivePriceOut",
+        "type": "object"
+      },
+      "Entry": {
+        "properties": {
+          "actor_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Email"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "company_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Company Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Code"
+          }
+        },
+        "required": [
+          "id",
+          "actor_email",
+          "company_name",
+          "channel",
+          "operation",
+          "method",
+          "status_code",
+          "created_at"
+        ],
+        "title": "Entry",
         "type": "object"
       },
       "EntryOut": {
@@ -13793,6 +13675,62 @@
         "title": "InstrumentRevaluationDraftOut",
         "type": "object"
       },
+      "InsuranceUnitOut": {
+        "properties": {
+          "branch_code": {
+            "title": "Branch Code",
+            "type": "string"
+          },
+          "branch_id": {
+            "format": "uuid",
+            "title": "Branch Id",
+            "type": "string"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "insurance_code": {
+            "title": "Insurance Code",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "insurance_code",
+          "version"
+        ],
+        "title": "InsuranceUnitOut",
+        "type": "object"
+      },
+      "InsuranceUnitRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "insurance_code": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Insurance Code",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "insurance_code"
+        ],
+        "title": "InsuranceUnitRequest",
+        "type": "object"
+      },
       "Intake": {
         "properties": {
           "digest": {
@@ -15271,6 +15209,11 @@
             ],
             "title": "Number"
           },
+          "opening_from_records": {
+            "default": false,
+            "title": "Opening From Records",
+            "type": "boolean"
+          },
           "original_currency_amount": {
             "anyOf": [
               {
@@ -15734,6 +15677,67 @@
         "title": "JournalReferenceOut",
         "type": "object"
       },
+      "JournalSummary": {
+        "properties": {
+          "display_unit": {
+            "title": "Display Unit",
+            "type": "string"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "provisional_number": {
+            "title": "Provisional Number",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "posted"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total_debit_irr": {
+            "title": "Total Debit Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "provisional_number",
+          "number",
+          "status",
+          "kind",
+          "document_date",
+          "display_unit",
+          "total_debit_irr"
+        ],
+        "title": "JournalSummary",
+        "type": "object"
+      },
       "Kind": {
         "anyOf": [
           {
@@ -16130,6 +16134,33 @@
           "rows"
         ],
         "title": "LedgerOut[TrialRowOut]",
+        "type": "object"
+      },
+      "LetterheadFooterRequest": {
+        "properties": {
+          "footer": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Footer"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "footer"
+        ],
+        "title": "LetterheadFooterRequest",
         "type": "object"
       },
       "LineDiscountRequest": {
@@ -19159,9 +19190,43 @@
               "$ref": "#/components/schemas/didban__http__journal_routes__LineRequest"
             },
             "maxItems": 500,
-            "minItems": 2,
             "title": "Lines",
             "type": "array"
+          },
+          "opening_inputs_token": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Inputs Token"
+          },
+          "opening_line_branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Line Branches"
           },
           "rate_effective_date": {
             "anyOf": [
@@ -19217,6 +19282,11 @@
             "minLength": 1,
             "title": "Request Key",
             "type": "string"
+          },
+          "zero_balance_confirmed": {
+            "default": false,
+            "title": "Zero Balance Confirmed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -19224,6 +19294,299 @@
           "request_key"
         ],
         "title": "OpeningBalancesRequest",
+        "type": "object"
+      },
+      "OpeningInputOut": {
+        "properties": {
+          "balance_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Irr"
+          },
+          "payable_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payable Irr"
+          },
+          "receivable_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receivable Irr"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "balance_irr",
+          "receivable_irr",
+          "payable_irr",
+          "reference"
+        ],
+        "title": "OpeningInputOut",
+        "type": "object"
+      },
+      "OpeningInputRegisterOut": {
+        "properties": {
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "rows": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/OpeningInputOut"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Rows",
+            "type": "object"
+          }
+        },
+        "required": [
+          "editable",
+          "rows"
+        ],
+        "title": "OpeningInputRegisterOut",
+        "type": "object"
+      },
+      "OpeningInputRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "balance_irr": {
+            "anyOf": [
+              {
+                "pattern": "^-?[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Irr"
+          },
+          "fiscal_year": {
+            "maximum": 1700.0,
+            "minimum": 1300.0,
+            "title": "Fiscal Year",
+            "type": "integer"
+          },
+          "payable_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payable Irr"
+          },
+          "receivable_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receivable Irr"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fiscal_year"
+        ],
+        "title": "OpeningInputRequest",
+        "type": "object"
+      },
+      "OpeningReviewOut": {
+        "properties": {
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OpeningReviewRowOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "rows",
+          "token",
+          "editable",
+          "limited"
+        ],
+        "title": "OpeningReviewOut",
+        "type": "object"
+      },
+      "OpeningReviewRowOut": {
+        "properties": {
+          "account_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Code"
+          },
+          "account_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Title"
+          },
+          "amount_irr": {
+            "title": "Amount Irr",
+            "type": "string"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
+          },
+          "branch_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Name"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "enum": [
+              "balance_irr",
+              "receivable_irr",
+              "payable_irr"
+            ],
+            "title": "Field",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "inactive",
+                  "currency",
+                  "mapping"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "record_id": {
+            "format": "uuid",
+            "title": "Record Id",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "debit",
+              "credit"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_id",
+          "kind",
+          "code",
+          "name",
+          "branch_id",
+          "branch_name",
+          "field",
+          "amount_irr",
+          "side",
+          "reference",
+          "account_code",
+          "account_title",
+          "issue"
+        ],
+        "title": "OpeningReviewRowOut",
         "type": "object"
       },
       "OpeningRow": {
@@ -20007,6 +20370,33 @@
           "created_at"
         ],
         "title": "PackageSummaryOut",
+        "type": "object"
+      },
+      "Page": {
+        "properties": {
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Cursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "next"
+        ],
+        "title": "Page",
         "type": "object"
       },
       "Pairing": {
@@ -22752,6 +23142,100 @@
         "title": "PurchaseCommitmentLineOut",
         "type": "object"
       },
+      "PurchaseDraftVat": {
+        "properties": {
+          "basis_irr": {
+            "title": "Basis Irr",
+            "type": "string"
+          },
+          "calculated_vat_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculated Vat Irr"
+          },
+          "fractional_rial": {
+            "title": "Fractional Rial",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "basis_irr",
+          "calculated_vat_irr",
+          "fractional_rial"
+        ],
+        "title": "PurchaseDraftVat",
+        "type": "object"
+      },
+      "PurchaseDraftVatLine": {
+        "additionalProperties": false,
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "quantity": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit_discount": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Discount"
+          },
+          "unit_price_irr": {
+            "pattern": "^[0-9]{1,18}(\\.[0-9]{1,6})?$",
+            "title": "Unit Price Irr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "quantity",
+          "unit_price_irr"
+        ],
+        "title": "PurchaseDraftVatLine",
+        "type": "object"
+      },
+      "PurchaseDraftVatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PurchaseDraftVatLine"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "document_date",
+          "lines"
+        ],
+        "title": "PurchaseDraftVatRequest",
+        "type": "object"
+      },
       "PurchaseOrderApprovalOut": {
         "properties": {
           "approval": {
@@ -24591,6 +25075,16 @@
       "RecordCreateRequest": {
         "additionalProperties": false,
         "properties": {
+          "bank_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -24631,6 +25125,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "opening_inputs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningInputRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parent_warehouse_id": {
             "anyOf": [
@@ -24678,6 +25182,16 @@
       "RecordEditRequest": {
         "additionalProperties": false,
         "properties": {
+          "bank_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankDetailsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -24713,6 +25227,16 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "opening_inputs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningInputRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parent_warehouse_id": {
             "anyOf": [
@@ -24755,6 +25279,45 @@
       },
       "RecordOut": {
         "properties": {
+          "bank_account_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Number"
+          },
+          "bank_account_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "current",
+                  "savings",
+                  "deposit",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Type"
+          },
+          "bank_iban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Iban"
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -24853,9 +25416,48 @@
           "branch_id",
           "parent_warehouse_id",
           "currency_code",
-          "unit"
+          "unit",
+          "bank_account_number",
+          "bank_iban",
+          "bank_account_type"
         ],
         "title": "RecordOut",
+        "type": "object"
+      },
+      "ReferenceOption": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "unit"
+        ],
+        "title": "ReferenceOption",
         "type": "object"
       },
       "Refresh": {
@@ -32388,6 +32990,44 @@
         "title": "SurplusLineOut",
         "type": "object"
       },
+      "TaxUnitFields": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "postal_code": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postal Code"
+          },
+          "tax_branch_code": {
+            "maxLength": 20,
+            "title": "Tax Branch Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tax_branch_code"
+        ],
+        "title": "TaxUnitFields",
+        "type": "object"
+      },
       "TaxUnitOut": {
         "properties": {
           "address": {
@@ -32484,102 +33124,10 @@
           }
         },
         "required": [
-          "version",
-          "tax_branch_code"
-        ],
-        "title": "TaxUnitRequest",
-        "type": "object"
-      },
-      "TemplateOut": {
-        "properties": {
-          "document_type": {
-            "title": "Document Type",
-            "type": "string"
-          },
-          "footer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Footer"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "show_logo": {
-            "title": "Show Logo",
-            "type": "boolean"
-          },
-          "show_tax_identity": {
-            "title": "Show Tax Identity",
-            "type": "boolean"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "version": {
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "document_type",
-          "label",
-          "title",
-          "show_logo",
-          "show_tax_identity",
-          "footer",
+          "tax_branch_code",
           "version"
         ],
-        "title": "TemplateOut",
-        "type": "object"
-      },
-      "TemplateRequest": {
-        "properties": {
-          "footer": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Footer"
-          },
-          "show_logo": {
-            "title": "Show Logo",
-            "type": "boolean"
-          },
-          "show_tax_identity": {
-            "title": "Show Tax Identity",
-            "type": "boolean"
-          },
-          "title": {
-            "maxLength": 120,
-            "title": "Title",
-            "type": "string"
-          },
-          "version": {
-            "minimum": 0.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "title",
-          "show_logo",
-          "show_tax_identity"
-        ],
-        "title": "TemplateRequest",
+        "title": "TaxUnitRequest",
         "type": "object"
       },
       "TerminationRequest": {
@@ -33700,120 +34248,6 @@
         "title": "UpdateAccessProfileRequest",
         "type": "object"
       },
-      "UpdateAdjustmentRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "adjustment": {
-            "$ref": "#/components/schemas/AdjustmentEvidenceIn"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "currency_code": {
-            "anyOf": [
-              {
-                "pattern": "^[A-Za-z]{3}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Currency Code"
-          },
-          "description": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Description",
-            "type": "string"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/didban__http__journal_routes__LineRequest"
-            },
-            "maxItems": 500,
-            "minItems": 2,
-            "title": "Lines",
-            "type": "array"
-          },
-          "rate_effective_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Effective Date"
-          },
-          "rate_irr": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9]{1,20}(\\.[0-9]{1,10})?$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Irr"
-          },
-          "rate_source": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Source"
-          },
-          "rate_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rate Version"
-          },
-          "version": {
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "lines",
-          "document_date",
-          "adjustment",
-          "version"
-        ],
-        "title": "UpdateAdjustmentRequest",
-        "type": "object"
-      },
       "UpdateBranchRequest": {
         "properties": {
           "is_active": {
@@ -33839,6 +34273,16 @@
               }
             ],
             "title": "Name"
+          },
+          "tax_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaxUnitRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "minimum": 1.0,
@@ -35533,6 +35977,29 @@
           "created_at"
         ],
         "title": "WorkbookOut",
+        "type": "object"
+      },
+      "WorkspaceOut": {
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AccessOut"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PeriodsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "access",
+          "periods"
+        ],
+        "title": "WorkspaceOut",
         "type": "object"
       },
       "didban__assistant__batches__Candidate": {
@@ -42050,6 +42517,59 @@
         ]
       }
     },
+    "/api/companies/{company_id}/company-settings/letterhead-footer": {
+      "put": {
+        "operationId": "put_letterhead_footer_api_companies__company_id__company_settings_letterhead_footer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LetterheadFooterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Letterhead Footer",
+        "tags": [
+          "company settings"
+        ]
+      }
+    },
     "/api/companies/{company_id}/company-settings/logo": {
       "delete": {
         "operationId": "delete_logo_api_companies__company_id__company_settings_logo_delete",
@@ -42256,115 +42776,6 @@
           }
         },
         "summary": "Get Settings Version",
-        "tags": [
-          "company settings"
-        ]
-      }
-    },
-    "/api/companies/{company_id}/document-templates": {
-      "get": {
-        "operationId": "list_templates_api_companies__company_id__document_templates_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/TemplateOut"
-                  },
-                  "title": "Response List Templates Api Companies  Company Id  Document Templates Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Templates",
-        "tags": [
-          "company settings"
-        ]
-      }
-    },
-    "/api/companies/{company_id}/document-templates/{document_type}": {
-      "put": {
-        "operationId": "put_template_api_companies__company_id__document_templates__document_type__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "document_type",
-            "required": true,
-            "schema": {
-              "title": "Document Type",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TemplateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TemplateOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Put Template",
         "tags": [
           "company settings"
         ]
@@ -44793,7 +45204,6 @@
                     "access-profiles",
                     "branches",
                     "currencies",
-                    "document-templates",
                     "members",
                     "member-permissions",
                     "number-series",
@@ -50370,6 +50780,116 @@
         ]
       }
     },
+    "/api/companies/{company_id}/insurance-units": {
+      "get": {
+        "operationId": "list_insurance_units_api_companies__company_id__insurance_units_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InsuranceUnitOut"
+                  },
+                  "title": "Response List Insurance Units Api Companies  Company Id  Insurance Units Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Insurance Units",
+        "tags": [
+          "company settings"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/insurance-units/{branch_id}": {
+      "put": {
+        "operationId": "put_insurance_unit_api_companies__company_id__insurance_units__branch_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InsuranceUnitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsuranceUnitOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Insurance Unit",
+        "tags": [
+          "company settings"
+        ]
+      }
+    },
     "/api/companies/{company_id}/inventory/balances": {
       "get": {
         "operationId": "stock_balances_api_companies__company_id__inventory_balances_get",
@@ -53677,6 +54197,185 @@
         ]
       }
     },
+    "/api/companies/{company_id}/journals/opening-balances/{fiscal_year}/inputs": {
+      "get": {
+        "operationId": "get_opening_inputs_api_companies__company_id__journals_opening_balances__fiscal_year__inputs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 1700,
+              "minimum": 1300,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Opening Inputs",
+        "tags": [
+          "journals"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/journals/summaries": {
+      "get": {
+        "operationId": "get_journal_summaries_api_companies__company_id__journals_summaries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fiscal_year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1700,
+                  "minimum": 1300,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Fiscal Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "posted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 120,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JournalSummary"
+                  },
+                  "title": "Response Get Journal Summaries Api Companies  Company Id  Journals Summaries Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Journal Summaries",
+        "tags": [
+          "journals"
+        ]
+      }
+    },
     "/api/companies/{company_id}/journals/{journal_id}": {
       "get": {
         "operationId": "get_journal_api_companies__company_id__journals__journal_id__get",
@@ -55696,6 +56395,192 @@
           }
         },
         "summary": "Register Unit",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/opening-inputs/{fiscal_year}/{kind}": {
+      "get": {
+        "operationId": "list_opening_inputs_api_companies__company_id__master_data_opening_inputs__fiscal_year___kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fiscal_year",
+            "required": true,
+            "schema": {
+              "maximum": 1700,
+              "minimum": 1300,
+              "title": "Fiscal Year",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "counterparty",
+                "item",
+                "warehouse",
+                "bank_account",
+                "cash_box",
+                "employee",
+                "project",
+                "cost_center",
+                "sales_channel"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningInputRegisterOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Opening Inputs",
+        "tags": [
+          "master data"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/master-data/options/{kind}": {
+      "get": {
+        "operationId": "reference_options_api_companies__company_id__master_data_options__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "counterparty",
+                "item",
+                "service"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 51,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "record_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Record Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReferenceOption"
+                  },
+                  "title": "Response Reference Options Api Companies  Company Id  Master Data Options  Kind  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reference Options",
         "tags": [
           "master data"
         ]
@@ -60372,122 +61257,6 @@
         ]
       }
     },
-    "/api/companies/{company_id}/period-adjustments": {
-      "post": {
-        "operationId": "create_period_adjustment_api_companies__company_id__period_adjustments_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateAdjustmentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JournalOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Period Adjustment",
-        "tags": [
-          "period adjustments"
-        ]
-      }
-    },
-    "/api/companies/{company_id}/period-adjustments/{journal_id}": {
-      "put": {
-        "operationId": "update_period_adjustment_api_companies__company_id__period_adjustments__journal_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "journal_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Journal Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpdateAdjustmentRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JournalOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Period Adjustment",
-        "tags": [
-          "period adjustments"
-        ]
-      }
-    },
     "/api/companies/{company_id}/periods": {
       "get": {
         "operationId": "list_periods_api_companies__company_id__periods_get",
@@ -60858,6 +61627,49 @@
           }
         },
         "summary": "Reopen Journal Range",
+        "tags": [
+          "fiscal periods"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/periods/workspace": {
+      "get": {
+        "operationId": "workspace_api_companies__company_id__periods_workspace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workspace",
         "tags": [
           "fiscal periods"
         ]
@@ -66354,104 +67166,6 @@
         ]
       }
     },
-    "/api/companies/{company_id}/stage2/credit-group-limits": {
-      "get": {
-        "operationId": "list_credit_group_limits_api_companies__company_id__stage2_credit_group_limits_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CreditGroupOut"
-                  },
-                  "title": "Response List Credit Group Limits Api Companies  Company Id  Stage2 Credit Group Limits Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Credit Group Limits",
-        "tags": [
-          "stage 2 commercial"
-        ]
-      },
-      "post": {
-        "operationId": "create_credit_group_limit_api_companies__company_id__stage2_credit_group_limits_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreditGroupRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreditGroupOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Credit Group Limit",
-        "tags": [
-          "stage 2 commercial"
-        ]
-      }
-    },
     "/api/companies/{company_id}/stage2/credit-limits": {
       "get": {
         "operationId": "list_credit_limits_api_companies__company_id__stage2_credit_limits_get",
@@ -70442,6 +71156,65 @@
       }
     },
     "/api/companies/{company_id}/tax-units/{branch_id}": {
+      "get": {
+        "operationId": "get_tax_unit_api_companies__company_id__tax_units__branch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "branch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Branch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/TaxUnitOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Tax Unit Api Companies  Company Id  Tax Units  Branch Id  Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tax Unit",
+        "tags": [
+          "company settings"
+        ]
+      },
       "put": {
         "operationId": "put_tax_unit_api_companies__company_id__tax_units__branch_id__put",
         "parameters": [
@@ -71399,6 +72172,59 @@
         "summary": "Approve Vat Rule",
         "tags": [
           "tax"
+        ]
+      }
+    },
+    "/api/companies/{company_id}/trade/purchase/direct-invoice-vat": {
+      "post": {
+        "operationId": "preview_direct_purchase_vat_api_companies__company_id__trade_purchase_direct_invoice_vat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "company_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Company Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseDraftVatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseDraftVat"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Direct Purchase Vat",
+        "tags": [
+          "trade documents"
         ]
       }
     },
@@ -76984,6 +77810,471 @@
         "summary": "Setup Status",
         "tags": [
           "setup"
+        ]
+      }
+    },
+    "/api/system-logs": {
+      "get": {
+        "operationId": "list_logs_api_system_logs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor_email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 254,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Email"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "telegram",
+                    "bale",
+                    "system"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "GET",
+                    "HEAD",
+                    "POST",
+                    "PUT",
+                    "PATCH",
+                    "DELETE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 599,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_time",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Logs",
+        "tags": [
+          "system logs"
+        ]
+      }
+    },
+    "/api/system-logs/export": {
+      "get": {
+        "operationId": "export_logs_api_system_logs_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "actor_email",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 254,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Actor Email"
+            }
+          },
+          {
+            "in": "query",
+            "name": "company_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Company Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operation"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application",
+                    "telegram",
+                    "bale",
+                    "system"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
+            }
+          },
+          {
+            "in": "query",
+            "name": "method",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "GET",
+                    "HEAD",
+                    "POST",
+                    "PUT",
+                    "PATCH",
+                    "DELETE"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Method"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 599,
+                  "minimum": 100,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end_date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "xlsx",
+              "enum": [
+                "xlsx",
+                "pdf"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Complete authorized table"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Logs",
+        "tags": [
+          "system logs"
         ]
       }
     },

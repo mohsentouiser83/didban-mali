@@ -14,10 +14,12 @@ import { useCompany } from './company-access-provider';
 // the same permission on every request behind the page.
 export function RequirePermission({
   module,
+  alternativeModule,
   action,
   children,
 }: {
   module: string;
+  alternativeModule?: string;
   action: string;
   children: ReactNode;
 }) {
@@ -43,11 +45,11 @@ export function RequirePermission({
       </Panel>
     );
   }
-  if (!can(module, action)) {
+  if (!can(module, action) && !(alternativeModule && can(alternativeModule, action))) {
     return (
       <Panel>
         <EmptyState
-          icon={<LockKeyIcon size={40} weight="duotone" />}
+          icon={<LockKeyIcon size={40} />}
           title="دسترسی ندارید"
           description="برای این بخش مجوز لازم را ندارید. از مالک شرکت یا مدیر مالی بخواهید دسترسی شما را بررسی کند."
         />

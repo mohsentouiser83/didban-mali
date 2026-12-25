@@ -30,7 +30,7 @@ export function DefaultDashboard() {
   if (!permitted) return null;
   if (catalog.loading) return <Panel><SkeletonRows rows={2} label="در حال دریافت داشبورد پیش‌فرض" /></Panel>;
   if (catalog.error) return <Panel><ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش مجدد</Button>} /></Panel>;
-  if (!active) return <Panel><EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="داشبورد پیش‌فرضی تعیین نشده است" action={<ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ها و داشبورد‌ها</ButtonLink>} /></Panel>;
+  if (!active) return <Panel><EmptyState icon={<ChartBarIcon size={40} />} title="داشبورد پیش‌فرضی تعیین نشده است" action={<ButtonLink href={`/companies/${id}/reports/studio`}>گزارش‌ها و داشبورد‌ها</ButtonLink>} /></Panel>;
   return <div className="space-y-3" aria-label="داشبورد پیش‌فرض دسترسی">
     <Panel className="flex flex-wrap items-end justify-between gap-3">
       {defaults.length > 1 ? <ViewTabs label="داشبورد پیش‌فرض" value={active.id} options={defaults.map(item=>({value:item.id,label:item.title}))} onChange={setSelected}/> : <p className="text-sm font-medium">داشبورد پیش‌فرض دسترسی</p>}

@@ -163,7 +163,7 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
         {definition.widgets.length > 0 ? <StudioLayout widgets={definition.widgets} active={activeWidget} onSelect={setActiveWidget} onChange={applyLayout} canUndo={Boolean(previousLayout)} onUndo={undoLayout} /> : null}
         {preview && !reviewed ? <FormMessage tone="warning">تنظیمات تغییر کرده است. پیش‌نمایش را دوباره تهیه کنید.</FormMessage> : null}
         <div ref={previewRef} tabIndex={-1} className="outline-none">{form.busy && !preview ? <Panel><SkeletonRows /></Panel> : preview ? <StudioResult report={preview.report} definition={preview.definition} /> : (
-          <Panel><EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="پیش‌نمایش گزارش" description="تنظیمات گزارش را انتخاب و پیش‌نمایش را تهیه کنید." /></Panel>
+          <Panel><EmptyState icon={<ChartBarIcon size={40} />} title="پیش‌نمایش گزارش" description="تنظیمات گزارش را انتخاب و پیش‌نمایش را تهیه کنید." /></Panel>
         )}</div>
       </div>
     </div>

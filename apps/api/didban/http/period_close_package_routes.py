@@ -27,7 +27,7 @@ from didban.http.security import CurrentActor
 from didban.http.workbook_routes import XLSX_BODY, XLSX_RESPONSE, read_xlsx_payload, workbook_file
 from didban.ledger import adjustment_evidence, fiscal_close_cases, period_close_packages
 from didban.ledger.fiscal_carryforward import branch_at
-from didban.workbooks import commercial_books, exports
+from didban.workbooks import commercial_books
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/periods/{year}/close-packages",
@@ -353,8 +353,8 @@ def export_commercial_books(
     company_id: uuid.UUID, year: YearPath, version: Version, actor: CurrentActor,
 ) -> Response:
     with company_scope(actor, company_id) as (session, access):
-        table = commercial_books.accounting_basis(session, access, year, version)
-        return workbook_file(f"commercial-books-{year}-v{version}.xlsx", exports.xlsx(table))
+        data = commercial_books.accounting_workbook(session, access, year, version)
+        return workbook_file(f"commercial-books-{year}-v{version}.xlsx", data)
 
 
 def _filing_workbook(

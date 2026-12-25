@@ -6,6 +6,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_zero_opening
 from tests.test_access_api import _login, _member, _user
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 from tests.test_trade_orders_api import _branch
@@ -13,6 +14,7 @@ from tests.test_treasury_commitments_api import _commitment, _party
 
 
 def test_persian_proposal_v1_keeps_the_period_and_needs_an_explicit_save(books):  # noqa: F811
+    post_zero_opening(books)
     manager = books.manager
     base = f"{books.base}/report-studio"
     url = f"{base}/proposals"
@@ -62,6 +64,7 @@ def test_persian_proposal_v1_keeps_the_period_and_needs_an_explicit_save(books):
 
 
 def test_studio_captures_fixed_versions_and_recalculates_live_dashboards(books):  # noqa: F811
+    post_zero_opening(books)
     manager, admin = books.manager, books.admin
     base = f"{books.base}/report-studio"
     payload = {
@@ -110,9 +113,10 @@ def test_studio_captures_fixed_versions_and_recalculates_live_dashboards(books):
 
 
 def test_dashboard_captures_widget_sources_placement_and_approved_access_default(
-    books,
-    tmp_path: Path,  # noqa: F811
+    books,  # noqa: F811
+    tmp_path: Path,
 ):
+    post_zero_opening(books)
     manager = books.manager
     path = f"{books.base}/report-studio"
     first = {"row": 0, "column": 0, "row_span": 1, "column_span": 6}
@@ -195,8 +199,8 @@ def _check_widget_export(manager, detail: str, tmp_path: Path) -> None:
 
 
 def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_regions(
-    books,
-    tmp_path: Path,  # noqa: F811
+    books,  # noqa: F811
+    tmp_path: Path,
 ):
     manager = books.manager
     branch = _branch(books.admin, books.base.rsplit("/", 1)[-1], "Chart branch")
@@ -257,6 +261,7 @@ def test_timeline_and_map_widgets_use_dated_commitments_and_configured_branch_re
 
 
 def test_widget_datasets_keep_zero_missing_values_and_check_chart_sources(books):  # noqa: F811
+    post_zero_opening(books)
     manager = books.manager
     draft = _created(
         manager.post(

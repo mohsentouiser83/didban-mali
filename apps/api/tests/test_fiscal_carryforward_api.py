@@ -188,6 +188,7 @@ def _foreign_branch(books: journals.Books, mixed: bool) -> str | None:
 
 
 @pytest.mark.parametrize("mixed", (False, True))
+@pytest.mark.usefixtures("opened_ledger")
 def test_foreign_cash_carryforward_keeps_original_position_through_the_next_revaluation(
     books: journals.Books, mixed: bool,
 ) -> None:
@@ -275,6 +276,7 @@ def test_foreign_cash_carryforward_keeps_original_position_through_the_next_reva
     assert _trial(books, fiscal_year=1406, **branch)["10101"]["closing_debit_irr"] == "1400"
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_one_fiscal_opening_preserves_the_branch_of_each_balance(books: journals.Books) -> None:
     manager, base = books.manager, books.base
     branch = _created(

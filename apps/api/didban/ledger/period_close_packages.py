@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Literal
 
@@ -521,9 +523,12 @@ def _require_evidence_access(
         raise NotFoundError("period close package version not found")
 
 
+@contextmanager
 def approved_book_rows(
     session: Session, access: CompanyAccess, year: int, version: int,
-) -> tuple[PeriodClosePackage, TupleResult[tuple[Journal, JournalVersion, str, JournalLine]]]:
+) -> Iterator[
+    tuple[PeriodClosePackage, TupleResult[tuple[Journal, JournalVersion, str, JournalLine]]]
+]:
     access.require("tax", "export")
     access.require("journals", "export")
     package, approval = get(session, access, year, version)
@@ -546,7 +551,8 @@ def approved_book_rows(
         .order_by(JournalVersion.document_date, Journal.sequence, Journal.id, line.position)
         .execution_options(yield_per=500)
     )
-    return package, session.execute(query).tuples()
+    with session.execute(query) as result:
+        yield package, result.tuples()
 
 
 def evidence_list(

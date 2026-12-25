@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, record_audit
 from didban.company import master_data
-from didban.errors import ConflictError, InvalidInputError, PermissionDeniedError
+from didban.errors import ConflictError, InvalidInputError
 from didban.ledger.journal_references import require_branch
 from didban.persistence.stage2_models import (
     CommercialContract,
@@ -423,51 +423,6 @@ def create_credit_limit(
     record_audit(
         session, access, event="commercial_credit_limit.created", detail={"id": str(row.id)}
     )
-    session.flush()
-    return row
-
-
-def list_credit_group_limits(
-    session: Session, access: CompanyAccess
-) -> list[CommercialCreditLimit]:
-    access.require("customer_credit", "view")
-    if access.branch_scope != "all":
-        raise PermissionDeniedError("company-wide credit groups require all branches")
-    return list(session.scalars(select(CommercialCreditLimit).where(
-        CommercialCreditLimit.company_id == access.company_id,
-        CommercialCreditLimit.credit_group.is_not(None),
-    ).order_by(CommercialCreditLimit.credit_group, CommercialCreditLimit.valid_from.desc())))
-
-
-def create_credit_group_limit(
-    session: Session, access: CompanyAccess, *, credit_group: str, limit_irr: Decimal,
-    valid_from: date, valid_to: date | None,
-) -> CommercialCreditLimit:
-    access = orders.lock_current_membership(session, access)
-    access.require("customer_credit", "approve")
-    if access.branch_scope != "all":
-        raise PermissionDeniedError("company-wide credit groups require all branches")
-    group = _text(credit_group, "credit_group", 40)
-    _valid_dates(valid_from, valid_to)
-    if limit_irr < 0:
-        raise InvalidInputError("credit limit cannot be negative", field_name="limit_irr")
-    sales_credit.lock_credit_group(session, access.company_id, group)
-    if session.scalar(select(CommercialCreditLimit.id).where(
-        CommercialCreditLimit.company_id == access.company_id,
-        CommercialCreditLimit.credit_group == group,
-        CommercialCreditLimit.valid_from == valid_from,
-    ).limit(1)) is not None:
-        raise ConflictError(
-            "a group credit limit already begins on this date", field_name="valid_from"
-        )
-    row = CommercialCreditLimit(
-        id=uuid.uuid4(), company_id=access.company_id, credit_group=group,
-        limit_irr=limit_irr, valid_from=valid_from, valid_to=valid_to,
-        version=1, created_by=access.actor.user_id,
-    )
-    session.add(row)
-    record_audit(session, access, event="commercial_credit_group_limit.created",
-                 detail={"id": str(row.id), "credit_group": group})
     session.flush()
     return row
 

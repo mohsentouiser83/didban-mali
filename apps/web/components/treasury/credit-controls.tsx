@@ -3,7 +3,12 @@
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
 import { accessApi } from '@/lib/api/access';
-import { masterApi } from '@/lib/api/master-data';
+import { masterApi, type MasterRecord } from '@/lib/api/master-data';
+
+export function acceptsCheckbook(account: MasterRecord) {
+  return account.kind === 'bank_account' && account.is_active
+    && account.currency_code === 'IRR' && account.bank_account_type === 'current';
+}
 
 export function useCreditReferences(branch: string) {
   const { company: { company_id: id }, can, access } = useCompany();
@@ -13,7 +18,7 @@ export function useCreditReferences(branch: string) {
   const branchRequired = access?.branch_scope === 'selected';
   return {
     branches, parties, banks, branchRequired,
-    branchOptions: [{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'سطح شرکت' }, ...(branches.data ?? [])
+    branchOptions: [{ value: '', label: branchRequired ? 'انتخاب شعبه' : 'شعبه مرکزی' }, ...(branches.data ?? [])
       .filter((row) => row.is_active && (!branchRequired || access.branch_ids.includes(row.id))).map((row) => ({ value: row.id, label: row.name }))],
     partyOptions: (parties.data ?? []).filter((row) => row.is_active && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),
     bankOptions: (banks.data ?? []).filter((row) => row.is_active && row.currency_code === 'IRR' && (!row.branch_id || row.branch_id === branch)).map((row) => ({ value: row.id, label: row.name })),

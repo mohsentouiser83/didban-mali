@@ -7,7 +7,7 @@ export function AuthShell({ title, description, children }: { title: string; des
     <main className="flex min-h-dvh items-center justify-center px-5 py-10">
       <div className="w-full max-w-md animate-page-reveal">
         <div className="mb-6 flex items-center justify-center gap-2">
-          <ShieldCheckIcon aria-hidden size={28} weight="duotone" className="text-primary" />
+          <ShieldCheckIcon aria-hidden size={28} className="text-primary" />
           <span className="text-base font-medium">دیدبان مالی</span>
         </div>
         <section className="rounded-summary bg-surface p-4 md:p-5">

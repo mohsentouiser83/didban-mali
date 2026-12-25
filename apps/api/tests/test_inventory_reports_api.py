@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine, text
@@ -20,6 +21,8 @@ from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_stocktakes_api import _shortage_accounts
 from tests.test_trade_documents_api import TradeDrafts, _created, _order, _reject, _submit
 from tests.test_trade_orders_api import _branch, _register
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = dispatch_api.admin
 drafts = dispatch_api.drafts

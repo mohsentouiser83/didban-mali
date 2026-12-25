@@ -23,7 +23,8 @@ MEDIA_TYPE = "application/pdf"
 _DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 _NUMERIC_TEXT = re.compile(r"-?[0-9]+(?:\.[0-9]+)?")
 _PORTRAIT_MAX_COLUMNS = 5
-_FONT_NAMES = {400: "Regular", 500: "Medium", 700: "Bold", 800: "ExtraBold"}
+_COMPACT_FOOTER_LENGTH = 250
+_FONT_NAMES = {400: "Regular", 500: "Medium", 600: "DemiBold", 700: "Bold", 800: "ExtraBold"}
 _TITLES: dict[str, str] = {
     "chart": "سرفصل حساب‌ها",
     "account-roles": "نقش‌های عملیاتی حساب‌ها",
@@ -146,6 +147,13 @@ _STYLES = """
 html { direction: rtl; }
 body { margin: 0; color: #16323c; font: 400 8.6pt/1.6 IRANYekanX; }
 h1 { margin: 0 0 2mm; font-size: 19pt; font-weight: 800; string-set: table-title content(); }
+.letterhead { display: flex; align-items: flex-start; gap: 4mm; margin-bottom: 4mm; }
+.letterhead img { width: 22mm; height: 14mm; object-fit: contain; }
+.letterhead .company { margin: 0; font-size: 11pt; }
+.letterhead p { margin: 0; overflow-wrap: anywhere; }
+.pdf-footer { position: running(pdf-footer); text-align: center; direction: rtl;
+  font: 400 8pt/1.2 IRANYekanX; overflow-wrap: anywhere; }
+.pdf-footer.long { font-size: 6.5pt; line-height: 1.02; }
 .company { margin: 0 0 4mm; color: #4a606b; font-weight: 500; string-set: company content(); }
 h2 { margin: 4mm 0 1.5mm; font-size: 11pt; font-weight: 700; break-after: avoid; }
 table { width: 100%; table-layout: fixed; border-collapse: collapse; }
@@ -170,8 +178,30 @@ tbody tr:nth-child(even) td { background: #f5f8f9; }
 """
 
 
+_FOOTER_STYLE = """
+@page {
+  @bottom-center { content: element(pdf-footer); width: 80%; }
+  @bottom-left {
+    content: 'صفحه ' counter(page, fa) ' از ' counter(pages, fa);
+    direction: rtl;
+  }
+}
+"""
+
+
 class PdfUnavailableError(RuntimeError):
     """The renderer or a required licensed font cannot be loaded."""
+
+
+@dataclass(frozen=True)
+class Letterhead:
+    name: str
+    address: str | None
+    phone: str | None
+    national_id: str | None
+    economic_code: str | None
+    footer: str | None
+    logo: tuple[bytes, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -339,7 +369,47 @@ def _layout(kind: str, table: ExportTable) -> tuple[_Panel, ...]:
     )
 
 
-def render_pdf(*, company: str, kind: str, table: ExportTable, title: str | None = None) -> bytes:
+def _stationery_text(value: str) -> str:
+    """Keep branding printable even when older settings contain unsupported glyphs."""
+    codepoints = _fonts()[400].codepoints
+    printable = "".join(
+        char if ord(char) in codepoints or category(char) in ("Cc", "Cf") else "?"
+        for char in value.translate(_DIGITS)
+    )
+    return escape(printable)
+
+
+def _document_header(title: str, company: str, letterhead: Letterhead | None) -> list[str]:
+    if letterhead is None:
+        return [f'<h1>{title}</h1><p class="company">{company}</p>']
+
+    header = ['<header class="letterhead">']
+    if letterhead.logo:
+        header.append('<img src="didban-letterhead:logo" alt="">')
+    header.append(f'<div><p class="company">{company}</p>')
+    if letterhead.address:
+        header.append(f'<p>نشانی، {_stationery_text(letterhead.address)}</p>')
+    details = (
+        ("تلفن", letterhead.phone),
+        ("شناسهٔ ملی", letterhead.national_id),
+        ("کد اقتصادی", letterhead.economic_code),
+    )
+    header.extend(
+        f'<p>{label}، <bdi dir="ltr">{_stationery_text(value)}</bdi></p>'
+        for label, value in details if value
+    )
+    header.append(f"</div></header><h1>{title}</h1>")
+    return header
+
+
+def render_pdf(
+    *,
+    company: str,
+    kind: str,
+    table: ExportTable,
+    title: str | None = None,
+    letterhead: Letterhead | None = None,
+) -> bytes:
     try:
         from weasyprint import HTML  # noqa: PLC0415 - PDF-only native dependency
         from weasyprint.text.fonts import FontConfiguration  # noqa: PLC0415
@@ -367,11 +437,15 @@ def render_pdf(*, company: str, kind: str, table: ExportTable, title: str | None
             return f'<td class="ltr grouped">{text(formatted)}</td>'
         return ('<td class="ltr">' if ltr else "<td>") + text(formatted) + "</td>"
 
-    class FontFetcher(URLFetcher):
+    logo = letterhead.logo if letterhead else None
+
+    class ExportFetcher(URLFetcher):
         def fetch(self, url, headers=None):
+            if url == "didban-letterhead:logo" and logo:
+                return URLFetcherResponse(url, logo[0], {"Content-Type": logo[1]})
             data = font_resources.get(url)
             if data is None:
-                raise FatalURLFetchingError("only packaged PDF fonts are allowed")
+                raise FatalURLFetchingError("only local PDF export resources are allowed")
             return URLFetcherResponse(url, data, {"Content-Type": "font/ttf"})
 
     font_resources = {f"didban-font:{weight}": font.data for weight, font in fonts.items()}
@@ -382,12 +456,19 @@ def render_pdf(*, company: str, kind: str, table: ExportTable, title: str | None
     )
     orientation = "landscape" if len(table.columns) > _PORTRAIT_MAX_COLUMNS else "portrait"
     title = text(title or _TITLES[kind])
+    footer = " ".join(letterhead.footer.split()) if letterhead and letterhead.footer else ""
     document = [
         '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="UTF-8">',
         f"<title>{title}</title><style>{font_styles}{_STYLES}",
+        _FOOTER_STYLE if footer else "",
         f"@page {{ size: A4 {orientation}; }}</style></head><body>",
-        f'<h1>{title}</h1><p class="company">{text(company)}</p>',
     ]
+    if footer:
+        style = "pdf-footer long" if len(footer) > _COMPACT_FOOTER_LENGTH else "pdf-footer"
+        document.append(f'<footer class="{style}">{_stationery_text(footer)}</footer>')
+    company_label = _stationery_text(company) if letterhead else text(company)
+    document.extend(_document_header(title, company_label, letterhead))
+
     if table.basis:
         document.append('<table class="basis"><tbody>')
         for label, value in table.basis:
@@ -418,7 +499,7 @@ def render_pdf(*, company: str, kind: str, table: ExportTable, title: str | None
                 document.append(f"<tr>{''.join(cells)}</tr>")
             document.append("</tbody></table></section>")
     document.append("</body></html>")
-    return HTML(string="".join(document), url_fetcher=FontFetcher()).write_pdf(
+    return HTML(string="".join(document), url_fetcher=ExportFetcher()).write_pdf(
         font_config=FontConfiguration(),
         pdf_tags=True,
     )

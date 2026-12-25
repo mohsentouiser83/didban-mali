@@ -77,12 +77,3 @@ export type MemberDetail = {
   permissions: PermissionEntry[];
   profile_ids: string[];
 };
-
-export type AuditEvent = {
-  event_id: string;
-  event: string;
-  actor_email: string | null;
-  subject_email: string | null;
-  detail: Record<string, unknown>;
-  created_at: string;
-};

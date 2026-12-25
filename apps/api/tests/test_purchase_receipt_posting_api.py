@@ -8,13 +8,15 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from tests import test_trade_documents_api
 from tests.test_access_api import _login, _member, _user
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = test_trade_documents_api.admin
 drafts = test_trade_documents_api.drafts
@@ -136,7 +138,7 @@ def test_approved_receipt_reconciles_exact_inventory_and_clearing_once(books: Tr
     posted = _ok(manager.post(f"{path}/post", json=_approval(draft)))
     assert posted["status"] == "posted"
     assert posted["posted_at"]
-    assert posted["journal_number"] == "JV-1405-000001"
+    assert posted["journal_number"] == "JV-1405-000002"
     assert _ok(manager.post(f"{path}/post", json=_approval(draft))) == posted
     _assert_no_generic_correction(manager, generic)
     assert _trial(books) == {
@@ -218,7 +220,7 @@ def test_changed_clearing_mapping_requires_a_new_review_without_using_a_number(
     assert _layers(books) == {}
     updated = _ok(manager.put(path, json=_preparation(receipt, "251", version=prepared["version"])))
     posted = _ok(manager.post(f"{path}/post", json=_approval(updated)))
-    assert posted["journal_number"] == "JV-1405-000001"
+    assert posted["journal_number"] == "JV-1405-000002"
     assert _trial(books) == {_INVENTORY_ACCOUNT: ("251", "0"), "30104": ("0", "251")}
 
 
@@ -251,7 +253,7 @@ def test_concurrent_partial_receipts_share_order_capacity_and_rollback_the_loser
     assert (
         _ok(manager.get(f"{books.base}/journals/{losing_draft['journal_id']}"))["status"] == "draft"
     )
-    assert posted["journal_number"] == "JV-1405-000001"
+    assert posted["journal_number"] == "JV-1405-000002"
     assert _trial(books) == {
         _INVENTORY_ACCOUNT: (posted["total_irr"], "0"),
         _CLEARING_ACCOUNT: ("0", posted["total_irr"]),

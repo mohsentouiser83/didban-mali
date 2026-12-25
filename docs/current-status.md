@@ -579,3 +579,17 @@ The owner directed that existing table-specific export actions use the toolbar o
 Browser verification in the local synthetic company observed the populated journal detail, trial balance, journal ledger, dimension balances, statement of financial position, profitability, collection priorities, idle stock and margin variance reports, the member register and effective permission matrix. The margin variance report attached its export to the item-level table independently of its two summary tables. The analysis export menu opened with Enter, displayed Excel and PDF, and returned focus to its toolbar button when closed with Escape. Desktop and 390 × 844 mobile layouts were checked for the journal detail, idle-stock analysis and statement of financial position. The standard-report toolbar remained within the mobile viewport with no page-level horizontal overflow, and its menu displayed Excel, PDF and CSV. Loading and empty states were observed during report and register navigation. The local company had no approved payroll deduction list, posted trade document, bank statement activity or saved custom report available for browser verification of those detail exports. No financial records were created or posted. File generation, forced service errors, restricted-role variants and reduced-motion behavior were outside this browser placement check.
 
 TypeScript and the full web ESLint check passed.
+
+## Combined settlement lists — December 24, 2026 (D65)
+
+The sidebar opens the balance and document lists directly. Both use the existing directional services and retain the original scoped links. The balance list shows separate totals for the report date, counterparty and linked invoice scope. Local table filters narrow the displayed rows. The document form offers the authorized directions, and a balance row can start a draft for its counterparty and direction.
+
+TypeScript and full web ESLint passed. A local check with synthetic inputs exercised exact large and fractional totals, separate directional totals, due-date order, unknown dates, follow-up eligibility and single-direction reads.
+
+The built-in Codex Browser showed both empty lists at 1280 × 850 and 390 × 844, loading, separate zero totals, report date, export controls, column filter dialogs, compact sidebar and the treasury operations tabs. Keyboard selection switched the document form from receipt to payment, removed the payment channel option and focused the first invalid field on submission. Escape restored focus to the register action. The mobile header was adjusted after the action wrapped. The browser became unavailable after the application restarted. The revised mobile header, populated tables, restricted roles, service failures and reduced motion remain unverified in the browser.
+
+## Banking workspace — December 24, 2026 (D66)
+
+Banking now has a separate sidebar entry. The five cash operations share one register and a type-aware form. The other banking entries open directly or use two tabs. The existing document detail, per-kind routes and API calls remain in use.
+
+TypeScript and full web ESLint passed. A local check exercised 256 permission combinations, scoped requests, account and employee label resolution, date ordering and tab transitions using synthetic data. The built-in browser was unavailable for this change. Desktop and mobile rendering, interactive filters, form switching and keyboard behavior await browser verification.

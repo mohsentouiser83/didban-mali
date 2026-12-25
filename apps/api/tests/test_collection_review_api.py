@@ -13,6 +13,7 @@ from openpyxl import load_workbook
 
 from didban.treasury.liquidity import TEHRAN
 from tests import test_daily_liquidity_api as cash_tests
+from tests.journal_helpers import post_zero_opening
 from tests.test_access_api import _login, _member, _user
 from tests.test_fx_invoice_settlements_api import _posted_foreign_invoice
 from tests.test_purchase_receipt_posting_api import _ok, _trial
@@ -37,6 +38,7 @@ def _invoices(source: TradeDrafts) -> tuple[str, str, str]:
 def test_promise_review_preserves_history_and_compares_the_same_invoice_once(
     sales_books: TradeDrafts, admin: TestClient, tmp_path: Path,
 ) -> None:
+    post_zero_opening(sales_books)
     source = sales_books
     manager = source.manager
     invoice, second, _ = _invoices(source)
@@ -182,6 +184,7 @@ def _check_followup_and_export(
 def test_currency_promise_keeps_source_currency_and_leaves_cash_unestimated(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     source = sales_books
     _ok(source.manager.put(
         f"{source.base}/master-data/currencies/USD",

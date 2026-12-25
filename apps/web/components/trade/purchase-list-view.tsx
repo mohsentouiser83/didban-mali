@@ -50,7 +50,7 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
     resource.reload();
   }
   return <>
-    <PageHeader icon={<Icon size={24} weight="duotone" />} title="خرید" actions={can('purchasing', 'create') ?
+    <PageHeader icon={<Icon size={24} />} title="خرید" actions={can('purchasing', 'create') ?
       <ButtonLink href={`${path}/new`} variant="primary" icon={<PlusIcon aria-hidden size={18} />}>سفارش خرید جدید</ButtonLink> : null} />
     <TableToolbarScope><Panel aria-label="فهرست خرید" className="flex min-w-0 flex-col gap-4" aria-busy={resource.loading}>
       <TableExchange>{can('purchasing', 'import') ? <WorkbookImportButton kind="purchase-orders" onConfirmed={refresh}
@@ -59,7 +59,7 @@ export function PurchaseListView({ page, status }: { page: number; status: Purch
       <Table stickyFirstColumn caption="فهرست خرید" serverFilters={{ 1: {
         value: status ? purchaseStatuses[status] : '', options: statuses.map(([, label]) => label),
         onChange: label => changeStatus(statuses.find(([, value]) => value === label)?.[0] ?? ''),
-      } }} emptyContent={resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>} /> : <EmptyState icon={<Icon size={40} weight="duotone" />} title={status ? 'خریدی با این وضعیت وجود ندارد' : 'هنوز خریدی ثبت نشده است'} />}>
+      } }} emptyContent={resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>} /> : <EmptyState icon={<Icon size={40} />} title={status ? 'خریدی با این وضعیت وجود ندارد' : 'هنوز خریدی ثبت نشده است'} />}>
         <THead><tr><TH>تأمین‌کننده / کالا</TH><TH>وضعیت</TH><TH>تاریخ</TH><TH className="text-end">مقدار درخواست</TH><TH className="text-end">جمع سفارش</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{!resource.error && rows.map(row => {
           const name = row.counterparty_name ?? items.data?.find(item => item.id === row.item_id)?.name ?? row.item_id ?? '—';

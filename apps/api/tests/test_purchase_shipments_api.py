@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 
 from tests import test_purchase_receipt_posting_api as receipt_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_access_api import _company, _login, _member, _user
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _preparation, _receipt, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _submit
@@ -43,6 +44,7 @@ def _event(kind: str, version: int, **fields: str) -> dict:
 def test_shipment_captures_versioned_evidence_without_creating_accounting_effects(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     manager = books.manager
     root = f"{books.documents.removesuffix('/documents')}/shipments"
     register = _registration("SHIP-01")
@@ -120,6 +122,7 @@ def test_transit_recognition_cannot_link_shipment_until_physical_delivery(
 ) -> None:
     from uuid import uuid4
 
+    post_zero_opening(books)
     manager = books.manager
     _approve_order(books)
     root = f"{books.documents.removesuffix('/documents')}/shipments"

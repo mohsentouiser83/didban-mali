@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from didban.persistence.database import transaction
 from didban.persistence.stage2_models import ReplenishmentSuggestion
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject
@@ -37,6 +38,7 @@ def _policy(warehouse_id: str, item_id: str) -> dict:
 def test_replenishment_distinguishes_sellable_quarantined_and_in_transit_stock(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     item = _item(books)

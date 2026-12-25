@@ -10,12 +10,11 @@ from fastapi import APIRouter, Depends, Query, Response
 
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
-from didban.http.workbook_export_routes import DOWNLOAD_RESPONSES, pdf_file
+from didban.http.workbook_export_routes import DOWNLOAD_RESPONSES, company_letterhead, pdf_file
 from didban.http.workbook_routes import workbook_file
 from didban.ledger import ledger_reports, statement_rows
-from didban.persistence.models import Company
 from didban.reporting import operational, standard
-from didban.workbooks import exports, report_exports
+from didban.workbooks import exports, pdf, report_exports
 
 router = APIRouter(prefix="/api/companies/{company_id}/standard-reports", tags=["standard reports"])
 Version = Annotated[str, Query(pattern=r"^[0-9a-f]{64}$")]
@@ -126,18 +125,19 @@ def export(
     with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
         report = standard.run(session, access, kind, filters, permission="export")
         standard.verify_version(report, source_version)
-        company = session.get(Company, company_id)
-        assert company is not None  # noqa: S101 - company scope has already loaded the company
-        company_name = company.name
-    return download(report, company_name, file_format)
+        letterhead = company_letterhead(session, company_id) if file_format == "pdf" else None
+    return download(report, file_format, letterhead=letterhead)
 
 
-def download(report: standard.Report, company_name: str, file_format: str) -> Response:
+def download(
+    report: standard.Report, file_format: str, *, letterhead: pdf.Letterhead | None
+) -> Response:
     kind = report.kind
     table = report_exports.table_for(report)
-    if file_format == "pdf":
+    if letterhead is not None:
         return pdf_file(
-            kind="standard-report", table=table, context=company_name, title=report.title
+            kind="standard-report", table=table, context=letterhead.name,
+            title=report.title, letterhead=letterhead,
         )
     if file_format == "csv":
         return Response(

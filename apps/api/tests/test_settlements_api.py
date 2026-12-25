@@ -8,7 +8,7 @@ from io import BytesIO
 
 import pytest
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 from openpyxl import load_workbook
 
 from tests import test_sales_invoice_posting_api
@@ -22,6 +22,8 @@ from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_sales_dispatch_posting_api import _DISPATCH_DATE, _sale_order
 from tests.test_sales_invoice_posting_api import _invoice, _post_delivery, _review, _stock
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = test_sales_invoice_posting_api.admin
 drafts = test_sales_invoice_posting_api.drafts

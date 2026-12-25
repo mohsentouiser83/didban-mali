@@ -62,7 +62,7 @@ export function ReportCatalog() {
   }
 
   return <>
-    <PageHeader icon={<ChartBarIcon size={24} weight="duotone" />} title="گزارش‌ها" actions={canViewStudio && can('report_studio', 'create') ? <ButtonLink variant="primary" icon={<PlusIcon size={18}/>} href={`${base}/studio?create=1`}>افزودن گزارش</ButtonLink> : undefined}/>
+    <PageHeader icon={<ChartBarIcon size={24} />} title="گزارش‌ها" actions={canViewStudio && can('report_studio', 'create') ? <ButtonLink variant="primary" icon={<PlusIcon size={18}/>} href={`${base}/studio?create=1`}>افزودن گزارش</ButtonLink> : undefined}/>
     <Panel className="space-y-3">
       {catalog.error ? <ErrorState message={errorMessage(catalog.error)}/> : null}
       {custom.error ? <ErrorState message={errorMessage(custom.error)}/> : null}

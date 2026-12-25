@@ -35,7 +35,7 @@ const MAX_DIGITS = 10;
 
 function preview(prefix: string, year: number, digits: number, next: number): string {
   const width = Math.min(Math.max(digits, MIN_DIGITS), MAX_DIGITS);
-  return `${prefix.trim().toUpperCase() || '—'}-${year}-${String(next).padStart(width, '0')}`;
+  return `${prefix.trim() ? `${prefix.trim().toUpperCase()}-${year}-` : ''}${String(next).padStart(width, '0')}`;
 }
 
 export function NumberSeriesView() {
@@ -57,7 +57,7 @@ export function NumberSeriesView() {
   return (
     <>
       <PageHeader
-        icon={<ListNumbersIcon size={24} weight="duotone" />}
+        icon={<ListNumbersIcon size={24} />}
         title="شماره‌گذاری اسناد"
         description="پیشوند و تعداد رقم شمارهٔ هر نوع سند در هر سال مالی"
         actions={canEdit && available.length > 0 ? (
@@ -179,12 +179,13 @@ function EditSeriesDialog({
   const [digits, setDigits] = useState(String(initialSeries?.digits ?? 6));
   const { busy, fieldErrors, formError, submit, reject } = useFormSubmit('series');
   const digitCount = Number(digits);
+  const prefixed = series?.document_type === 'journal' || series?.document_type === 'sales_invoice';
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!series) return reject({ document_type: 'نوع سند را انتخاب کنید.' });
     const errors: Record<string, string> = {};
-    if (!/^[A-Za-z][A-Za-z0-9]{0,9}$/.test(prefix.trim()))
+    if (prefixed && !/^[A-Za-z][A-Za-z0-9]{0,9}$/.test(prefix.trim()))
       errors.prefix = 'پیشوند باید با حرف لاتین شروع شود و حداکثر ۱۰ حرف یا رقم لاتین داشته باشد.';
     if (!Number.isInteger(digitCount) || digitCount < MIN_DIGITS || digitCount > MAX_DIGITS)
       errors.digits = 'تعداد رقم باید بین ۳ تا ۱۰ باشد.';
@@ -194,7 +195,7 @@ function EditSeriesDialog({
       try {
         return await companyApi.updateSeries(company.company_id, series.document_type, series.fiscal_year, {
           version: series.version,
-          prefix: prefix.trim(),
+          prefix: prefixed ? prefix.trim() : '',
           digits: digitCount,
         });
       } catch (error) {
@@ -217,7 +218,7 @@ function EditSeriesDialog({
       onClose={busy ? () => undefined : onClose}
       title={initialSeries ? `شماره‌گذاری ${initialSeries.label}` : "افزودن شماره‌گذاری"}
       description={series ? `سال مالی ${toPersianDigits(String(series.fiscal_year))}` : undefined}
-      icon={<HashIcon size={22} weight="duotone" />}
+      icon={<HashIcon size={22} />}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         {!initialSeries && <SelectField id="series-document_type" label="نوع سند" required
@@ -229,7 +230,7 @@ function EditSeriesDialog({
             setPrefix(row?.prefix ?? '');
             setDigits(String(row?.digits ?? 6));
           }} />}
-        <TextField
+        {prefixed && <TextField
           id="series-prefix"
           label="پیشوند"
           icon={<HashIcon size={18} />}
@@ -242,9 +243,10 @@ function EditSeriesDialog({
           value={prefix}
           onChange={(event) => setPrefix(event.target.value)}
           error={fieldErrors.prefix}
-        />
+        />}
         <TextField
           id="series-digits"
+          data-initial-focus={initialSeries && !prefixed ? true : undefined}
           label="تعداد رقم شماره"
           icon={<ListNumbersIcon size={18} />}
           required

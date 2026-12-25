@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import _PERIOD, Books, _created, _ok, _post, books
 from tests.test_payroll_accruals_api import _agreement, _employee_path
 from tests.test_trade_documents_api import _reject, _submit
@@ -82,6 +83,7 @@ def _post_event(books: Books, path: str, record: dict):
 
 
 def test_employee_loan_cash_and_salary_repayments_reconcile_with_payroll_payable(books: Books):
+    post_zero_opening(books)
     manager = books.manager
     employee = _employee_path(books)
     slip = _salary(books, employee)

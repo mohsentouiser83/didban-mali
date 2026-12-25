@@ -13,20 +13,29 @@ import { useResource } from '@/hooks/use-resource';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { creditInstrumentsApi, type Checkbook, type TreasuryCheck } from '@/lib/api/credit-instruments';
 import type { Direction } from '@/lib/api/settlements';
+import type { MasterRecord } from '@/lib/api/master-data';
 import { errorMessage } from '@/lib/api/messages';
 import { journalDateInput, journalDateToIso, latinDigits } from '@/lib/journal-format';
-import { positiveRial, useCreditReferences } from './credit-controls';
+import { acceptsCheckbook, positiveRial, useCreditReferences } from './credit-controls';
 
 const validLeaf = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
 
-export function CheckbookCreateDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (record: Checkbook) => void }) {
+export function CheckbookCreateDialog({ account, initialBranch, onClose, onCreated }: {
+  account?: MasterRecord;
+  initialBranch?: string;
+  onClose: () => void;
+  onCreated: (record: Checkbook) => void;
+}) {
   const { company: { company_id: id } } = useCompany();
-  const [branch, setBranch] = useState('');
-  const [bank, setBank] = useState('');
+  const [branch, setBranch] = useState(account?.branch_id ?? initialBranch ?? '');
+  const [bank, setBank] = useState(account?.id ?? '');
   const [reference, setReference] = useState('');
   const [first, setFirst] = useState('');
   const [last, setLast] = useState('');
-  const { branchOptions, bankOptions, branchRequired, banks, branches } = useCreditReferences(branch);
+  const { branchOptions, branchRequired, banks, branches } = useCreditReferences(branch);
+  const bankOptions = (banks.data ?? [])
+    .filter(row => acceptsCheckbook(row) && (!row.branch_id || row.branch_id === branch))
+    .map(row => ({ value: row.id, label: `${row.name} · ${row.code}` }));
   const { busy, reject, fieldErrors, formError, submit } = useFormSubmit('checkbook');
   const toast = useToast();
 
@@ -43,22 +52,31 @@ export function CheckbookCreateDialog({ onClose, onCreated }: { onClose: () => v
   }
   return <Dialog open title="ثبت دسته‌چک" onClose={() => { if (!busy) onClose(); }} footer={<Button busy={busy} onClick={save}>ثبت دسته‌چک</Button>}>
     <div className="grid gap-4">
-      <SelectField id="checkbook-branch_id" label="شعبه" required={branchRequired} value={branch} options={branchOptions} onChange={(event) => { setBranch(event.target.value); setBank(''); }} error={fieldErrors.branch_id} />
-      <SelectField id="checkbook-bank_account_id" label="حساب بانکی" required placeholder="انتخاب" value={bank} options={bankOptions} onChange={(event) => setBank(event.target.value)} error={fieldErrors.bank_account_id} />
+      <SelectField id="checkbook-branch_id" label="شعبه" required={branchRequired} disabled={Boolean(account?.branch_id)}
+        value={branch} options={branchOptions} onChange={event => {
+          setBranch(event.target.value);
+          if (!account) setBank('');
+        }} error={fieldErrors.branch_id} />
+      {account ? (
+        <TextField id="checkbook-bank_account_id" label="حساب جاری" readOnly value={`${account.name} · ${account.code}`} error={fieldErrors.bank_account_id} />
+      ) : (
+        <SelectField id="checkbook-bank_account_id" label="حساب جاری" required placeholder="انتخاب" value={bank}
+          options={bankOptions} onChange={event => setBank(event.target.value)} error={fieldErrors.bank_account_id} />
+      )}
       <TextField id="checkbook-reference" label="شناسه دسته‌چک" required maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} error={fieldErrors.reference} />
       <div className="grid gap-3 sm:grid-cols-2">
         <TextField id="checkbook-first_leaf" label="شماره برگ اول" ltr inputMode="numeric" required value={first} onChange={(event) => setFirst(latinDigits(event.target.value))} error={fieldErrors.first_leaf} />
         <TextField id="checkbook-last_leaf" label="شماره برگ آخر" ltr inputMode="numeric" required value={last} onChange={(event) => setLast(latinDigits(event.target.value))} error={fieldErrors.last_leaf} />
       </div>
-      {(Boolean(banks.error) || Boolean(branches.error)) && <FormMessage>{errorMessage(banks.error || branches.error)}</FormMessage>}
+      {Boolean(branches.error || (!account && banks.error)) && <FormMessage>{errorMessage(branches.error || banks.error)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
   </Dialog>;
 }
 
-export function CheckCreateDialog({ original, initialDirection, onClose, onCreated }: { original?: TreasuryCheck; initialDirection?:Direction; onClose: () => void; onCreated: (record: TreasuryCheck) => void }) {
-  const { company: { company_id: id } } = useCompany();
-  const direction = original?.direction ?? initialDirection ?? 'receipt';
+export function CheckCreateDialog({ original, onClose, onCreated }: { original?: TreasuryCheck; onClose: () => void; onCreated: (record: TreasuryCheck) => void }) {
+  const { company: { company_id: id }, can } = useCompany();
+  const [direction, setDirection] = useState<Direction>(original?.direction ?? 'receipt');
   const [branch, setBranch] = useState(original?.branch_id ?? '');
   const [party, setParty] = useState(original?.counterparty_id ?? '');
   const [book, setBook] = useState('');
@@ -70,7 +88,7 @@ export function CheckCreateDialog({ original, initialDirection, onClose, onCreat
   const [evidence, setEvidence] = useState('');
   const [bookCreating, setBookCreating] = useState(false);
   const refs = useCreditReferences(branch);
-  const books = useResource(direction === 'payment' ? `checkbooks:${id}` : null, (signal) => creditInstrumentsApi.checkbooks(id, signal));
+  const books = useResource(direction === 'payment' && can('checkbooks', 'view') ? `checkbooks:${id}` : null, (signal) => creditInstrumentsApi.checkbooks(id, signal));
   const eligibleBooks = (books.data ?? []).filter((row) => row.branch_id === (branch || null));
   const { busy, fieldErrors, formError, reject, submit } = useFormSubmit('check-create');
   const key = useTradeDraftRequestKey();
@@ -95,16 +113,21 @@ export function CheckCreateDialog({ original, initialDirection, onClose, onCreat
     const result = await submit(() => creditInstrumentsApi.registerCheck(id, body, key(body)));
     if (result) { toast.success('چک ثبت شد.'); onCreated(result); }
   }
-  return <Dialog open title={original ? 'ثبت چک جایگزین' : direction==='receipt'?'ثبت چک دریافتی':'ثبت چک پرداختی'} placement="end" onClose={() => { if (!busy) onClose(); }}
+  return <Dialog open title={original ? 'ثبت چک جایگزین' : 'ثبت چک'} placement="end" onClose={() => { if (!busy) onClose(); }}
     footer={<Button busy={busy} onClick={save}>ثبت چک</Button>}>
     <div className="grid gap-4">
 
+      {!original && <SelectField id="check-create-direction" label="نوع چک" required disabled={busy} value={direction}
+        options={[{ value: 'receipt', label: 'دریافتی' }, { value: 'payment', label: 'پرداختی' }]}
+        onChange={event => setDirection(event.target.value as Direction)} />}
       <SelectField id="check-create-branch_id" label="شعبه" required={refs.branchRequired} disabled={Boolean(original)} value={branch} options={refs.branchOptions}
         onChange={(event) => { setBranch(event.target.value); setParty(''); setBook(''); setLeaf(''); }} error={fieldErrors.branch_id} />
       <SelectField id="check-create-counterparty_id" label="طرف حساب" required disabled={Boolean(original)} value={party} placeholder="انتخاب" options={refs.partyOptions} onChange={(event) => setParty(event.target.value)} error={fieldErrors.counterparty_id} />
       {direction === 'payment' && <>
         <SelectField id="check-create-checkbook_id" label="دسته‌چک" required placeholder="انتخاب" value={book} options={eligibleBooks.map((row) => ({ value: row.id, label: `${row.reference} · ${row.first_leaf} تا ${row.last_leaf}` }))} onChange={(event) => { setBook(event.target.value); setLeaf(''); }} error={fieldErrors.checkbook_id} />
-        <Button className="justify-self-start" variant="secondary" onClick={() => setBookCreating(true)}>تعریف دسته‌چک</Button>
+        {can('checkbooks', 'create') && can('bank_accounts', 'view') && (
+          <Button className="justify-self-start" variant="secondary" onClick={() => setBookCreating(true)}>ثبت دسته‌چک</Button>
+        )}
         <TextField id="check-create-leaf_number" label="شماره برگ" required ltr inputMode="numeric" value={leaf} onChange={(event) => setLeaf(latinDigits(event.target.value))} error={fieldErrors.leaf_number} />
       </>}
       <TextField id="check-create-instrument_date" label="تاریخ چک (شمسی)" calendar required ltr value={date} onChange={(event) => setDate(event.target.value)} error={fieldErrors.instrument_date} />
@@ -115,6 +138,6 @@ export function CheckCreateDialog({ original, initialDirection, onClose, onCreat
       {Boolean(refs.parties.error || books.error) && <FormMessage>{errorMessage(refs.parties.error || books.error)}</FormMessage>}
       <FormMessage>{formError}</FormMessage>
     </div>
-    <DialogPresence>{bookCreating && <CheckbookCreateDialog onClose={() => setBookCreating(false)} onCreated={(row) => { setBookCreating(false); books.reload(); if (row.branch_id === (branch || null)) setBook(row.id); }} />}</DialogPresence>
+    <DialogPresence>{bookCreating && <CheckbookCreateDialog initialBranch={branch} onClose={() => setBookCreating(false)} onCreated={(row) => { setBookCreating(false); books.reload(); if (row.branch_id === (branch || null)) { setBook(row.id); setLeaf(''); } }} />}</DialogPresence>
   </Dialog>;
 }

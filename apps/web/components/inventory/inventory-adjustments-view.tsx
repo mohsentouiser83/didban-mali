@@ -1,11 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { ArchiveBoxIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { BoxArrowDownIcon } from '@phosphor-icons/react/dist/csr/BoxArrowDown';
+import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
@@ -25,18 +24,20 @@ const statusLabels:Record<string,string>={posted:'ثبت قطعی',draft:'پیش
 
 export function InventoryAdjustmentsView(){
   const {can}=useCompany();
-  const {records,items,warehouses,costAllowed,linkedAllowed}=useInventoryAdjustments();
-  const requested=useSearchParams().get('type')??'';
-  const [type,setType]=useState(requested in adjustmentLabels&&((requested!=='purchase_cost'||costAllowed)&&(requested!=='linked_cost'||linkedAllowed))?requested:'');
+  const { records, items, warehouses, valuationAllowed, costAllowed, linkedAllowed, params, scoped, valid, warehouse, description } = useInventoryAdjustments();
+  const requested = params.get('type') ?? '';
+  const choices = Object.entries(adjustmentLabels)
+    .filter(([key]) => key === 'purchase_cost' ? costAllowed : key === 'linked_cost' ? linkedAllowed : valuationAllowed)
+    .map(([value, label]) => ({ value, label }));
+  const [type,setType] = useState(choices.some(option => option.value === requested) ? requested : '');
   const [choosing,setChoosing]=useState(false);
   const [adding,setAdding]=useState<CreateType|''>('');
   const [selected,setSelected]=useState<Adjustment|null>(null);
-  const choices=Object.entries(adjustmentLabels).filter(([key])=>(key!=='linked_cost'||linkedAllowed)&&(key!=='purchase_cost'||costAllowed)).map(([value,label])=>({value,label}));
   const createOptions:{value:CreateType;label:string}[]=[];
   if(can('inventory','create')){
-    if(can('items','view')&&can('warehouses','view'))createOptions.push({value:'write_down',label:adjustmentLabels.write_down},{value:'reversal',label:adjustmentLabels.reversal});
-    if(costAllowed)createOptions.push({value:'purchase_cost',label:adjustmentLabels.purchase_cost});
-    if(linkedAllowed&&can('purchasing','create')&&can('journals','create'))createOptions.push({value:'increase',label:'افزایش بهای بین شعب'},{value:'decrease',label:'کاهش بهای بین شعب'});
+    if(valuationAllowed && can('stock_allowances','create') && can('items','view')&&can('warehouses','view')&&(!scoped||warehouse?.is_active))createOptions.push({value:'write_down',label:adjustmentLabels.write_down},{value:'reversal',label:adjustmentLabels.reversal});
+    if(costAllowed && can('purchase_costs','create'))createOptions.push({value:'purchase_cost',label:adjustmentLabels.purchase_cost});
+    if(linkedAllowed&&can('linked_purchase_costs','create')&&can('purchasing','create')&&can('journals','create'))createOptions.push({value:'increase',label:'افزایش بهای بین شعب'},{value:'decrease',label:'کاهش بهای بین شعب'});
   }
   const rows=(records.data??[]).filter(row=>!type||adjustmentType(row)===type);
   function saved(row:Adjustment){setAdding('');setSelected(row);records.reload();}
@@ -44,10 +45,17 @@ export function InventoryAdjustmentsView(){
     if(row.kind==='valuation')return items.data?.find(item=>item.id===row.record.item_id)?.name??row.record.item_id;
     return row.kind==='purchase'?row.record.reference:row.records[0].reference;
   }
+  if (!choices.length) return <EmptyState title="دسترسی ندارید"/>;
+  if (scoped && warehouses.loading) return <SkeletonRows/>;
+  if (scoped && warehouses.error) return <ErrorState message={errorMessage(warehouses.error)}
+    action={<Button onClick={warehouses.reload}>تلاش مجدد</Button>}/>;
+  if (!valid) return <EmptyState title="انبار در دسترس نیست."/>;
   return <>
-    <PageHeader icon={<ArchiveBoxIcon size={24}/>} title="تعدیلات انبار" actions={createOptions.length?<Button onClick={()=>setChoosing(true)}>ثبت تعدیل</Button>:null}/>
+    <PageHeader icon={<BoxArrowDownIcon size={24}/>} title="تعدیلات انبار" description={description}/>
     <Panel className="space-y-4">
-      <Table caption="سوابق تعدیلات انبار" searchScope="all" serverFilters={{ 0: {
+      <Table caption="سوابق تعدیلات انبار" searchScope="all"
+        actions={createOptions.length ? <Button onClick={()=>setChoosing(true)}>ثبت تعدیل</Button> : null}
+        serverFilters={{ 0: {
         value: choices.find(option => option.value === type)?.label ?? '',
         options: choices.map(option => option.label),
         onChange: label => setType(choices.find(option => option.label === label)?.value ?? ''),
@@ -59,7 +67,7 @@ export function InventoryAdjustmentsView(){
     <Dialog open={choosing} title="نوع تعدیل" onClose={()=>setChoosing(false)}>
       <div className="grid gap-2">{createOptions.map(option=><Button variant="secondary" key={option.value} onClick={()=>{setChoosing(false);setAdding(option.value);}}>{option.label}</Button>)}</div>
     </Dialog>
-    <DialogPresence>{adding==='write_down'||adding==='reversal'?<ValuationEditor kind={adding} items={items.data??[]} warehouses={warehouses.data??[]} onClose={()=>setAdding('')} onSaved={record=>saved({kind:'valuation',record})}/>:adding==='purchase_cost'?<CostEditor onClose={()=>setAdding('')} onSaved={record=>saved({kind:'purchase',record})}/>:adding==='increase'||adding==='decrease'?<LinkedCostEditor direction={adding} onClose={()=>setAdding('')} onSaved={records=>saved({kind:'linked',records})}/>:null}</DialogPresence>
+    <DialogPresence>{adding==='write_down'||adding==='reversal'?<ValuationEditor kind={adding} items={items.data??[]} warehouses={warehouses.data??[]} fixedWarehouse={warehouse} onClose={()=>setAdding('')} onSaved={record=>saved({kind:'valuation',record})}/>:adding==='purchase_cost'?<CostEditor onClose={()=>setAdding('')} onSaved={record=>saved({kind:'purchase',record})}/>:adding==='increase'||adding==='decrease'?<LinkedCostEditor direction={adding} onClose={()=>setAdding('')} onSaved={records=>saved({kind:'linked',records})}/>:null}</DialogPresence>
     <DialogPresence>{selected?.kind==='valuation'?<ValuationReview key={selected.record.id} record={selected.record} onClose={()=>setSelected(null)} onUpdated={records.reload}/>:selected?.kind==='purchase'?<CostReview key={selected.record.id} record={selected.record} onClose={()=>setSelected(null)} onUpdated={record=>saved({kind:'purchase',record})}/>:selected?.kind==='linked'?<LinkedCostReview key={selected.records[0].plan_digest} rows={selected.records} onClose={()=>setSelected(null)} onUpdated={records=>saved({kind:'linked',records})}/>:null}</DialogPresence>
   </>;
 }

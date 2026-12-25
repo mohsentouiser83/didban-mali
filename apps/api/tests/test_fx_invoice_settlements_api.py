@@ -14,6 +14,8 @@ from tests.test_sales_dispatch_posting_api import _receipt as _receipt_with_date
 from tests.test_sales_invoice_posting_api import _post_delivery, _review, _stock
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
 
+pytestmark = pytest.mark.usefixtures("opened_ledger")
+
 admin = test_settlements_api.admin
 drafts = test_settlements_api.drafts
 books = test_settlements_api.books

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _OPENING_DATE,
     _PERIOD,
@@ -124,6 +125,7 @@ def _post_impairment(books: Books, path: str, review: dict) -> dict:
 
 
 def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recovery(books: Books):
+    post_zero_opening(books)
     manager = books.manager
     root = f"{books.base}/fixed-assets"
     asset = _created(manager.post(root, json=_asset_input(
@@ -186,6 +188,7 @@ def test_asset_impairment_rebases_monthly_depreciation_and_reversal_caps_recover
 
 
 def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(books: Books) -> None:
+    post_zero_opening(books)
     client, base = books.manager, books.base
     category = _category(books)
     asset = _created(client.post(f"{base}/fixed-assets", json=_asset_input(
@@ -210,6 +213,7 @@ def test_fixed_asset_cash_sale_derecognizes_cost_and_posts_the_realized_gain(boo
 
 
 def test_linked_component_blocks_incomplete_parent_retirement(books: Books) -> None:
+    post_zero_opening(books)
     client, base = books.manager, books.base
     category = _category(books)
     parent = _created(client.post(f"{base}/fixed-assets", json=_asset_input(
@@ -228,6 +232,7 @@ def test_linked_component_blocks_incomplete_parent_retirement(books: Books) -> N
 
 
 def test_depreciation_starts_at_commissioning_and_posts_exactly_once(books: Books) -> None:
+    post_zero_opening(books)
     manager = books.manager
     root = f"{books.base}/fixed-assets"
     source = _source(books, "equipment purchase")
@@ -317,6 +322,7 @@ def test_opening_cost_and_accumulated_lines_can_be_allocated_without_reposting(
 def test_retirement_without_proceeds_closes_the_register_and_stops_depreciation(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     manager = books.manager
     root = f"{books.base}/fixed-assets"
     asset = _created(

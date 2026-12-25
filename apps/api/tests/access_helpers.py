@@ -3,7 +3,7 @@
 import uuid
 
 from fastapi.testclient import TestClient
-from httpx import Response
+from httpx2 import Response
 
 from didban.access.entities import expand_legacy_permissions
 

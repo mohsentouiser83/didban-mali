@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final, Literal
 
-from sqlalchemy import or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -46,6 +47,19 @@ _MONETARY: Final = frozenset({"bank_account", "cash_box"})
 _CODE_UNIQUE: Final = "master_data_record_code_unique"
 
 
+BankAccountType = Literal["current", "savings", "deposit", "other"]
+_BANK_TYPES = ("current", "savings", "deposit", "other")
+_IBAN_SHAPE = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+_BANK_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+
+
+@dataclass(frozen=True)
+class BankDetailsInput:
+    account_number: str | None = None
+    iban: str | None = None
+    account_type: BankAccountType | None = None
+
+
 @dataclass(frozen=True)
 class RecordInput:
     code: str
@@ -58,6 +72,7 @@ class RecordInput:
     tracks_lots: bool = False
     tracks_serials: bool = False
     parent_warehouse_id: uuid.UUID | None = None
+    bank_details: BankDetailsInput | None = None
 
 
 def _require_action(access: CompanyAccess, kind: str, action: str) -> None:
@@ -134,6 +149,25 @@ def _warehouse_location_scope(
     return branch_id, parent_id
 
 
+def _bank_details(kind: str, data: BankDetailsInput | None) -> dict[str, str | None]:
+    if data is None:
+        return {}
+    if kind != "bank_account":
+        raise InvalidInputError("bank details require a bank account", field_name="bank_details")
+    account = (
+        _required(data.account_number.translate(_BANK_DIGITS), "bank_details.account_number", 80)
+        if data.account_number else None
+    )
+    iban = "".join((data.iban or "").translate(_BANK_DIGITS).split()).upper() or None
+    if iban is not None and not _IBAN_SHAPE.fullmatch(iban):
+        raise InvalidInputError("invalid IBAN format", field_name="bank_details.iban")
+    if data.account_type is not None and data.account_type not in _BANK_TYPES:
+        raise InvalidInputError("invalid bank account type", field_name="bank_details.account_type")
+    return {
+        "bank_account_number": account, "bank_iban": iban, "bank_account_type": data.account_type,
+    }
+
+
 def _record_data(
     session: Session,
     access: CompanyAccess,
@@ -179,13 +213,14 @@ def _record_data(
         "parent_warehouse_id": parent_id,
         "currency_code": currency,
         "unit": unit,
+        **_bank_details(kind, values.bank_details),
     }
 
 
-def list_records(
+def _visible_records(
     session: Session, access: CompanyAccess, *, kind: str, branch_id: uuid.UUID | None = None,
     permission: Literal["view", "export"] = "view",
-) -> list[MasterDataRecord]:
+) -> Select[tuple[MasterDataRecord]]:
     _require_action(access, kind, permission)
     query = select(MasterDataRecord).where(
         MasterDataRecord.company_id == access.company_id, MasterDataRecord.kind == kind
@@ -202,7 +237,37 @@ def list_records(
                 MasterDataRecord.branch_id.in_(access.branch_ids),
             )
         )
-    return list(session.scalars(query.order_by(MasterDataRecord.code)))
+    return query.order_by(MasterDataRecord.code, MasterDataRecord.id)
+
+
+def list_records(
+    session: Session, access: CompanyAccess, *, kind: str, branch_id: uuid.UUID | None = None,
+    permission: Literal["view", "export"] = "view",
+) -> list[MasterDataRecord]:
+    return list(session.scalars(_visible_records(
+        session, access, kind=kind, branch_id=branch_id, permission=permission
+    )))
+
+
+def reference_options(
+    session: Session, access: CompanyAccess, *, kind: Literal["counterparty", "item", "service"],
+    search: str, offset: int, limit: int, record_id: uuid.UUID | None,
+) -> list[MasterDataRecord]:
+    query = _visible_records(session, access, kind="item" if kind == "service" else kind)
+    query = query.where(MasterDataRecord.is_active.is_(True))
+    if kind != "counterparty":
+        query = query.where(MasterDataRecord.is_service.is_(kind == "service"))
+    if record_id is not None:
+        query = query.where(MasterDataRecord.id == record_id)
+    elif term := search.strip():
+        raw = "يك۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
+        normalized = "یک01234567890123456789"
+        term = term.translate(str.maketrans(raw, normalized))
+        query = query.where(or_(*(
+            func.translate(column, raw, normalized).icontains(term, autoescape=True)
+            for column in (MasterDataRecord.name, MasterDataRecord.code)
+        )))
+    return list(session.scalars(query.offset(offset).limit(limit)))
 
 
 def _lookup_record(
@@ -357,12 +422,13 @@ def update_record(
     record_id: uuid.UUID,
     version: int,
     values: RecordInput,
+    touch: bool = False,
 ) -> MasterDataRecord:
     record = _editable_record(
         session, access, kind=kind, record_id=record_id, version=version, action="edit"
     )
     data = _record_data(session, access, kind, values, existing=record)
-    if all(getattr(record, field) == value for field, value in data.items()):
+    if not touch and all(getattr(record, field) == value for field, value in data.items()):
         return record
     try:
         with session.begin_nested():
@@ -457,6 +523,13 @@ def current_commercial_profile(
     ).order_by(CounterpartyCommercialProfile.version.desc()).limit(1))
 
 
+def commercial_profile_details(profile: CounterpartyCommercialProfile) -> dict[str, object]:
+    details = dict(profile.details)
+    # Older immutable profile versions retain their original credit-group evidence.
+    details.pop("credit_group", None)
+    return details
+
+
 def set_commercial_profile(
     session: Session, access: CompanyAccess, counterparty_id: uuid.UUID, *,
     version: int, role: CounterpartyRole, details: dict[str, object],
@@ -467,12 +540,9 @@ def set_commercial_profile(
         raise NotFoundError("counterparty not found")
     _require_write_scope(access, record.branch_id)
     prior = current_commercial_profile(session, access, counterparty_id)
-    previous_group = prior.details.get("credit_group", "") if prior else ""
-    if details.get("credit_group", "") != previous_group:
-        access.require("sales", "approve")
     if version != (prior.version if prior else 0):
         raise ConflictError("counterparty profile changed", field_name="version")
-    if prior and prior.role == role and prior.details == details:
+    if prior and prior.role == role and commercial_profile_details(prior) == details:
         return prior
     profile = CounterpartyCommercialProfile(
         company_id=access.company_id, counterparty_id=counterparty_id,

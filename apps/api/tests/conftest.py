@@ -10,9 +10,13 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sqlalchemy import URL, Engine, text
+
+if TYPE_CHECKING:
+    from tests.journal_helpers import Ledger
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 _SECRET_FIELD = "pass" "word"
@@ -93,6 +97,14 @@ def migrated_database(owner_engine: Engine, owner_url: str, app_url: str) -> Ite
     _clear_caches()
     yield
     _clear_caches()
+
+
+@pytest.fixture
+def opened_ledger(books: Ledger) -> None:
+    """Opt in to a posted zero opening for workflows that start with ordinary entries."""
+    from tests.journal_helpers import post_zero_opening
+
+    post_zero_opening(books)
 
 
 @pytest.fixture(autouse=True)

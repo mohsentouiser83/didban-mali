@@ -30,6 +30,7 @@ from didban.persistence.inventory_ledger_models import (
 from didban.persistence.inventory_models import PurchaseReceiptLayer
 from didban.persistence.journal_models import Journal
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts
 
@@ -48,6 +49,7 @@ class Stock:
 
 @pytest.fixture
 def stock(books: TradeDrafts) -> Stock:
+    post_zero_opening(books)
     first, _ = books.order_lines
     path, receipt, draft = dispatch_api._receipt(
         books, "ledger-service", dispatch_api._ORDER_DATE, (first, "1", "100")
@@ -138,6 +140,7 @@ def test_fifo_issues_round_cumulative_layer_cost_and_keep_balances(stock: Stock)
 def test_transfer_preserves_fifo_value_in_transit_and_links_both_movements(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     first, _ = books.order_lines
     path, _, draft = dispatch_api._receipt(
         books, "transfer-stock", dispatch_api._ORDER_DATE, (first, "2", "200")
@@ -174,6 +177,7 @@ def test_transfer_preserves_fifo_value_in_transit_and_links_both_movements(
 def test_complete_transfer_moves_in_transit_stock_to_available_destination(
     books: TradeDrafts,
 ) -> None:
+    post_zero_opening(books)
     first, _ = books.order_lines
     path, _, draft = dispatch_api._receipt(
         books, "complete-transfer-stock", dispatch_api._ORDER_DATE, (first, "2", "200")

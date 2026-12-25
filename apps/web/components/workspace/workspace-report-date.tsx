@@ -19,7 +19,7 @@ function validIso(value: string | null) {
 }
 
 function reportDateParameter(path: string, view: string | null): DateParameter | undefined {
-  if (/\/treasury\/(receivables|payables)$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
+  if (/\/treasury\/(open-items|receivables|payables)$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
   const analysis = path.match(/\/reports\/financial-review(?:\/([^/]+))?$/);
   if (analysis && !['margin', 'margin-variance', 'profitability', 'replenishment', 'discount'].includes(analysis[1] ?? view ?? '')) return 'as_of';
   if (/\/treasury\/transfers$|\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';

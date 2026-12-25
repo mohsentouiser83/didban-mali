@@ -98,8 +98,7 @@ export function ReportStudioView({ initialReportId, initialVersion, initialCreat
           onVersion={(version) => setSelection({ ...selection, version })} onApproved={(result) => { record.setData(result); list.reload(); }} />
       ) : null
     ) : <Panel className="space-y-3" aria-label="گزارش‌های ذخیره‌شده">
-      <h2 className="text-base font-medium">گزارش‌ها و داشبورد‌های ذخیره‌شده</h2>
-      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} weight="duotone" />} title="گزارشی ذخیره نشده است" action={can('report_studio', 'create') ? <Button disabled={!sourceOptions.length} onClick={()=>newReport("report")}>ساخت اولین گزارش</Button> : undefined} />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
+      {list.loading ? <SkeletonRows /> : list.error ? <ErrorState message={errorMessage(list.error)} action={<Button variant="secondary" onClick={list.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="گزارش‌ها و داشبورد‌های ذخیره‌شده" emptyContent={<EmptyState icon={<ChartBarIcon size={40} />} title="گزارشی ذخیره نشده است" />}><THead><tr><TH>عنوان</TH><TH>نوع</TH><TH>مبنا</TH><TH>نسخه</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
         <tbody>{list.data?.length ? list.data.map((item) => <TR key={item.id}>
           <TD className="min-w-40 font-medium">{item.title}{item.access_default ? <p className="text-xs text-muted">پیش‌فرض دسترسی</p> : null}</TD>
           <TD>{item.presentation === 'dashboard' ? 'داشبورد' : 'گزارش'}</TD><TD>{item.mode === 'live' ? 'زنده' : 'ثابت'}</TD>

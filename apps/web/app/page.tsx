@@ -23,7 +23,7 @@ export default async function HomePage() {
         <AppHeader />
         <main className="mx-auto flex max-w-6xl animate-page-reveal flex-col gap-5 px-5 py-7 md:px-7">
           <PageHeader
-            icon={<HeartbeatIcon size={24} weight="duotone" />}
+            icon={<HeartbeatIcon size={24} />}
             title="وضعیت سامانه"
           />
           <Panel><p role="alert">سامانه موقتاً در دسترس نیست. دوباره تلاش کنید.</p></Panel>
@@ -43,7 +43,7 @@ export default async function HomePage() {
       <AppHeader user={user} company={<CompanySwitcher companies={companies} canCreate={user.is_installation_admin} allowManufacturing={process.env.DIDBAN_ENVIRONMENT !== 'production'} />} />
       <main className="mx-auto flex max-w-6xl animate-page-reveal flex-col gap-5 px-5 py-7 md:px-7">
         <Panel>
-          <EmptyState icon={<BuildingsIcon size={40} weight="duotone" />} title="هنوز شرکتی ندارید"
+          <EmptyState icon={<BuildingsIcon size={40} />} title="هنوز شرکتی ندارید"
             description={user.is_installation_admin ? 'از منوی شرکت‌ها، نخستین شرکت را بسازید.' : 'مدیر نصب یا مالک شرکت باید شما را به شرکت اضافه کند.'} />
         </Panel>
       </main>

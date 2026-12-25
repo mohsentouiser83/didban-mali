@@ -39,7 +39,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
 
   return (
     <>
-      <PageHeader icon={<Icon size={24} weight="duotone" />} title={`سفارش ${config.title}`} />
+      <PageHeader icon={<Icon size={24} />} title={`سفارش ${config.title}`} />
       {resource.loading ? <Panel><SkeletonRows rows={6} /></Panel> : resource.error || !order ? (
         <Panel><ErrorState message={errorMessage(resource.error)} action={
           <Button variant="secondary" onClick={resource.reload}>تلاش دوباره</Button>
@@ -57,7 +57,7 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               <div><dt className="text-muted">تاریخ سفارش</dt><dd>{formatDate(order.order_date)}</dd></div>
               <div>
                 <dt className="text-muted">شعبه</dt>
-                <dd className="wrap-anywhere">{branchName ?? (order.branch_id ? <bdi dir="ltr">{order.branch_id}</bdi> : 'بدون تخصیص شعبه')}</dd>
+                <dd className="wrap-anywhere">{branchName ?? (order.branch_id ? <bdi dir="ltr">{order.branch_id}</bdi> : 'شعبه مرکزی')}</dd>
               </div>
               {order.sales_channel_name ? <div><dt className="text-muted">کانال فروش</dt><dd>{order.sales_channel_name}</dd></div> : null}
               {order.contract_id ? <div><dt className="text-muted">نسخه قرارداد</dt><dd>{toPersianDigits(String(order.contract_version ?? '—'))}</dd></div> : null}

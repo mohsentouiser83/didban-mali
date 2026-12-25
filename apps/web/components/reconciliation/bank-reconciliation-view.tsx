@@ -59,7 +59,7 @@ export function BankReconciliationView() {
     ? <div className="flex flex-wrap gap-2"><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("deposit")}>ثبت واریز بانکی</Button><Button icon={<PlusIcon size={18}/>} onClick={()=>setCreating("withdrawal")}>ثبت برداشت بانکی</Button></div> : null;
 
   return <>
-    <PageHeader icon={<BankIcon size={24} weight="duotone" />} title="مغایرت‌گیری بانکی"
+    <PageHeader icon={<BankIcon size={24} />} title="مغایرت‌گیری بانکی"
       actions={<>{createAction}</>} />
     <TableToolbarScope><Panel className="flex flex-col gap-4">
       <TableExchange>{can('reconciliation', 'import') && <WorkbookImportButton kind="bank-statements" title="ورود صورت‌حساب" onConfirmed={records.reload} />}</TableExchange>
@@ -70,7 +70,7 @@ export function BankReconciliationView() {
           0: { value: accountOptions.find(row => row.id === account)?.label ?? '', options: accountOptions.map(row => row.label), onChange: value => setAccount(accountOptions.find(row => row.label === value)?.id ?? '') },
           1: { condition: { query: through, operator: 'max' }, maximumOnly: true, onConditionChange: filter => setThrough(filter.query), validate: filter => filter.query && !journalDateToIso(filter.query) ? 'تاریخ معتبر وارد کنید.' : undefined },
           6: { value: status ? labels[status as BankLineStatus] : '', options: Object.values(labels), onChange: value => setStatus(Object.entries(labels).find(([, label]) => label === value)?.[0] ?? '') },
-        }} emptyContent={records.loading ? <SkeletonRows /> : records.error ? <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> : <EmptyState icon={<BankIcon size={40} weight="duotone" />} title={account || status || through ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'} action={createAction}/> }>
+        }} emptyContent={records.loading ? <SkeletonRows /> : records.error ? <ErrorState message={errorMessage(records.error)} action={<Button onClick={records.reload}>تلاش مجدد</Button>} /> : <EmptyState icon={<BankIcon size={40} />} title={account || status || through ? 'تراکنشی مطابق فیلتر نیست' : 'صورت‌حساب بانکی ثبت نشده است'}/> }>
           <THead><tr><TH type="options">حساب بانکی</TH><TH type="date">تاریخ</TH><TH>شناسه و شرح</TH><TH>مبلغ</TH><TH>تطبیق‌شده</TH><TH>مانده</TH><TH>وضعیت</TH><TH className="w-px"><span className="sr-only">بررسی</span></TH></tr></THead>
           <tbody>{(records.data ?? []).map((row) => <TR key={row.id}>
             <TD>{name(row.bank_account_id)}</TD><TD>{formatDate(row.value_date)}</TD>

@@ -40,7 +40,7 @@ export function CreateCompanyDialog({ open, onClose, allowManufacturing }: { ope
   }
 
   return (
-    <Dialog open={open} onClose={close} title="ساخت شرکت" icon={<BuildingsIcon size={22} weight="duotone" />}>
+    <Dialog open={open} onClose={close} title="ساخت شرکت" icon={<BuildingsIcon size={22} />}>
       <form id="company-form" noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <TextField
           id="company-name"

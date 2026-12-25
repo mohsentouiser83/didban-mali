@@ -22,7 +22,7 @@ export function AppHeader({ user, activeCompany, company, companyHref = '/', per
           {navigation}
           <Link href={companyHref} aria-label="دیدبان مالی" className="group flex min-h-11 shrink-0 items-center gap-2.5 rounded-control">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-surface transition-transform motion-control motion-safe:group-hover:scale-105">
-              <ShieldCheckIcon aria-hidden size={24} weight="duotone" />
+              <ShieldCheckIcon aria-hidden size={24} />
             </span>
             <span className="hidden leading-tight sm:block">
               <span className="block text-base font-medium">دیدبان مالی</span>

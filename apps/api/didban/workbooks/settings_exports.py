@@ -22,7 +22,6 @@ Kind = Literal[
     "access-profiles",
     "branches",
     "currencies",
-    "document-templates",
     "members",
     "member-permissions",
     "number-series",
@@ -35,7 +34,6 @@ TITLES: Final[dict[Kind, str]] = {
     "access-profiles": "پروفایل‌های دسترسی",
     "branches": "شعب شرکت",
     "currencies": "ارز‌ها و منابع نرخ",  # noqa: RUF001
-    "document-templates": "قالب اسناد",
     "members": "اعضای شرکت",
     "member-permissions": "مجوز‌های عضو",
     "number-series": "شماره‌گذاری اسناد",
@@ -288,23 +286,6 @@ def _number_series(session: Session, access: CompanyAccess, year: int) -> Export
     )
 
 
-def _templates(session: Session, access: CompanyAccess) -> ExportTable:
-    templates = company_settings.list_templates(session, access, permission="export")
-    return ExportTable(
-        ("نوع سند", "عنوان چاپی", "لوگو", "هویت مالیاتی", "پانویس"),
-        (
-            (
-                item.label,
-                item.title,
-                _yes_no(item.show_logo),
-                _yes_no(item.show_tax_identity),
-                item.footer,
-            )
-            for item in templates
-        ),
-    )
-
-
 def _tax_units(session: Session, access: CompanyAccess) -> ExportTable:
     units = company_settings.list_tax_units_with_branches(session, access, permission="export")
     return ExportTable(
@@ -329,7 +310,6 @@ _STATIC: Final[dict[Kind, Callable[[Session, CompanyAccess], ExportTable]]] = {
     "access-profiles": _access_profiles,
     "branches": _branches,
     "currencies": _currencies,
-    "document-templates": _templates,
     "members": _members,
     "periods": _periods,
     "tax-units": _tax_units,

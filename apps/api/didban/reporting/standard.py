@@ -119,7 +119,7 @@ def run(
     if kind in statement_rows.TITLES:
         policy = statement_rows.POLICY
         access.require("reports", "view")
-        entries = statement_rows.entries(session, access, basis)
+        entries = statement_rows.entries(session, access, basis, statement_only=True)
         for entry in entries:
             versions[entry.journal.id] = (entry.revision.version, entry.revision.digest)
         if kind == "cash-flow":
@@ -173,7 +173,7 @@ def account_evidence(
     verify_version(report, source_version)
     if not any(row.account_id == account_id for section in report.sections for row in section.rows):
         raise NotFoundError("report account not found")
-    entries = statement_rows.entries(session, access, report.basis)
+    entries = statement_rows.entries(session, access, report.basis, statement_only=True)
     closing = statement_rows.closing_ids_for(entries) if kind == "profit-and-loss" else set()
     eligible = [
         entry

@@ -33,7 +33,7 @@ const moduleLabels: Record<string, string> = {
   sales: 'فروش',
   inventory: 'موجودی انبار',
   settlements: 'اسناد دریافت و پرداخت',
-  treasury: 'عملیات دریافت و پرداخت',
+  treasury: 'عملیات بانکداری',
   reconciliation: 'مغایرت‌گیری',
   reports: 'گزارش‌ها',
   payroll: 'حقوق و دستمزد',

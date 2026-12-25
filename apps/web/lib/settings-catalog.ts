@@ -50,16 +50,13 @@ export const settingsEntries: SettingsEntry[] = [
     path: `settings/master-data/${kind}`,
   })),
   {
-    id: 'pricing', category: 'master_data', label: 'قیمت‌گذاری',
-    description: 'قواعد قیمت فروش کالا، گروه قیمت، شعبه، کانال و قرارداد',
-    keywords: ['قیمت کالا', 'قیمت فروش', 'عمده فروشی', 'خرده فروشی', 'حاشیه سود'],
-    permission: ['sales', 'view'], path: 'settings/pricing',
-  },
-  {
-    id: 'customer-credit', category: 'master_data', label: 'مدیریت اعتبار مشتریان',
-    description: 'سقف اعتبار اختصاصی مشتری و سقف گروه اعتباری',
-    keywords: ['سقف اعتبار', 'سقف گروه اعتباری', 'فروش', 'اعتبار مشتری'],
-    permission: ['sales', 'view'], path: 'settings/customer-credit',
+    id: 'asset-categories',
+    category: 'master_data',
+    label: 'گروه‌های دارایی ثابت',
+    description: 'تعریف گروه و حساب‌های بهای دارایی و استهلاک',
+    keywords: ['گروه دارایی', 'دارایی ثابت', 'استهلاک'],
+    permission: ['asset_categories', 'view'],
+    path: 'settings/asset-categories',
   },
   {
     id: 'chart-of-accounts',
@@ -74,8 +71,8 @@ export const settingsEntries: SettingsEntry[] = [
     id: 'account-roles',
     category: 'accounting',
     label: 'حساب‌های پیش‌فرض عملیات',
-    description: 'حساب معینی که هر عملیات، مثل فروش، خرید یا دریافت، به‌طور پیش‌فرض به کار می‌برد',
-    keywords: ['نقش', 'حساب پیش‌فرض', 'معین', 'فروش', 'خرید', 'مالیات', 'صندوق', 'بانک'],
+    description: 'تعیین حساب معین برای ثبت خودکار عملیات، مثل طلب از مشتری در فروش نسیه',
+    keywords: ['حساب‌های پیش‌فرض عملیات', 'حساب پیش‌فرض', 'فروش نسیه', 'دریافتنی‌های تجاری'],
     permission: ['chart_of_accounts', 'view'],
     path: 'settings/account-roles',
   },
@@ -93,12 +90,6 @@ export const settingsEntries: SettingsEntry[] = [
     description: 'ورود یا انتقال مانده‌های اولیه و تولید سند افتتاحیه',
     keywords: ['افتتاحیه', 'مانده اولیه', 'مهاجرت', 'تراز افتتاحیه'],
     permission: ['journals', 'create'], path: 'settings/opening-balances',
-  },
-  {
-    id: 'vat-rules', category: 'accounting', label: 'نرخ‌ها و معافیت‌های ارزش افزوده',
-    description: 'قواعد مؤثر مالیاتی خرید و فروش و نسخه‌های تأییدشده',
-    keywords: ['مالیات', 'ارزش افزوده', 'نرخ', 'معافیت'],
-    permission: ['tax', 'view'], path: 'settings/vat-rules',
   },
   {
     id: 'currencies',
@@ -130,9 +121,9 @@ export const settingsEntries: SettingsEntry[] = [
   {
     id: 'document-templates',
     category: 'company',
-    label: 'سربرگ و قالب اسناد',
-    description: 'عنوان، لوگو، هویت مالیاتی و پانویس اسناد چاپی',
-    keywords: ['قالب', 'سربرگ', 'چاپ', 'لوگو', 'پانویس', 'فاکتور', 'PDF'],
+    label: 'سربرگ و پاورقی PDF',
+    description: 'لوگو و پاورقی مشترک خروجی‌های PDF شرکت',
+    keywords: ['سربرگ', 'پاورقی', 'چاپ', 'لوگو', 'پانویس', 'PDF'],
     permission: ['company_settings', 'view'],
     path: 'settings/templates',
   },
@@ -173,18 +164,18 @@ export const settingsEntries: SettingsEntry[] = [
     path: 'settings/branches',
   },
   {
-    id: 'access-audit',
+    id: 'system-logs',
     category: 'users',
-    label: 'سابقهٔ تغییر دسترسی',
-    description: 'چه کسی و چه زمانی عضویت یا مجوزی را تغییر داد',
+    label: 'لاگ‌های سامانه',
+    description: 'فعالیت کاربران و نتیجهٔ درخواست‌ها',
     keywords: ['ممیزی', 'سابقه', 'تاریخچه', 'لاگ'],
-    permission: ['members', 'view'],
-    path: 'settings/access-audit',
+    installationAdmin: true,
+    path: '/settings/system-logs',
   },
 ];
 
 export function settingsHref(companyId: string, entry: SettingsEntry): string {
-  return `/companies/${companyId}/${entry.path}`;
+  return entry.path.startsWith('/') ? entry.path : `/companies/${companyId}/${entry.path}`;
 }
 
 export function findSettingsEntry(id: string): SettingsEntry {
@@ -194,8 +185,6 @@ export function findSettingsEntry(id: string): SettingsEntry {
 }
 
 export function settingsEntryAllowed(entry: SettingsEntry, can: (module: string, action: string) => boolean, access?: CompanyAccess) {
-  if (entry.id === 'pricing' && !can('items', 'view')) return false;
-  if (entry.id === 'customer-credit' && access?.branch_scope !== 'all' && !can('counterparties', 'view')) return false;
   return !!access && (!entry.permission || can(...entry.permission)) && (!entry.allBranches || access?.branch_scope === 'all') && (!entry.installationAdmin || access?.is_installation_admin === true);
 }
 
@@ -217,4 +206,9 @@ export function activeSettingsCategory(companyId: string, pathname: string, cate
       const href = settingsHref(companyId, entry);
       return pathname === href || pathname.startsWith(`${href}/`);
     }));
+}
+
+
+export function accountRoleSettingsPath(companyId: string) {
+  return settingsHref(companyId, findSettingsEntry('account-roles'));
 }

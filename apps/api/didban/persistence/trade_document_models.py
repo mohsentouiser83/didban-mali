@@ -63,6 +63,7 @@ class TradeDocumentLine(Base):
     quantity: Mapped[Decimal] = mapped_column(Numeric)
     unit_price_irr: Mapped[Decimal | None] = mapped_column(Numeric)
     unit_price_currency: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
+    unit_discount: Mapped[Decimal | None] = mapped_column(Numeric)
 
 
 class TradeDocumentMatch(Base):

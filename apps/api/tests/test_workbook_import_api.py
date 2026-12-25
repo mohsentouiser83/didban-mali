@@ -17,6 +17,7 @@ from didban.tax import fiscal_comparisons
 from didban.workbooks.workbook import MEDIA_TYPE
 from didban.worker.runner import run_once
 from tests.access_helpers import change_access
+from tests.journal_helpers import post_empty_year
 
 PASSPHRASE = "a local passphrase for workbook tests"
 
@@ -930,6 +931,7 @@ def test_manual_journal_workbook_preserves_exact_amounts_and_requires_posting(
     assert [line["amount_irr"] for line in draft["lines"]] == ["1251", "1251"]
     approval = {key: draft[key] for key in ("version", "digest")}
     assert viewer.post(f"{journal_path}/post", json=approval).status_code == 403
+    post_empty_year(manager, base, 1403)
     posted = manager.post(f"{journal_path}/post", json=approval)
     assert posted.status_code == 200 and posted.json()["status"] == "posted"
     evidence = f"{path}/{preview['id']}/source"
@@ -1076,6 +1078,7 @@ def test_excel_report_includes_all_filtered_rows_and_exact_display_amounts(
     assert manager.post(chart, json={"template_code": "commercial"}).status_code == 201
     accounts = {row["code"]: row["id"] for row in manager.get(f"{chart}/accounts").json()}
     amount = "600000000000000001"
+    post_empty_year(manager, base, 1403)
     lines = [
         {
             "account_id": accounts[code],

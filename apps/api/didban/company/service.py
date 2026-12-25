@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import date
 from typing import Any, Final, Literal
 
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from didban import storage
@@ -27,12 +28,12 @@ from didban.company.jalali import MONTHS
 from didban.errors import ConflictError, InvalidInputError, NotFoundError
 from didban.persistence.models import (
     Branch,
+    BranchInsuranceUnit,
     BranchTaxUnit,
     Company,
     CompanySettings,
     CompanySettingsVersion,
     DocumentNumberSeries,
-    DocumentTemplate,
     IssuedDocumentNumber,
 )
 
@@ -44,14 +45,10 @@ class DocumentType:
     default_prefix: str
 
 
-# Document types register here with their work packages.
-DOCUMENT_TYPES: Final[dict[str, DocumentType]] = {
-    "journal": DocumentType("journal", "سند حسابداری", "JV"),
-}
-# Numbering also covers operational documents. Template support is registered separately.
-NUMBERED_TYPES: Final[dict[str, DocumentType]] = {**DOCUMENT_TYPES, **{
+NUMBERED_TYPES: Final[dict[str, DocumentType]] = {
     code: DocumentType(code, label, prefix)
     for code, label, prefix in (
+        ("journal", "سند حسابداری", "JV"),
         ("purchase_order", "سفارش خرید", "PO"),
         ("sales_quote", "پیش‌فاکتور فروش", "SQ"),
         ("purchase_requisition", "درخواست خرید", "RQ"),
@@ -107,11 +104,10 @@ NUMBERED_TYPES: Final[dict[str, DocumentType]] = {**DOCUMENT_TYPES, **{
         ("consignment_dispatch", "حواله کالای امانی", "CGD"),
         ("fx_invoice_revaluation", "تسعیر مانده فاکتورها", "FXI"),
         ("fx_instrument_revaluation", "تسعیر ابزارهای مالی", "FXT"),
-        ("period_adjustment", "تعدیلات دوره", "PA"),
         ("fiscal_year_close", "بستن سال مالی", "YC"),
         ("fiscal_carryforward", "افتتاح سال مالی", "YO"),
     )
-}}
+}
 DEFAULT_DIGITS: Final = 6
 MIN_FISCAL_YEAR: Final = 1300
 MAX_FISCAL_YEAR: Final = 1700
@@ -183,11 +179,20 @@ def ensure_settings(session: Session, access: CompanyAccess) -> CompanySettings:
     return settings
 
 
-def _document_type(code: str, *, numbering: bool = False) -> DocumentType:
+def _document_type(code: str) -> DocumentType:
     try:
-        return (NUMBERED_TYPES if numbering else DOCUMENT_TYPES)[code]
+        return NUMBERED_TYPES[code]
     except KeyError:
         raise InvalidInputError("unknown document type", field_name="document_type") from None
+
+
+def _numeric_only(kind: DocumentType) -> bool:
+    return kind.code not in ("journal", "sales_invoice")
+
+
+def _format_document_number(prefix: str, year: int, sequence: int, digits: int) -> str:
+    padded = f"{sequence:0{digits}d}"
+    return f"{prefix}-{year}-{padded}" if prefix else padded
 
 
 def _effective_series(
@@ -198,28 +203,22 @@ def _effective_series(
         DocumentNumberSeries.fiscal_year <= year,
     ).order_by(DocumentNumberSeries.fiscal_year).execution_options(populate_existing=True)).all()
     latest = {row.document_type: row for row in rows}
-    # Existing custom prefixes predate the expanded catalog. Keep them intact
-    # and choose a deterministic available default for unconfigured types.
-    used = {row.prefix for row in latest.values()}
-    defaults = {kind.default_prefix for kind in NUMBERED_TYPES.values()}
     views = {}
     for kind in NUMBERED_TYPES.values():
         row = latest.get(kind.code)
-        if row is not None:
-            views[kind.code] = (
-                _series_view(kind, year, row) if row.fiscal_year == year else
-                SeriesView(kind.code, kind.label, year, row.prefix, row.digits, 0, 0)
-            )
+        if row is not None and row.fiscal_year == year:
+            views[kind.code] = _series_view(kind, year, row)
             continue
-        prefix = kind.default_prefix
-        if prefix in used:
-            suffix = 1
-            while f"{kind.default_prefix}{suffix}" in used | defaults:
-                suffix += 1
-            prefix = f"{kind.default_prefix}{suffix}"
-        used.add(prefix)
-        views[kind.code] = SeriesView(kind.code, kind.label, year, prefix, DEFAULT_DIGITS,
-                                      0, 0, kind.code == "journal")
+        numeric = _numeric_only(kind)
+        prefix = "" if numeric else (row.prefix if row else kind.default_prefix)
+        digits = (
+            row.digits if row and (not numeric or not row.prefix or row.version > 1)
+            else (4 if numeric else DEFAULT_DIGITS)
+        )
+        views[kind.code] = SeriesView(
+            kind.code, kind.label, year, prefix, digits, 0, 0,
+            row is not None or kind.code == "journal",
+        )
     return views
 
 
@@ -242,7 +241,7 @@ def issue_number(
     The calling document service checks its own permission and runs this in
     the same transaction as the document it numbers.
     """
-    kind = _document_type(document_type, numbering=True)
+    kind = _document_type(document_type)
     settings = ensure_settings(session, access)
     year = fiscal_year_of(on, settings.fiscal_year_start_month).name
     _lock_numbering(session, access)
@@ -267,7 +266,7 @@ def issue_number(
         document_type=kind.code,
         fiscal_year=year,
         sequence=sequence,
-        text=f"{row.prefix}-{year}-{sequence:0{row.digits}d}",
+        text=_format_document_number(row.prefix, year, sequence, row.digits),
     )
 
 
@@ -495,6 +494,15 @@ def current_settings(session: Session, access: CompanyAccess) -> CompanySettings
     return ensure_settings(session, access)
 
 
+def update_letterhead_footer(
+    session: Session, access: CompanyAccess, *, version: int, footer: str | None
+) -> CompanySettings:
+    access.require("company_settings", "edit")
+    settings = ensure_settings(session, access)
+    data = replace(settings_input(settings), letterhead_footer=footer)
+    return update_settings(session, access, version=version, data=data)
+
+
 def settings_version(session: Session, access: CompanyAccess, version: int) -> dict[str, Any]:
     access.require("company_settings", "view")
     row = session.scalar(
@@ -611,11 +619,14 @@ class TaxUnitInput:
     address: str | None
 
 
-def _branch(session: Session, access: CompanyAccess, branch_id: uuid.UUID) -> Branch:
-    branch = session.scalar(
-        select(Branch).where(Branch.company_id == access.company_id, Branch.id == branch_id)
-    )
-    if branch is None or not access.can_see_branch(branch_id):
+def _branch(
+    session: Session, access: CompanyAccess, branch_id: uuid.UUID, *, lock: bool = False
+) -> Branch:
+    if not access.can_see_branch(branch_id):
+        raise NotFoundError("branch not found")
+    query = select(Branch).where(Branch.company_id == access.company_id, Branch.id == branch_id)
+    branch = session.scalar(query.with_for_update() if lock else query)
+    if branch is None:
         raise NotFoundError("branch not found")
     return branch
 
@@ -657,6 +668,14 @@ def tax_unit_branch(session: Session, access: CompanyAccess, branch_id: uuid.UUI
     return _branch(session, access, branch_id)
 
 
+def get_tax_unit(
+    session: Session, access: CompanyAccess, branch_id: uuid.UUID
+) -> tuple[BranchTaxUnit | None, Branch]:
+    access.require("tax_units", "view")
+    branch = _branch(session, access, branch_id)
+    return session.get(BranchTaxUnit, (access.company_id, branch_id)), branch
+
+
 def set_tax_unit(
     session: Session,
     access: CompanyAccess,
@@ -667,7 +686,8 @@ def set_tax_unit(
 ) -> BranchTaxUnit:
     """Create (version 0) or change a branch's tax unit."""
     access.require("tax_units", "edit")
-    _branch(session, access, branch_id)
+    # Lock the parent even when no tax unit exists yet, in the same order as branch updates.
+    _branch(session, access, branch_id, lock=True)
     code = re.sub(r"\s", "", (data.tax_branch_code or "").translate(_DIGITS))
     if not _TAX_BRANCH_CODE.fullmatch(code):
         raise InvalidInputError(
@@ -708,7 +728,15 @@ def set_tax_unit(
         unit.version += 1
         unit.updated_by = access.actor.user_id
         unit.updated_at = func.now()  # type: ignore[assignment]
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as error:
+        constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
+        if constraint == "branch_tax_units_company_id_tax_branch_code_key":
+            raise ConflictError(
+                "tax branch code is already used", field_name="tax_branch_code"
+            ) from error
+        raise
     session.refresh(unit)
     record_audit(
         session,
@@ -717,6 +745,54 @@ def set_tax_unit(
         detail={"branch_id": str(branch_id), "version": unit.version},
     )
     return unit
+
+
+def list_insurance_units(
+    session: Session, access: CompanyAccess,
+) -> list[tuple[BranchInsuranceUnit, Branch]]:
+    access.require("tax_units", "view")
+    query = select(BranchInsuranceUnit, Branch).join(
+        Branch, (Branch.company_id == BranchInsuranceUnit.company_id)
+        & (Branch.id == BranchInsuranceUnit.branch_id),
+    ).where(BranchInsuranceUnit.company_id == access.company_id).order_by(Branch.code)
+    if access.branch_scope != "all":
+        query = query.where(BranchInsuranceUnit.branch_id.in_(access.branch_ids))
+    return list(session.execute(query).tuples())
+
+
+def set_insurance_unit(
+    session: Session, access: CompanyAccess, branch_id: uuid.UUID, *,
+    version: int, insurance_code: str,
+) -> tuple[BranchInsuranceUnit, Branch]:
+    access.require("tax_units", "edit")
+    if not access.can_see_branch(branch_id):
+        raise NotFoundError("branch not found")
+    branch = session.scalar(select(Branch).where(
+        Branch.company_id == access.company_id, Branch.id == branch_id,
+    ).with_for_update())
+    if branch is None:
+        raise NotFoundError("branch not found")
+    code = insurance_code.strip().translate(_DIGITS)
+    if not code or len(code) > 40 or "\x00" in code:
+        raise InvalidInputError("invalid insurance unit code", field_name="insurance_code")
+    unit = session.get(BranchInsuranceUnit, (access.company_id, branch_id))
+    if version != (unit.version if unit is not None else 0):
+        raise ConflictError("insurance unit was changed by someone else", field_name="version")
+    if unit is not None and unit.insurance_code == code:
+        return unit, branch
+    if unit is None:
+        unit = BranchInsuranceUnit(company_id=access.company_id, branch_id=branch_id, version=0)
+        session.add(unit)
+    unit.insurance_code = code
+    unit.version += 1
+    unit.updated_by = access.actor.user_id
+    unit.updated_at = datetime.now(UTC)
+    record_audit(
+        session, access, event="branch_insurance_unit.changed",
+        detail={"branch_id": str(branch_id), "version": unit.version},
+    )
+    session.flush()
+    return unit, branch
 
 
 # --- Number series -------------------------------------------------------------
@@ -744,7 +820,7 @@ class SeriesView:
     @property
     def example(self) -> str:
         next_number = self.last_number + 1
-        return f"{self.prefix}-{self.fiscal_year}-{next_number:0{self.digits}d}"
+        return _format_document_number(self.prefix, self.fiscal_year, next_number, self.digits)
 
 
 def _series_view(kind: DocumentType, year: int, row: DocumentNumberSeries | None) -> SeriesView:
@@ -779,10 +855,10 @@ def update_series(
 ) -> SeriesView:
     """Change a year's numbering before its first number (D24)."""
     access.require("document_numbering", "edit")
-    kind = _document_type(document_type, numbering=True)
+    kind = _document_type(document_type)
     _lock_numbering(session, access)
     cleaned = prefix.strip().upper()
-    if not _PREFIX.fullmatch(cleaned):
+    if not _numeric_only(kind) and not _PREFIX.fullmatch(cleaned):
         raise InvalidInputError(
             "prefix must start with a letter and use up to 10 Latin letters or digits",
             field_name="prefix",
@@ -802,18 +878,8 @@ def update_series(
             raise ConflictError(
                 "numbering already issued for this fiscal year", field_name="prefix"
             )
-    # A change affects future years until this type's next explicit configuration.
-    rows = list(session.scalars(select(DocumentNumberSeries).where(
-        DocumentNumberSeries.company_id == access.company_id,
-    )))
-    future = min((item.fiscal_year for item in rows if item.document_type == kind.code
-                  and item.fiscal_year > fiscal_year), default=MAX_FISCAL_YEAR + 1)
-    years = {fiscal_year, *(item.fiscal_year for item in rows
-                           if fiscal_year < item.fiscal_year < future)}
-    for year in years:
-        effective = _effective_series(session, access, year)
-        if any(view.prefix == cleaned for code, view in effective.items() if code != kind.code):
-            raise ConflictError("prefix is already used this fiscal year", field_name="prefix")
+    if _numeric_only(kind) and cleaned:
+        raise InvalidInputError("this document type uses numeric numbering", field_name="prefix")
     if row is None:
         row = DocumentNumberSeries(company_id=access.company_id, document_type=kind.code,
             fiscal_year=fiscal_year, prefix=cleaned, digits=digits, last_number=0,
@@ -838,102 +904,3 @@ def update_series(
         },
     )
     return _series_view(kind, fiscal_year, row)
-
-
-# --- Document templates --------------------------------------------------------
-
-_TEMPLATE_TITLE_LIMIT: Final = 120
-
-
-@dataclass(frozen=True)
-class TemplateInput:
-    title: str
-    show_logo: bool
-    show_tax_identity: bool
-    footer: str | None
-
-
-@dataclass(frozen=True)
-class TemplateView:
-    document_type: str
-    label: str
-    title: str
-    show_logo: bool
-    show_tax_identity: bool
-    footer: str | None
-    version: int
-
-
-def _template_view(kind: DocumentType, row: DocumentTemplate | None) -> TemplateView:
-    if row is None:
-        return TemplateView(kind.code, kind.label, kind.label, True, True, None, 0)
-    return TemplateView(
-        kind.code, kind.label, row.title, row.show_logo, row.show_tax_identity, row.footer,
-        row.version,
-    )
-
-
-def list_templates(
-    session: Session, access: CompanyAccess, *, permission: Literal["view", "export"] = "view"
-) -> list[TemplateView]:
-    access.require("document_templates", permission)
-    rows = {
-        row.document_type: row
-        for row in session.scalars(
-            select(DocumentTemplate).where(DocumentTemplate.company_id == access.company_id)
-        )
-    }
-    return [_template_view(kind, rows.get(kind.code)) for kind in DOCUMENT_TYPES.values()]
-
-
-def update_template(
-    session: Session,
-    access: CompanyAccess,
-    document_type: str,
-    *,
-    version: int,
-    data: TemplateInput,
-) -> TemplateView:
-    access.require("document_templates", "edit")
-    kind = _document_type(document_type)
-    title = (data.title or "").strip()
-    if not title or len(title) > _TEMPLATE_TITLE_LIMIT:
-        raise InvalidInputError("title must be 1 to 120 characters", field_name="title")
-    footer = _optional_text(data.footer, field_name="letterhead_footer")
-    row = session.get(
-        DocumentTemplate,
-        (access.company_id, kind.code),
-        with_for_update=True,
-        populate_existing=True,
-    )
-    if (row.version if row is not None else 0) != version:
-        raise ConflictError("template was changed by someone else")
-    values = (title, data.show_logo, data.show_tax_identity, footer)
-    if row is None:
-        row = DocumentTemplate(
-            company_id=access.company_id,
-            document_type=kind.code,
-            title=title,
-            show_logo=data.show_logo,
-            show_tax_identity=data.show_tax_identity,
-            footer=footer,
-            version=1,
-            updated_by=access.actor.user_id,
-        )
-        session.add(row)
-    elif (row.title, row.show_logo, row.show_tax_identity, row.footer) == values:
-        return _template_view(kind, row)
-    else:
-        row.title, row.show_logo, row.show_tax_identity, row.footer = values
-        row.version += 1
-        row.updated_by = access.actor.user_id
-        row.updated_at = func.now()  # type: ignore[assignment]
-    session.flush()
-    session.refresh(row)
-    record_audit(
-        session,
-        access,
-        event="document_template.changed",
-        detail={"document_type": kind.code, "version": row.version},
-    )
-    return _template_view(kind, row)

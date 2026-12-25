@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
+import pytest
 from openpyxl import load_workbook
 
 from tests.access_helpers import change_access
@@ -94,6 +95,7 @@ def test_employment_history_keeps_amendments_and_effective_attendance_separate(
         assert manager.get(url.replace(books.base, books.other), params=params).status_code == 404
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_payroll_posts_exact_reviewed_components_by_confidential_workflow_once(
     books: Books,
 ) -> None:
@@ -274,6 +276,7 @@ def _check_deduction_lists(books: Books) -> None:
             book.close()
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_final_payslip_applies_the_employees_posted_severance_provision(books: Books) -> None:
     client, base = books.manager, books.base
     employee = _employee_path(books)
@@ -340,6 +343,7 @@ def test_final_payslip_applies_the_employees_posted_severance_provision(books: B
     }
 
 
+@pytest.mark.usefixtures("opened_ledger")
 def test_payroll_disbursements_apply_once_and_cannot_exceed_net_salary(books: Books) -> None:
     manager = books.manager
     employee = _employee_path(books)

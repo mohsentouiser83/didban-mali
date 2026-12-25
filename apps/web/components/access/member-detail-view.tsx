@@ -39,7 +39,7 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
   if (detail.data === undefined) {
     return (
       <>
-        <PageHeader icon={<UserCircleIcon size={24} weight="duotone" />} title="جزئیات عضو" />
+        <PageHeader icon={<UserCircleIcon size={24} />} title="جزئیات عضو" />
         <Panel>
           {detail.loading ? (
             <SkeletonRows rows={6} />
@@ -80,7 +80,7 @@ export function MemberDetailView({ membershipId }: { membershipId: string }) {
   return (
     <>
       <PageHeader
-        icon={<UserCircleIcon size={24} weight="duotone" />}
+        icon={<UserCircleIcon size={24} />}
         title={data.member.display_name}
         description={data.member.email}
       />

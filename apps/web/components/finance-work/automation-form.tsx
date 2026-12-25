@@ -157,13 +157,13 @@ export function AutomationForm({ context, onClose, onSaved }: { context?: Automa
       {kind === 'case_assignment' && <AmountField id="automation-minimum" label="حداقل اثر مالی (ریال)" required value={minimum} onValueChange={setMinimum} error={form.fieldErrors.minimum}/>}
       {kind === 'journal_approval_routing' && <>
         <TextField id="automation-review_due" label="مهلت بررسی سند (شمسی)" calendar required ltr value={reviewDue} onChange={(e) => setReviewDue(e.target.value)} error={form.fieldErrors.review_due}/>
-        <div className="space-y-3"><h3 className="font-medium">سطوح ارجاع بر اساس جمع بدهکار</h3><p className="text-sm text-muted">نقش و مجوز‌های تأیید و ثبت قطعی عضو در زمان اجرا بررسی می‌شود.</p>
+        <div className="space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">سطوح ارجاع بر اساس جمع بدهکار</h3><Button variant="secondary" disabled={tiers.length >= 20} onClick={() => setTiers(previous => [...previous, { key: crypto.randomUUID(), member: '', minimum: '' }])}>افزودن سطح</Button></div><p className="text-sm text-muted">نقش و مجوز‌های تأیید و ثبت قطعی عضو در زمان اجرا بررسی می‌شود.</p>
         {tiers.map((row, index) => <fieldset key={row.key} className="space-y-2 rounded-control border border-border p-3"><legend className="px-1 text-sm">سطح {(index + 1).toLocaleString('fa-IR')}</legend>
           <AmountField id={`automation-tier-minimum-${row.key}`} label="حداقل مبلغ (ریال)" required value={row.minimum} onValueChange={(minimum) => updateTier(row.key, { minimum })}/>
           <SelectField id={`automation-tier-member-${row.key}`} label="تأیید‌کننده و نقش" required placeholder="انتخاب عضو" value={row.member} options={members.options} onChange={(e) => updateTier(row.key, { member: e.target.value })}/>
           {tiers.length > 1 && <Button variant="secondary" onClick={() => setTiers(previous => previous.filter(item => item.key !== row.key))}>حذف سطح</Button>}
         </fieldset>)}
-        <Button variant="secondary" disabled={tiers.length >= 20} onClick={() => setTiers(previous => [...previous, { key: crypto.randomUUID(), member: '', minimum: '' }])}>افزودن سطح</Button>
+
         <FormMessage>{form.fieldErrors.tiers}</FormMessage></div>
       </>}
       <div className="grid gap-3 sm:grid-cols-2">

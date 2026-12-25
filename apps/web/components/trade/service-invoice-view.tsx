@@ -11,10 +11,12 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { TextField, FormMessage } from '@/components/ui/field';
 import { AmountField } from '@/components/ui/amount-field';
+import { ReferenceField } from './reference-field';
 import { SelectField } from '@/components/ui/selection';
 import { ErrorState, SkeletonRows, EmptyState } from '@/components/ui/states';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useResource } from '@/hooks/use-resource';
+import { useInvoiceSubmit } from '@/hooks/use-invoice-draft';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useTradeDraftRequestKey } from '@/hooks/use-trade-orders';
 import { accessApi } from '@/lib/api/access';
@@ -37,7 +39,7 @@ import { useTradeOrder } from '@/hooks/use-trade-orders';
 
 function emptyLine() { return {key: crypto.randomUUID(), item_id: '', account_id: '', quantity: '1', unit_price_irr: ''}; }
 
-export function ServiceInvoiceEditor() {
+export function ServiceInvoiceEditor({ onBusy }: { onBusy: (busy: boolean) => void }) {
   const {company: {company_id: id}, can, access} = useCompany();
   const router = useRouter();
   const path = `/companies/${id}/purchases/services`;
@@ -51,17 +53,17 @@ export function ServiceInvoiceEditor() {
   const [vat, setVat] = useState('');
   const [treatment, setTreatment] = useState('none');
   const [lines, setLines] = useState(() => [emptyLine()]);
-  const parties = useResource(`service-parties:${id}`, signal=>masterApi.list(id,'counterparty',signal));
-  const services = useResource(`service-items:${id}`, signal=>masterApi.list(id,'item',signal));
+  const parties = useResource(`service-parties:${id}`, signal=>masterApi.options(id,'counterparty',signal));
+  const services = useResource(`service-items:${id}`, signal=>masterApi.options(id,'service',signal));
   const accounts = useResource(`service-accounts:${id}`, signal=>chartApi.accounts(id,{signal}));
   const roles = useResource(`service-roles:${id}`, signal=>chartApi.roles(id,{signal}));
   const branches = useResource(can('branches','view') ? `service-branches:${id}` : null, signal=>accessApi.listBranches(id,{signal}));
   const key = useTradeDraftRequestKey();
-  const {busy, fieldErrors, formError, submit, reject} = useFormSubmit('service-invoice');
+  const {busy, fieldErrors, formError, submit, reject} = useInvoiceSubmit('service-invoice', onBusy);
   const allowedAccounts = (accounts.data??[]).filter(row=>row.is_active && row.level==='subsidiary' && row.normal_balance==='debit' && /^[1278]/.test(row.code) &&
     (!row.detail1?.required || row.detail1.type==='counterparty') && (!row.detail2?.required || row.detail2.type==='counterparty') &&
     !(roles.data??[]).some(role=>role.account_id===row.id && !['prepaid_expense','asset_under_construction'].includes(role.role)));
-  const serviceOptions = (services.data??[]).filter(row=>row.is_active && row.is_service).map(row=>({value:row.id,label:`${row.code} · ${row.name}`}));
+  const serviceOptions = services.data ?? [];
   function update(key: string, field: keyof Omit<ReturnType<typeof emptyLine>, 'key'>, value: string) {
     setLines(current=>current.map(line=>line.key===key ? {...line,[field]:value} : line));
   }
@@ -91,22 +93,20 @@ export function ServiceInvoiceEditor() {
   const resources = [parties,services,accounts,roles,branches];
   const failure = resources.find(resource=>resource.error);
   return <>
-    <PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات جدید" actions={<ButtonLink href={path}>فهرست فاکتورها</ButtonLink>}/>
     {resources.some(resource=>resource.loading) ? <SkeletonRows/> : failure ? <ErrorState message={errorMessage(failure.error)} action={<Button onClick={failure.reload}>تلاش مجدد</Button>}/> : <Panel className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-2"><SelectField id="service-invoice-supplier_id" label="تأمین‌کننده" required value={supplier} placeholder="انتخاب" options={(parties.data??[]).filter(row=>row.is_active).map(row=>({value:row.id,label:row.name}))} onChange={event=>setSupplier(event.target.value)} error={fieldErrors.supplier_id}/>
-      <SelectField id="service-invoice-branch_id" label="شعبه" value={branch} options={[...(access?.branch_scope==='all'?[{value:'',label:'سطح شرکت'}]:[{value:'',label:'انتخاب'}]),...(branches.data??[]).filter(row=>row.is_active&&(access?.branch_scope==='all'||access?.branch_ids.includes(row.id))).map(row=>({value:row.id,label:row.name}))]} onChange={event=>setBranch(event.target.value)} error={fieldErrors.branch_id}/>
+      <div className="grid gap-3 md:grid-cols-2"><ReferenceField id="service-invoice-supplier_id" label="تأمین‌کننده" required value={supplier} placeholder="انتخاب" kind="counterparty" records={parties.data} onChange={event=>setSupplier(event.target.value)} error={fieldErrors.supplier_id}/>
+      <SelectField id="service-invoice-branch_id" label="شعبه" value={branch} options={[...(access?.branch_scope==='all'?[{value:'',label:'شعبه مرکزی'}]:[{value:'',label:'انتخاب'}]),...(branches.data??[]).filter(row=>row.is_active&&(access?.branch_scope==='all'||access?.branch_ids.includes(row.id))).map(row=>({value:row.id,label:row.name}))]} onChange={event=>setBranch(event.target.value)} error={fieldErrors.branch_id}/>
       <TextField id="service-invoice-document_date" label="تاریخ فاکتور" calendar required value={date} onChange={event=>{setDate(event.target.value);setRate(null);}} error={fieldErrors.document_date}/><TextField id="service-invoice-due_date" label="سررسید" calendar value={due} onChange={event=>setDue(event.target.value)} error={fieldErrors.due_date}/><TextField id="service-invoice-invoice_reference" label="مرجع فاکتور فروشنده" value={reference} required onChange={event=>setReference(event.target.value)} error={fieldErrors.invoice_reference}/></div>
       <FxRateFields prefix="service-invoice" rateError={fieldErrors.rate_version} currency={currency} rate={rate} setCurrency={setCurrency} setRate={setRate} date={journalDateToIso(date)}/>
-      <PanelTitle>اقلام خدمات</PanelTitle>
-      {!serviceOptions.length && <EmptyState title="هنوز خدمتی تعریف نشده است." action={can('items','create')?<ButtonLink href={`/companies/${id}/settings/master-data/item`}>تعریف خدمت</ButtonLink>:undefined}/>}
+      <PanelTitle actions={!serviceOptions.length && can('items','create') ? <ButtonLink href={`/companies/${id}/settings/master-data/item`}>تعریف خدمت</ButtonLink> : <Button variant="secondary" disabled={busy || lines.length>=100 || !serviceOptions.length} onClick={()=>setLines(current=>[...current,emptyLine()])}>افزودن ردیف</Button>}>اقلام خدمات</PanelTitle>
+      {!serviceOptions.length && <EmptyState title="هنوز خدمتی تعریف نشده است." />}
       {lines.map((line,index)=><div key={line.key} className="grid gap-3 rounded-control border border-border p-3 md:grid-cols-2">
-        <SelectField id={`service-invoice-lines.${index}.item_id`} label="خدمت" required value={line.item_id} placeholder="انتخاب" options={serviceOptions} onChange={event=>update(line.key,'item_id',event.target.value)} error={fieldErrors[`lines.${index}.item_id`]}/>
+        <ReferenceField id={`service-invoice-lines.${index}.item_id`} label="خدمت" required value={line.item_id} placeholder="انتخاب" kind="service" records={serviceOptions} onChange={event=>update(line.key,'item_id',event.target.value)} error={fieldErrors[`lines.${index}.item_id`]}/>
         <SelectField id={`service-invoice-lines.${index}.account_id`} label="حساب معین" required value={line.account_id} placeholder="انتخاب" options={allowedAccounts.map(row=>({value:row.id,label:`${row.code} · ${row.title}`}))} onChange={event=>update(line.key,'account_id',event.target.value)} error={fieldErrors[`lines.${index}.account_id`]||fieldErrors.service_account_id}/>
         <AmountField id={`service-invoice-lines.${index}.quantity`} label="مقدار" required value={line.quantity} onValueChange={value=>update(line.key,'quantity',value)} error={fieldErrors[`lines.${index}.quantity`]}/>
         <AmountField id={`service-invoice-lines.${index}.${currency?"unit_price_currency":"unit_price_irr"}`} label={`قیمت واحد (${currency||"ریال"})`} required value={line.unit_price_irr} onValueChange={value=>update(line.key,'unit_price_irr',value)} error={fieldErrors[`lines.${index}.unit_price_currency`]||fieldErrors[`lines.${index}.unit_price_irr`]}/>
         {lines.length>1&&<Button variant="ghost" onClick={()=>setLines(current=>current.filter(row=>row.key!==line.key))}>حذف ردیف</Button>}
       </div>)}
-      <Button variant="secondary" disabled={lines.length>=100} onClick={()=>setLines(current=>[...current,emptyLine()])}>افزودن ردیف</Button>
       <div className="grid gap-3 md:grid-cols-2"><SelectField id="service-invoice-treatment" label="وضعیت ارزش افزوده" value={treatment} options={[{value:'none',label:'بدون ارزش افزوده'},{value:'recoverable',label:'قابل بازیافت'},{value:'nonrecoverable',label:'غیرقابل بازیافت'}]} onChange={event=>setTreatment(event.target.value)}/>{treatment!=='none'&&<AmountField id={`service-invoice-${currency?"expected_vat_original":"expected_vat_irr"}`} label={`مالیات ارزش افزوده (${currency||"ریال"})`} value={vat} onValueChange={setVat} error={fieldErrors.expected_vat_original||fieldErrors.expected_vat_irr}/>}<TextField id="service-invoice-vat_basis" label="مبنای مالیاتی" required value={basis} onChange={event=>setBasis(event.target.value)} error={fieldErrors.vat_basis}/></div>
       <FormMessage>{formError}</FormMessage><Button busy={busy} onClick={()=>void save()}>آماده‌سازی پیش‌نویس فاکتور</Button>
     </Panel>}

@@ -9,7 +9,7 @@ from datetime import date
 from typing import Literal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from didban.access.service import CompanyAccess
 from didban.ledger import ledger_reports
@@ -89,13 +89,35 @@ class Amounts:
         return self.opening + self.movement
 
 
-def entries(session: Session, access: CompanyAccess, basis: ledger_reports.Basis) -> list[Entry]:
+def entries(
+    session: Session, access: CompanyAccess, basis: ledger_reports.Basis, *,
+    statement_only: bool = False,
+) -> list[Entry]:
     query = ledger_reports.period_lines(
         select(Journal, JournalVersion, JournalLine),
         access,
         basis,
         start=basis.first_fiscal_start,
     ).order_by(JournalVersion.document_date, Journal.sequence, Journal.id, JournalLine.position)
+    if statement_only:
+        # Keep the posted identities and evidence fields, but skip draft payloads,
+        # approvals and other large JSON columns on the standard statement path.
+        query = query.options(
+            load_only(
+                Journal.id, Journal.number, Journal.kind, Journal.reverses_id,
+                Journal.replaces_id, Journal.payroll_payment_id, Journal.source_id,
+                raiseload=True,
+            ),
+            load_only(
+                JournalVersion.document_date, JournalVersion.version, JournalVersion.digest,
+                JournalVersion.is_opening, JournalVersion.policy_version, raiseload=True,
+            ),
+            load_only(
+                JournalLine.position, JournalLine.account_id, JournalLine.account_code,
+                JournalLine.account_title, JournalLine.amount_irr, JournalLine.side,
+                raiseload=True,
+            ),
+        )
     return [
         Entry(
             journal,

@@ -6,10 +6,10 @@ import { ViewTabs } from './selection';
 
 type Section = { value: string; label: string; content: ReactNode };
 
-export function SectionTabs({ label, sections }: { label: string; sections: readonly Section[] }) {
+export function SectionTabs({ label, sections, initialValue }: { label: string; sections: readonly Section[]; initialValue?: string }) {
   const id = useId();
   const available = sections.filter(section => section.content != null && section.content !== false);
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState(initialValue);
   const active = available.find(section => section.value === selected)?.value ?? available[0]?.value;
   if (!active) return null;
 

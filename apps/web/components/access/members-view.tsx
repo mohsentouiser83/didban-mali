@@ -53,7 +53,7 @@ export function MembersView() {
   return (
     <>
       <PageHeader
-        icon={<UsersThreeIcon size={24} weight="duotone" />}
+        icon={<UsersThreeIcon size={24} />}
         title="تعریف کاربران"
         description="دسترسی‌ها و دامنهٔ شعبه کاربران شرکت"
         actions={addButton}
@@ -74,10 +74,9 @@ export function MembersView() {
             }
           />
         ) : <Table stickyFirstColumn searchScope="all" caption="کاربران شرکت با دسترسی‌ها، دامنهٔ شعبه و وضعیت" emptyContent={<EmptyState
-            icon={<UsersThreeIcon size={40} weight="duotone" />}
+            icon={<UsersThreeIcon size={40} />}
             title="هنوز عضوی ندارد"
             description="کاربر جدید تعریف کنید یا کاربر موجود را به شرکت اضافه کنید."
-            action={addButton}
           />}>
             <THead>
               <tr>
@@ -181,7 +180,7 @@ function AddMemberDialog({ open, onClose }: { open: boolean; onClose: () => void
   }
 
   return (
-    <Dialog open={open} onClose={close} title="افزودن کاربر" icon={<UserPlusIcon size={22} weight="duotone" />}>
+    <Dialog open={open} onClose={close} title="افزودن کاربر" icon={<UserPlusIcon size={22} />}>
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         {access?.is_installation_admin ? <ViewTabs label="نوع کاربر" value={mode} disabled={busy}
           options={[{ value: 'new', label: 'کاربر جدید' }, { value: 'existing', label: 'کاربر موجود' }]}

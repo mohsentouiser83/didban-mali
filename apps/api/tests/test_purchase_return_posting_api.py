@@ -13,6 +13,8 @@ from tests import test_settlements_api as settlement_api
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 
+pytestmark = pytest.mark.usefixtures("opened_ledger")
+
 admin = purchase_api.admin
 drafts = purchase_api.drafts
 books = purchase_api.books

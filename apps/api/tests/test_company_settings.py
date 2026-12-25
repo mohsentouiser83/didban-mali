@@ -267,7 +267,7 @@ def test_operational_numbers_are_independent_and_idempotent(world: World) -> Non
         ) == first
         assert service.issue_document_number(
             session, access, "purchase_receipt", uuid.uuid4(), TODAY
-        ) == "GR-1405-000001"
+        ) == "0001"
         assert service.document_number(
             session, world.company_id, "sales_invoice", source_id
         ) == first
@@ -278,28 +278,26 @@ def test_operational_numbers_are_independent_and_idempotent(world: World) -> Non
         assert series["journal"].last_number == 0
 
 
-def _template(world: World, version: int, title: str, actor=None) -> service.TemplateView:
-    with acting(actor or world.owner, world.company_id) as (session, access):
-        return service.update_template(
-            session,
-            access,
-            "journal",
-            version=version,
-            data=service.TemplateInput(title, True, False, "پاورقی"),
+def test_letterhead_footer_is_versioned(world: World) -> None:
+    with acting(world.owner, world.company_id) as (session, access):
+        initial = service.current_settings(session, access)
+        assert initial.letterhead_footer is None
+        version = initial.version
+        changed = service.update_letterhead_footer(
+            session, access, version=version, footer="پاورقی",
         )
-
-
-def test_document_template_is_versioned(world: World) -> None:
+        assert (changed.version, changed.letterhead_footer) == (version + 1, "پاورقی")
+        assert service.update_letterhead_footer(
+            session, access, version=changed.version, footer="پاورقی",
+        ).version == version + 1
+        assert service.settings_version(session, access, version)["letterhead_footer"] is None
+        with pytest.raises(ConflictError):
+            service.update_letterhead_footer(session, access, version=version, footer="دیگر")
+        with pytest.raises(InvalidInputError) as error:
+            service.update_letterhead_footer(
+                session, access, version=changed.version, footer="x" * 501,
+            )
+        assert error.value.field_name == "letterhead_footer"
     with acting(world.viewer, world.company_id) as (session, access):
-        default = service.list_templates(session, access)[0]
-    assert (default.title, default.version) == ("سند حسابداری", 0)
-    created = _template(world, 0, "سند حسابداری روزانه")
-    assert (created.version, created.show_tax_identity, created.footer) == (1, False, "پاورقی")
-    assert _template(world, 1, "سند حسابداری روزانه").version == 1
-    with pytest.raises(ConflictError):
-        _template(world, 0, "دیگر")
-    with pytest.raises(InvalidInputError) as error:
-        _template(world, 1, "  ")
-    assert error.value.field_name == "title"
-    with pytest.raises(PermissionDeniedError):
-        _template(world, 1, "دیگر", world.viewer)
+        with pytest.raises(PermissionDeniedError):
+            service.update_letterhead_footer(session, access, version=version + 1, footer=None)

@@ -7,12 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from openpyxl import load_workbook
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from didban.persistence.database import transaction
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _DOCUMENT_DATE,
     _PASSPHRASE,
@@ -123,6 +124,7 @@ def _match(
 def test_bank_difference_case_records_the_observed_unmatched_amount_without_posting(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     line = _created(_line(books, bank, "case-deposit", "800", "CASE-DEPOSIT"))
     journal = _bank_journal(books, bank, "Partial bank evidence", "300")
@@ -162,6 +164,7 @@ def test_bank_difference_case_records_the_observed_unmatched_amount_without_post
 
 
 def test_statement_line_matches_posted_bank_line_within_both_amounts(books: Books) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     journal = _bank_journal(books, bank, "bank deposit", "1000")
     trial_before = _ok(
@@ -258,6 +261,7 @@ def _scoped_member(books: Books, branch: str):
 
 
 def test_branch_scope_follows_the_bank_account_and_the_journal(books: Books) -> None:
+    post_zero_opening(books)
     base, manager = books.base, books.manager
     north = _created(manager.post(f"{base}/branches", json={"code": "001", "name": "North"}))
     south = _created(manager.post(f"{base}/branches", json={"code": "002", "name": "South"}))
@@ -312,6 +316,7 @@ def test_branch_scope_follows_the_bank_account_and_the_journal(books: Books) -> 
 
 
 def test_explanation_closes_only_an_unmatched_line_without_posting(books: Books) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     journal = _bank_journal(books, bank, "deposit", "1000")
     trial_path = f"{books.base}/ledger/trial-balance"
@@ -350,6 +355,7 @@ def test_explanation_closes_only_an_unmatched_line_without_posting(books: Books)
 
 
 def test_suggestions_rank_reference_and_capacity_until_matched(books: Books) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     reference = _bank_journal(books, bank, "tx-123", "600", document_date="2026-04-06")
     exact = _bank_journal(books, bank, "exact", "500")
@@ -389,6 +395,7 @@ def test_suggestions_rank_reference_and_capacity_until_matched(books: Books) -> 
 def test_reversal_restores_both_capacities_and_concurrent_retries_have_one_effect(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     journal = _bank_journal(books, bank, "transfer", "1000")
     base = f"{books.base}/reconciliation/bank-lines"
@@ -451,6 +458,7 @@ def test_reversal_restores_both_capacities_and_concurrent_retries_have_one_effec
 
 
 def test_database_requires_statement_status_to_agree_with_match_reversal(books: Books) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     journal = _bank_journal(books, bank, "deposit", "500")
     deposit = _created(_line(books, bank, "line", "500", "TX-1"))
@@ -478,6 +486,7 @@ def test_database_requires_statement_status_to_agree_with_match_reversal(books: 
 def test_account_status_reports_exact_directions_and_current_review_through_value_date(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     report_base = f"{books.base}/reconciliation"
     bank_journal = _bank_journal(books, bank, "Bank evidence", "2000")

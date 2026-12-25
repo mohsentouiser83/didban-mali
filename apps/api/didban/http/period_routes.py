@@ -9,10 +9,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from sqlalchemy.orm import Session
 
+from didban.access.service import CompanyAccess
 from didban.company.jalali import MAX_YEAR, MIN_YEAR
 from didban.errors import NotFoundError
-from didban.http.access_routes import company_scope
+from didban.http.access_routes import AccessOut, access_out, company_scope
 from didban.http.journal_routes import JournalOut, Key, journal_out
 from didban.http.security import CurrentActor
 from didban.ledger import (
@@ -75,15 +77,33 @@ class PeriodEventOut(BaseModel):
     created_at: datetime
 
 
+def _periods_out(session: Session, access: CompanyAccess) -> PeriodsOut:
+    today = datetime.now(ZoneInfo("Asia/Tehran")).date()
+    year, rows = periods.list_periods(session, access, today=today)
+    return PeriodsOut(
+        current_fiscal_year=year,
+        periods=[PeriodOut.model_validate(row) for row in rows],
+    )
+
+
+class WorkspaceOut(BaseModel):
+    access: AccessOut
+    periods: PeriodsOut | None
+
+
+@router.get("/workspace")
+def workspace(company_id: uuid.UUID, actor: CurrentActor) -> WorkspaceOut:
+    with company_scope(actor, company_id) as (session, access):
+        return WorkspaceOut(
+            access=access_out(access),
+            periods=_periods_out(session, access) if access.can("periods", "view") else None,
+        )
+
+
 @router.get("", response_model=PeriodsOut)
 def list_periods(company_id: uuid.UUID, actor: CurrentActor) -> PeriodsOut:
-    today = datetime.now(ZoneInfo("Asia/Tehran")).date()
     with company_scope(actor, company_id) as (session, access):
-        year, rows = periods.list_periods(session, access, today=today)
-        return PeriodsOut(
-            current_fiscal_year=year,
-            periods=[PeriodOut.model_validate(row) for row in rows],
-        )
+        return _periods_out(session, access)
 
 
 @router.post("", response_model=PeriodOut, status_code=status.HTTP_201_CREATED)

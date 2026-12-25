@@ -11,6 +11,13 @@ import { controlClasses, SearchInput } from './field';
 export type SelectOption = { value: string; label: string };
 export type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, 'multiple' | 'size' | 'children'> & {
   options: SelectOption[];
+  remote?: {
+    results: SelectOption[];
+    loading: boolean;
+    error?: string;
+    more: boolean;
+    onSearch: (term: string, page: number) => void;
+  };
   placeholder?: string;
   label: string;
   compact?: boolean;
@@ -23,7 +30,7 @@ function normalize(text: string) {
 
 // The native select retains form submission, required validation and change-event
 // semantics. Its visible trigger and top-layer options use the Didban theme.
-export function Select({ id, label, options, placeholder, className, compact = false, triggerIcon, value, defaultValue, disabled, required, name, form, onChange, onBlur, 'aria-invalid': invalid, 'aria-describedby': describedBy, ...props }: SelectProps) {
+export function Select({ id, label, options, remote, placeholder, className, compact = false, triggerIcon, value, defaultValue, disabled, required, name, form, onChange, onBlur, 'aria-invalid': invalid, 'aria-describedby': describedBy, ...props }: SelectProps) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
   const listId = `${controlId}-options`;
@@ -35,6 +42,7 @@ export function Select({ id, label, options, placeholder, className, compact = f
   const [open, setOpen] = useState(false);
   const [hasOpened, setHasOpened] = useState(false);
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(0);
   const [active, setActive] = useState(0);
   const [missing, setMissing] = useState(false);
   const selected = String(value ?? uncontrolled);
@@ -45,8 +53,13 @@ export function Select({ id, label, options, placeholder, className, compact = f
     : options.filter(option => !required || option.value !== '');
   const current = choices.find(option => option.value === selected);
   const showMissing = missing && (!current || current.value === '');
-  const searchable = choices.length > 8;
-  const filtered = choices.filter(option => normalize(option.label).includes(normalize(query)));
+  const searchable = Boolean(remote) || choices.length > 8;
+  const filtered = remote
+    ? [...(!required && !query && !page ? choices.filter(option => !option.value) : []), ...remote.results]
+    : choices.filter(option => normalize(option.label).includes(normalize(query)));
+  const nativeOptions = remote
+    ? [...choices.filter(option => !filtered.some(row => row.value === option.value)), ...filtered]
+    : choices;
   const index = Math.min(active, Math.max(0, filtered.length - 1));
   const activeId = filtered.length ? `${listId}-${index}` : undefined;
 
@@ -96,6 +109,8 @@ export function Select({ id, label, options, placeholder, className, compact = f
   function show() {
     if (disabled || !popup.current) return;
     setQuery('');
+    setPage(0);
+    remote?.onSearch('', 0);
     setActive(Math.max(0, choices.findIndex(option => option.value === selected)));
     place();
     popup.current.showPopover();
@@ -123,6 +138,7 @@ export function Select({ id, label, options, placeholder, className, compact = f
   }
 
   function handleKey(event: KeyboardEvent<HTMLElement>) {
+    if (open && event.target instanceof HTMLButtonElement && event.target !== trigger.current && ['Enter', ' '].includes(event.key)) return;
     if (event.key === 'Escape' && open) {
       event.preventDefault();
       event.stopPropagation();
@@ -164,13 +180,13 @@ export function Select({ id, label, options, placeholder, className, compact = f
           if (!event.currentTarget.form || event.currentTarget.form.querySelector(':invalid') === event.currentTarget) trigger.current?.focus();
         }}>
         {!choices.some(option => option.value === '') ? <option value="" disabled>{prompt}</option> : null}
-        {choices.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {nativeOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
       <div ref={popup} popover="auto" onToggle={event => {
         if (event.newState === 'closed' && !event.currentTarget.matches(':popover-open')) setOpen(false);
       }} inert={!open} className="motion-menu fixed m-0 overflow-hidden rounded-control border border-border bg-surface p-1 text-foreground shadow-overlay open:flex open:flex-col"
         onKeyDown={handleKey}>
-        {hasOpened && searchable ? <div className="shrink-0 p-1"><SearchInput ref={search} label="جست‌وجوی گزینه‌ها" value={query} onChange={event => { setQuery(event.target.value); setActive(0); }}
+        {hasOpened && searchable ? <div className="shrink-0 p-1"><SearchInput ref={search} label="جست‌وجوی گزینه‌ها" value={query} onChange={event => { setQuery(event.target.value); setPage(0); remote?.onSearch(event.target.value, 0); setActive(0); }}
           role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" aria-activedescendant={activeId} placeholder="جست‌وجو" /></div> : null}
         <div id={listId} role="listbox" aria-label={label} className="min-h-0 overflow-y-auto overscroll-contain">
           {hasOpened && filtered.map((option, position) => <div key={option.value} id={`${listId}-${position}`} role="option" aria-selected={option.value === selected}
@@ -179,8 +195,20 @@ export function Select({ id, label, options, placeholder, className, compact = f
             <span className="min-w-0 flex-1 wrap-anywhere">{option.label}</span>
             {option.value === selected ? <CheckIcon size={16} weight="bold" aria-hidden className="shrink-0" /> : null}
           </div>)}
-          {hasOpened && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
+          {remote?.loading ? <p role="status" className="px-3 py-2 text-sm text-muted">در حال دریافت…</p> : null}
+          {remote?.error ? <p role="alert" className="px-3 py-2 text-sm text-danger">{remote.error}</p> : null}
+          {hasOpened && !remote?.loading && !remote?.error && !filtered.length ? <p role="status" className="px-3 py-2 text-sm text-muted">گزینه‌ای یافت نشد.</p> : null}
         </div>
+        {remote && (page > 0 || remote.more) && <div className="flex shrink-0 justify-between">
+          {[-1, 1].map(step => <button key={step} type="button" disabled={remote.loading || (step < 0 ? !page : !remote.more)}
+            className="min-h-11 px-3 text-sm text-primary disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-primary"
+            onClick={() => {
+              setPage(page + step);
+              setActive(0);
+              remote.onSearch(query, page + step);
+              search.current?.focus();
+            }}>{step < 0 ? 'قبلی' : 'بعدی'}</button>)}
+        </div>}
       </div>
       {showMissing && !invalid ? <p id={`${controlId}-required`} role="alert" className="mt-1 text-sm text-danger">یک گزینه انتخاب کنید.</p> : null}
     </div>

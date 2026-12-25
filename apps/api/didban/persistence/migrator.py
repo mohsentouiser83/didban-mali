@@ -130,15 +130,16 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"REVOKE INSERT, UPDATE, DELETE ON permission_overrides FROM {quoted}",
         f"GRANT SELECT ON permission_overrides TO {quoted}",
         # The access audit trail is append-only for the application role.
-        f"GRANT SELECT, INSERT ON access_audit_events TO {quoted}",
+        f"GRANT SELECT, INSERT ON access_audit_events, system_activity TO {quoted}",
         f"GRANT EXECUTE ON FUNCTION didban_user_companies(uuid) TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON company_settings TO {quoted}",
         # Settings snapshots are append-only for the application role.
         f"GRANT SELECT, INSERT ON company_settings_versions TO {quoted}",
-        f"GRANT SELECT, INSERT, UPDATE ON branch_tax_units TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON branch_tax_units, branch_insurance_units TO {quoted}",
         f"GRANT SELECT, INSERT, UPDATE ON document_number_series TO {quoted}",
         f"GRANT SELECT, INSERT ON issued_document_numbers TO {quoted}",
-        f"GRANT SELECT, INSERT, UPDATE ON document_templates TO {quoted}",
+        # Keep retired templates as installation evidence outside runtime access.
+        f"REVOKE ALL ON document_templates FROM {quoted}",
         # The chart's template origin is fixed evidence once recorded.
         f"GRANT SELECT, INSERT ON company_charts TO {quoted}",
         # Accounts are deactivated, never deleted, by the application role.
@@ -174,6 +175,7 @@ def _grant_application_role(conn: Connection, role: str) -> None:
         f"GRANT SELECT, INSERT ON company_currencies TO {quoted}",
         f"GRANT UPDATE (name, default_rate_source, version, updated_by, updated_at) "
         f"ON company_currencies TO {quoted}",
+        f"GRANT SELECT, INSERT, UPDATE ON opening_balance_inputs TO {quoted}",
         f"GRANT SELECT, INSERT ON master_data_records, counterparty_commercial_profiles "
         f"TO {quoted}",
         f"GRANT UPDATE (code, name, branch_id, unit, is_active, version, updated_by, updated_at) "

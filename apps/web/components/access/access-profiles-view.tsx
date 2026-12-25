@@ -45,7 +45,7 @@ export function AccessProfilesView() {
 
   return (
     <>
-      <PageHeader icon={<ShieldCheckIcon size={24} weight="duotone" />} title="تعریف دسترسی‌ها"
+      <PageHeader icon={<ShieldCheckIcon size={24} />} title="تعریف دسترسی‌ها"
         actions={add} />
       {editing && catalog.data ? (
         <ProfileForm
@@ -62,7 +62,7 @@ export function AccessProfilesView() {
           : profiles.data === undefined ? <ErrorState message={errorMessage(profiles.error)}
               action={<Button variant="secondary" onClick={profiles.reload}>تلاش دوباره</Button>} />
           : <Table stickyFirstColumn caption="دسترسی‌ها" searchScope="all" actions={can('members', 'export') ? <WorkbookExportLink companyId={companyId} kind="access-profiles" /> : null}
-              emptyContent={<EmptyState title="دسترسی‌ای تعریف نشده است" icon={<ShieldCheckIcon size={32} />} action={add} />}>
+              emptyContent={<EmptyState title="دسترسی‌ای تعریف نشده است" icon={<ShieldCheckIcon size={32} />} />}>
               <THead><tr><TH>نام دسترسی</TH><TH>تعداد مجوزها</TH><TH className="w-px"><span className="sr-only">عملیات</span></TH></tr></THead>
               <tbody>
                 {profiles.data.map((profile) => (

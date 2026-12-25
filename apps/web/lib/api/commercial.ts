@@ -7,12 +7,8 @@ export type CreditInput = Validity & { counterparty_id: string; limit_irr: strin
 export type Contract = ContractInput & { id: string; version: number; status: string };
 export type PriceRule = PriceInput & { id: string; version: number };
 export type CreditLimit = CreditInput & { id: string; version: number };
-export type CreditGroupInput = Validity & {credit_group:string;limit_irr:string};
-export type CreditGroupLimit = CreditGroupInput & {id:string;version:number};
 const root = (id: string) => `/api/companies/${id}/stage2`;
 export const commercialApi = {
-  creditGroupLimits:(id:string,signal?:AbortSignal)=>apiRequest<CreditGroupLimit[]>(`${root(id)}/credit-group-limits`,{signal}),
-  createCreditGroupLimit:(id:string,body:CreditGroupInput)=>apiRequest<CreditGroupLimit>(`${root(id)}/credit-group-limits`,{method:'POST',body}),
   contracts: (id: string, party: string, signal?: AbortSignal) => apiRequest<Contract[]>(`${root(id)}/contracts${party ? `?counterparty_id=${encodeURIComponent(party)}` : ''}`, { signal }),
   prices: (id: string, item: string, signal?: AbortSignal) => apiRequest<PriceRule[]>(`${root(id)}/price-rules${item ? `?item_id=${encodeURIComponent(item)}` : ''}`, { signal }),
   credits: (id: string, party: string, signal?: AbortSignal) => apiRequest<CreditLimit[]>(`${root(id)}/credit-limits${party ? `?counterparty_id=${encodeURIComponent(party)}` : ''}`, { signal }),

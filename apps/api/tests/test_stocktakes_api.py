@@ -23,6 +23,8 @@ from tests.test_purchase_receipt_posting_api import (
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 from tests.test_trade_orders_api import _branch
 
+pytestmark = pytest.mark.usefixtures("opened_ledger")
+
 admin = receipt_api.admin
 drafts = receipt_api.drafts
 books = receipt_api.books

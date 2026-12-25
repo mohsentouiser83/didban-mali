@@ -44,7 +44,7 @@ export function DocumentEditorView({ scope, listPage }: { scope: TradeDocumentSc
 
   return (
     <>
-      <PageHeader icon={<Icon size={24} weight="duotone" />} title={`پیش‌نویس ${label} جدید`}
+      <PageHeader icon={<Icon size={24} />} title={`پیش‌نویس ${label} جدید`}
         actions={<ButtonLink href={orderPath}>بازگشت به سفارش</ButtonLink>} />
       {source.loading || warehouses.loading || linked.loading ? <Panel><SkeletonRows rows={6} /></Panel> : source.error || warehouses.error || linked.error || (sourceId&&!linked.data) || !source.data || !warehouses.data ? (
         <Panel><ErrorState message={errorMessage(source.error ?? warehouses.error ?? linked.error)} action={
@@ -91,7 +91,10 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed,init
         {editor.fieldErrors.rate_version?<FormMessage>{editor.fieldErrors.rate_version}</FormMessage>:null}
       </Panel>
       <Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines-title">
-        <PanelTitle id="trade-document-lines-title">اقلام سفارش</PanelTitle>
+        <PanelTitle id="trade-document-lines-title" actions={!invoice || order.lines.length > 1 ? (
+            <Button variant="secondary" icon={<PlusIcon aria-hidden size={18} />} onClick={editor.addLine}
+              disabled={editor.busy || editor.lines.length >= (invoice ? Math.min(tradeDocumentLimits.lines, order.lines.length) : tradeDocumentLimits.lines)}>افزودن ردیف</Button>
+          ) : null}>اقلام سفارش</PanelTitle>
         {matching && opposite.loading ? <SkeletonRows rows={1} label="در حال بارگذاری اسناد قابل‌تطبیق" /> : null}
         {matching && opposite.error ? (
           <div className="flex flex-wrap items-center gap-3">
@@ -104,10 +107,6 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed,init
             invoice={invoice} matching={matching} references={references} />
         ))}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {!invoice || order.lines.length > 1 ? (
-            <Button variant="secondary" icon={<PlusIcon aria-hidden size={18} />} onClick={editor.addLine}
-              disabled={editor.busy || editor.lines.length >= (invoice ? Math.min(tradeDocumentLimits.lines, order.lines.length) : tradeDocumentLimits.lines)}>افزودن ردیف</Button>
-          ) : null}
           {matching && editor.matchCount > 0 && !opposite.loading && !opposite.error ? (
             <Button variant="secondary" disabled={editor.busy} onClick={opposite.reload}>به‌روزرسانی اسناد قابل‌تطبیق</Button>
           ) : null}

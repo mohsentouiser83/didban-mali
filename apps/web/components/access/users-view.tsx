@@ -36,7 +36,7 @@ export function UsersView() {
   return (
     <>
       <PageHeader
-        icon={<UsersIcon size={24} weight="duotone" />}
+        icon={<UsersIcon size={24} />}
         title="مدیریت نصب"
         description="حساب‌های ورود این نصب. دسترسی به هر شرکت جداگانه در صفحهٔ اعضای آن شرکت تعیین می‌شود."
         actions={
@@ -131,7 +131,7 @@ function CreateUserDialog({ open, onClose, onCreated }: { open: boolean; onClose
   }
 
   return (
-    <Dialog open={open} onClose={close} title="ساخت کاربر" icon={<UserPlusIcon size={22} weight="duotone" />}>
+    <Dialog open={open} onClose={close} title="ساخت کاربر" icon={<UserPlusIcon size={22} />}>
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <TextField
           id="user-display_name"

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import String, and_, case, cast, func, or_, select, text, tuple_
 from sqlalchemy.orm import Session
 
-from didban.access.service import CompanyAccess, load_access
+from didban.access.service import CompanyAccess, lock_current_membership
 from didban.company import service as company_settings
 from didban.errors import ConflictError, InvalidInputError, NotFoundError, PermissionDeniedError
 from didban.fixed_assets import impairment_basis
@@ -32,6 +32,7 @@ from didban.ledger import (
     chart,
     fiscal_carryforward,
     journal_range_locks,
+    opening_inputs,
     periods,
     prepayment_recognition,
 )
@@ -70,11 +71,8 @@ from didban.persistence.models import (
     ChartAccount,
     ChartAccountRole,
     CompanySettings,
-    DocumentTemplate,
     FiscalMonth,
     FiscalPeriod,
-    Membership,
-    User,
     WorkbookImport,
 )
 from didban.persistence.reconciliation_models import (
@@ -212,19 +210,7 @@ class PreparedRevision:
 
 
 def _write_access(session: Session, access: CompanyAccess, *actions: str) -> CompanyAccess:
-    # Access changes update the membership row under an update lock. Hold a
-    # shared lock while reviewing and committing the currently allowed effect.
-    user = session.get(
-        User, access.actor.user_id, with_for_update={"read": True}, populate_existing=True
-    )
-    if user is None or not user.is_active:
-        raise PermissionDeniedError("user is not active")
-    if access.membership_id is None:
-        raise PermissionDeniedError("journal actions require company membership")
-    session.get(
-        Membership, access.membership_id, with_for_update={"read": True}, populate_existing=True
-    )
-    current = load_access(session, access.actor, access.company_id)
+    current = lock_current_membership(session, access)
     for action in actions:
         current.require("journals", action)
     return current
@@ -420,6 +406,45 @@ def _query_journal_list(
     return statement
 
 
+@dataclass(frozen=True)
+class JournalSummary:
+    id: uuid.UUID
+    provisional_number: str
+    number: str | None
+    status: Literal["draft", "posted"]
+    kind: str
+    document_date: date
+    display_unit: str
+    total_debit_irr: str
+
+
+def list_summaries(
+    session: Session, access: CompanyAccess, *, fiscal_year: int | None,
+    status: Literal["draft", "posted"] | None, search: str | None, offset: int, limit: int,
+) -> list[JournalSummary]:
+    access.require("journals", "view")
+    debit = select(func.coalesce(func.sum(JournalLine.amount_irr), 0)).where(
+        JournalLine.company_id == JournalVersion.company_id,
+        JournalLine.journal_id == JournalVersion.journal_id,
+        JournalLine.version == JournalVersion.version,
+        JournalLine.is_replacement.is_(False),
+        JournalLine.side == "debit",
+    ).correlate(JournalVersion).scalar_subquery()
+    statement = _query_journal_list(
+        access, fiscal_year=fiscal_year, status=status, search=search
+    ).with_only_columns(
+        Journal.id, Journal.number, Journal.posted_at, Journal.kind,
+        JournalVersion.document_date, JournalVersion.display_unit, debit,
+    ).offset(offset).limit(limit)
+    return [
+        JournalSummary(
+            key, f"D-{key}", number if posted else None, "posted" if posted else "draft",
+            kind, day, unit, money(amount),
+        )
+        for key, number, posted, kind, day, unit, amount in session.execute(statement)
+    ]
+
+
 def list_journals(
     session: Session,
     access: CompanyAccess,
@@ -509,26 +534,6 @@ def _period_for_date(session: Session, company_id: uuid.UUID, day: date) -> Fisc
     return period
 
 
-def _template_snapshot(session: Session, company_id: uuid.UUID) -> dict[str, object]:
-    template = session.get(DocumentTemplate, (company_id, "journal"))
-    if template is None:
-        name = company_settings.DOCUMENT_TYPES["journal"].label
-        return {
-            "title": name,
-            "show_logo": True,
-            "show_tax_identity": True,
-            "footer": None,
-            "version": 0,
-        }
-    return {
-        "title": template.title,
-        "show_logo": template.show_logo,
-        "show_tax_identity": template.show_tax_identity,
-        "footer": template.footer,
-        "version": template.version,
-    }
-
-
 def _currency_evidence(
     session: Session,
     access: CompanyAccess,
@@ -572,6 +577,7 @@ def _prepare(
     value: DraftInput,
     *,
     line_branches: tuple[uuid.UUID | None, ...] = (),
+    zero_opening: bool = False,
 ) -> PreparedRevision:
     day = value.document_date or datetime.now(_TEHRAN).date()
     period = _period_for_date(session, access.company_id, day)
@@ -579,7 +585,9 @@ def _prepare(
         raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
     require_branch(session, access, value.branch_id)
     description = optional_text(value.description, "description")
-    if line_branches:
+    if zero_opening:
+        lines, is_confidential = (), False
+    elif line_branches:
         lines, is_confidential = resolve_branch_lines(session, access, value.lines, line_branches)
     else:
         lines, is_confidential = resolve_lines(session, access, value.lines, value.branch_id)
@@ -639,7 +647,7 @@ def _prepare(
         is_confidential=is_confidential,
         display_unit=settings.display_unit,
         settings_version=settings.version,
-        template=_template_snapshot(session, access.company_id),
+        template={},
         lines=lines,
         currency_code=currency_code,
         rate_effective_date=rate_date,
@@ -851,9 +859,19 @@ def _create_draft(
     key, saved = _request(session, access, request_key, request_hash, allow_system=allow_system)
     if saved is not None:
         return _record(session, access, saved)
-    normal = _prepare(session, access, kind, draft)
     if kind == "opening":
-        fiscal_carryforward.opening_slot(session, access.company_id, normal.fiscal_year)
+        day = draft.document_date or datetime.now(_TEHRAN).date()
+        period = _period_for_date(session, access.company_id, day)
+        fiscal_carryforward.opening_slot(session, access.company_id, period.fiscal_year)
+    normal = _prepare(
+        session, access, kind, draft,
+        zero_opening=kind == "opening" and bool((operation or {}).get("zero_opening")),
+    )
+    if kind == "opening":
+        if (operation or {}).get("zero_opening") and opening_inputs.has_nonzero(
+            session, access.company_id, normal.fiscal_year,
+        ):
+            raise ConflictError("nonzero opening inputs exist", field_name=opening_inputs.SOURCE)
         fiscal_carryforward.require_unreserved_opening(
             session, access.company_id, normal.fiscal_year,
         )
@@ -903,118 +921,100 @@ def create_initial_opening(
     fiscal_year: int,
     request_key: str,
     balances: DraftInput,
+    zero_balance_confirmed: bool = False,
+    opening_inputs_token: str | None = None,
+    opening_line_branches: tuple[uuid.UUID | None, ...] | None = None,
 ) -> JournalRecord:
     access = _write_access(session, access, "create")
     period = fiscal_carryforward.period_for_year(session, access.company_id, fiscal_year)
     if balances.document_date is not None and balances.document_date != period.start_date:
         raise InvalidInputError(_OPENING_DATE_ERROR, field_name="document_date")
-    _require_balanced_opening(balances)
+    if opening_inputs_token is not None:
+        if zero_balance_confirmed:
+            raise InvalidInputError(
+                "select one opening input method", field_name=opening_inputs.SOURCE,
+            )
+        return _create_opening_from_records(
+            session, access, fiscal_year, request_key, balances, opening_inputs_token,
+            opening_line_branches,
+        )
+    if opening_line_branches is not None:
+        raise InvalidInputError("branch allocations require reviewed opening inputs", field_name="lines")
+    if zero_balance_confirmed:
+        if access.branch_scope != "all":
+            raise PermissionDeniedError("zero opening requires all-branch scope")
+        if balances.lines or balances.branch_id is not None or balances.currency_code is not None:
+            raise InvalidInputError(
+                "zero opening must be company-wide and have no lines", field_name="lines",
+            )
+        if any((balances.rate_effective_date, balances.rate_version,
+                balances.rate_irr, balances.rate_source)):
+            raise InvalidInputError(
+                "zero opening cannot have currency evidence", field_name="currency_code",
+            )
+    else:
+        _require_balanced_opening(balances)
+    default_description = (
+        "افتتاحیهٔ بدون مانده" if zero_balance_confirmed else "مانده‌های افتتاحیه اولیه"
+    )
     draft = replace(
         balances, document_date=period.start_date,
-        description=balances.description or "مانده‌های افتتاحیه اولیه",
+        description=balances.description or default_description,
     )
     return _create_draft(
         session, access, request_key=request_key, kind="opening", draft=draft,
+        operation={"zero_opening": True} if zero_balance_confirmed else None,
     )
 
 
-def _prepare_adjustment(
-    session: Session,
-    access: CompanyAccess,
-    draft: DraftInput,
-    evidence: adjustment_evidence.Evidence,
-) -> PreparedRevision:
-    if draft.document_date is None:
-        raise InvalidInputError("provide the journal date", field_name="document_date")
-    operation = evidence.material(draft.document_date)
-    prepared = _prepare(session, access, "manual", draft)
-    if evidence.source_journal_id is not None:
-        source = journal_detail(
-            session, access, evidence.source_journal_id, version=evidence.source_version,
-        )
-        if (
-            source.journal.posted_at is None
-            or source.version != source.journal.current_version
-            or source.revision.document_date > prepared.document_date
-            or source.revision.branch_id != prepared.branch_id
-        ):
-            raise InvalidInputError(
-                "select a posted version in the same branch dated by the adjustment",
-                field_name="source_journal_id",
-            )
-        operation["source_digest"] = source.digest
-        if evidence.kind == prepayment_recognition.KIND:
-            debit = next(
-                (line for line in source.lines if line.position == evidence.source_position), None,
-            )
-            if (
-                draft.currency_code is not None
-                or evidence.covered_from < source.revision.document_date
-            ):
-                raise InvalidInputError(
-                    "use rial and coverage beginning on or after the prepayment",
-                    field_name="covered_from",
-                )
-            operation.update(prepayment_recognition.evidence(session, debit, prepared.lines))
-        prepared = replace(
-            prepared, is_confidential=prepared.is_confidential or source.revision.is_confidential,
-        )
-    return replace(prepared, operation=operation)
-
-
-def create_period_adjustment(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    draft: DraftInput,
-    evidence: adjustment_evidence.Evidence,
+def _create_opening_from_records(
+    session: Session, access: CompanyAccess, fiscal_year: int,
+    request_key: str, balances: DraftInput, token: str,
+    manual_branches: tuple[uuid.UUID | None, ...] | None,
 ) -> JournalRecord:
-    access = _write_access(session, access, "view", "create")
-    source = required_text(evidence.source_reference, "source_reference", maximum=120)
-    identity = digest((draft.branch_id, evidence.kind, source.casefold()))
-    request_hash = digest((asdict(draft), asdict(evidence)))
-    key, saved = _request(
-        session, access, f"system:period-adjustment:{identity}", request_hash, allow_system=True,
-    )
+    if balances.currency_code or any(line.amount_currency for line in balances.lines):
+        raise InvalidInputError("use rial amounts for opening inputs", field_name="currency_code")
+    if access.branch_scope != "all":
+        raise PermissionDeniedError("opening from records requires all-branch scope")
+    if manual_branches is None:
+        manual_branches = (balances.branch_id,) * len(balances.lines)
+    if len(manual_branches) != len(balances.lines):
+        raise InvalidInputError("each opening row needs a branch allocation", field_name="lines")
+    material = digest((opening_inputs.SOURCE, fiscal_year, token, asdict(balances), manual_branches))
+    key, saved = _request(session, access, request_key, material)
     if saved is not None:
         return _record(session, access, saved)
-    prepared = _prepare_adjustment(session, access, draft, evidence)
+    period = opening_inputs.lock_available(session, access, fiscal_year)
+    chart.lock_chart(session, access.company_id, for_posting=True)
+    rows = opening_inputs.require_review(session, access, fiscal_year, token)
+    sourced = [(row.branch_id, row.line) for row in rows if row.line is not None]
+    source_keys = {
+        (line.account_id, line.detail1_id, line.detail2_id) for _, line in sourced
+    }
+    if any(
+        (line.account_id, line.detail1_id, line.detail2_id) in source_keys for line in balances.lines
+    ):
+        raise InvalidInputError("an opening input is already included", field_name="lines")
+    branches = manual_branches + tuple(branch for branch, _ in sourced)
+    draft = replace(
+        balances, document_date=period.start_date, branch_id=None,
+        description=balances.description or "مانده‌های شروع کار",
+        lines=balances.lines + tuple(line for _, line in sourced),
+    )
+    _require_balanced_opening(draft)
+    opening_inputs.require_balanced_branches(draft.lines, branches)
+    prepared = _prepare(
+        session, access, "opening", draft,
+        line_branches=branches,
+    )
+    prepared = replace(prepared, operation={
+        opening_inputs.SOURCE: token, **fiscal_carryforward.branch_evidence(branches),
+    })
     journal, revision = _insert_draft(
-        session, access, request_key=key, request_hash=request_hash, kind="manual",
-        prepared=prepared,
+        session, access, request_key=key, request_hash=material,
+        kind="opening", prepared=prepared,
     )
     return _record(session, access, journal, revision)
-
-
-def update_period_adjustment(
-    session: Session,
-    access: CompanyAccess,
-    *,
-    journal_id: uuid.UUID,
-    version: int,
-    draft: DraftInput,
-    evidence: adjustment_evidence.Evidence,
-) -> JournalRecord:
-    access = _write_access(session, access, "view", "edit")
-    journal = _get_journal(session, access, journal_id, lock=True)
-    current = _get_revision(session, access, journal)
-    existing = adjustment_evidence.from_operation(current.operation)
-    if existing is None:
-        raise NotFoundError("period adjustment not found")
-    if journal.posted_at is not None:
-        raise ConflictError("period adjustment is already posted")
-    _check_version(current, version)
-    prepared = _prepare_adjustment(session, access, draft, evidence)
-    if (
-        prepared.branch_id != current.branch_id or evidence.kind != existing["kind"]
-        or prepared.operation["source_reference"] != existing["source_reference"]
-    ):
-        raise ConflictError(
-            "period adjustment source identity changed", field_name="source_reference",
-        )
-    if _revision_digest(journal, version, _revision_material(prepared)) == current.digest:
-        return _record(session, access, journal, current)
-    return _save_edit(session, access, journal, prepared)
 
 
 def _fiscal_assessment(session: Session, access: CompanyAccess, year: int) -> dict:
@@ -1081,18 +1081,19 @@ def _prepare_carryforward_opening(
     target = fiscal_carryforward.next_period(session, period)
     fiscal_carryforward.opening_slot(session, access.company_id, target.fiscal_year)
     fiscal_carryforward.opening_available(session, access.company_id, target.fiscal_year)
-    if not plan.opening_lines:
+    if not plan.opening_lines and not target.requires_opening_sequence:
         return None
     prepared = _prepare(
         session, access, "opening",
         DraftInput(target.start_date, plan.branch_id, f"افتتاحیه از اختتامیهٔ {period.fiscal_year}",
                    plan.opening_lines),
-        line_branches=plan.opening_branches,
+        line_branches=plan.opening_branches, zero_opening=not plan.opening_lines,
     )
     return replace(
         prepared, is_confidential=prepared.is_confidential or plan.confidential,
         operation={
             "workflow": fiscal_carryforward.OPENING,
+            **({"zero_opening": True} if not plan.opening_lines else {}),
             "source_year": period.fiscal_year, "closing_journal_id": str(record.id),
             "closing_version": record.version, "closing_digest": record.digest,
             "source_basis_digest": plan.checksum,
@@ -1854,6 +1855,8 @@ def update_draft(
         or journal.payroll_payment_id is not None
         or journal.fixed_asset_depreciation_id is not None
         or journal.fixed_asset_retirement_id is not None
+        or (current.operation or {}).get("zero_opening")
+        or opening_inputs.SOURCE in (current.operation or {})
         or adjustment_evidence.from_operation(current.operation) is not None
         or allowances.managed(current.operation)
         or adjustments.managed(current.operation)
@@ -1925,6 +1928,19 @@ def _prepare_correction(
     operation = fiscal_carryforward.reverse_operation(
         original.revision.operation, day, original.revision.document_date,
     )
+    if opening_inputs.SOURCE in (original.revision.operation or {}):
+        if replacement is not None:
+            raise ConflictError(
+                "reverse the opening journal and prepare a new draft from the reviewed inputs"
+            )
+        operation = {
+            opening_inputs.REVERSAL: True,
+            fiscal_carryforward.LINE_BRANCHES: original.revision.operation[
+                fiscal_carryforward.LINE_BRANCHES
+            ],
+        }
+    if (original.revision.operation or {}).get("zero_opening"):
+        operation = {**(operation or {}), "zero_opening_reversal": True}
     if day < original.revision.document_date:
         raise InvalidInputError(
             "correction date precedes the original journal", field_name="document_date"
@@ -1970,7 +1986,7 @@ def _prepare_correction(
         is_confidential=original.revision.is_confidential or replacement_confidential,
         display_unit=settings.display_unit,
         settings_version=settings.version,
-        template=_template_snapshot(session, access.company_id),
+        template={},
         lines=reversed_lines,
         replacement_lines=replacement_lines,
         operation=operation,
@@ -2531,6 +2547,11 @@ def _post_header(
     posted_at: datetime,
 ) -> None:
     number = company_settings.issue_number(session, access, "journal", revision.document_date)
+    if period.requires_opening_sequence and not revision.is_opening:
+        if number.sequence == 1 or not fiscal_carryforward.has_effective_opening(
+            session, access.company_id, revision.fiscal_year,
+        ):
+            raise ConflictError("post the fiscal year opening before other journals")
     journal_range_locks.ensure_unlocked(
         session, access, year=revision.fiscal_year, day=revision.document_date,
         sequence=number.sequence,
@@ -2656,6 +2677,38 @@ def _lock_dependent_posting(
     )
     instrument_revaluation.lock_posting(session, access, record, original)
     return effects
+
+
+def _check_opening_inputs_for_posting(
+    session: Session, access: CompanyAccess, record: JournalRecord,
+) -> None:
+    revision = record.revision
+    if (
+        record.journal.kind != "opening"
+        or fiscal_carryforward.workflow(revision) == fiscal_carryforward.OPENING
+    ):
+        return
+    rows, _ = opening_inputs.review(session, access, revision.fiscal_year, for_posting=True)
+    source_token = (revision.operation or {}).get(opening_inputs.SOURCE)
+    if source_token is not None:
+        if opening_inputs.review_token(rows) != source_token:
+            raise ConflictError(
+                "opening inputs changed; create a new draft before posting", field_name="version",
+            )
+        return
+    for row in rows:
+        if row.amount_irr == "0":
+            continue
+        if row.line is None or not any(
+            line.account_id == row.line.account_id
+            and line.detail1_id == row.line.detail1_id
+            and line.detail2_id == row.line.detail2_id
+            and line.side == row.line.side
+            and line.amount_irr == Decimal(row.line.amount)
+            and fiscal_carryforward.branch_at(revision, line.position) == row.branch_id
+            for line in record.lines
+        ):
+            raise ConflictError("the opening journal omits a reviewed balance", field_name="version")
 
 
 def _check_posted_line_references(
@@ -2843,6 +2896,7 @@ def post(
     )
     has_replacement = bool(record.replacement_lines)
     prepared_lines, confidential = _check_posted_line_references(session, access, record)
+    _check_opening_inputs_for_posting(session, access, record)
 
     sources = {}
     for action in ("approve", "post"):

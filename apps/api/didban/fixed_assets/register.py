@@ -403,6 +403,16 @@ def _require_capacity(
         )
 
 
+def _require_register_action(
+    access: CompanyAccess, action: Literal["create", "edit", "import"]
+) -> None:
+    if action == "import":
+        access.require("fixed_assets", "import")
+        access.require("asset_register", "view")
+    else:
+        access.require("asset_register", action)
+
+
 def register(
     session: Session,
     access: CompanyAccess,
@@ -411,7 +421,7 @@ def register(
     action: Literal["create", "import"] = "create",
 ) -> FixedAsset:
     access = lock_current_membership(session, access)
-    access.require("asset_register", action)
+    _require_register_action(access, action)
     classification = category(session, access, values.category_id)
     source = _locked_source(session, access, values.source_journal_id)
     if values.parent_asset_id is not None:
@@ -510,7 +520,7 @@ def commission(
     action: Literal["edit", "import"] = "edit",
 ) -> FixedAssetService:
     access = lock_current_membership(session, access)
-    access.require("asset_register", action)
+    _require_register_action(access, action)
     row = asset(session, access, asset_id)
     lock(session, f"didban.fixed_asset.activity:{access.company_id}:{row.id}")
     if posted_retirement(session, row) is not None:

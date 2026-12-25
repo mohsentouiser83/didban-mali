@@ -35,7 +35,7 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
   const isChannel = document?.kind.startsWith('channel_');
   const returnPath = !document ? 'operations' : isCashOperation ? `operations/${document.kind.replaceAll('_','-')}` : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
   return <>
-    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات دریافت و پرداخت' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
+    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات بانکداری' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
       actions={document && !isCashOperation ? <ButtonLink href={`/companies/${id}/treasury/${returnPath}`}>{isCheck ? 'بازگشت به چک' : isChannel ? 'بازگشت به کانال' : 'بازگشت به تعهد'}</ButtonLink> : null} />
     {resource.loading && !document ? <Panel><SkeletonRows /></Panel> : resource.error ? <Panel><ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} /></Panel> :
       document && (Object.hasOwn(treasuryDocumentLabels, document.kind) ? <>

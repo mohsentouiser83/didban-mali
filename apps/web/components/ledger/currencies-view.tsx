@@ -34,7 +34,7 @@ export function CurrenciesView({ companyId, canEdit }: { companyId: string; canE
   return (
     <>
       <PageHeader
-        icon={<CurrencyCircleDollarIcon size={24} weight="duotone" />}
+        icon={<CurrencyCircleDollarIcon size={24} />}
         title="ارز‌ها و منابع نرخ"
         actions={canEdit ? (
           <Button icon={<PlusIcon size={18} aria-hidden />} onClick={() => setEditor({})}>افزودن ارز</Button>

@@ -26,7 +26,7 @@ const PeriodContext = createContext<{
   setData: (data: FiscalPeriods) => void;
 } | null>(null);
 
-export function CompanyPeriodProvider({ children }: { children: ReactNode }) {
+export function CompanyPeriodProvider({ children, initialPeriods }: { children: ReactNode; initialPeriods?: FiscalPeriods }) {
   const { company, can, loading: accessLoading } = useCompany();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -49,6 +49,7 @@ export function CompanyPeriodProvider({ children }: { children: ReactNode }) {
   const numbering = pathname.endsWith('/settings/numbering') && can('document_numbering', 'view');
   const resource = useResource(can('periods', 'view') ? `periods:${company.company_id}` : null, (signal) =>
     periodsApi.list(company.company_id, signal),
+    initialPeriods,
   );
   const settings = useResource(numbering && !can('periods', 'view') ? `numbering-year:${company.company_id}` : null,
     signal => companyApi.numberSeries(company.company_id, null, { signal }));

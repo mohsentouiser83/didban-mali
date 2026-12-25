@@ -45,7 +45,7 @@ export function FinancialReviewView({initialView}: {initialView?: string}) {
   const idleDays=params.get('idle_days')??undefined;
   const initialBranch=params.get('branch_id')??undefined;
   return <>
-    <PageHeader icon={<ChartLineUpIcon size={24} weight="duotone"/>} title={selected?.label ?? 'تحلیل مالی'} actions={<><ButtonLink href={`/companies/${id}/finance-work`}>صف کار‌های مالی</ButtonLink></>}/>
+    <PageHeader icon={<ChartLineUpIcon size={24}/>} title={selected?.label ?? 'تحلیل مالی'} actions={<><ButtonLink href={`/companies/${id}/finance-work`}>صف کار‌های مالی</ButtonLink></>}/>
     {!requested ? <div className="space-y-4">{[
       {label:'مرور و آمادگی مالی',views:['daily','weekly','monthly','readiness','explanations']},
       {label:'تحلیل عملکرد',views:['margin','margin-variance','profitability','collections-priority','idle-stock']},

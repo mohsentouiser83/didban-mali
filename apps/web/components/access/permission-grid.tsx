@@ -25,7 +25,7 @@ export function PermissionCell({ entry }: { entry: PermissionEntry }) {
   const Icon = entry.effective ? CheckCircleIcon : MinusCircleIcon;
   return (
     <div className={cn('flex min-w-24 items-start gap-1 text-xs', entry.effective ? 'text-success' : 'text-muted')}>
-      <Icon aria-hidden size={16} weight="duotone" className="shrink-0" />
+      <Icon aria-hidden size={16} className="shrink-0" />
       <div>
         <span className="block">{entry.effective ? 'مجاز' : 'غیرمجاز'}</span>
         <span className="text-muted">{sourceLabel(entry)}</span>

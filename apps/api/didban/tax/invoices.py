@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, localcontext
 
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess
+from didban.company import master_data
 from didban.errors import InvalidInputError, NotFoundError
 from didban.ledger import journals
+from didban.ledger.journal_inputs import money
 from didban.persistence.models import Company
 from didban.persistence.tax_models import VatRuleVersion
 from didban.persistence.trade_document_models import TradeDocument
@@ -130,4 +133,40 @@ def preview(
             total if len(covered) == len(result) else None,
             total,
             any(value != value.to_integral_value() for value in covered),
+        )
+
+
+@dataclass(frozen=True)
+class PurchaseDraftVat:
+    basis_irr: str
+    calculated_vat_irr: str | None
+    fractional_rial: bool
+
+
+def preview_purchase_draft(
+    session: Session,
+    access: CompanyAccess,
+    day: date,
+    lines: tuple[documents.LineInput, ...],
+) -> PurchaseDraftVat:
+    access.require("purchasing", "create")
+    access.require("tax", "view")
+    item_ids = {line.order_line_id for line in lines}
+    for item_id in sorted(item_ids):
+        master_data.require_reference(
+            session, access, record_id=item_id, kind="item", field_name="lines",
+        )
+    net = documents.rial_invoice_line_amounts(lines)
+    active = rates.applicable(session, access.company_id, item_ids, "purchase", day)
+    with localcontext(prec=65):
+        basis = sum(net, Decimal(0))
+        if active.keys() != item_ids:
+            return PurchaseDraftVat(money(basis), None, False)
+        taxes = [
+            amount * active[line.order_line_id].rate_percent / 100
+            for line, amount in zip(lines, net, strict=True)
+        ]
+        return PurchaseDraftVat(
+            money(basis), money(sum(taxes, Decimal(0))),
+            any(amount != amount.to_integral_value() for amount in taxes),
         )

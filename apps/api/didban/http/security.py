@@ -12,6 +12,7 @@ from starlette.responses import Response as StarletteResponse
 
 from didban.access import service
 from didban.access.service import Actor
+from didban.http.activity_middleware import attribute
 from didban.http.errors import ApiError, error_response
 from didban.persistence.database import transaction
 from didban.settings import get_settings
@@ -46,6 +47,7 @@ def current_actor(request: Request) -> Actor:
         actor = service.resolve_session(session, token)
     if actor is None:
         raise ApiError(status.HTTP_401_UNAUTHORIZED, "unauthenticated", "sign in required")
+    attribute(request, actor.user_id)
     return actor
 
 

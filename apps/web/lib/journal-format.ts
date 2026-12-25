@@ -64,6 +64,17 @@ export function journalTotals(lines: JournalLineInput[]) {
   return { debit: decimalText(debit, places), credit: decimalText(credit, places), difference: decimalText(debit - credit, places) };
 }
 
+export function sumRialAmounts(values: string[]) {
+  const places = 12;
+  let total = 0n;
+  for (const value of values) {
+    const amount = scaled(value, 0);
+    if (!amount) return null;
+    total += amount.integer * 10n ** BigInt(places - amount.places);
+  }
+  return decimalText(total, places);
+}
+
 export function formatJournalAmount(rial: string, unit: DisplayUnit) {
   const amount = scaled(rial, unit === 'IRT' ? -1 : 0);
   if (!amount) return '—';

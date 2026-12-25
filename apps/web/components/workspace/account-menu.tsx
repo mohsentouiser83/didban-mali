@@ -1,6 +1,7 @@
 'use client';
 
 import { BuildingsIcon } from '@phosphor-icons/react/dist/csr/Buildings';
+import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
 import { CaretDownIcon } from '@phosphor-icons/react/dist/csr/CaretDown';
 import { UserCircleIcon } from '@phosphor-icons/react/dist/csr/UserCircle';
 import { UsersIcon } from '@phosphor-icons/react/dist/csr/Users';
@@ -41,6 +42,8 @@ export function AccountMenu({ user, company }: { user: User; company?: Company }
       {(company || user.is_installation_admin) && <nav aria-label="حساب کاربری" className="mt-3 grid gap-1 border-t border-border pt-2">
         {company && <ButtonLink href={`/companies/${company.company_id}/settings/my-access`} variant="ghost" onClick={close}
           className="justify-start px-2 text-foreground" icon={<UserCircleIcon size={18} aria-hidden />}>دسترسی من</ButtonLink>}
+        {!company && user.is_installation_admin && <ButtonLink href="/settings/system-logs" variant="ghost" onClick={close}
+          className="justify-start px-2 text-foreground" icon={<ClockCounterClockwiseIcon size={18} aria-hidden />}>لاگ‌های سامانه</ButtonLink>}
         {user.is_installation_admin && <ButtonLink href="/settings/users" variant="ghost" onClick={close}
           className="justify-start px-2 text-foreground" icon={<UsersIcon size={18} aria-hidden />}>مدیریت نصب</ButtonLink>}
       </nav>}

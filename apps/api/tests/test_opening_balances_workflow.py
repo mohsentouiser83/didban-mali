@@ -192,3 +192,83 @@ def test_opening_preview_rejects_unbalanced_initial_balances(
     assert ready["rows"][0]["errors"] == [{"field": None, "code": "unbalanced_opening"}]
     assert client.post(f"{entry}/confirm", json={"version": ready["version"]}).status_code == 422
     assert client.get(f"{base}/journals").json() == []
+
+
+def test_master_record_opening_inputs_are_reviewed_once_before_posting(
+    company: tuple[TestClient, str],
+) -> None:
+    client, base = company
+    master = f"{base}/master-data"
+    bank_path = f"{master}/bank_account"
+    opening_path = f"{base}/journals/opening-balances/{YEAR}"
+    branch = client.post(f"{base}/branches", json={"code": "B1", "name": "Branch one"})
+    assert branch.status_code == 201, branch.text
+    branch_id = branch.json()["id"]
+
+    def create(path, code, **values):
+        response = client.post(path, json={"code": code, "name": code, **values})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    bank = create(bank_path, "BANK", branch_id=branch_id, opening_inputs={
+        "fiscal_year": YEAR, "balance_irr": "500", "reference": "Legacy bank statement",
+    })
+    create(f"{master}/cash_box", "CASH", opening_inputs={"fiscal_year": YEAR, "balance_irr": "0"})
+    create(f"{master}/counterparty", "PARTY", opening_inputs={
+        "fiscal_year": YEAR, "receivable_irr": "200", "payable_irr": "100",
+    })
+    register = client.get(f"{base}/master-data/opening-inputs/{YEAR}/bank_account").json()
+    assert register["rows"][bank["id"]]["balance_irr"] == "500"
+    review = client.get(f"{opening_path}/inputs").json()
+    assert [row["branch_name"] for row in review["rows"] if row["branch_id"] == branch_id] == [
+        "Branch one"
+    ]
+    assert sorted(row["amount_irr"] for row in review["rows"]) == ["0", "100", "200", "500"]
+    assert all(row["issue"] is None for row in review["rows"])
+
+    zero = client.post(opening_path, json={
+        "request_key": "zero", "lines": [], "zero_balance_confirmed": True,
+    })
+    assert zero.status_code == 409, zero.text
+    accounts = client.get(f"{base}/chart-of-accounts/accounts").json()
+    capital = next(a for a in accounts if a["code"] == CREDIT_ACCOUNT)["id"]
+    payload = {
+        "request_key": "from-records",
+        "opening_inputs_token": review["token"],
+        "opening_line_branches": [branch_id, None],
+        "lines": [
+            {"account_id": capital, "side": "credit", "amount": "500", "unit": "rial"},
+            {"account_id": capital, "side": "credit", "amount": "100", "unit": "rial"},
+        ],
+    }
+    response = client.post(opening_path, json=payload)
+    assert response.status_code == 201, response.text
+    draft = response.json()
+    assert draft["status"] == "draft" and draft["opening_from_records"]
+    assert draft["total_debit_irr"] == draft["total_credit_irr"] == "700"
+    bank_line = next(line for line in draft["lines"] if line["detail1_id"] == bank["id"])
+    assert bank_line["branch_id"] == branch_id
+    assert "Legacy bank statement" in bank_line["description"]
+    assert client.post(opening_path, json=payload).json()["id"] == draft["id"]
+
+    update = client.put(f"{bank_path}/{bank['id']}", json={
+        "code": bank["code"], "name": bank["name"], "version": bank["version"],
+        "branch_id": branch_id, "opening_inputs": {"fiscal_year": YEAR, "balance_irr": "600"},
+    })
+    assert update.status_code == 200, update.text
+    assert update.json()["version"] == bank["version"] + 1
+    approval = {key: draft[key] for key in ("version", "digest")}
+    assert client.post(f"{base}/journals/{draft['id']}/post", json=approval).status_code == 409
+    assert client.post(opening_path, json={**payload, "request_key": "stale"}).status_code == 409
+
+    latest = client.get(f"{opening_path}/inputs").json()
+    payload.update(request_key="fresh", opening_inputs_token=latest["token"])
+    payload["lines"][0]["amount"] = "600"
+    latest_draft = client.post(opening_path, json=payload)
+    assert latest_draft.status_code == 201, latest_draft.text
+    draft = latest_draft.json()
+    approval = {key: draft[key] for key in ("version", "digest")}
+    posted = client.post(f"{base}/journals/{draft['id']}/post", json=approval)
+    assert posted.status_code == 200, posted.text
+    assert posted.json()["status"] == "posted"
+    assert client.get(f"{opening_path}/inputs").json()["editable"] is False

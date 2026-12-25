@@ -13,7 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.inventory import opening as opening_inventory
-from didban.ledger import adjustment_evidence, journals, ledger_reports
+from didban.ledger import (
+    adjustment_evidence,
+    fiscal_carryforward,
+    journals,
+    ledger_reports,
+    opening_inputs,
+)
 from didban.ledger.fiscal_carryforward import branch_at
 from didban.ledger.journal_inputs import (
     AMOUNT_PATTERN,
@@ -96,30 +102,6 @@ class DraftRequest(ReplacementRequest):
         )
 
 
-class AdjustmentEvidenceIn(_In):
-    kind: adjustment_evidence.AdjustmentKind
-    source_reference: str = Field(min_length=1, max_length=120)
-    basis: str = Field(min_length=1, max_length=MAX_TEXT)
-    reason: str = Field(min_length=1, max_length=MAX_TEXT)
-    covered_from: date
-    covered_through: date
-    source_journal_id: uuid.UUID | None = None
-    source_version: Version | None = None
-    source_position: Version | None = None
-
-    def evidence(self) -> adjustment_evidence.Evidence:
-        return adjustment_evidence.Evidence(**self.model_dump())
-
-
-class CreateAdjustmentRequest(DraftRequest):
-    document_date: date
-    adjustment: AdjustmentEvidenceIn
-
-
-class UpdateAdjustmentRequest(CreateAdjustmentRequest):
-    version: Version
-
-
 class CreateJournalRequest(DraftRequest):
     request_key: Key
     kind: ManualDraftKind
@@ -127,6 +109,10 @@ class CreateJournalRequest(DraftRequest):
 
 class OpeningBalancesRequest(DraftRequest):
     request_key: Key
+    lines: list[LineRequest] = Field(max_length=MAX_LINES)
+    zero_balance_confirmed: bool = False
+    opening_inputs_token: Digest | None = None
+    opening_line_branches: list[uuid.UUID | None] | None = Field(default=None, max_length=MAX_LINES)
 
 
 class CopyAsTemplateRequest(_In):
@@ -248,6 +234,7 @@ class JournalOut(ReplacementOut):
     source_id: uuid.UUID | None
     source_kind: str | None
     adjustment: AdjustmentEvidenceOut | None = None
+    opening_from_records: bool = False
     branch_inventory_transfer: bool = False
     promotional_inventory_issue: bool = False
     purchase_transit_arrival: bool = False
@@ -404,6 +391,7 @@ def journal_out(record: journals.JournalRecord) -> JournalOut:
         source_id=journal.source_id,
         source_kind=record.source_kind,
         adjustment=AdjustmentEvidenceOut.model_validate(adjustment) if adjustment else None,
+        opening_from_records=opening_inputs.SOURCE in (revision.operation or {}),
         branch_inventory_transfer=(
             (revision.operation or {}).get("workflow") == "inventory_branch_transfer"
         ),
@@ -459,6 +447,23 @@ router = APIRouter(prefix="/api/companies/{company_id}/journals", tags=["journal
 reports = APIRouter(prefix="/api/companies/{company_id}/ledger", tags=["ledger"])
 
 
+@router.get("/summaries")
+def get_journal_summaries(
+    company_id: uuid.UUID,
+    actor: CurrentActor,
+    fiscal_year: Year = None,
+    status: JournalStatus | None = None,
+    search: Annotated[str | None, Query(max_length=120)] = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[journals.JournalSummary]:
+    with company_scope(actor, company_id) as (session, access):
+        return journals.list_summaries(
+            session, access, fiscal_year=fiscal_year, status=status, search=search,
+            offset=offset, limit=limit,
+        )
+
+
 @router.get("", response_model=list[JournalOut])
 def get_journals(
     company_id: uuid.UUID,
@@ -498,6 +503,48 @@ def create_journal(
         )
 
 
+class OpeningReviewRowOut(_Out):
+    record_id: uuid.UUID
+    kind: str
+    code: str
+    name: str
+    branch_id: uuid.UUID | None
+    branch_name: str | None
+    field: Literal["balance_irr", "receivable_irr", "payable_irr"]
+    amount_irr: str
+    side: Side
+    reference: str
+    account_code: str | None
+    account_title: str | None
+    issue: opening_inputs.Issue | None
+
+
+class OpeningReviewOut(_Out):
+    rows: list[OpeningReviewRowOut]
+    token: str | None
+    editable: bool
+    limited: bool
+
+
+@router.get("/opening-balances/{fiscal_year}/inputs")
+def get_opening_inputs(
+    company_id: uuid.UUID,
+    fiscal_year: Annotated[int, Path(ge=1300, le=1700)],
+    actor: CurrentActor,
+) -> OpeningReviewOut:
+    with company_scope(actor, company_id, consistent_snapshot=True) as (session, access):
+        access.require("journals", "create")
+        period = fiscal_carryforward.period_for_year(session, company_id, fiscal_year)
+        rows, limited = opening_inputs.review(session, access, fiscal_year)
+        can_prepare = access.branch_scope == "all" and access.can("chart_of_accounts", "view")
+        return OpeningReviewOut(
+            rows=[OpeningReviewRowOut.model_validate(row) for row in rows],
+            editable=opening_inputs.availability(session, period),
+            limited=limited or (bool(rows) and not can_prepare),
+            token=opening_inputs.review_token(rows) if can_prepare and not limited else None,
+        )
+
+
 @router.post(
     "/opening-balances/{fiscal_year}", response_model=JournalOut,
     status_code=status.HTTP_201_CREATED,
@@ -512,6 +559,11 @@ def create_initial_opening(
         return journal_out(journals.create_initial_opening(
             session, access, fiscal_year=fiscal_year,
             request_key=body.request_key, balances=body.draft(),
+            zero_balance_confirmed=body.zero_balance_confirmed,
+            opening_inputs_token=body.opening_inputs_token,
+            opening_line_branches=(
+                tuple(body.opening_line_branches) if body.opening_line_branches is not None else None
+            ),
         ))
 
 
@@ -731,31 +783,4 @@ def get_dimension_balances(
         )
 
 
-adjustments = APIRouter(
-    prefix="/api/companies/{company_id}/period-adjustments", tags=["period adjustments"],
-)
-
-
-@adjustments.post("", status_code=status.HTTP_201_CREATED)
-def create_period_adjustment(
-    company_id: uuid.UUID, body: CreateAdjustmentRequest, actor: CurrentActor,
-) -> JournalOut:
-    with company_scope(actor, company_id) as (session, access):
-        return journal_out(journals.create_period_adjustment(
-            session, access, draft=body.draft(), evidence=body.adjustment.evidence(),
-        ))
-
-
-@adjustments.put("/{journal_id}")
-def update_period_adjustment(
-    company_id: uuid.UUID, journal_id: uuid.UUID, body: UpdateAdjustmentRequest,
-    actor: CurrentActor,
-) -> JournalOut:
-    with company_scope(actor, company_id) as (session, access):
-        return journal_out(journals.update_period_adjustment(
-            session, access, journal_id=journal_id, version=body.version, draft=body.draft(),
-            evidence=body.adjustment.evidence(),
-        ))
-
-
-ROUTERS: tuple[APIRouter, ...] = (router, reports, adjustments)
+ROUTERS: tuple[APIRouter, ...] = (router, reports)

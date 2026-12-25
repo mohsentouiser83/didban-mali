@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
 from didban.http.trade_order_routes import DecimalInput, ISODate, RequestKey
+from didban.tax import invoices
 from didban.trade import documents, orders
 
 router = APIRouter(
@@ -104,6 +105,13 @@ class DirectInvoiceLineRequest(BaseModel):
     quantity: DecimalInput
     unit_price_irr: DecimalInput | None = None
     unit_price_currency: DecimalInput | None = None
+    unit_discount: DecimalInput | None = None
+
+    def draft_line(self) -> documents.LineInput:
+        return documents.LineInput(
+            self.item_id, self.quantity, self.unit_price_irr, self.unit_price_currency,
+            unit_discount=self.unit_discount,
+        )
 
 
 class DirectInvoiceRequest(DocumentDraftFields):
@@ -112,9 +120,7 @@ class DirectInvoiceRequest(DocumentDraftFields):
     lines: list[DirectInvoiceLineRequest] = Field(min_length=1, max_length=orders.MAX_LINES)
 
     def draft(self) -> documents.DraftInput:
-        return self.draft_fields(tuple(documents.LineInput(
-            line.item_id, line.quantity, line.unit_price_irr, line.unit_price_currency
-        ) for line in self.lines))
+        return self.draft_fields(tuple(line.draft_line() for line in self.lines))
 
 
 class DocumentMatchOut(BaseModel):
@@ -136,6 +142,7 @@ class DocumentLineOut(BaseModel):
     quantity: str
     unit_price_irr: str | None
     unit_price_currency: str | None
+    unit_discount: str | None = None
     order_unit_price_irr: str
     lot_id: uuid.UUID | None
     matches: list[DocumentMatchOut]
@@ -278,4 +285,41 @@ def create_direct_invoice(
         return DirectInvoiceOut(order_id=order_id, invoice=TradeDocumentOut.model_validate(record))
 
 
-ROUTERS: tuple[APIRouter, ...] = (router, register_router, direct_router)
+class PurchaseDraftVatLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: uuid.UUID
+    quantity: DecimalInput
+    unit_price_irr: DecimalInput
+    unit_discount: DecimalInput | None = None
+
+    def draft_line(self) -> documents.LineInput:
+        return documents.LineInput(
+            self.item_id, self.quantity, self.unit_price_irr, unit_discount=self.unit_discount,
+        )
+
+
+class PurchaseDraftVatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    document_date: ISODate
+    lines: list[PurchaseDraftVatLine] = Field(min_length=1, max_length=orders.MAX_LINES)
+
+
+purchase_draft_router = APIRouter(
+    prefix="/api/companies/{company_id}/trade/purchase/direct-invoice-vat",
+    tags=["trade documents"],
+)
+
+
+@purchase_draft_router.post("")
+def preview_direct_purchase_vat(
+    company_id: uuid.UUID, body: PurchaseDraftVatRequest, actor: CurrentActor,
+) -> invoices.PurchaseDraftVat:
+    with company_scope(actor, company_id) as (session, access):
+        return invoices.preview_purchase_draft(
+            session, access, body.document_date, tuple(line.draft_line() for line in body.lines),
+        )
+
+
+ROUTERS: tuple[APIRouter, ...] = (router, register_router, direct_router, purchase_draft_router)

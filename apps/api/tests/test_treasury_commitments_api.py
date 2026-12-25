@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import _CORRECTION_DATE, _DOCUMENT_DATE, Books, _created, _ok, books
 from tests.test_treasury_transfers_api import _bank
 
@@ -73,6 +74,7 @@ def _legs(document: dict) -> set[tuple[str, str, str]]:
 
 
 def test_loan_instalment_keeps_principal_interest_and_penalty_distinct(books: Books) -> None:
+    post_zero_opening(books)
     party, bank = _party(books), _bank(books)
     loan = _commitment(
         books,
@@ -195,6 +197,7 @@ def _assert_verified_bank_balance_tracks_reconciliation(
 
 
 def test_guarantee_memorandum_release_offsets_the_original_pair(books: Books) -> None:
+    post_zero_opening(books)
     guarantee = _commitment(books, _party(books), "guarantee_received")
     registered = _post(books, _document(books, guarantee, "guarantee_record", "1000"))
     assert _legs(registered) == {("90103", "debit", "1000"), ("90104", "credit", "1000")}

@@ -68,8 +68,9 @@ function CountEditor({items,warehouses,onClose,onSaved}:{items:MasterRecord[];wa
     <SelectField id="count-warehouse_id" label="انبار" required value={warehouse} placeholder="انتخاب" options={warehouses.filter((row)=>row.is_active).map((row)=>({value:row.id,label:warehouseLabel(warehouses,row.id)}))} onChange={(e)=>setWarehouse(e.target.value)} error={fieldErrors.warehouse_id}/>
     <TextField id="count-count_date" label="تاریخ شمارش (شمسی)" calendar ltr required value={date} onChange={(e)=>setDate(e.target.value)} error={fieldErrors.count_date}/>
     <TextField id="count-reference" label="مرجع شمارش" required value={reference} onChange={(e)=>setReference(e.target.value)} error={fieldErrors.reference}/>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">اقلام شمارش</h3><Button variant="secondary" onClick={()=>setLines((current)=>[...current,newLine()])}>افزودن ردیف</Button></div>
     {lines.map((line,index)=><CountLineEditor key={index} index={index} line={line} items={items} update={(next)=>setLines((current)=>current.map((row,i)=>i===index?next:row))} remove={lines.length>1?()=>setLines((current)=>current.filter((_,i)=>i!==index)):undefined}/>)}
-    <Button variant="secondary" onClick={()=>setLines((current)=>[...current,newLine()])}>افزودن ردیف</Button><FormMessage>{formError}</FormMessage>
+    <FormMessage>{formError}</FormMessage>
   </div></Dialog>;
 }
 function CountLineEditor({line,index,items,update,remove}:{line:CountLineInput;index:number;items:MasterRecord[];update:(line:CountLineInput)=>void;remove?:()=>void}){

@@ -15,6 +15,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     Text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -82,6 +83,7 @@ from didban.persistence.master_data_models import (
     CompanyCurrency,
     CounterpartyCommercialProfile,
     MasterDataRecord,
+    OpeningBalanceInput,
 )
 from didban.persistence.messenger_models import MessengerPairing
 from didban.persistence.payroll_models import (
@@ -329,6 +331,19 @@ class AccessAuditEvent(Base):
     created_at: Mapped[datetime] = _created()
 
 
+class SystemActivity(Base):
+    __tablename__ = "system_activity"
+
+    id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    company_id: Mapped[uuid.UUID | None] = _uuid()
+    actor_user_id: Mapped[uuid.UUID | None] = _uuid()
+    channel: Mapped[str] = mapped_column(String(16))
+    operation: Mapped[str] = mapped_column(String(300))
+    method: Mapped[str | None] = mapped_column(String(8))
+    status_code: Mapped[int | None] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class CompanySettings(Base):
     """Current company settings (D24). Each version is snapshotted."""
 
@@ -365,6 +380,17 @@ class CompanySettingsVersion(Base):
     snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_by: Mapped[uuid.UUID] = _uuid()
     created_at: Mapped[datetime] = _created()
+
+
+class BranchInsuranceUnit(Base):
+    __tablename__ = "branch_insurance_units"
+
+    company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    branch_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
+    insurance_code: Mapped[str] = mapped_column(String(40))
+    version: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[uuid.UUID] = _uuid()
+    updated_at: Mapped[datetime] = _created()
 
 
 class BranchTaxUnit(Base):
@@ -409,7 +435,9 @@ class IssuedDocumentNumber(Base):
     issued_at: Mapped[datetime] = _created()
 
 
-class DocumentTemplate(Base):
+class ArchivedDocumentTemplate(Base):
+    """Read-only installation evidence from the retired per-document settings."""
+
     __tablename__ = "document_templates"
 
     company_id: Mapped[uuid.UUID] = _uuid(primary_key=True)
@@ -481,6 +509,7 @@ class FiscalPeriod(Base):
     fiscal_year: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
+    requires_opening_sequence: Mapped[bool] = mapped_column(Boolean, server_default=true())
     is_closed: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = _created()
@@ -577,17 +606,20 @@ REGISTRY: tuple[type[Base], ...] = (
     MembershipProfile,
     PermissionOverride,
     AccessAuditEvent,
+    SystemActivity,
     CompanySettings,
     CompanySettingsVersion,
     BranchTaxUnit,
+    BranchInsuranceUnit,
     DocumentNumberSeries,
     IssuedDocumentNumber,
-    DocumentTemplate,
+    ArchivedDocumentTemplate,
     CompanyChart,
     ChartAccount,
     ChartAccountRole,
     CompanyCurrency,
     MasterDataRecord,
+    OpeningBalanceInput,
     CounterpartyCommercialProfile,
     TradeOrder,
     TradeOrderLine,

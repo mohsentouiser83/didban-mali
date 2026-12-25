@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import (
     _CORRECTION_DATE,
     _DOCUMENT_DATE,
@@ -134,6 +135,7 @@ def test_count_reconciles_cash_book_and_requires_the_exact_adjustment(books: Boo
 
 
 def test_petty_cash_funding_expense_and_return_preserve_custodian_capacity(books: Books) -> None:
+    post_zero_opening(books)
     employee = _created(
         books.manager.post(
             f"{books.base}/master-data/employee",
@@ -234,6 +236,7 @@ def _assert_channel_bank_reconciliation(
 def test_payout_reconciles_net_fee_and_receipts_then_reversal_restores_capacity(
     books: Books, kind: str
 ) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     clearing = _created(
         books.manager.post(
@@ -348,6 +351,7 @@ def test_payout_reconciles_net_fee_and_receipts_then_reversal_restores_capacity(
 
 
 def test_completed_transfer_reverses_both_stages_and_can_be_replaced(books: Books) -> None:
+    post_zero_opening(books)
     bank, cash = _bank(books), books.cash_box_id
     transfer = _created(_transfer(books, "transfer", cash, bank, "500"))
     dispatch = _ok(_prepare(books, transfer, "dispatch"))
@@ -416,6 +420,7 @@ def test_completed_transfer_reverses_both_stages_and_can_be_replaced(books: Book
 def test_bank_fee_posts_separately_and_requires_release_of_bank_match_before_reversal(
     books: Books,
 ) -> None:
+    post_zero_opening(books)
     bank = _bank(books)
     fee = _create(books, "bank_fee", "FEE-B01", bank, "25")
     posted = _ok(_post_document(books, _prepare_document(books, fee)))

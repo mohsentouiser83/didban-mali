@@ -19,7 +19,7 @@ export function SkeletonRows({ rows = 4, label = 'در حال بارگذاری' 
 }
 
 export function EmptyState({
-  icon = <ListBulletsIcon size={40} weight="duotone" />,
+  icon = <ListBulletsIcon size={40} />,
   title,
   description,
   action,
@@ -46,7 +46,7 @@ export function EmptyState({
 export function ErrorState({ message, action }: { message: string; action?: ReactNode }) {
   return (
     <div role="alert" className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-      <WarningCircleIcon aria-hidden size={32} weight="duotone" className="text-danger" />
+      <WarningCircleIcon aria-hidden size={32} className="text-danger" />
       <p className="max-w-md text-sm">{message}</p>
       {action}
     </div>

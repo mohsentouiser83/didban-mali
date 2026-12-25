@@ -91,6 +91,28 @@ def test_master_record_type_and_duplicate_errors_name_the_field(admin: TestClien
     assert (duplicate.status_code, duplicate.json()["error"]["field"]) == (409, "code")
 
 
+def test_reference_search_pagination_and_scope(admin: TestClient) -> None:
+    _user(admin, "picker")
+    company = _company(admin, "Picker")
+    _member(admin, company, "picker", "finance_manager")
+    manager = _login("picker@example.com")
+    root = f"/api/companies/{company}/master-data"
+    for code, service in (("A1", False), ("A2", False), ("A3", True)):
+        response = manager.post(f"{root}/item", json={
+            "code": code, "name": "کالا " + code, "unit": "kg", "is_service": service,
+        })
+        assert response.status_code == 201
+    url = f"{root}/options/item"
+    assert manager.get(url, params={"limit": 1, "offset": 1}).json()[0]["code"] == "A2"
+    assert manager.get(url, params={"search": "كالا A۲"}).json()[0]["code"] == "A2"
+    assert manager.get(url, params={"search": "%"}).json() == []
+    service = manager.get(f"{root}/options/service").json()
+    assert [row["code"] for row in service] == ["A3"]
+    assert manager.get(url, params={"record_id": service[0]["id"]}).json() == []
+    assert manager.get(url, params={"limit": 101}).status_code == 422
+    assert admin.get(url).status_code == 403
+
+
 def test_new_item_records_its_first_inventory_profile(admin: TestClient) -> None:
     from sqlalchemy import select
 

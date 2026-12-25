@@ -1,6 +1,6 @@
-import { redirect } from 'next/navigation';
+import { CashOperationsView } from '@/components/treasury/cash-operations-view';
+import { RequirePermission } from '@/components/workspace/require-permission';
 
-export default async function Page({params}: {params: Promise<{companyId: string}>}) {
-  const {companyId} = await params;
-  redirect(`/companies/${companyId}/treasury/operations/cash-count`);
+export default function Page() {
+  return <RequirePermission module="treasury" action="view"><CashOperationsView /></RequirePermission>;
 }

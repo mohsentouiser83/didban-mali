@@ -98,7 +98,7 @@ export function WorkbookImportDrawer({ companyId, kind, title, onClose, onConfir
       placement="end"
       size="lg"
       title={title}
-      icon={<FileXlsIcon size={22} weight="duotone" />}
+      icon={<FileXlsIcon size={22} />}
       onClose={busy ? () => undefined : onClose}
       footer={item?.status === 'ready' && !showMapping && !denied ? (
         <Button busy={busy} busyLabel="در حال تأیید" disabled={!item.rows.length || item.rows.some((row) => row.errors.length)} onClick={confirm}>

@@ -7,11 +7,15 @@ from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
+
 from tests import test_sales_dispatch_posting_api as dispatch_api
 from tests.test_inventory_reports_api import _map_cost_roles, _post_landed_cost
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _preparation, _trial
 from tests.test_stocktakes_api import _shortage_accounts
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
+
+pytestmark = pytest.mark.usefixtures("opened_ledger")
 
 admin = dispatch_api.admin
 drafts = dispatch_api.drafts

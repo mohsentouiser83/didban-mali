@@ -1,8 +1,39 @@
 import 'server-only';
 
 import { cookies } from 'next/headers';
+import { cache } from 'react';
+import type { JournalSummary } from './api/journals';
+import type { FiscalPeriods } from './api/periods';
+import type { CompanyAccess, Me } from './api/types';
 
-import type { Me } from './api/types';
+type Workspace = { access: CompanyAccess; periods: FiscalPeriods | null };
+
+export const getWorkspace = cache(async (companyId: string): Promise<Workspace | undefined> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return;
+  try {
+    const response = await getJson(`/api/companies/${companyId}/periods/workspace`, token);
+    if (response.status === 200) return response.body as Workspace;
+  } catch {
+    // The existing client requests handle independent access and period errors.
+  }
+});
+
+export async function getInitialJournals(companyId: string, limit: number) {
+  const workspace = await getWorkspace(companyId);
+  if (!workspace?.access.permissions.some(p => p.module === 'journals' && p.action === 'view')) return;
+  const year = workspace.periods?.current_fiscal_year;
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return;
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (year) query.set('fiscal_year', String(year));
+  try {
+    const response = await getJson(`/api/companies/${companyId}/journals/summaries?${query}`, token);
+    if (response.status === 200) return { year, rows: response.body as JournalSummary[] };
+  } catch {
+    // Let the client retry and surface an error in the list.
+  }
+}
 
 const apiUrl = process.env.DIDBAN_API_URL || 'http://127.0.0.1:8000';
 const SESSION_COOKIE = 'didban_session';

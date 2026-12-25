@@ -19,7 +19,7 @@ export function SettingsCategoryView({ category }: { category: { id: SettingsCat
   const Icon = settingsCategoryIcons[category.id];
 
   return <>
-    <PageHeader title={category.label} icon={<Icon size={24} weight="duotone" />} />
+    <PageHeader title={category.label} icon={<Icon size={24} />} />
     {!access && loading ? <Panel><SkeletonRows rows={5} /></Panel> : !access ? (
       <Panel><ErrorState message={errorMessage(error)} action={<Button variant="secondary" onClick={reload}>تلاش دوباره</Button>} /></Panel>
     ) : !authorized ? (

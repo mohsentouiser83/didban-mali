@@ -19,7 +19,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { orderIcons } from '@/components/trade/order-icons';
 import { cn } from '@/lib/cn';
-import { treasuryGroups, treasuryRegisters } from '@/lib/treasury-navigation';
+import { tradeSections } from '@/lib/trade-navigation';
+import { bankingSections, settlementLists, treasuryRegisters } from '@/lib/treasury-navigation';
 
 import { useCompany } from './company-access-provider';
 
@@ -36,37 +37,50 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
   const base = `/companies/${companyId}`;
   const view = (...modules: string[]) => modules.every(module => can(module, 'view'));
   const section = (path: string, label: string, allowed = true): WorkspaceSection => ({ href: `${base}/${path}`, label, allowed });
-  const treasurySections = treasuryGroups(can).map(group => ({
-    ...section(`treasury/${group.registers[0].path}`, group.label),
-    matchPaths: group.registers.map(register => `${base}/treasury/${register.path}`),
-  }));
+  const inventorySections = [
+    section('inventory/receipts', 'رسید انبار'),
+    section('inventory/issues', 'خروج انبار'),
+    section('inventory/operations/counts', 'انبارگردانی'),
+  ];
+  const commerce = tradeSections(can);
+  const registerSection = (group: { path: string; label: string; paths: string[] }) => ({
+    ...section(`treasury/${group.path}`, group.label),
+    matchPaths: group.paths.map(path => `${base}/treasury/${path}`),
+  });
+  const settlements = settlementLists(can).map(registerSection);
+  const banking = bankingSections(can).map(registerSection);
+  const registers = treasuryRegisters(can);
+  const searchRegisters = (sections: typeof settlements) => registers
+    .filter(register => sections.some(group => group.matchPaths.includes(`${base}/treasury/${register.path}`)))
+    .map(register => section(`treasury/${register.path}`, register.label));
   return [
     { href: base, label: 'میز کار', icon: HouseIcon, allowed: true },
     { ...section('journals', 'اسناد حسابداری', view('journals')), icon: NotebookIcon, sections: [
-      section('journals', 'فهرست اسناد'), section('journals/adjustments', 'تعدیلات دوره'),
+      section('journals', 'فهرست اسناد'),
       section('journals/locks', 'بستن اسناد', view('periods')),
     ] },
-    { ...section('purchases', 'خرید', view('purchasing')), icon: orderIcons.purchase, sections: [
-      section('purchases/invoices', 'فاکتور خرید کالا'),
-      section('purchases/services', 'فاکتور خرید خدمات'),
-      section('purchases/returns', 'برگشت از خرید', view('journals')),
-      section('purchases', 'گردش خرید'),
-    ] },
-    { ...section('sales', 'فروش', view('sales')), icon: orderIcons.sale, sections: [
-      section('sales/quotes', 'پیش‌فاکتورها'), section('sales/invoices', 'فاکتور فروش'),
-      section('sales/returns', 'برگشت از فروش', view('inventory', 'journals')),
-      section('sales', 'سفارش‌های فروش'),
-      section('sales/commercial/contract', 'قرارداد‌ها', view('counterparties')),
-    ] },
-    { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon, sections: [
-      section('inventory', 'موجودی انبار'),
-      section('inventory/issues', 'حواله انبار'),
-      section('inventory/operations/counts', 'انبارگردانی'),
-      section('inventory/adjustments', 'تعدیلات انبار'),
-    ] },
-    { ...section('treasury', 'دریافت و پرداخت', treasurySections.length > 0), icon: WalletIcon,
-      sections: treasurySections,
-      searchSections: treasuryRegisters(can).map(register => section(`treasury/${register.path}`, register.label)),
+    { ...section(commerce[0]?.path ?? 'trade', 'خرید و فروش', commerce.length > 0), icon: orderIcons.sale,
+      matchPaths: [`${base}/sales`, `${base}/purchases`, `${base}/trade`],
+      keywords: ['فاکتور خرید', 'فاکتور فروش', 'خرید کالا', 'خرید خدمات'],
+      sections: commerce.map(item => ({
+        ...section(item.path, item.label),
+        matchPaths: item.path === 'trade/invoices'
+          ? [`${base}/trade/invoices`, `${base}/trade/new`, `${base}/sales/invoices`, `${base}/purchases/invoices`, `${base}/purchases/services`]
+          : item.path === 'trade/returns' ? [`${base}/trade/returns`, `${base}/sales/returns`, `${base}/purchases/returns`] : undefined,
+      })),
+    },
+    { ...section('inventory', 'انبار', view('inventory')), icon: ArchiveBoxIcon,
+      sections: inventorySections,
+    },
+    { ...section('treasury', 'دریافت و پرداخت', settlements.length > 0), icon: WalletIcon,
+      matchPaths: settlements.flatMap(group => group.matchPaths),
+      sections: settlements,
+      searchSections: [...settlements.filter(group => group.matchPaths.length > 2), ...searchRegisters(settlements)],
+    },
+    { ...section('banking', 'بانکداری', banking.length > 0), icon: BankIcon,
+      matchPaths: banking.flatMap(group => group.matchPaths),
+      sections: banking,
+      searchSections: [...banking.filter(group => group.href.endsWith('/operations')), ...searchRegisters(banking)],
     },
     { ...section(view('reconciliation') ? 'reconciliation' : 'reconciliation/fiscal-comparisons', 'مغایرت‌گیری', view('reconciliation') || (view('tax', 'journals') && (view('sales') || view('purchasing')))), icon: BankIcon, sections: [
       section('reconciliation', 'تراکنش‌های بانکی', view('reconciliation')),
@@ -82,9 +96,9 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
         section('payroll', 'پرسنل و حقوق'), section('payroll/deductions/insurance', 'فهرست بیمه حقوق'),
       section('payroll/deductions/tax', 'فهرست مالیات حقوق'),
       ] },
-    { ...section('fixed-assets', 'دارایی‌های ثابت', view('fixed_assets')), icon: BuildingsIcon, sections: [
-      section('fixed-assets', 'دفتر دارایی‌ها'), section('fixed-assets/categories', 'گروه‌های دارایی'),
-      section('fixed-assets/reconciliation', 'تطبیق با دفتر کل', view('reports')),
+    { ...section('fixed-assets', 'دارایی‌های ثابت', view('asset_register')), icon: BuildingsIcon, sections: [
+      section('fixed-assets', 'دفتر دارایی‌ها'),
+      section('fixed-assets/reconciliation', 'تطبیق با دفتر کل', view('asset_reconciliation', 'reports')),
     ] },
     { ...section('budgets', 'بودجه و تعهدات', view('budgets')), icon: ChartPieSliceIcon },
     { ...section('reports', 'گزارش‌ها', view('reports')), icon: ChartBarIcon, direct: true, sections: [
@@ -107,8 +121,9 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
   const toggleLabel = compact ? 'باز کردن فهرست کامل بخش‌ها' : 'جمع کردن فهرست بخش‌ها';
   const links = (
     <nav id={mobile ? undefined : 'workspace-desktop-navigation'} aria-label="میز کار شرکت" className="flex flex-col gap-1">
-      {items.filter(({ allowed }) => allowed).map(({ href, label, icon: Icon, sections, direct }, index) => {
-        const active = pathname === href || (href !== base && pathname.startsWith(`${href}/`));
+      {items.filter(({ allowed }) => allowed).map(({ href, label, icon: Icon, sections, direct, matchPaths }, index) => {
+        const active = pathname === href || (href !== base && (matchPaths ?? [href])
+          .some(path => pathname === path || pathname.startsWith(`${path}/`)));
         const children = sections?.filter(section => section.allowed) ?? [];
         const grouped = !direct && children.length > 1;
         const disclosure = disclosures[href];
@@ -123,16 +138,18 @@ export function WorkspaceNavigation({ mobile = false }: { mobile?: boolean }) {
           setDisclosures(previous => ({ ...previous, [href]: { path: pathname, expanded: !expanded } }));
         };
         const rowStyles = cn('relative flex min-h-11 items-center rounded-control text-sm transition-colors motion-control',
-          active ? 'bg-primary-soft font-medium text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground',
+          (grouped || active) && 'font-medium',
+          active ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-primary-soft hover:text-foreground',
           !mobile && compact ? 'mx-auto size-11 justify-center' : 'gap-3 px-3');
         const rowContent = <>
-          <Icon aria-hidden size={19} weight={active ? 'duotone' : 'regular'} className="shrink-0" />
+          <Icon aria-hidden size={19} className="shrink-0" />
           <span className={!mobile && compact ? 'sr-only' : 'min-w-0 flex-1 truncate text-start'}>{label}</span>
         </>;
-        const link = <Link href={href} aria-current={active && (!grouped || !current) ? 'page' : undefined}
-          aria-label={label} title={!mobile && compact ? label : undefined}
-          onClick={mobile ? () => setOpen(false) : undefined} className={rowStyles}>{rowContent}</Link>;
-        if (!grouped) return <div key={href}>{link}</div>;
+        if (!grouped) return <div key={href}>
+          <Link href={href} aria-current={active ? 'page' : undefined}
+            aria-label={label} title={!mobile && compact ? label : undefined}
+            onClick={mobile ? () => setOpen(false) : undefined} className={rowStyles}>{rowContent}</Link>
+        </div>;
         const caret = <CaretDownIcon aria-hidden size={14} className={cn('shrink-0 motion-safe:transition-transform motion-navigation', expanded && 'rotate-180')} />;
         return <div key={href}>
           <Button variant="ghost" aria-label={label} aria-expanded={expanded} aria-controls={id}

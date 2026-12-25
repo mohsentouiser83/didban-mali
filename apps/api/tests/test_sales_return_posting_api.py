@@ -9,9 +9,18 @@ import pytest
 
 from tests import test_sales_invoice_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
+from tests.journal_helpers import post_zero_opening
 from tests.test_journals_api import _OPENING_DATE, _create_journal
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
-from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
+from tests.test_trade_documents_api import (
+    TradeDrafts,
+    _created,
+    _document,
+    _line,
+    _register,
+    _reject,
+    _submit,
+)
 from tests.test_workbook_import_api import _confirm, _standard, _upload
 
 admin = sales_api.admin
@@ -20,9 +29,11 @@ books = sales_api.books
 sales_books = sales_api.sales_books
 
 
-def _sold(books: TradeDrafts) -> tuple[str, dict, str]:
+def _sold(books: TradeDrafts, *, customer_id: str | None = None) -> tuple[str, dict, str]:
     sales_api._stock(books, "2", "401")
-    documents, order_line, customer = sales_api._sale_order(books, "returned-sale", "2")
+    documents, order_line, customer = sales_api._sale_order(
+        books, "returned-sale", "2", customer_id=customer_id
+    )
     _, delivery = sales_api._post_delivery(
         books, documents, order_line, "2", "return-original-dispatch", day="2026-12-15"
     )
@@ -64,7 +75,7 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
 ) -> None:
     books = sales_books
     manager = books.manager
-    invoice_path, references, customer = _sold(books)
+    invoice_path, references, customer, opening_id = _sold_with_opening_balance(books)
     cash = settlement_api._cash_box(books)
     receipt = _created(settlement_api._receipt(manager, books, "collected", customer, cash, "500"))
     collection = _ok(settlement_api._prepare(books, receipt, (references["invoice_id"], "500")))
@@ -146,12 +157,15 @@ def test_sales_return_restores_exact_fifo_and_leaves_excess_as_customer_credit(
         "quarantined": Decimal("1.5"),
     }
     _check_remaining_capacity_and_resale(books, root, first_body)
-    _check_refund_capacity(books, customer, cash, references["invoice_id"], second["id"])
+    _check_refund_capacity(
+        books, customer, cash, references["invoice_id"], second["id"], opening_id
+    )
 
 
 def test_invoice_discount_allocates_rounding_and_reduces_the_return_credit(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     sales_api._stock(books, "2", "400")
@@ -195,6 +209,7 @@ def test_invoice_discount_allocates_rounding_and_reduces_the_return_credit(
 def test_discounted_prebilling_relieves_net_obligation_and_supports_return(
     sales_books: TradeDrafts,
 ) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     sales_api._stock(books, "3", "600")
@@ -239,6 +254,7 @@ def test_discounted_prebilling_relieves_net_obligation_and_supports_return(
 def test_commission_uses_contract_terms_and_adjusts_after_return(
     sales_books: TradeDrafts, closing_rate: str | None,
 ):
+    post_zero_opening(sales_books)
     books, manager = sales_books, sales_books.manager
     sales_api._stock(books, "2", "400")
     purchase = _ok(manager.get(books.documents.removesuffix("/documents")))
@@ -394,7 +410,7 @@ def _verify_foreign_return_settlement(
 
 
 def _check_refund_capacity(
-    books: TradeDrafts, customer: str, cash: str, invoice_id: str, return_id: str,
+    books: TradeDrafts, customer: str, cash: str, invoice_id: str, return_id: str, opening_id: str,
 ) -> None:
     manager = books.manager
     adjustment = f"{books.base}/stage2/settlement-adjustments"
@@ -422,12 +438,12 @@ def _check_refund_capacity(
     _reject(manager.put(
         f"{adjustment}/{excess['id']}/posting", json={**evidence, "version": excess["version"]},
     ), "amount_irr")
-    _check_credit_offset(books, customer, invoice_id, return_id)
+    _check_credit_offset(books, customer, invoice_id, return_id, opening_id)
 
 
-def _check_credit_offset(
-    books: TradeDrafts, customer: str, original_invoice: str, return_id: str,
-) -> None:
+def _sold_with_opening_balance(books: TradeDrafts) -> tuple[str, dict, str, str]:
+    # The customer's prior receivable belongs to the first journal, before stock and sales.
+    customer = _register(books.manager, books.base, "counterparty", "customer-returned-sale")
     client, base = books.manager, books.base
     accounts = {
         row["code"]: row["id"] for row in _ok(client.get(f"{base}/chart-of-accounts/accounts"))
@@ -442,10 +458,18 @@ def _check_credit_offset(
         ],
     }))
     _ok(client.post(f"{base}/journals/{opening['id']}/post", json=_approval(opening)))
+    invoice_path, references, customer = _sold(books, customer_id=customer)
+    return invoice_path, references, customer, opening["id"]
+
+
+def _check_credit_offset(
+    books: TradeDrafts, customer: str, original_invoice: str, return_id: str, opening_id: str,
+) -> None:
+    client, base = books.manager, books.base
     path = f"{base}/imports/opening-invoices"
     preview = _upload(client, path, _standard(client, path, {
         "reference": "OPEN-OFFSET", "direction": "receipt", "counterparty_id": customer,
-        "invoice_date": "2026-03-19", "amount_irr": "150", "source_journal_id": opening["id"],
+        "invoice_date": "2026-03-19", "amount_irr": "150", "source_journal_id": opening_id,
         "source_position": "1", "evidence": "Reviewed previous invoice evidence",
     }))
     [effect] = _confirm(client, path, preview)["effects"]
@@ -528,6 +552,7 @@ def _check_remaining_capacity_and_resale(books: TradeDrafts, root: str, first_bo
 
 
 def test_receipt_after_return_draft_requires_new_approval(sales_books: TradeDrafts) -> None:
+    post_zero_opening(sales_books)
     books = sales_books
     manager = books.manager
     invoice_path, references, customer = _sold(books)
