@@ -24,6 +24,7 @@ export function StudioWidgetFields({ companyId, definition, widget, index, error
 }) {
   const query = studioPeriodQuery(definition.period);
   const [tab, setTab] = useState('data');
+  if (tab !== 'data' && (errors.title || errors.source)) setTab('data');
   const source = widget.source ?? '';
   const catalog = useResource(query && source ? `studio-source:${companyId}:${source}:${query}` : null,
     (signal) => standardReportsApi.read(companyId, source, query!, signal));
@@ -82,7 +83,7 @@ export function StudioWidgetFields({ companyId, definition, widget, index, error
       </div>
       <ViewTabs label="تنظیمات بخش" value={tab} onChange={setTab} panelIdPrefix={prefix}
         options={[{ value: 'data', label: 'داده‌ها' }, { value: 'filters', label: 'فیلترها' }, { value: 'display', label: 'نمایش' }]} />
-      {catalog.error && <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش دوباره</Button>} />}
+      {Boolean(catalog.error) && <ErrorState message={errorMessage(catalog.error)} action={<Button variant="secondary" onClick={catalog.reload}>تلاش دوباره</Button>} />}
       <TabContent value={tab} className="grid min-w-0 gap-4" >
         <div role="tabpanel" id={`${prefix}-panel-data`} aria-labelledby={`${prefix}-tab-data`} hidden={tab !== 'data'} className="space-y-4">
           <TextField id={`${prefix}-title`} label="عنوان بخش" data-initial-focus error={errors.title} value={widget.title} required maxLength={120} onChange={event => patch({ title: event.target.value })} />
@@ -100,6 +101,7 @@ export function StudioWidgetFields({ companyId, definition, widget, index, error
           </>}
         </div>
         <div role="tabpanel" id={`${prefix}-panel-filters`} aria-labelledby={`${prefix}-tab-filters`} hidden={tab !== 'filters'} className="space-y-4">
+          <p className="text-sm text-muted">بازهٔ زمانی بخش از تنظیمات گزارش گرفته می‌شود.</p>
       {statusOptions.length || widget.status ? <SelectField id={`${prefix}-status`} label="وضعیت" value={widget.status ?? ''}
         options={[{ value: '', label: 'همهٔ وضعیت‌ها' }, ...[...new Set([...statusOptions, ...(widget.status ? [widget.status] : [])])].map((value) => ({ value, label: value }))]}
         onChange={(event) => patch({ status: event.target.value || null })} /> : null}
