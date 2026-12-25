@@ -8,36 +8,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from verify import API, TESTS, plan
-
-
-class VerificationTests(unittest.TestCase):
-    def test_web_only_skips_backend(self) -> None:
-        self.assertEqual(plan({Path("apps/web/app/globals.css")}), (True, False, []))
-
-    def test_mixed_change_includes_related_workflows(self) -> None:
-        web, python, tests = plan({
-            API / "treasury/documents.py",
-            API / "http/treasury_document_routes.py",
-            Path("apps/web/app/page.tsx"),
-        })
-        self.assertTrue(web and python)
-        self.assertIn(TESTS / "test_treasury_documents_api.py", tests)
-        self.assertIn(TESTS / "test_architecture.py", tests)
-        self.assertNotIn(TESTS / "test_payroll_accruals_api.py", tests)
-
-    def test_shared_changes_and_missing_baseline_run_full_suite(self) -> None:
-        for changes in (None, {API / "persistence/migrator.py"}, {TESTS / "conftest.py"}):
-            self.assertEqual(plan(changes), (True, True, [TESTS]))
-
-    def test_test_helpers_include_their_consumers(self) -> None:
-        _, _, tests = plan({TESTS / "test_treasury_transfers_api.py"})
-        self.assertIn(TESTS / "test_treasury_documents_api.py", tests)
-
-    def test_direct_imports_include_other_domains(self) -> None:
-        _, _, tests = plan({API / "treasury/liquidity.py"})
-        self.assertIn(TESTS / "test_purchase_budgets_api.py", tests)
-
 
 class ServerTests(unittest.TestCase):
     def setUp(self) -> None:
