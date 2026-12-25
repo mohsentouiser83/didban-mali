@@ -340,6 +340,7 @@ export function previewDirectPurchaseVat(id: string, body: PurchaseVatDraft, sig
   return apiRequest<{
     basis_irr: string;
     calculated_vat_irr: string | null;
+    missing_rules?: boolean;
     fractional_rial: boolean;
   }>(`/api/companies/${id}/trade/purchase/direct-invoice-vat`, { method: 'POST', body, signal });
 }

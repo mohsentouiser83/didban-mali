@@ -1,4 +1,4 @@
-"""Cash counts, fees, petty cash and channel payouts against approved journal drafts."""
+"""Cash counts, credit events and channel payouts against approved journal drafts."""
 
 from __future__ import annotations
 
@@ -29,9 +29,6 @@ from didban.treasury import channels, checks, commitments, service
 
 DocumentKind = Literal[
     "cash_count",
-    "bank_fee",
-    "petty_expense",
-    "petty_return",
     "channel_payout",
     "channel_shortage",
     "channel_overage",
@@ -43,19 +40,17 @@ DocumentKind = Literal[
     "guarantee_release",
 ]
 Status = Literal["recorded", "balanced", "draft", "posted", "reversed"]
-_PETTY = frozenset({"petty_expense", "petty_return"})
-# Historical funding records retain payroll confidentiality and reversal controls.
+# Retired records retain their original access and reversal controls.
 _RETIRED_FUNDING = "petty_funding"
-_CONFIDENTIAL_PETTY = _PETTY | {_RETIRED_FUNDING}
+_CONFIDENTIAL_PETTY = frozenset({_RETIRED_FUNDING, "petty_expense", "petty_return"})
+_RETIRED = _CONFIDENTIAL_PETTY | {"bank_fee"}
 _ALLOCATED_CHANNEL_DOCUMENTS = frozenset({"channel_payout", "channel_shortage"})
 _TITLE = {
     "cash_count": "تعدیل شمارش صندوق",
-    "bank_fee": "کارمزد بانکی",
-    "petty_expense": "هزینه از تنخواه",
-    "petty_return": "برگشت مانده تنخواه",
-    "channel_payout": "واریز تسویه کانال پرداخت",
-    "channel_shortage": "تعدیل کسری تسویه کانال پرداخت",
-    "channel_overage": "ثبت اضافه واریز کانال پرداخت",
+    "bank_fee": "کارمزد انتقال وجه",
+    "channel_payout": "واریز تسویه کانال دریافت",
+    "channel_shortage": "تعدیل کسری تسویه کانال دریافت",
+    "channel_overage": "ثبت اضافه واریز کانال دریافت",
     "check_presentment": "واگذاری چک به بانک",
     "check_clearance": "وصول یا پرداخت چک",
     "loan_draw": "دریافت تسهیلات",
@@ -83,7 +78,6 @@ class DocumentInput:
     reference: str
     evidence: str
     amount_irr: str
-    instrument_kind: service.InstrumentKind | None = None
     instrument_id: uuid.UUID | None = None
     counter_account_id: uuid.UUID | None = None
     fee_irr: str = "0"
@@ -272,6 +266,8 @@ def _get(session: Session, access: CompanyAccess, document_id: uuid.UUID) -> Tre
 
 def _record(session: Session, access: CompanyAccess, document: TreasuryDocument) -> DocumentRecord:
     payload = dict(document.payload)
+    if document.transfer_id:
+        payload["transfer_id"] = str(document.transfer_id)
     company_wide = document.branch_id is None and access.branch_scope != "all"
     hide_comparison = document.kind == "cash_count" and (
         company_wide or (payload.get("book_confidential") and not access.can("payroll", "view"))
@@ -390,35 +386,6 @@ def _payload(
                 book_confidential=confidential,
             )
         return payload
-    if values.kind == "bank_fee":
-        _reference(
-            session,
-            access,
-            record_id=values.scope_id,
-            kind="bank_account",
-            branch_id=values.branch_id,
-        )
-        return payload
-    if values.kind in _PETTY:
-        _reference(
-            session, access, record_id=values.scope_id, kind="employee", branch_id=values.branch_id
-        )
-        if values.kind == "petty_expense":
-            payload["counter_account_id"] = str(values.counter_account_id)
-            return payload
-        if values.instrument_id is None or values.instrument_kind is None:
-            raise InvalidInputError("select the return destination", field_name="instrument_id")
-        _reference(
-            session,
-            access,
-            record_id=values.instrument_id,
-            kind=values.instrument_kind,
-            branch_id=values.branch_id,
-        )
-        payload.update(
-            instrument_kind=values.instrument_kind, instrument_id=str(values.instrument_id)
-        )
-        return payload
     return _channel_payload(session, access, values, amount, payload)
 
 
@@ -466,7 +433,7 @@ def create(
 ) -> DocumentRecord:
     access = orders.lock_current_membership(session, access)
     access.require("treasury_documents", "create")
-    if values.kind not in _TITLE:
+    if values.kind not in _TITLE or values.kind in _RETIRED:
         raise InvalidInputError("unknown treasury document kind", field_name="kind")
     if values.branch_id is None and access.branch_scope != "all":
         raise PermissionDeniedError("company-wide treasury evidence requires all branches")
@@ -474,7 +441,8 @@ def create(
     key = required_text(request_key, "idempotency_key", maximum=service.MAX_REQUEST_KEY)
     reference = required_text(values.reference, "reference", maximum=service.MAX_REFERENCE)
     evidence = required_text(values.evidence, "evidence", maximum=service.MAX_EVIDENCE_LENGTH)
-    identity = digest(asdict(values))
+    # Preserve the digest of requests recorded before petty cash retirement.
+    identity = digest({**asdict(values), "instrument_kind": None})
     _lock(session, access.company_id, f"request:{key}")
     saved = session.scalar(
         select(TreasuryDocument).where(
@@ -608,58 +576,6 @@ def _count_lines(
     ), comparison
 
 
-def _petty_lines(
-    session: Session, access: CompanyAccess, document: TreasuryDocument, exclude: uuid.UUID | None
-) -> tuple[LineInput, ...]:
-    petty = _instrument_account(session, access, "employee", document.scope_id, document.branch_id)
-    amount = Decimal(document.payload["amount_irr"])
-    balance, _ = _ledger_position(
-        session,
-        access,
-        account_id=petty.id,
-        detail_id=document.scope_id,
-        through=document.document_date,
-        branch_id=document.branch_id,
-        exclude_journal_id=exclude,
-    )
-    if balance is None or amount > balance:
-        raise ConflictError("petty cash does not have enough verified book capacity")
-    owner = _line(document, petty, "credit", amount, "employee", document.scope_id)
-    if document.kind == "petty_expense":
-        expense = _adjustment_account(
-            session, access, uuid.UUID(document.payload["counter_account_id"]), "debit"
-        )
-        if not expense.code.startswith(("7", "8")):
-            raise InvalidInputError("select an expense account", field_name="counter_account_id")
-        return _line(document, expense, "debit", amount), owner
-    instrument_kind = document.payload["instrument_kind"]
-    instrument_id = uuid.UUID(document.payload["instrument_id"])
-    account = _instrument_account(
-        session, access, instrument_kind, instrument_id, document.branch_id
-    )
-    return owner, _line(document, account, "debit", amount, instrument_kind, instrument_id)
-
-
-def _bank_lines(
-    session: Session, access: CompanyAccess, document: TreasuryDocument
-) -> tuple[LineInput, ...]:
-    if document.kind != "bank_fee":
-        return _channel_lines(session, access, document)
-    bank = _instrument_account(
-        session, access, "bank_account", document.scope_id, document.branch_id
-    )
-    amount = Decimal(document.payload["amount_irr"])
-    fee_account = _role(session, access, "bank_fees")
-    if bank.id == fee_account.id:
-        raise InvalidInputError(
-            "the fee account must be separate from the bank", field_name="account_mapping"
-        )
-    return (
-        _line(document, fee_account, "debit", amount),
-        _line(document, bank, "credit", amount, "bank_account", document.scope_id),
-    )
-
-
 def _channel_lines(
     session: Session, access: CompanyAccess, document: TreasuryDocument
 ) -> tuple[LineInput, ...]:
@@ -715,18 +631,31 @@ def _draft(
         context.prec = 65
         if document.kind == "cash_count":
             lines, comparison = _count_lines(session, access, document, account_id, exclude)
-        elif document.kind in _PETTY:
-            lines = _petty_lines(session, access, document, exclude)
+        elif document.kind == "bank_fee":
+            bank = _instrument_account(
+                session, access, "bank_account", document.scope_id, document.branch_id
+            )
+            expense = _role(session, access, "bank_fees")
+            if expense.id == bank.id or expense.normal_balance != "debit":
+                raise InvalidInputError(
+                    "configure the bank fee expense account", field_name="account_mapping"
+                )
+            fee = Decimal(document.payload["amount_irr"])
+            lines = (
+                _line(document, expense, "debit", fee, "bank_account", document.scope_id),
+                _line(document, bank, "credit", fee, "bank_account", document.scope_id),
+            )
         elif document.kind in checks.CHECK_EVENTS:
             lines = _check_lines(session, access, document, exclude)
         elif document.kind in commitments.EVENTS:
             lines = _commitment_lines(session, access, document, exclude)
         else:
-            lines = _bank_lines(session, access, document)
+            lines = _channel_lines(session, access, document)
     draft = DraftInput(
         document.document_date,
         document.branch_id,
-        f"{_TITLE[document.kind]} {document.reference}",
+        document.evidence if document.transfer_id
+        else f"{_TITLE[document.kind]} {document.reference}",
         lines,
     )
     operation: Operation = {
@@ -992,8 +921,8 @@ def _require_source_reversible(
 
 
 def _require_active_document(document: TreasuryDocument) -> None:
-    if document.kind == _RETIRED_FUNDING:
-        raise ConflictError("petty cash funding has been retired")
+    if document.kind in _RETIRED and document.transfer_id is None:
+        raise ConflictError("this treasury operation has been retired")
 
 
 def prepare(

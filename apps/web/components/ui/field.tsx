@@ -48,6 +48,23 @@ export function ControlLabel({
   );
 }
 
+export function DetailField({ label, icon, children, className }: {
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={cn('min-h-16 min-w-0 text-sm', className)}>
+      <dt className="flex min-h-6 items-center gap-1.5 text-muted">
+        <span aria-hidden className="shrink-0 text-primary">{icon}</span>
+        {label}
+      </dt>
+      <dd className="mt-1 wrap-anywhere leading-6">{children}</dd>
+    </div>
+  );
+}
+
 export function FieldError({ id, children }: { id: string; children?: ReactNode }) {
   if (!children) return null;
   return (

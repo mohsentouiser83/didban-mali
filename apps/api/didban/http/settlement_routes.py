@@ -125,6 +125,7 @@ class SettlementOut(BaseModel):
     instrument_id: uuid.UUID
     instrument_name: str
     amount_irr: str
+    bank_fee_irr: str | None
     currency_code: str | None
     original_amount: str | None
     settlement_rate_effective_date: date | None

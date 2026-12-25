@@ -4,8 +4,9 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { detailIcon } from '@/components/ui/detail';
 import { Dialog } from '@/components/ui/dialog';
-import { FormMessage } from '@/components/ui/field';
+import { DetailField, FormMessage } from '@/components/ui/field';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { RowActions } from '@/components/ui/row-actions';
@@ -61,7 +62,7 @@ export function ScheduleHistoryDialog({ companyId, item, onClose }: { companyId:
   const history = useResource(`delivery-schedule-runs:${companyId}:${item.id}`, (signal) => reportDeliveryApi.scheduleHistory(companyId, item.id, signal));
   const selected = useResource(deliveryId ? `delivery-run:${companyId}:${deliveryId}` : null, (signal) => reportDeliveryApi.get(companyId, deliveryId!, signal));
   return <Dialog open title="تاریخچهٔ اجرای برنامه" size="lg" onClose={onClose}>
-    <div className="space-y-3"><div className="flex items-center justify-between gap-2"><Badge>نسخهٔ {toPersianDigits(String(item.action.version))}</Badge><Button variant="secondary" onClick={history.reload}>به‌روزرسانی</Button></div>
+    <div className="space-y-3"><div className="flex items-center justify-between gap-2"><Badge>نسخهٔ {toPersianDigits(String(item.action.version))}</Badge><Button icon={detailIcon('refresh')} variant="soft" onClick={history.reload}>به‌روزرسانی</Button></div>
       {history.loading ? <SkeletonRows /> : history.error ? <ErrorState message={errorMessage(history.error)} action={<Button onClick={history.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="اجرا‌های زمان‌بندی‌شده" emptyContent={<EmptyState icon={<CalendarBlankIcon size={40} />} title="برنامه هنوز اجرا نشده است" />}><THead><tr><TH>زمان اجرا</TH><TH>نتیجه</TH><TH className="w-px"><span className="sr-only">تحویل</span></TH></tr></THead><tbody>
         {history.data?.length ? history.data.map((run) => <TR key={`${run.version}:${run.due_at}`} detail={run.record_id ? () => setDeliveryId(run.record_id!) : undefined}><TD className="whitespace-nowrap">{formatDateTime(run.due_at)}</TD><TD><Badge tone={run.status === 'succeeded' ? 'success' : 'warning'}>{run.outcome === 'delivery_queued' ? 'درخواست ثبت شد' : run.status === 'blocked' ? 'اجرا مسدود شد' : 'اجرا ثبت شد'}</Badge></TD><TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${formatDateTime(run.due_at)}`} actions={[...(run.record_id ? [{ id: 'view', label: "مشاهدهٔ تحویل", onSelect: () => setDeliveryId(run.record_id!) }] : [])]}/></TD></TR>) : null}
       </tbody></Table>}
@@ -76,8 +77,8 @@ export function DeliveryDetailsDialog({ companyId, item, onClose }: { companyId:
   const latest = current.data ?? item;
   return <Dialog open title="جزئیات تحویل گزارش" size="lg" onClose={onClose}>
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><DeliveryState delivery={latest} /><Button variant="secondary" onClick={() => { resource.reload(); current.reload(); }}>به‌روزرسانی</Button></div>
-      <dl className="grid gap-2 text-sm sm:grid-cols-2"><div><dt className="text-muted">گیرنده</dt><dd>{latest.recipient_name ?? 'گیرندهٔ ثبت‌شده'}</dd></div><div><dt className="text-muted">کانال</dt><dd>{channelLabels[latest.channel]}</dd></div><div><dt className="text-muted">زمان ثبت درخواست</dt><dd>{formatDateTime(latest.created_at)}</dd></div><div><dt className="text-muted">زمان برنامه‌ریزی‌شده</dt><dd>{formatDateTime(latest.scheduled_for)}</dd></div>{latest.revoked_at ? <div><dt className="text-muted">زمان لغو</dt><dd>{formatDateTime(latest.revoked_at)}</dd></div> : null}</dl>
+      <div className="flex flex-wrap items-center justify-between gap-2"><DeliveryState delivery={latest} /><Button icon={detailIcon('refresh')} variant="soft" onClick={() => { resource.reload(); current.reload(); }}>به‌روزرسانی</Button></div>
+      <dl className="grid gap-2 text-sm sm:grid-cols-2"><DetailField label="گیرنده" icon={detailIcon('person')}>{latest.recipient_name ?? 'گیرندهٔ ثبت‌شده'}</DetailField><DetailField label="کانال" icon={detailIcon('channel')}>{channelLabels[latest.channel]}</DetailField><DetailField label="زمان ثبت درخواست" icon={detailIcon('time')}>{formatDateTime(latest.created_at)}</DetailField><DetailField label="زمان برنامه‌ریزی‌شده" icon={detailIcon('schedule')}>{formatDateTime(latest.scheduled_for)}</DetailField>{latest.revoked_at ? <DetailField label="زمان لغو" icon={detailIcon('cancel')}>{formatDateTime(latest.revoked_at)}</DetailField> : null}</dl>
       {current.error ? <FormMessage>{errorMessage(current.error)}</FormMessage> : null}
       {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} /> : <Table stickyFirstColumn caption="رویداد‌های تحویل"><THead><tr><TH>نسخهٔ وضعیت</TH><TH>زمان</TH><TH>وضعیت سرویس</TH></tr></THead><tbody>{resource.data?.map((event) => <TR key={event.version}><TD>{toPersianDigits(String(event.version))}</TD><TD className="whitespace-nowrap">{formatDateTime(event.created_at)}</TD><TD><Badge tone={deliveryStatusLabels[event.status]?.tone ?? 'neutral'}>{deliveryStatusLabels[event.status]?.label ?? 'نامشخص'}</Badge>{event.reason ? <p className="text-sm text-muted">{deliveryReason(event.reason)}</p> : null}</TD></TR>)}</tbody></Table>}
     </div>

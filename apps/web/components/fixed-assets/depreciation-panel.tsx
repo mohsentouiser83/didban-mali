@@ -1,4 +1,5 @@
 'use client';
+import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,7 +23,14 @@ import { AssetPosting,methodLabels,validRial } from './asset-shared';
 
 function QuoteSummary({quote}:{quote:DepreciationQuote}){
   return <div className="grid gap-3"><p className="text-sm text-muted">{formatDate(quote.period_start)} تا {formatDate(quote.period_end)} · {methodLabels[quote.method as keyof typeof methodLabels]??quote.method}</p>
-    <dl className="grid gap-3 sm:grid-cols-3">{[['استهلاک این دوره',quote.depreciation_irr],['استهلاک انباشته پیش از دوره',quote.prior_accumulated_irr],['استهلاک انباشته پایان دوره',quote.ending_accumulated_irr],['ارزش دفتری پایان دوره',quote.ending_carrying_irr],['ارزش اسقاط',quote.residual_irr],['کاهش ارزش',quote.impairment_irr]].map(([label,value])=><div key={label} className="rounded-control bg-canvas p-3"><dt className="text-sm text-muted">{label}</dt><dd className="mt-1 font-medium">{formatOrderAmount(value)}</dd></div>)}</dl>
+    <DetailFields fields={[
+      ['استهلاک این دوره', formatOrderAmount(quote.depreciation_irr), 'amount'],
+      ['استهلاک انباشته پیش از دوره', formatOrderAmount(quote.prior_accumulated_irr), 'amount'],
+      ['استهلاک انباشته پایان دوره', formatOrderAmount(quote.ending_accumulated_irr), 'amount'],
+      ['ارزش دفتری پایان دوره', formatOrderAmount(quote.ending_carrying_irr), 'balance'],
+      ['ارزش اسقاط', formatOrderAmount(quote.residual_irr), 'amount'],
+      ['کاهش ارزش', formatOrderAmount(quote.impairment_irr), 'difference']
+    ]} />
     {quote.period_units!==null&&<p className="text-sm">
       تولید دوره {toPersianDigits(quote.period_units)} از {toPersianDigits(quote.expected_units??'')} ·
       مدرک {quote.production_evidence} · نسخه {toPersianDigits(String(quote.production_version))}
@@ -52,7 +60,7 @@ function ProductionForm({item,onSave}:{item:Production|null;onSave:(body:Product
       value={units} onChange={event=>setUnits(event.target.value)} error={form.fieldErrors.units}/>
     <TextField id="asset-production-evidence" label="مدرک تولید" required maxLength={240}
       value={evidence} onChange={event=>setEvidence(event.target.value)} error={form.fieldErrors.evidence}/>
-    <Button className="justify-self-start" variant="secondary" busy={form.busy} onClick={save}>
+    <Button className="justify-self-start" variant="soft" icon={detailIcon('status')} busy={form.busy} onClick={save}>
       {item?'اصلاح تولید دوره':'ثبت تولید دوره'}
     </Button>
     <FormMessage>{form.formError}</FormMessage>
@@ -97,8 +105,8 @@ function DepreciationPeriod({position,onChanged}:{position:AssetPosition;onChang
       {byUnits&&production.data===null&&<p className="text-sm text-muted">برای محاسبه استهلاک، تولید دوره را ثبت کنید.</p>}
       {stale&&<p className="text-sm text-warning">تولید دوره تغییر کرده است. پیش‌نویس را دوباره آماده کنید.</p>}
       {record.loading||production.loading||preview.loading?<SkeletonRows/>:record.error?<ErrorState message={errorMessage(record.error)} action={<Button onClick={record.reload}>تلاش مجدد</Button>}/>:preview.error?<ErrorState message={errorMessage(preview.error)} action={<Button onClick={preview.reload}>تلاش مجدد</Button>}/>:quote?<QuoteSummary quote={quote}/>:position.retired_on&&<p className="text-sm text-muted">دارایی خارج شده است. می‌توانید سند دوره‌های ثبت‌شده را مشاهده کنید.</p>}
-      {record.data&&!stale&&!production.error&&!production.loading&&<><Badge tone={record.data.journal.status==='posted'?'success':'warning'}>{record.data.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس سند'}</Badge><JournalPostingReview journal={record.data.journal}/><div className="flex flex-wrap gap-2">{record.data.journal.status==='draft'&&canPrepare&&<Button variant="secondary" busy={form.busy} onClick={prepare}>بازآماده‌سازی</Button>}<AssetPosting journal={record.data.journal} onPost={()=>fixedAssetsApi.postDepreciation(id,assetId,numericYear,month,record.data!.journal)} onSaved={()=>{record.reload();onChanged();toast.success('استهلاک ثبت قطعی شد.');}}/></div></>}
-      {(!record.data||stale)&&quote&&!record.loading&&BigInt(quote.depreciation_irr)>0n&&canPrepare&&<Button className="justify-self-start" busy={form.busy} onClick={prepare}>آماده‌سازی پیش‌نویس استهلاک</Button>}
+      {record.data&&!stale&&!production.error&&!production.loading&&<><Badge tone={record.data.journal.status==='posted'?'success':'warning'}>{record.data.journal.status==='posted'?'ثبت قطعی':'پیش‌نویس سند'}</Badge><JournalPostingReview journal={record.data.journal}/><DetailActions>{record.data.journal.status==='draft'&&canPrepare&&<Button icon={detailIcon('refresh')} variant="soft" busy={form.busy} onClick={prepare}>بازآماده‌سازی</Button>}<AssetPosting journal={record.data.journal} onPost={()=>fixedAssetsApi.postDepreciation(id,assetId,numericYear,month,record.data!.journal)} onSaved={()=>{record.reload();onChanged();toast.success('استهلاک ثبت قطعی شد.');}}/></DetailActions></>}
+      {(!record.data||stale)&&quote&&!record.loading&&BigInt(quote.depreciation_irr)>0n&&canPrepare&&<Button icon={detailIcon('edit')} className="justify-self-start" busy={form.busy} onClick={prepare}>آماده‌سازی پیش‌نویس استهلاک</Button>}
       <FormMessage>{form.formError}</FormMessage>
     </>}
   </Panel>;

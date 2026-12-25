@@ -43,6 +43,7 @@ class CreateSettlementRequest(BaseModel):
     instrument_kind: service.InstrumentKind
     instrument_id: uuid.UUID
     amount_irr: WholeRial
+    bank_fee_irr: WholeRial | None = None
     currency_code: Annotated[str | None, Field(default=None, pattern=r"^[A-Za-z]{3}$")]
     original_amount: FxAmount | None = None
     settlement_rate_effective_date: ISODate | None = None
@@ -62,6 +63,7 @@ class CreateSettlementRequest(BaseModel):
             instrument_kind=self.instrument_kind,
             instrument_id=self.instrument_id,
             amount_irr=self.amount_irr,
+            bank_fee_irr=self.bank_fee_irr,
             reference=self.reference,
             currency_code=self.currency_code,
             original_amount=self.original_amount,

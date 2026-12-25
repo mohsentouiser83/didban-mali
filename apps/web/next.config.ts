@@ -17,6 +17,8 @@ const config: NextConfig = {
   },
   async redirects() {
     return [
+      { source: '/companies/:companyId/treasury/channels', destination: '/companies/:companyId/settings/channels', permanent: false },
+      { source: '/companies/:companyId/treasury/channels/:channelId', destination: '/companies/:companyId/settings/channels/:channelId', permanent: false },
       { source: '/companies/:companyId/sales/settlements', destination: '/companies/:companyId/treasury/receipts', permanent: false },
       { source: '/companies/:companyId/purchases/settlements', destination: '/companies/:companyId/treasury/payments', permanent: false },
       { source: '/companies/:companyId/sales/open-items', destination: '/companies/:companyId/treasury/receivables', permanent: false },

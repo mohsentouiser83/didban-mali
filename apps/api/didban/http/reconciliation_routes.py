@@ -1,4 +1,4 @@
-"""HTTP entry points for bank statement intake and ledger reconciliation."""
+"""HTTP entry points for bank statement intake and payout reconciliation."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstr
 
 from didban.http.access_routes import company_scope
 from didban.http.security import CurrentActor
-from didban.reconciliation import counterparties, inventory, payouts, reports, service
+from didban.reconciliation import payouts, reports, service
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/reconciliation", tags=["reconciliation"]
@@ -208,44 +208,6 @@ def get_bank_account_status(
     with company_scope(actor, company_id) as (session, access):
         return reports.bank_account_status(
             session, access, through_value_date=through_value_date, bank_account_id=bank_account_id
-        )
-
-
-@router.get("/inventory-ledger", response_model=inventory.InventoryReconciliation)
-def get_inventory_reconciliation(
-    company_id: uuid.UUID,
-    actor: CurrentActor,
-    through_date: Annotated[ISODate, Query()],
-    branch_id: Annotated[uuid.UUID | None, Query()] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-) -> inventory.InventoryReconciliation:
-    """Compare owned stock at cost with the inventory control accounts through a date."""
-    with company_scope(actor, company_id) as (session, access):
-        return inventory.inventory_reconciliation(
-            session, access, through_date=through_date, branch_id=branch_id,
-            offset=offset, limit=limit,
-        )
-
-
-@router.get(
-    "/counterparty-ledger/{direction}", response_model=counterparties.CounterpartyReconciliation
-)
-def get_counterparty_reconciliation(
-    company_id: uuid.UUID,
-    direction: counterparties.Direction,
-    actor: CurrentActor,
-    through_date: Annotated[ISODate, Query()],
-    branch_id: Annotated[uuid.UUID | None, Query()] = None,
-    counterparty_id: Annotated[uuid.UUID | None, Query()] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-) -> counterparties.CounterpartyReconciliation:
-    """Compare invoice balances and their posted reductions with trade control accounts."""
-    with company_scope(actor, company_id) as (session, access):
-        return counterparties.counterparty_reconciliation(
-            session, access, direction=direction, through_date=through_date, branch_id=branch_id,
-            counterparty_id=counterparty_id, offset=offset, limit=limit,
         )
 
 

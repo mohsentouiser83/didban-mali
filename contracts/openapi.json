@@ -2970,66 +2970,6 @@
         "title": "BankDetailsInput",
         "type": "object"
       },
-      "BankFee": {
-        "additionalProperties": false,
-        "properties": {
-          "amount_irr": {
-            "pattern": "^[0-9]{1,24}$",
-            "title": "Amount Irr",
-            "type": "string"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "evidence": {
-            "maxLength": 240,
-            "minLength": 1,
-            "title": "Evidence",
-            "type": "string"
-          },
-          "kind": {
-            "const": "bank_fee",
-            "title": "Kind",
-            "type": "string"
-          },
-          "reference": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Reference",
-            "type": "string"
-          },
-          "scope_id": {
-            "description": "Bank account identifier",
-            "format": "uuid",
-            "title": "Scope Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "document_date",
-          "reference",
-          "evidence",
-          "amount_irr",
-          "kind",
-          "scope_id"
-        ],
-        "title": "BankFee",
-        "type": "object"
-      },
       "BarcodeLookupOut": {
         "properties": {
           "barcode": {
@@ -8644,205 +8584,6 @@
         "title": "CounterpartyCommercialRequest",
         "type": "object"
       },
-      "CounterpartyDifference": {
-        "properties": {
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "counterparty_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Counterparty Id"
-          },
-          "difference_irr": {
-            "title": "Difference Irr",
-            "type": "string"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "journal_id": {
-            "format": "uuid",
-            "title": "Journal Id",
-            "type": "string"
-          },
-          "ledger_irr": {
-            "title": "Ledger Irr",
-            "type": "string"
-          },
-          "source_document_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Source Document Ids",
-            "type": "array"
-          },
-          "subledger_irr": {
-            "title": "Subledger Irr",
-            "type": "string"
-          }
-        },
-        "required": [
-          "journal_id",
-          "document_date",
-          "branch_id",
-          "counterparty_id",
-          "source_document_ids",
-          "subledger_irr",
-          "ledger_irr",
-          "difference_irr"
-        ],
-        "title": "CounterpartyDifference",
-        "type": "object"
-      },
-      "CounterpartyReconciliation": {
-        "properties": {
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "control_account_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Control Account Ids",
-            "type": "array"
-          },
-          "counterparty_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Counterparty Id"
-          },
-          "coverage_limits": {
-            "items": {
-              "enum": [
-                "branch_scope",
-                "confidential_scope",
-                "missing_trade_account"
-              ],
-              "type": "string"
-            },
-            "title": "Coverage Limits",
-            "type": "array"
-          },
-          "difference_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Difference Irr"
-          },
-          "differences": {
-            "items": {
-              "$ref": "#/components/schemas/CounterpartyDifference"
-            },
-            "title": "Differences",
-            "type": "array"
-          },
-          "direction": {
-            "enum": [
-              "receipt",
-              "payment"
-            ],
-            "title": "Direction",
-            "type": "string"
-          },
-          "discrepancy_count": {
-            "title": "Discrepancy Count",
-            "type": "integer"
-          },
-          "ledger_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Irr"
-          },
-          "policy_version": {
-            "default": 1,
-            "title": "Policy Version",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "matched",
-              "differences",
-              "no_activity",
-              "missing_trade_account"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "subledger_irr": {
-            "title": "Subledger Irr",
-            "type": "string"
-          },
-          "through_date": {
-            "format": "date",
-            "title": "Through Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "direction",
-          "through_date",
-          "branch_id",
-          "counterparty_id",
-          "status",
-          "coverage_limits",
-          "subledger_irr",
-          "ledger_irr",
-          "difference_irr",
-          "control_account_ids",
-          "discrepancy_count",
-          "differences"
-        ],
-        "title": "CounterpartyReconciliation",
-        "type": "object"
-      },
       "Coverage": {
         "properties": {
           "code": {
@@ -9664,6 +9405,18 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "bank_fee_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Fee Irr"
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -9963,6 +9716,18 @@
             "pattern": "^[0-9]{1,24}$",
             "title": "Amount Irr",
             "type": "string"
+          },
+          "bank_fee_irr": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,24}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Fee Irr"
           },
           "branch_id": {
             "anyOf": [
@@ -13802,113 +13567,6 @@
         "title": "InventoryProfileOut",
         "type": "object"
       },
-      "InventoryReconciliation": {
-        "properties": {
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "control_account_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Control Account Ids",
-            "type": "array"
-          },
-          "coverage_limits": {
-            "items": {
-              "enum": [
-                "branch_scope",
-                "confidential_scope",
-                "missing_inventory_account"
-              ],
-              "type": "string"
-            },
-            "title": "Coverage Limits",
-            "type": "array"
-          },
-          "difference_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Difference Irr"
-          },
-          "differences": {
-            "items": {
-              "$ref": "#/components/schemas/StockDifference"
-            },
-            "title": "Differences",
-            "type": "array"
-          },
-          "discrepancy_count": {
-            "title": "Discrepancy Count",
-            "type": "integer"
-          },
-          "ledger_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ledger Irr"
-          },
-          "policy_version": {
-            "default": 1,
-            "title": "Policy Version",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "matched",
-              "differences",
-              "no_activity",
-              "missing_inventory_account"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "stock_irr": {
-            "title": "Stock Irr",
-            "type": "string"
-          },
-          "through_date": {
-            "format": "date",
-            "title": "Through Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "through_date",
-          "branch_id",
-          "status",
-          "coverage_limits",
-          "stock_irr",
-          "ledger_irr",
-          "difference_irr",
-          "control_account_ids",
-          "discrepancy_count",
-          "differences"
-        ],
-        "title": "InventoryReconciliation",
-        "type": "object"
-      },
       "InventoryWeightRequest": {
         "additionalProperties": false,
         "properties": {
@@ -15638,6 +15296,13 @@
       },
       "JournalSummary": {
         "properties": {
+          "detail_labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detail Labels",
+            "type": "array"
+          },
           "display_unit": {
             "title": "Display Unit",
             "type": "string"
@@ -15692,7 +15357,8 @@
           "kind",
           "document_date",
           "display_unit",
-          "total_debit_irr"
+          "total_debit_irr",
+          "detail_labels"
         ],
         "title": "JournalSummary",
         "type": "object"
@@ -21004,147 +20670,6 @@
         "title": "PermissionOut",
         "type": "object"
       },
-      "PettyExpense": {
-        "additionalProperties": false,
-        "properties": {
-          "amount_irr": {
-            "pattern": "^[0-9]{1,24}$",
-            "title": "Amount Irr",
-            "type": "string"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "counter_account_id": {
-            "format": "uuid",
-            "title": "Counter Account Id",
-            "type": "string"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "evidence": {
-            "maxLength": 240,
-            "minLength": 1,
-            "title": "Evidence",
-            "type": "string"
-          },
-          "kind": {
-            "const": "petty_expense",
-            "title": "Kind",
-            "type": "string"
-          },
-          "reference": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Reference",
-            "type": "string"
-          },
-          "scope_id": {
-            "description": "Petty cash custodian identifier",
-            "format": "uuid",
-            "title": "Scope Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "document_date",
-          "reference",
-          "evidence",
-          "amount_irr",
-          "kind",
-          "scope_id",
-          "counter_account_id"
-        ],
-        "title": "PettyExpense",
-        "type": "object"
-      },
-      "PettyReturn": {
-        "additionalProperties": false,
-        "properties": {
-          "amount_irr": {
-            "pattern": "^[0-9]{1,24}$",
-            "title": "Amount Irr",
-            "type": "string"
-          },
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "evidence": {
-            "maxLength": 240,
-            "minLength": 1,
-            "title": "Evidence",
-            "type": "string"
-          },
-          "instrument_id": {
-            "format": "uuid",
-            "title": "Instrument Id",
-            "type": "string"
-          },
-          "instrument_kind": {
-            "enum": [
-              "cash_box",
-              "bank_account"
-            ],
-            "title": "Instrument Kind",
-            "type": "string"
-          },
-          "kind": {
-            "const": "petty_return",
-            "title": "Kind",
-            "type": "string"
-          },
-          "reference": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Reference",
-            "type": "string"
-          },
-          "scope_id": {
-            "description": "Petty cash custodian identifier",
-            "format": "uuid",
-            "title": "Scope Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "document_date",
-          "reference",
-          "evidence",
-          "amount_irr",
-          "kind",
-          "scope_id",
-          "instrument_id",
-          "instrument_kind"
-        ],
-        "title": "PettyReturn",
-        "type": "object"
-      },
       "Placement": {
         "additionalProperties": false,
         "properties": {
@@ -23116,24 +22641,22 @@
             "type": "string"
           },
           "calculated_vat_irr": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calculated Vat Irr"
+            "title": "Calculated Vat Irr",
+            "type": "string"
           },
           "fractional_rial": {
             "title": "Fractional Rial",
+            "type": "boolean"
+          },
+          "missing_rules": {
+            "title": "Missing Rules",
             "type": "boolean"
           }
         },
         "required": [
           "basis_irr",
           "calculated_vat_irr",
+          "missing_rules",
           "fractional_rial"
         ],
         "title": "PurchaseDraftVat",
@@ -30820,6 +30343,17 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "bank_fee_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Fee Irr"
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -31146,6 +30680,7 @@
           "instrument_id",
           "instrument_name",
           "amount_irr",
+          "bank_fee_irr",
           "currency_code",
           "original_amount",
           "settlement_rate_effective_date",
@@ -32424,70 +31959,6 @@
         "title": "StockBalanceOut",
         "type": "object"
       },
-      "StockDifference": {
-        "properties": {
-          "branch_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Branch Id"
-          },
-          "difference_irr": {
-            "title": "Difference Irr",
-            "type": "string"
-          },
-          "document_date": {
-            "format": "date",
-            "title": "Document Date",
-            "type": "string"
-          },
-          "journal_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Journal Id"
-          },
-          "ledger_irr": {
-            "title": "Ledger Irr",
-            "type": "string"
-          },
-          "source_document_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Source Document Ids",
-            "type": "array"
-          },
-          "stock_irr": {
-            "title": "Stock Irr",
-            "type": "string"
-          }
-        },
-        "required": [
-          "document_date",
-          "branch_id",
-          "journal_id",
-          "source_document_ids",
-          "stock_irr",
-          "ledger_irr",
-          "difference_irr"
-        ],
-        "title": "StockDifference",
-        "type": "object"
-      },
       "StockDocumentOut": {
         "properties": {
           "branch_id": {
@@ -33635,6 +33106,29 @@
             "title": "Amount Irr",
             "type": "string"
           },
+          "bank_fee_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Fee Document Id"
+          },
+          "bank_fee_irr": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Fee Irr"
+          },
           "branch_id": {
             "anyOf": [
               {
@@ -33779,6 +33273,8 @@
           "destination_id",
           "destination_name",
           "amount_irr",
+          "bank_fee_irr",
+          "bank_fee_document_id",
           "reference",
           "status",
           "dispatch",
@@ -45559,6 +45055,33 @@
           },
           {
             "in": "query",
+            "name": "detail",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 240,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Detail"
+            }
+          },
+          {
+            "in": "query",
+            "name": "detail_exact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Detail Exact",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "unit_name",
             "required": false,
             "schema": {
@@ -54702,6 +54225,33 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "detail",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 240,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Detail"
+            }
+          },
+          {
+            "in": "query",
+            "name": "detail_exact",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Detail Exact",
+              "type": "boolean"
             }
           },
           {
@@ -64264,224 +63814,6 @@
           }
         },
         "summary": "Get Channel Payouts",
-        "tags": [
-          "reconciliation"
-        ]
-      }
-    },
-    "/api/companies/{company_id}/reconciliation/counterparty-ledger/{direction}": {
-      "get": {
-        "description": "Compare invoice balances and their posted reductions with trade control accounts.",
-        "operationId": "get_counterparty_reconciliation_api_companies__company_id__reconciliation_counterparty_ledger__direction__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "direction",
-            "required": true,
-            "schema": {
-              "enum": [
-                "receipt",
-                "payment"
-              ],
-              "title": "Direction",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "through_date",
-            "required": true,
-            "schema": {
-              "format": "date",
-              "title": "Through Date",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "branch_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Branch Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "counterparty_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Counterparty Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "maximum": 500,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CounterpartyReconciliation"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Counterparty Reconciliation",
-        "tags": [
-          "reconciliation"
-        ]
-      }
-    },
-    "/api/companies/{company_id}/reconciliation/inventory-ledger": {
-      "get": {
-        "description": "Compare owned stock at cost with the inventory control accounts through a date.",
-        "operationId": "get_inventory_reconciliation_api_companies__company_id__reconciliation_inventory_ledger_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "company_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Company Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "through_date",
-            "required": true,
-            "schema": {
-              "format": "date",
-              "title": "Through Date",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "branch_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Branch Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 100,
-              "maximum": 500,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InventoryReconciliation"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Inventory Reconciliation",
         "tags": [
           "reconciliation"
         ]
@@ -77419,9 +76751,6 @@
                 {
                   "enum": [
                     "cash_count",
-                    "bank_fee",
-                    "petty_expense",
-                    "petty_return",
                     "channel_payout",
                     "channel_shortage",
                     "channel_overage",
@@ -77521,7 +76850,6 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
-                    "bank_fee": "#/components/schemas/BankFee",
                     "cash_count": "#/components/schemas/CashCount",
                     "channel_overage": "#/components/schemas/ChannelOverage",
                     "channel_payout": "#/components/schemas/ChannelPayout",
@@ -77531,24 +76859,13 @@
                     "guarantee_record": "#/components/schemas/CommitmentStage",
                     "guarantee_release": "#/components/schemas/CommitmentStage",
                     "loan_draw": "#/components/schemas/CommitmentStage",
-                    "loan_payment": "#/components/schemas/LoanPayment",
-                    "petty_expense": "#/components/schemas/PettyExpense",
-                    "petty_return": "#/components/schemas/PettyReturn"
+                    "loan_payment": "#/components/schemas/LoanPayment"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/CashCount"
-                  },
-                  {
-                    "$ref": "#/components/schemas/BankFee"
-                  },
-                  {
-                    "$ref": "#/components/schemas/PettyReturn"
-                  },
-                  {
-                    "$ref": "#/components/schemas/PettyExpense"
                   },
                   {
                     "$ref": "#/components/schemas/ChannelPayout"

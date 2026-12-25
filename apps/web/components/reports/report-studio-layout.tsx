@@ -18,7 +18,7 @@ import { CompactToolButton } from '@/components/ui/table-tools';
 import { toPersianDigits } from '@/lib/format';
 import { nextWidgetId, type DraftWidget } from '@/lib/report-studio-draft';
 import { chartLabel } from '@/lib/report-widget-catalog';
-import { gridColumns, layoutColumns, packWidgets, widgetWidth, widgetWidths } from '@/lib/report-widget-layout';
+import { layoutColumns, packWidgets, widgetWidths } from '@/lib/report-widget-layout';
 import { cn } from '@/lib/cn';
 
 const rowHeight = 224;
@@ -26,9 +26,9 @@ const rowHeight = 224;
 type Size = { width: number; height: number };
 type Edge = 'width' | 'height' | 'both';
 const handles = [
-  { edge: 'width', label: 'تغییر عرض', icon: ArrowsOutLineHorizontalIcon, position: 'end-0 top-1/2 -translate-y-1/2 cursor-ew-resize max-lg:hidden' },
-  { edge: 'height', label: 'تغییر ارتفاع', icon: ArrowsOutLineVerticalIcon, position: 'bottom-0 start-1/2 translate-x-1/2 cursor-ns-resize' },
-  { edge: 'both', label: 'تغییر عرض و ارتفاع', icon: ArrowsOutIcon, position: 'bottom-0 end-0 cursor-nesw-resize max-lg:hidden' },
+  { edge: 'width', label: 'تغییر عرض', icon: ArrowsOutLineHorizontalIcon, position: 'end-2 top-1/2 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize max-lg:hidden' },
+  { edge: 'height', label: 'تغییر ارتفاع', icon: ArrowsOutLineVerticalIcon, position: 'bottom-2 start-1/2 translate-x-1/2 translate-y-1/2 cursor-ns-resize' },
+  { edge: 'both', label: 'تغییر عرض و ارتفاع', icon: ArrowsOutIcon, position: 'bottom-2 end-2 -translate-x-1/2 translate-y-1/2 cursor-nesw-resize max-lg:hidden' },
 ] as const;
 
 export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canUndo, onEdit, onRemove, disabled, sources, renderSection }: {
@@ -42,8 +42,8 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
   const dragRef = useRef<{ index: number; x: number; y: number; target: number; moving: boolean } | undefined>(undefined);
   const [resize, setResize] = useState<Size & { index: number }>();
   const resizeRef = useRef<{ index: number; start: Size; x: number; y: number; boardWidth: number } | undefined>(undefined);
-  const columns = gridColumns(widgets);
-  const sizes = widgets.map(widget => ({ width: widgetWidth(widget, columns), height: widget.placement?.row_span ?? 1 }));
+  const packed = packWidgets(widgets);
+  const sizes = packed.map(({ placement }) => ({ width: placement!.column_span, height: placement!.row_span }));
   const widths = sizes.map(size => size.width);
 
   function resized(index: number, size: Size) {
@@ -52,7 +52,7 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
     });
     return packWidgets(next, widths.map((width, position) => index === position ? size.width : width));
   }
-  const display = resize ? resized(resize.index, resize) : packWidgets(widgets, widths);
+  const display = resize ? resized(resize.index, resize) : packed;
 
   const boardRows = Math.max(0, ...display.map(({ placement }) => placement!.row + placement!.row_span));
 
@@ -124,7 +124,7 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
             '--section-width': `${placement.column_span / layoutColumns * 100}%`,
             '--section-height': `${placement.row_span * rowHeight}px`,
           } as React.CSSProperties}
-          className={cn('relative min-w-0 p-2 h-[var(--section-height)] lg:absolute lg:start-[var(--section-start)] lg:top-[var(--section-top)] lg:w-[var(--section-width)]',
+          className={cn('group relative min-w-0 p-2 h-[var(--section-height)] lg:absolute lg:start-[var(--section-start)] lg:top-[var(--section-top)] lg:w-[var(--section-width)]',
             'transition-[inset-inline-start,top,width,height] motion-control', active === index && 'z-10')} data-studio-widget-index={index}>
           <div className={cn('flex h-full min-h-0 flex-col rounded-panel border border-border bg-surface transition-colors motion-control', active === index && 'ring-2 ring-primary', target === index && dragged !== index && 'ring-2 ring-primary')}>
             <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border p-3">
@@ -149,9 +149,9 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
                   </span>
                 </span>
               </Button>
-              <Button variant="soft" className="shrink-0 !px-1" aria-label={`ویرایش ${widget.title}`} onClick={() => onEdit(index)}>
-                <PencilSimpleIcon size={18} />
-              </Button>
+              <CompactToolButton label={`ویرایش ${widget.title}`} icon={<PencilSimpleIcon size={16} />}
+                className="shrink-0 min-h-7 min-w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                onClick={() => onEdit(index)} />
               <RowActions label={`عملیات ${widget.title}`} actions={[
                 { id: 'up', label: 'انتقال به بالا', icon: <ArrowUpIcon size={16} />, disabled: !index || disabled, onSelect: () => move(index, index - 1) },
                 { id: 'down', label: 'انتقال به پایین', icon: <ArrowDownIcon size={16} />, disabled: index === widgets.length - 1 || disabled, onSelect: () => move(index, index + 1) },
@@ -167,7 +167,9 @@ export function StudioLayout({ widgets, active, onSelect, onChange, onUndo, canU
           </div>
           {active === index && !disabled && handles.map(({ edge, label, icon: Icon, position }) =>
             <CompactToolButton key={edge} label={`${label} ${widget.title}`} icon={<Icon size={14} />}
-              className={cn('absolute z-10 touch-none', position)}
+              className={cn('absolute z-10 touch-none border border-border bg-surface pointer-coarse:min-h-11 pointer-coarse:min-w-11',
+                'transition-[opacity,background-color,color] motion-control group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:group-focus-within:opacity-100',
+                resize?.index !== index && 'opacity-0', position)}
               onKeyDown={event => resizeByKey(index, edge, event)}
               onPointerDown={event => {
                 if (event.button !== 0 || !board.current) return;

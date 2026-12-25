@@ -73,6 +73,7 @@ class Settlement(Base):
         Computed("CASE WHEN instrument_kind = 'check' THEN instrument_id END", persisted=True),
     )
     amount_irr: Mapped[Decimal] = mapped_column(Numeric)
+    bank_fee_irr: Mapped[Decimal | None] = mapped_column(Numeric)
     currency_code: Mapped[str | None] = mapped_column(String(3))
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))
     settlement_rate_irr: Mapped[Decimal | None] = mapped_column(Numeric(30, 10))

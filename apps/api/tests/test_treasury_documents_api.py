@@ -135,15 +135,16 @@ def test_count_reconciles_cash_book_and_requires_the_exact_adjustment(books: Boo
     assert listed_activity == activity
 
 
-def test_retired_funding_rejects_writes_and_preserves_private_history(
-    books: Books, owner_engine: Engine
+@pytest.mark.parametrize("kind", ["petty_funding", "petty_expense", "petty_return", "bank_fee"])
+def test_retired_operations_reject_writes_and_preserve_history(
+    books: Books, owner_engine: Engine, kind: str
 ) -> None:
     url = f"{_base(books)}/documents"
     employee = _created(books.manager.post(
         f"{books.base}/master-data/employee", json={"code": "P01", "name": "Custodian"}
     ))["id"]
     body = {
-        "kind": "petty_funding",
+        "kind": kind,
         "scope_id": employee,
         "instrument_kind": "cash_box",
         "instrument_id": books.cash_box_id,
@@ -152,9 +153,15 @@ def test_retired_funding_rejects_writes_and_preserves_private_history(
         "document_date": _DOCUMENT_DATE,
         "evidence": "Historical evidence",
     }
+    if kind == "bank_fee":
+        body.update(scope_id=_bank(books))
+        del body["instrument_id"], body["instrument_kind"]
+    elif kind == "petty_expense":
+        body.update(counter_account_id=books.chart["80207"])
+        del body["instrument_id"], body["instrument_kind"]
     response = books.manager.post(url, json=body, headers={"Idempotency-Key": "PC-1"})
     assert response.status_code == 422
-    assert books.manager.get(url, params={"kind": "petty_funding"}).status_code == 422
+    assert books.manager.get(url, params={"kind": kind}).status_code == 422
     assert _ok(books.manager.get(url)) == []
 
     # Simulate a source recorded before retirement using the existing immutable schema.
@@ -165,63 +172,26 @@ def test_retired_funding_rejects_writes_and_preserves_private_history(
                 id, company_id, kind, scope_id, document_date, reference, evidence,
                 payload, request_key, request_digest, created_by
             )
-            SELECT gen_random_uuid(), company_id, 'petty_funding', :employee, :day,
+            SELECT gen_random_uuid(), company_id, :kind, :scope, :day,
                    'PC-1', 'Historical evidence', '{"amount_irr":"400"}',
                    'PC-1', repeat('0', 64), created_by
             FROM treasury_documents WHERE id = :source
             RETURNING id
         """), {
-            "employee": employee,
+            "kind": kind,
+            "scope": body["scope_id"],
             "day": _DOCUMENT_DATE,
             "source": source["id"],
         }).scalar_one()
 
     detail = f"{url}/{old_id}"
     assert _ok(books.manager.get(detail))["evidence"] == body["evidence"]
-    assert books.owner.get(detail).status_code == 404
+    if kind != "bank_fee":
+        assert books.owner.get(detail).status_code == 404
     assert books.manager.put(f"{detail}/prepare", json={}).status_code == 409
     assert books.manager.post(
         f"{detail}/post", json={"version": 1, "digest": "0" * 64}
     ).status_code == 409
-
-
-def test_petty_cash_expense_and_return_preserve_custodian_capacity(books: Books) -> None:
-    employee = _created(
-        books.manager.post(
-            f"{books.base}/master-data/employee",
-            json={"code": "P01", "name": "Custodian"},
-        )
-    )["id"]
-    instrument = {"instrument_kind": "cash_box", "instrument_id": books.cash_box_id}
-    opening = books.draft("opening", "40", opening=True)
-    opening["lines"][0].update(account_id=books.chart["10102"], detail1_id=employee)
-    draft = _created(_create_journal(books.manager, books.base, opening))
-    _ok(_post(books, draft))
-
-    expense = _create(
-        books,
-        "petty_expense",
-        "PC-2",
-        employee,
-        "120",
-        counter_account_id=books.chart["80207"],
-    )
-    draft = _prepare_document(books, expense)
-    assert _entries(draft) == {("80207", "debit", "120"), ("10102", "credit", "120")}
-    _ok(_post_document(books, draft))
-    returned = _create(books, "petty_return", "PC-3", employee, "100", **instrument)
-    _ok(_post_document(books, _prepare_document(books, returned)))
-    insufficient = _create(books, "petty_return", "PC-4", employee, "181", **instrument)
-    reject = books.manager.put(f"{_base(books)}/documents/{insufficient['id']}/prepare", json={})
-    assert reject.status_code == 409, reject.text
-    movement = _ok(
-        books.manager.get(
-            f"{_base(books)}/activity/employee/{employee}",
-            params={"start_date": _DOCUMENT_DATE, "end_date": _DOCUMENT_DATE},
-        )
-    )
-    assert movement["ledger_position"]["closing_debit_irr"] == "180"
-    assert books.owner.get(f"{_base(books)}/documents/{expense['id']}").status_code == 404
 
 
 def _assert_channel_bank_reconciliation(
@@ -262,7 +232,7 @@ def _assert_channel_bank_reconciliation(
     assert assisted["match_input"] == {
         "journal_id": payout["journal_id"], "journal_version": payout["journal_version"],
         "journal_position": 1, "amount_irr": "880",
-        "note": "تطبیق واریز خالص کانال پرداخت پس از بررسی مدارک",
+        "note": "تطبیق واریز خالص کانال دریافت پس از بررسی مدارک",
     }
     for amount, status, remaining in (("400", "partial", "480"), ("480", "matched", "0")):
         _ok(manager.post(
@@ -465,61 +435,3 @@ def test_completed_transfer_reverses_both_stages_and_can_be_replaced(books: Book
         )
     )
     assert replacement["replaces_transfer_id"] == transfer["id"]
-
-
-def test_bank_fee_posts_separately_and_requires_release_of_bank_match_before_reversal(
-    books: Books,
-) -> None:
-    post_zero_opening(books)
-    bank = _bank(books)
-    fee = _create(books, "bank_fee", "FEE-B01", bank, "25")
-    posted = _ok(_post_document(books, _prepare_document(books, fee)))
-    assert ("10103", "credit", "25") in _entries(posted)
-    bank_lines = f"{books.base}/reconciliation/bank-lines"
-    line = _created(
-        books.manager.post(
-            bank_lines,
-            headers={"Idempotency-Key": "bank-fee-evidence"},
-            json={
-                "bank_account_id": bank,
-                "value_date": _DOCUMENT_DATE,
-                "amount_irr": "-25",
-                "external_id": "FEE-TX",
-                "description": "Bank fee",
-            },
-        )
-    )
-    match = _ok(
-        books.manager.post(
-            f"{bank_lines}/{line['id']}/matches",
-            json={
-                "journal_id": posted["journal_id"],
-                "journal_version": posted["journal_version"],
-                "journal_position": 2,
-                "amount_irr": "25",
-            },
-        )
-    )
-    assert match["status"] == "matched"
-    reversal_path = f"{_base(books)}/documents/{fee['id']}/reversals"
-    request = {
-        "json": {"document_date": _CORRECTION_DATE, "reason": "Bank fee corrected"},
-        "headers": {"Idempotency-Key": "bank-fee-reverse"},
-    }
-    assert books.manager.post(reversal_path, **request).status_code == 409
-    _ok(
-        books.manager.post(
-            f"{bank_lines}/{line['id']}/matches/1/reverse",
-            json={"reason": "Fee reversed"},
-        )
-    )
-    reversal = _created(books.manager.post(reversal_path, **request))
-    assert _ok(books.manager.get(reversal_path)) == [reversal]
-    posted_reversal = _ok(
-        books.manager.post(
-            f"{reversal_path}/{reversal['id']}/post",
-            json={"version": reversal["version"], "digest": reversal["digest"]},
-        )
-    )
-    assert _ok(books.manager.get(f"{_base(books)}/documents/{fee['id']}"))["status"] == "reversed"
-    assert _ok(books.manager.get(reversal_path)) == [posted_reversal]

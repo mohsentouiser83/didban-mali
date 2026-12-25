@@ -139,7 +139,8 @@ def preview(
 @dataclass(frozen=True)
 class PurchaseDraftVat:
     basis_irr: str
-    calculated_vat_irr: str | None
+    calculated_vat_irr: str
+    missing_rules: bool
     fractional_rial: bool
 
 
@@ -160,13 +161,14 @@ def preview_purchase_draft(
     active = rates.applicable(session, access.company_id, item_ids, "purchase", day)
     with localcontext(prec=65):
         basis = sum(net, Decimal(0))
-        if active.keys() != item_ids:
-            return PurchaseDraftVat(money(basis), None, False)
         taxes = [
             amount * active[line.order_line_id].rate_percent / 100
             for line, amount in zip(lines, net, strict=True)
+            if line.order_line_id in active
         ]
         return PurchaseDraftVat(
-            money(basis), money(sum(taxes, Decimal(0))),
-            any(amount != amount.to_integral_value() for amount in taxes),
+            basis_irr=money(basis),
+            calculated_vat_irr=money(sum(taxes, Decimal(0))),
+            missing_rules=active.keys() != item_ids,
+            fractional_rial=any(amount != amount.to_integral_value() for amount in taxes),
         )

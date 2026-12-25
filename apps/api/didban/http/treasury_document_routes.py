@@ -22,7 +22,7 @@ from didban.http.treasury_routes import (
     WholeRial,
 )
 from didban.ledger.ledger_reports import Filters
-from didban.treasury import channels, documents, reports, service
+from didban.treasury import channels, documents, reports
 
 router = APIRouter(prefix="/api/companies/{company_id}/treasury", tags=["treasury"])
 
@@ -40,24 +40,6 @@ class DocumentFields(BaseModel):
 class CashCount(DocumentFields):
     kind: Literal["cash_count"]
     scope_id: uuid.UUID = Field(description="Cash box identifier")
-
-
-class BankFee(DocumentFields):
-    kind: Literal["bank_fee"]
-    scope_id: uuid.UUID = Field(description="Bank account identifier")
-
-
-class PettyReturn(DocumentFields):
-    kind: Literal["petty_return"]
-    scope_id: uuid.UUID = Field(description="Petty cash custodian identifier")
-    instrument_id: uuid.UUID
-    instrument_kind: service.InstrumentKind
-
-
-class PettyExpense(DocumentFields):
-    kind: Literal["petty_expense"]
-    scope_id: uuid.UUID = Field(description="Petty cash custodian identifier")
-    counter_account_id: uuid.UUID
 
 
 class ChannelPayout(DocumentFields):
@@ -106,9 +88,6 @@ class LoanPayment(DocumentFields):
 
 CreateDocument = Annotated[
     CashCount
-    | BankFee
-    | PettyReturn
-    | PettyExpense
     | ChannelPayout
     | ChannelShortage
     | ChannelOverage

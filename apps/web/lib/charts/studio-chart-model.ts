@@ -52,7 +52,11 @@ export function chartBase(ctx: ChartContext): EChartsOption {
           const detail = item.data as ChartDatum | undefined;
           const point = detail?.pointIndex === undefined ? undefined : dataset.points[detail.pointIndex];
           if (!point) return `${item.name || item.seriesName || ''} ${Array.isArray(item.value) ? item.value.map((value) => typeof value === 'number' ? ctx.format(value) : value ?? '—').join(' · ') : typeof item.value === 'number' ? ctx.format(item.value) : item.value ?? ''}`;
-          return [ctx.pointName(point), ...dataset.measures.map(({ key, label }) => `${label}: ${point.values_irr[key] == null ? 'ناموجود' : `${formatJournalAmount(point.values_irr[key]!, dataset.basis.display_unit)} ${unit}`}`)].join('\n');
+          return [ctx.pointName(point), ...dataset.measures.map(({ key, label }) => {
+            const name = ctx.widget.source === 'checks' && !ctx.widget.formula && key === 'closing_irr' ? 'مبلغ چک' : label;
+            const value = point.values_irr[key];
+            return `${name}: ${value == null ? 'ناموجود' : `${formatJournalAmount(value, dataset.basis.display_unit)} ${unit}`}`;
+          })].join('\n');
         }).join('\n');
       } },
     grid: { left: 12, right: 12, top: 44, bottom: 30, containLabel: true },

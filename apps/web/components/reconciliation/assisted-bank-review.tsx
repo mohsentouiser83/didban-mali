@@ -17,12 +17,13 @@ import { accessApi } from '@/lib/api/access';
 import { chartApi } from '@/lib/api/chart';
 import { reconciliationApi, type AssistedBankAnalysis, type BankLine, type MatchCandidate } from '@/lib/api/reconciliation';
 import type { Journal } from '@/lib/api/journals';
+import { paymentChannelHref } from '@/lib/settings-catalog';
 import { errorMessage } from '@/lib/api/messages';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatOrderAmount } from '@/lib/trade-orders';
 
 const causes = {
-  possible_channel_payout: 'واریز احتمالی تسویهٔ کانال پرداخت',
+  possible_channel_payout: 'واریز احتمالی تسویهٔ کانال دریافت',
   existing_ledger_candidate: 'گردش احتمالی متناظر در دفتر کل',
   possible_bank_fee: 'کارمزد احتمالی بانکی',
 };
@@ -66,7 +67,7 @@ export function AssistedBankReview({ record, accountName, onMatch }: { record: B
         <dl className="grid gap-2 sm:grid-cols-2">{[['ناخالص',payout.gross_irr],['کارمزد',payout.fee_irr],['واریز خالص',payout.net_irr],['رسید‌های تخصیص‌یافته',payout.allocated_receipts_irr],['ماندهٔ تطبیق',payout.unmatched_irr]].map(([label, amount]) => <div key={label}><dt className="text-muted">{label}</dt><dd>{formatOrderAmount(amount)}</dd></div>)}</dl>
         <div className="flex flex-wrap gap-2">
           {can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/operations/${payout.payout_id}`}>مدرک واریز</ButtonLink>}
-          {can('treasury','view') && <ButtonLink href={`/companies/${id}/treasury/channels/${channel_id}`}>تسویه‌های کانال</ButtonLink>}
+          {can('payment_channels','view') && <ButtonLink href={paymentChannelHref(id, channel_id)}>تسویه‌های کانال</ButtonLink>}
           {can('journals','view') && <ButtonLink href={`/companies/${id}/journals/${payout.journal_id}`}>سند واریز</ButtonLink>}
         </div>
       </div>)}

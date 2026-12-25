@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 
 import Link from 'next/link';
 
@@ -28,35 +30,20 @@ export function SaleDispatchPostingReview({ posting, scope, listPage, exports }:
   return (
     <div className="min-w-0 space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
-        <div><dt className="text-muted">مشتری</dt><dd className="wrap-anywhere">{posting.customer_name}</dd></div>
-        <div>
-          <dt className="text-muted">{posted ? 'درآمد ثبت‌شده' : 'درآمد این نسخه'}</dt>
-          <dd className="font-medium tabular-nums">{formatOrderAmount(posting.revenue_irr)}</dd>
-        </div>
-        <div>
-          <dt className="text-muted">بهای تمام‌شدهٔ کالای فروش‌رفته</dt>
-          <dd className="font-medium tabular-nums">{formatOrderAmount(posting.cost_irr)}</dd>
-        </div>
+        <DetailField label="نسخهٔ سند" icon={detailIcon('version')}>{toPersianDigits(String(posting.version))}</DetailField>
+        <DetailField label="مشتری" icon={detailIcon('person')}>{posting.customer_name}</DetailField>
+        <DetailField label={posted ? 'درآمد ثبت‌شده' : 'درآمد این نسخه'} icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.revenue_irr)}</span></DetailField>
+        <DetailField label="بهای تمام‌شدهٔ کالای فروش‌رفته" icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.cost_irr)}</span></DetailField>
         {posted ? (
-          <div>
-            <dt className="text-muted">ماندهٔ صورتحساب‌نشدهٔ قرارداد</dt>
-            <dd className="font-medium tabular-nums">{posting.unbilled_irr === null ? 'نامشخص' : formatOrderAmount(posting.unbilled_irr)}</dd>
-          </div>
+          <DetailField label="ماندهٔ صورتحساب‌نشدهٔ قرارداد" icon={detailIcon('balance')}><span className="font-medium">{posting.unbilled_irr === null ? 'نامشخص' : formatOrderAmount(posting.unbilled_irr)}</span></DetailField>
         ) : null}
         {posted || invoiceMatches.length ? (
-          <div>
-            <dt className="text-muted">مبلغ تحویلِ صورتحساب‌شده</dt>
-            <dd className="font-medium tabular-nums">{formatOrderAmount(posting.billed_irr ?? '0')}</dd>
-          </div>
+          <DetailField label="مبلغ تحویلِ صورتحساب‌شده" icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.billed_irr ?? '0')}</span></DetailField>
         ) : null}
-        <div><dt className="text-muted">مرجع تحویل و انتقال کنترل</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.control_evidence}</dd></div>
-        <div><dt className="text-muted">مرجع قرارداد و شرط دریافت وجه</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.contract_evidence}</dd></div>
-        <div><dt className="text-muted">مبنای ثبت بدون مالیات</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.vat_basis}</dd></div>
-        <div className="sm:col-span-2">
-          <dt className="text-muted">اثر انگشت نسخه</dt>
-          <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
-        </div>
+        <DetailField label="مرجع تحویل و انتقال کنترل" icon={detailIcon('evidence')}>{posting.control_evidence}</DetailField>
+        <DetailField label="مرجع قرارداد و شرط دریافت وجه" icon={detailIcon('evidence')}>{posting.contract_evidence}</DetailField>
+        <DetailField label="مبنای ثبت بدون مالیات" icon={detailIcon('evidence')}>{posting.vat_basis}</DetailField>
+        <DetailField className="sm:col-span-2" label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr"><bdi dir="ltr">{posting.digest}</bdi></span></DetailField>
       </dl>
       <PanelTitle>اقلام حواله و لایه‌های FIFO</PanelTitle>
       <Table actions={<>{exports?.lines}{exports?.layers}{!invoiceMatches.length && exports?.matches}</>} caption="مقدار تحویل، مبلغ فروش و بهای لایه‌های موجودی">

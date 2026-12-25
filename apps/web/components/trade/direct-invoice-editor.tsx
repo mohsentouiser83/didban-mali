@@ -144,7 +144,7 @@ function InvoiceForm({ kind, draft }: { kind: InvoiceType; draft: ReturnType<typ
     </Panel>
     {kind === 'purchase' && <PurchaseVatPreview companyId={id} date={draft.date} foreign={Boolean(currency)} lines={lines} allowed={can('tax', 'view')} />}
     {kind === 'purchase' && can('inventory', 'create') && <InvoiceCostFields rows={draft.costs} onChange={draft.setCosts}
-      documentDate={draft.date} errors={fieldErrors} prefix={prefix} disabled={busy} />}
+      supplierId={draft.party} documentDate={draft.date} errors={fieldErrors} prefix={prefix} disabled={busy} />}
     <FormMessage>{draft.formError}</FormMessage>
     <div className="flex justify-end">
       <Button type="submit" busy={busy}>{quote ? 'ثبت پیش‌فاکتور' : 'ذخیره پیش‌نویس فاکتور'}</Button>

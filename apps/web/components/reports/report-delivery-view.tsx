@@ -1,10 +1,11 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { TabContent } from '@/components/ui/section-tabs';
 
 import { ViewTabs } from '@/components/ui/selection';
 import { PaperPlaneTiltIcon } from '@phosphor-icons/react/dist/csr/PaperPlaneTilt';
-import { PlusIcon } from '@phosphor-icons/react/dist/csr/Plus';
 import { useEffect, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -33,7 +34,7 @@ export function ReportDeliveryView({ reportId, version }: { reportId: string; ve
   const hasPayroll = saved?.definition.source === 'payroll' || saved?.definition.widgets.some((widget) => widget.source === 'payroll');
   const allowed = !hasPayroll || can('payroll', 'export');
   return <>
-    <PageHeader icon={<PaperPlaneTiltIcon size={24} />} title="ارسال و زمان‌بندی گزارش" actions={<ButtonLink href={`/companies/${id}/reports/studio?report=${encodeURIComponent(reportId)}&version=${version}`}>بازگشت به نسخهٔ گزارش</ButtonLink>} />
+    <PageHeader icon={<PaperPlaneTiltIcon size={24} />} title="ارسال و زمان‌بندی گزارش" />
     {record.loading ? <Panel><SkeletonRows /></Panel> : record.error ? <Panel><ErrorState message={errorMessage(record.error)} action={<Button onClick={record.reload}>تلاش مجدد</Button>} /></Panel> : saved && allowed ? <ReportDeliveryWorkspace saved={saved} /> : <Panel><ErrorState message="مجوز تحویل این نسخه در دسترس نیست." /></Panel>}
   </>;
 }
@@ -72,12 +73,16 @@ function ReportDeliveryWorkspace({ saved }: { saved: StudioSaved }) {
   return <>
     <Panel className="space-y-3" aria-label="نسخهٔ مورد تحویل">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-2"><h2 className="text-xl font-medium wrap-anywhere">{saved.definition.title}</h2><p className="text-sm text-muted">{formatDate(saved.report.basis.start_date)} تا {formatDate(saved.report.basis.end_date)}</p>
+        <div className="space-y-2"><h2 className="text-xl font-medium wrap-anywhere">{saved.definition.title}</h2>
           <div className="flex flex-wrap gap-2"><Badge>نسخهٔ {toPersianDigits(String(saved.version))}</Badge><Badge tone={saved.approved_by ? 'success' : 'warning'}>{saved.approved_by ? 'تأیید‌شده' : 'تأیید‌نشده'}</Badge><Badge>نسخهٔ ثابت</Badge></div>
         </div>
-        <div className="flex flex-wrap gap-2"><Button icon={<PlusIcon size={18}/>} disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("now")}>ارسال فوری</Button><Button variant="secondary" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("scheduled")}>زمان‌بندی ارسال</Button>{can("reports","create")&&<Button variant="secondary" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("recurring")}>ارسال تکرارشونده</Button>}</div>
+
       </div>
-      <p className="text-xs text-muted wrap-anywhere">اثر انگشت نسخه <bdi>{saved.digest}</bdi></p>
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <DetailField label="دورهٔ گزارش" icon={detailIcon('period')}>{formatDate(saved.report.basis.start_date)} تا {formatDate(saved.report.basis.end_date)}</DetailField>
+        <DetailField label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><bdi className="break-all font-mono text-xs">{saved.digest}</bdi></DetailField>
+      </dl>
+      <DetailActions><Button icon={detailIcon('source')} disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("now")}>ارسال فوری</Button><Button icon={detailIcon('schedule')} variant="soft" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("scheduled")}>زمان‌بندی ارسال</Button>{can("reports","create")&&<Button icon={detailIcon('automation')} variant="soft" disabled={recipients.loading||Boolean(recipients.error)} onClick={()=>setCreating("recurring")}>ارسال تکرارشونده</Button>}<ButtonLink variant="ghost" icon={detailIcon('link')} href={`/companies/${id}/reports/studio?report=${encodeURIComponent(saved.id)}&version=${saved.version}`}>مشاهدهٔ نسخهٔ گزارش</ButtonLink></DetailActions>
       {recipients.error ? <ErrorState message={errorMessage(recipients.error)} action={<Button variant="secondary" onClick={recipients.reload}>تلاش مجدد</Button>} /> : null}
     </Panel>
     <Panel className="space-y-4" aria-label="تاریخچه و برنامه‌های تحویل">

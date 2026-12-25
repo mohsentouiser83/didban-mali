@@ -179,6 +179,25 @@ def test_extended_chart_codes_and_optional_detail(books: Books) -> None:
     draft["lines"][0]["detail1_id"] = account["id"]
     assert books.manager.post(f"{books.base}/journals", json=draft).status_code == 422
 
+    combined = _created(books.manager.post(path, json={
+        **body, "code": "120102", "detail1": {"type": "cash_box", "required": True},
+        "detail2": {"type": "counterparty", "required": True},
+    }))
+    party = _created(books.manager.post(f"{books.base}/master-data/counterparty", json={
+        "code": "A12", "name": "مشتری",
+    }))
+    draft = books.draft("two details", "50")
+    for line in draft["lines"]:
+        line.update(account_id=combined["id"], detail1_id=books.cash_box_id, detail2_id=party["id"])
+    saved = _created(books.manager.post(f"{books.base}/journals", json=draft))
+    summaries = _ok(books.manager.get(
+        f"{books.base}/journals/summaries",
+        params={"detail": "A\u06f1۲ مشتري", "detail_exact": True},
+    ))
+    assert [row["id"] for row in summaries] == [saved["id"]]
+    assert summaries[0]["detail_labels"] == ["001 Opening cash box", "A12 مشتری"]
+    assert summaries[0]["total_debit_irr"] == "50"
+
 
 def test_ordinary_posting_requires_effective_opening_and_preserves_sequence(books: Books) -> None:
     draft = _created(books.manager.post(
@@ -206,7 +225,10 @@ def test_summary_matches_visible_current_journals(books: Books) -> None:
             "id", "provisional_number", "number", "status", "kind", "document_date",
             "display_unit", "total_debit_irr",
         )
-        assert summaries == [{key: row[key] for key in fields} for row in rows]
+        assert summaries == [
+            {**{key: row[key] for key in fields}, "detail_labels": ["001 Opening cash box"]}
+            for row in rows
+        ]
     assert manager.get(f"{books.other}/journals/summaries").status_code == 404
     workspace = _ok(manager.get(f"{base}/periods/workspace"))
     assert workspace["access"] == _ok(manager.get(f"{base}/access"))
@@ -621,6 +643,18 @@ def test_journal_exports_keep_filters_and_recheck_permissions(books: Books) -> N
     assert rows[1][5] == rows[1][6] == "18"
     assert rows[1][11] == posted["digest"]
     assert rows[1][12] == posted["id"] != draft["id"]
+    assert rows[0][-1] == "تفصیلی"
+    assert rows[1][-1] == "001 Opening cash box"
+    for detail, expected in (("cash", [posted["id"]]), ("%", []), ("unknown", [])):
+        params = {**filters, "detail": detail}
+        summaries = _ok(manager.get(f"{base}/journals/summaries", params=params))
+        assert [row["id"] for row in summaries] == expected
+        result = manager.get(export_path, params=params)
+        exported = load_workbook(BytesIO(result.content), read_only=True).worksheets[0].values
+        assert [row[12] for row in list(exported)[1:]] == expected
+    assert _ok(manager.get(
+        f"{base}/journals/summaries", params={"detail": "cash", "detail_exact": True}
+    )) == []
 
     pdf = manager.get(export_path, params={**filters, "format": "pdf"})
     assert pdf.status_code == 200, pdf.text[:150]

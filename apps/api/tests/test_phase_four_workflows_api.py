@@ -15,7 +15,7 @@ from didban.persistence.models import OutboxMessage
 from didban.reporting import delivery
 from didban.worker.runner import run_once
 from tests.access_helpers import change_access
-from tests.journal_helpers import post_zero_opening
+from tests.journal_helpers import post_zero_opening, seed_account_role
 from tests.test_journals_api import _created, _ok, _post, books  # noqa: F401
 
 
@@ -879,7 +879,7 @@ def test_manufacturing_explanation_preserves_verified_zero_with_missing_producti
             },
         )
     )
-    _ok(manager.put(f"{chart}/roles/cash", json={"account_id": cash_account["id"], "version": 0}))
+    seed_account_role(base, cash_account["id"], "cash")
     box = _created(
         manager.post(
             f"{base}/master-data/cash_box",

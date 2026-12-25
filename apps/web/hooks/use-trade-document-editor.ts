@@ -175,7 +175,7 @@ export function useTradeDocumentEditor(scope: TradeDocumentScope, order: Order, 
     if (!warehouse) errors.warehouse_id = 'انبار را انتخاب کنید.';
     const references = new Map(matches.map((reference) => [reference.line.id, reference]));
     const normalized = lines.map((line, index) => lineValues(line, index, order, invoice, Boolean(currency), references, errors));
-    const normalizedCosts=invoiceCosts(costs,errors);
+    const normalizedCosts=invoiceCosts(costs,errors,order.counterparty_id);
     if(currency&&(!rate||rate.currency_code!==currency))errors.rate_version='نسخه نرخ را انتخاب کنید.';
     if (!documentDate || Object.keys(errors).length) {
       reject(errors);

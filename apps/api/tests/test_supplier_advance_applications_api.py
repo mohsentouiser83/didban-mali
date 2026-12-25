@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from tests import test_settlements_api as settlements
 from tests.journal_helpers import post_zero_opening
+from tests.reconciliation_helpers import trade_control
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 
@@ -116,10 +117,7 @@ def test_advance_can_be_applied_once_without_another_cash_movement(books: TradeD
     assert trial[settlements._CASH_ACCOUNT] == ("0", "180")
     assert trial[settlements._PAYABLE_ACCOUNT] == ("0", "70")
     assert trial.get(settlements._SUPPLIER_ADVANCE_ACCOUNT, ("0", "0")) == ("0", "0")
-    reconciled = _ok(manager.get(
-        f"{books.base}/reconciliation/counterparty-ledger/payment",
-        params={"through_date": "2026-12-21", "counterparty_id": supplier},
-    ))
+    reconciled = trade_control(manager, books.base, "2026-12-21", "payment", supplier)
     assert reconciled["subledger_irr"] == reconciled["ledger_irr"] == "70"
     assert reconciled["status"] == "matched"
     further = _created(

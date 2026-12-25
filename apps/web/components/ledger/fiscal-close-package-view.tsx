@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -35,14 +37,17 @@ export function FiscalClosePackageView({ year, version }: { year: number; versio
   const period = periods?.periods.find(item => item.fiscal_year === year);
   const canApproveVersion = period?.is_closed && period.version === row?.period_version;
   async function approve() { if (!row) return; const saved = await form.submit(() => closeApi.approvePackage(id, year, version, row.digest)); if (saved) { resource.setData(saved); setApproving(false); } }
-  return <><PageHeader icon={<FileTextIcon size={24}/>} title={`بسته پایان دوره ${digits(year)} · نسخه ${digits(version)}`} actions={<><ButtonLink href={`/companies/${id}/settings/periods/${year}`}>پایان دوره</ButtonLink>{row && !row.approval && canApproveVersion && can('reports', 'approve') && <Button onClick={() => setApproving(true)}>تأیید نسخه بسته</Button>}{row?.approval && can('tax', 'export') && can('journals', 'export') && <><ButtonLink href={closeApi.commercialBooks(id, year, version)} download prefetch={false}>دریافت مبنای دفاتر تجاری</ButtonLink><Button variant="secondary" onClick={() => setFiling(true)}>تکمیل قالب دفاتر تجاری</Button></>}</>}/>
+  return <><PageHeader icon={<FileTextIcon size={24}/>} title={`بسته پایان دوره ${digits(year)} · نسخه ${digits(version)}`}/>
     {row && !row.approval && period && !canApproveVersion && <p className="text-sm text-warning">نسخه قفل این بسته دیگر جاری نیست. تأیید نسخه جدید پس از بستن سال انجام می‌شود.</p>}
-    {resource.loading ? <SkeletonRows/> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/> : row && <PackageContents row={row}/>}
+    {resource.loading ? <SkeletonRows/> : resource.error ? <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/> : row && <PackageContents row={row} actions={<> <ButtonLink icon={detailIcon('period')} variant="ghost" href={`/companies/${id}/settings/periods/${year}`}>پایان دوره</ButtonLink>{row && !row.approval && canApproveVersion && can('reports', 'approve') && <Button icon={detailIcon('status')} variant="primary" onClick={() => setApproving(true)}>تأیید نسخه بسته</Button>}{row?.approval && can('tax', 'export') && can('journals', 'export') && <>
+        <Button icon={detailIcon('edit')} onClick={() => setFiling(true)}>تکمیل قالب دفاتر تجاری</Button>
+        <ButtonLink variant="soft" icon={detailIcon('download')} href={closeApi.commercialBooks(id, year, version)} download prefetch={false}>دریافت مبنای دفاتر تجاری</ButtonLink>
+      </>}</>}/>}
     <DialogPresence>{filing && row && <CommercialBooksDialog row={row} onClose={() => setFiling(false)}/>}</DialogPresence>
     <DialogPresence>{approving && row && <ConfirmDialog open title="تأیید نسخه ثابت بسته پایان دوره" description={<div className="grid gap-2"><p>سال {digits(year)} · نسخه بسته {digits(version)} · نسخه قفل {digits(row.period_version)}</p><p className="text-xs break-all" dir="ltr">{row.digest}</p><p>تأیید به همین نسخه و شواهد ثبت‌شده تعلق می‌گیرد.</p></div>} confirmLabel="تأیید نسخه" busy={form.busy} error={form.formError} onCancel={() => setApproving(false)} onConfirm={approve}/>}</DialogPresence>
   </>;
 }
-function PackageContents({ row }: { row: ClosePackage }) {
+function PackageContents({ row, actions }: { row: ClosePackage; actions: React.ReactNode }) {
   const { company: { company_id: id } } = useCompany();
   const { fiscal_year: year, version, snapshot: data } = row;
   const s = data.statements, profit = s.profit_and_loss, cash = s.cash_and_bank_rollforward;
@@ -57,7 +62,7 @@ function PackageContents({ row }: { row: ClosePackage }) {
     setPage(0);
   }
 
-  return <><Panel className="grid gap-3"><div className="flex flex-wrap gap-2"><Badge>تولید‌شدهٔ سامانه</Badge><Badge tone={row.approval ? 'success' : 'neutral'}>{row.approval ? 'تأیید‌شده' : 'در انتظار تأیید'}</Badge><Badge>نسخه قفل {digits(row.period_version)}</Badge></div><p className="text-sm">{formatDate(data.start_date)} تا {formatDate(data.end_date)} · {formatDateTime(row.created_at)}</p><p className="text-sm text-muted">مبنای ثابت دفتر کل · ریال · نسخه تنظیمات {digits(s.settings_version)}</p>{row.approval && <p className="text-sm">زمان تأیید {formatDateTime(row.approval.approved_at)} · شناسه تأیید‌کننده <bdi className="break-all">{row.approval.approved_by}</bdi></p>}<dl className="grid gap-2 text-xs break-all"><div><dt className="text-muted">اثر انگشت بسته</dt><dd dir="ltr">{row.digest}</dd></div><div><dt className="text-muted">اثر انگشت مجموعه اسناد</dt><dd dir="ltr">{data.journal_manifest_digest}</dd></div></dl>{data.coverage_limits.map(limit => <p className="text-sm text-warning" key={limit}>{coverageLabel(limit)}</p>)}</Panel>
+  return <><Panel className="grid gap-3"><div className="flex flex-wrap gap-2"><Badge>تولید‌شدهٔ سامانه</Badge><Badge tone={row.approval ? 'success' : 'neutral'}>{row.approval ? 'تأیید‌شده' : 'در انتظار تأیید'}</Badge><Badge>نسخه قفل {digits(row.period_version)}</Badge></div><dl className="grid grid-cols-2 gap-3"><DetailField label="دورهٔ مالی" icon={detailIcon('period')}>{formatDate(data.start_date)} تا {formatDate(data.end_date)}</DetailField><DetailField label="زمان ایجاد" icon={detailIcon('time')}>{formatDateTime(row.created_at)}</DetailField></dl><p className="text-sm text-muted">مبنای ثابت دفتر کل · ریال · نسخه تنظیمات {digits(s.settings_version)}</p>{row.approval && <p className="text-sm">زمان تأیید {formatDateTime(row.approval.approved_at)} · شناسه تأیید‌کننده <bdi className="break-all">{row.approval.approved_by}</bdi></p>}<dl className="grid gap-2 text-xs break-all"><DetailField label="اثر انگشت بسته" icon={detailIcon('fingerprint')}>{row.digest}</DetailField><DetailField label="اثر انگشت مجموعه اسناد" icon={detailIcon('fingerprint')}>{data.journal_manifest_digest}</DetailField></dl>{data.coverage_limits.map(limit => <p className="text-sm text-warning" key={limit}>{coverageLabel(limit)}</p>)}<DetailActions>{actions}</DetailActions></Panel>
     <div className="grid gap-3 sm:grid-cols-3">{[['جمع دارایی‌ها', s.financial_position.closing.total_assets_irr], ['سود یا زیان دوره', profit.profit_or_loss_irr], ['مانده نقد و بانک', cash.closing_irr]].map(([label, amount]) => <Panel key={label} className="grid gap-2"><p className="text-sm text-muted">{label}</p><p className="text-xl font-semibold tabular-nums">{money(amount)}</p></Panel>)}</div>
     <SectionTabs label="محتوای بسته پایان دوره" sections={[
       { value: "statements", label: "صورت‌های مالی", content: <>

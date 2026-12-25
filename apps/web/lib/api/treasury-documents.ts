@@ -2,11 +2,11 @@ import { apiRequest } from './client';
 import type { LedgerActivityRow, LedgerTrialRow } from './journals';
 import type { InstrumentKind, StageApproval, TreasuryStage } from './treasury';
 
-export type CashOperationKind = 'cash_count' | 'bank_fee' | 'petty_expense' | 'petty_return';
+type HistoricalKind = 'bank_fee' | 'petty_funding' | 'petty_expense' | 'petty_return';
 export type CheckEventKind = 'check_presentment' | 'check_clearance';
 export type CommitmentEventKind = 'loan_draw' | 'loan_payment' | 'guarantee_record' | 'guarantee_release';
 export type ChannelEventKind = 'channel_payout' | 'channel_shortage' | 'channel_overage';
-export type TreasuryDocumentKind = CashOperationKind | CheckEventKind | CommitmentEventKind | ChannelEventKind;
+export type TreasuryDocumentKind = 'cash_count' | CheckEventKind | CommitmentEventKind | ChannelEventKind;
 export type TreasuryDocumentStatus = 'recorded' | 'balanced' | 'draft' | 'posted' | 'reversed';
 export type DocumentInput = {
   kind: TreasuryDocumentKind;
@@ -16,7 +16,6 @@ export type DocumentInput = {
   reference: string;
   evidence: string;
   amount_irr: string;
-  instrument_kind?: InstrumentKind;
   instrument_id?: string;
   counter_account_id?: string;
   installment_position?: number;
@@ -31,12 +30,13 @@ export type DocumentInput = {
 export type TreasuryDocument = Pick<DocumentInput, 'scope_id' | 'branch_id' | 'document_date' | 'reference' | 'evidence'> & {
   number?: string | null;
   id: string;
-  kind: TreasuryDocumentKind | 'petty_funding';
+  kind: TreasuryDocumentKind | HistoricalKind;
   payload: {
     amount_irr: string;
     book_irr?: string | null;
     difference_irr?: string | null;
     instrument_id?: string;
+    transfer_id?: string;
     instrument_kind?: InstrumentKind;
     counter_account_id?: string;
     installment_position?: number;
@@ -80,8 +80,8 @@ const documents = (id: string) => `${root(id)}/documents`;
 const record = (id: string, document: string) => `${documents(id)}/${encodeURIComponent(document)}`;
 
 export const treasuryDocumentsApi = {
-  list: (id: string, kind: CashOperationKind, signal?: AbortSignal) =>
-    apiRequest<TreasuryDocument[]>(`${documents(id)}?kind=${kind}`, { signal }),
+  cashCounts: (id: string, signal?: AbortSignal) =>
+    apiRequest<TreasuryDocument[]>(`${documents(id)}?kind=cash_count`, { signal }),
   forScope: (id: string, scope: string, signal?: AbortSignal) =>
     apiRequest<TreasuryDocument[]>(`${documents(id)}?scope_id=${encodeURIComponent(scope)}`, { signal }),
   get: (id: string, document: string, signal?: AbortSignal) => apiRequest<TreasuryDocument>(record(id, document), { signal }),

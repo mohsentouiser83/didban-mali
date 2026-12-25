@@ -1,11 +1,12 @@
 'use client';
+import { DetailFields, detailIcon, type DetailValue } from '@/components/ui/detail';
 
 import { CashRegisterIcon } from '@phosphor-icons/react/dist/csr/CashRegister';
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
-import { FormMessage } from '@/components/ui/field';
+import { DetailField, FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -18,6 +19,7 @@ import { chartApi } from '@/lib/api/chart';
 import { paymentChannelsApi } from '@/lib/api/payment-channels';
 import { creditInstrumentsApi, type TreasuryCheck, type Commitment } from '@/lib/api/credit-instruments';
 import { masterApi } from '@/lib/api/master-data';
+import { paymentChannelHref } from '@/lib/settings-catalog';
 import { errorMessage } from '@/lib/api/messages';
 import { treasuryDocumentsApi, type TreasuryDocument } from '@/lib/api/treasury-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
@@ -30,16 +32,20 @@ export function CashOperationRecordView({ documentId }: { documentId: string }) 
   const { company: { company_id: id }, can } = useCompany();
   const resource = useResource(`cash-document:${id}:${documentId}`, (signal) => treasuryDocumentsApi.get(id, documentId, signal));
   const document = resource.data;
-  const isCashOperation = document && (document.kind === 'petty_funding' || Object.hasOwn(operationLabels, document.kind));
+  const isCashOperation = document && (Object.hasOwn(operationLabels, document.kind));
   const isCheck = document?.kind.startsWith('check_');
   const isChannel = document?.kind.startsWith('channel_');
-  const returnPath = !document ? 'operations' : isCashOperation ? `operations/${document.kind.replaceAll('_','-')}` : isCheck ? `checks/${document.scope_id}` : isChannel ? `channels/${document.scope_id}` : `commitments/${document.scope_id}`;
+  const relatedHref = document && (isChannel
+    ? paymentChannelHref(id, document.scope_id)
+    : `/companies/${id}/treasury/${isCheck ? 'checks' : 'commitments'}/${document.scope_id}`);
   return <>
-    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات بانکداری' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />}
-      actions={document && !isCashOperation ? <ButtonLink href={`/companies/${id}/treasury/${returnPath}`}>{isCheck ? 'بازگشت به چک' : isChannel ? 'بازگشت به کانال' : 'بازگشت به تعهد'}</ButtonLink> : null} />
+    <PageHeader title={document ? treasuryDocumentLabels[document.kind] ?? 'عملیات بانکداری' : 'جزئیات عملیات'} icon={<CashRegisterIcon size={24} />} />
     {resource.loading && !document ? <Panel><SkeletonRows /></Panel> : resource.error ? <Panel><ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} /></Panel> :
       document && (Object.hasOwn(treasuryDocumentLabels, document.kind) ? <>
         {isCashOperation ? <DocumentSummary record={document} /> : isChannel ? <ChannelEventSummary record={document} /> : <EventSummary record={document} />}
+        {document.payload.transfer_id && <ButtonLink className="self-start" variant="soft" icon={detailIcon('link')}
+          href={`/companies/${id}/treasury/transfers/${document.payload.transfer_id}`}>انتقال مرتبط</ButtonLink>}
+        {relatedHref && !isCashOperation && (!isChannel || can("payment_channels", "view")) ? <ButtonLink className="self-start" variant="soft" icon={detailIcon('link')} href={relatedHref}>{isCheck ? 'چک مرتبط' : isChannel ? 'کانال مرتبط' : 'تعهد مرتبط'}</ButtonLink> : null}
         {can('journals','view') && document.status !== 'balanced' && <PostingPanel key={`${document.id}:${document.journal_version}`} record={document} onUpdated={resource.setData} />}
         {can('journals','view') && (document.status === 'posted' || document.status === 'reversed') &&
           <CashOperationReversals record={document} onUpdated={resource.reload} />}
@@ -56,16 +62,16 @@ function ChannelEventSummary({ record }: { record: TreasuryDocument }) {
     (signal) => paymentChannelsApi.receipts(id, record.scope_id, signal));
   const allocations = Object.entries(record.payload.allocations ?? {});
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.payload.transfer_id ? record.evidence : record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
     <dl className="grid gap-3 sm:grid-cols-3">
-      <div><dt className="text-sm text-muted">کانال پرداخت</dt><dd>{channels.data?.find(row=>row.id===record.scope_id)?.name ?? '—'}</dd></div>
-      {record.payload.instrument_id && <div><dt className="text-sm text-muted">حساب بانکی</dt><dd>{banks.data?.find(row=>row.id===record.payload.instrument_id)?.name ?? '—'}</dd></div>}
-      <div><dt className="text-sm text-muted">تاریخ</dt><dd>{formatDate(record.document_date)}</dd></div>
-      <div><dt className="text-sm text-muted">{record.kind==='channel_payout'?'واریز خالص':'مبلغ'}</dt><dd className="font-medium">{formatOrderAmount(record.payload.amount_irr)}</dd></div>
-      {record.payload.fee_irr != null && <div><dt className="text-sm text-muted">کارمزد</dt><dd>{formatOrderAmount(record.payload.fee_irr)}</dd></div>}
-      {allocations.length>0&&<div><dt className="text-sm text-muted">جمع تخصیص رسید</dt><dd>{formatOrderAmount(allocations.reduce((sum,[,amount])=>sum+BigInt(amount),0n).toString())}</dd></div>}
+      <DetailField label="کانال دریافت" icon={detailIcon('channel')}>{channels.data?.find(row=>row.id===record.scope_id)?.name ?? '—'}</DetailField>
+      {record.payload.instrument_id && <DetailField label="حساب بانکی" icon={detailIcon('account')}>{banks.data?.find(row=>row.id===record.payload.instrument_id)?.name ?? '—'}</DetailField>}
+      <DetailField label="تاریخ" icon={detailIcon('date')}>{formatDate(record.document_date)}</DetailField>
+      <DetailField label={record.kind==='channel_payout'?'واریز خالص':'مبلغ'} icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(record.payload.amount_irr)}</span></DetailField>
+      {record.payload.fee_irr != null && <DetailField label="کارمزد" icon={detailIcon('amount')}>{formatOrderAmount(record.payload.fee_irr)}</DetailField>}
+      {allocations.length>0&&<DetailField label="جمع تخصیص رسید" icon={detailIcon('amount')}>{formatOrderAmount(allocations.reduce((sum,[,amount])=>sum+BigInt(amount),0n).toString())}</DetailField>}
     </dl>
-    <p>{record.evidence}</p>
+    <dl><DetailField label="مدرک عملیات" icon={detailIcon('evidence')}>{record.evidence}</DetailField></dl>
     {allocations.length>0&&<section className="grid gap-2"><h3 className="font-medium">رسید‌های تخصیص‌یافته</h3>{allocations.map(([receiptId,amount])=>{
       const receipt=receipts.data?.find(row=>row.id===receiptId);
       return <div key={receiptId} className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-canvas p-3 text-sm">
@@ -84,22 +90,22 @@ function EventSummary({ record }: { record: TreasuryDocument }) {
   const banks = useResource(can('bank_accounts','view') ? `treasury-banks:${id}` : null,
     (signal) => masterApi.list(id,'bank_account',signal));
   const bankId = record.payload.instrument_id ?? (source.data && 'bank_account_id' in source.data ? source.data.bank_account_id : null);
-  const values = [
-    [checkEvent ? 'شناسه چک' : 'مرجع قرارداد', source.data?.reference ?? '—'],
-    ...(bankId ? [['حساب بانکی', banks.data?.find((row) => row.id === bankId)?.name ?? '—']] : []),
-    ['تاریخ', formatDate(record.document_date)],
-    ['مبلغ', formatOrderAmount(record.payload.amount_irr)],
+  const values: DetailValue[] = [
+    [checkEvent ? 'شناسه چک' : 'مرجع قرارداد', source.data?.reference ?? '—', 'reference'],
+    ...(bankId ? [['حساب بانکی', banks.data?.find((row) => row.id === bankId)?.name ?? '—', 'account']] as const : []),
+    ['تاریخ', formatDate(record.document_date), 'date'],
+    ['مبلغ', formatOrderAmount(record.payload.amount_irr), 'amount'],
     ...(record.kind === 'loan_payment' ? [
-      ['شماره قسط', toPersianDigits(String(record.payload.installment_position))],
-      ['اصل', formatOrderAmount(record.payload.principal_irr ?? '0')],
-      ['سود', formatOrderAmount(record.payload.interest_irr ?? '0')],
-      ['جریمه', formatOrderAmount(record.payload.penalty_irr ?? '0')],
-    ] : []),
+      ['شماره قسط', toPersianDigits(String(record.payload.installment_position)), 'reference'],
+      ['اصل', formatOrderAmount(record.payload.principal_irr ?? '0'), 'amount'],
+      ['سود', formatOrderAmount(record.payload.interest_irr ?? '0'), 'amount'],
+      ['جریمه', formatOrderAmount(record.payload.penalty_irr ?? '0'), 'amount'],
+    ] as const : []),
   ];
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
-    <dl className="grid gap-3 sm:grid-cols-3">{values.map(([label, value]) => <div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl>
-    <p className="text-sm">{record.evidence}</p>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.payload.transfer_id ? record.evidence : record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><Badge>{documentStatusLabels[record.status]}</Badge></div>
+    <DetailFields fields={values} />
+    <dl><DetailField label="مدرک عملیات" icon={detailIcon('evidence')}>{record.evidence}</DetailField></dl>
   </Panel>;
 }
 
@@ -113,16 +119,16 @@ function DocumentSummary({ record }: { record: TreasuryDocument }) {
     `cash-document-instrument:${id}:${instrumentKind}` : null, (signal) => masterApi.list(id, instrumentKind!, signal));
   const money = (value: string | null | undefined) => value == null ? 'ناموجود' : formatOrderAmount(value);
   return <Panel className="grid gap-4">
-    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle>
+    <div className="flex flex-wrap justify-between gap-2"><PanelTitle>{record.payload.transfer_id ? record.evidence : record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle>
       <Badge tone={record.status === 'posted' || record.status === 'balanced' ? 'success' : record.status === 'draft' ? 'warning' : 'neutral'}>{documentStatusLabels[record.status]}</Badge></div>
     <dl className="grid gap-4 sm:grid-cols-3">
-      <div><dt className="text-sm text-muted">{kind === 'employee' ? 'مسئول تنخواه' : 'حساب'}</dt><dd className="mt-1 font-medium">{scopes.data?.find((row) => row.id === record.scope_id)?.name ?? '—'}</dd></div>
-      {instrumentKind && <div><dt className="text-sm text-muted">بانک یا صندوق</dt><dd className="mt-1 font-medium">{instruments.data?.find((row) => row.id === record.payload.instrument_id)?.name ?? '—'}</dd></div>}
-      <div><dt className="text-sm text-muted">تاریخ</dt><dd className="mt-1 font-medium">{formatDate(record.document_date)}</dd></div>
-      <div><dt className="text-sm text-muted">{record.kind === 'cash_count' ? 'مبلغ شمارش‌شده' : 'مبلغ'}</dt><dd className="mt-1 font-medium">{money(record.payload.amount_irr)}</dd></div>
-      {record.kind === 'cash_count' && <><div><dt className="text-sm text-muted">ماندهٔ دفتر در تاریخ شمارش</dt><dd className="mt-1 font-medium">{money(record.payload.book_irr)}</dd></div>
-        <div><dt className="text-sm text-muted">اختلاف شمارش و دفتر</dt><dd className="mt-1 font-medium">{money(record.payload.difference_irr)}</dd></div></>}
-      <div className="sm:col-span-3"><dt className="text-sm text-muted">مدرک عملیات</dt><dd className="mt-1">{record.evidence}</dd></div>
+      <DetailField label={kind === 'employee' ? 'مسئول تنخواه' : 'حساب'} icon={detailIcon('person')}><span className="font-medium">{scopes.data?.find((row) => row.id === record.scope_id)?.name ?? '—'}</span></DetailField>
+      {instrumentKind && <DetailField label="بانک یا صندوق" icon={detailIcon('account')}><span className="font-medium">{instruments.data?.find((row) => row.id === record.payload.instrument_id)?.name ?? '—'}</span></DetailField>}
+      <DetailField label="تاریخ" icon={detailIcon('date')}><span className="font-medium">{formatDate(record.document_date)}</span></DetailField>
+      <DetailField label={record.kind === 'cash_count' ? 'مبلغ شمارش‌شده' : 'مبلغ'} icon={detailIcon('amount')}><span className="font-medium">{money(record.payload.amount_irr)}</span></DetailField>
+      {record.kind === 'cash_count' && <><DetailField label="ماندهٔ دفتر در تاریخ شمارش" icon={detailIcon('balance')}><span className="font-medium">{money(record.payload.book_irr)}</span></DetailField>
+        <DetailField label="اختلاف شمارش و دفتر" icon={detailIcon('difference')}><span className="font-medium">{money(record.payload.difference_irr)}</span></DetailField></>}
+      <DetailField className="sm:col-span-3" label="مدرک عملیات" icon={detailIcon('evidence')}>{record.evidence}</DetailField>
     </dl>
     {record.status === 'balanced' && <p className="text-sm text-success">شمارش با ماندهٔ دفتر برابر است.</p>}
     {record.kind === 'cash_count' && record.payload.difference_irr == null && <p className="text-sm text-warning">مقایسه با ماندهٔ دفتر در دسترس نیست.</p>}
@@ -137,7 +143,7 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
   const toast = useToast();
   const count = record.kind === 'cash_count';
   const difference = record.payload.difference_irr;
-  const retired = record.kind === 'petty_funding';
+  const retired = record.kind.startsWith('petty_') || (record.kind === 'bank_fee' && !record.payload.transfer_id);
   const canPrepare = !retired && (record.status === 'recorded' || record.status === 'draft') && can('treasury','create') && can('journals','create') && (!count || difference != null);
   const accounts = useResource(count && canPrepare && can('chart_of_accounts','view') ? `treasury-chart:${id}` : null, (signal) => chartApi.accounts(id, { signal }));
   const adjustment = adjustmentAccounts(accounts.data ?? [], difference?.startsWith('-') ? 'debit' : 'credit');
@@ -159,21 +165,21 @@ function PostingPanel({ record, onUpdated }: { record: TreasuryDocument; onUpdat
   return <Panel className="grid gap-4">
     <PanelTitle>سند حسابداری</PanelTitle>
     {retired && (record.status === 'recorded' || record.status === 'draft') &&
-      <p className="text-sm text-warning">ثبت قطعی این عملیات پس از حذف تأمین تنخواه امکان‌پذیر نیست.</p>}
+      <p className="text-sm text-warning">ثبت این نوع عملیات متوقف شده است.</p>}
     {canPrepare && <div className="grid gap-3">
-      {count && <SelectField id="cash-prep-counter_account_id" label="حساب تعدیل اختلاف" value={account} required placeholder={record.status === 'draft' ? 'انتخاب حساب برای تغییر پیش‌نویس' : 'انتخاب حساب'}
+      {count && <SelectField id="cash-prep-counter_account_id" label="حساب تعدیل اختلاف" icon={detailIcon('account')} value={account} required placeholder={record.status === 'draft' ? 'انتخاب حساب برای تغییر پیش‌نویس' : 'انتخاب حساب'}
         options={adjustment.map((row) => ({ value: row.id, label: `${row.code} · ${row.title}` }))} onChange={(event) => setAccount(event.target.value)} error={fieldErrors.counter_account_id} />}
       {Boolean(accounts.error) && <FormMessage>{errorMessage(accounts.error)}</FormMessage>}
-      {(record.status === 'recorded' || count) && <Button className="justify-self-start" variant={record.status === 'draft' ? 'secondary' : 'primary'}
+      {(record.status === 'recorded' || count) && <Button className="justify-self-start" variant={record.status === 'draft' ? 'soft' : 'primary'} icon={detailIcon('edit')}
         busy={busy && !confirm} disabled={accounts.loading || (count && record.status === 'draft' && !account)}
         onClick={prepare}>{record.status === 'draft' ? 'به‌روزرسانی پیش‌نویس' : 'آماده‌سازی پیش‌نویس'}</Button>}
     </div>}
     {record.journal_id ? <>
       <p className="text-sm text-muted">نسخهٔ {toPersianDigits(String(record.journal_version))}</p>
       <DocumentEntries entries={record.entries} />
-      <ButtonLink className="justify-self-start" href={`/companies/${id}/journals/${record.journal_id}`}>مشاهدهٔ سند</ButtonLink>
+      <ButtonLink icon={detailIcon('evidence')} variant="soft" className="justify-self-start" href={`/companies/${id}/journals/${record.journal_id}`}>مشاهدهٔ سند</ButtonLink>
     </> : !canPrepare && <p className="text-sm text-muted">سند در دسترس نیست.</p>}
-    {canPost && <Button className="justify-self-start" disabled={busy || Boolean(account)} onClick={() => { clearErrors(); setConfirm(true); }}>تأیید و ثبت قطعی</Button>}
+    {canPost && <Button icon={detailIcon('status')} className="justify-self-start" disabled={busy || Boolean(account)} onClick={() => { clearErrors(); setConfirm(true); }}>تأیید و ثبت قطعی</Button>}
     {!confirm && <FormMessage>{formError}</FormMessage>}
     <DialogPresence>{confirm && <ConfirmDialog open busy={busy} title="تأیید ثبت قطعی سند" confirmLabel="ثبت قطعی"
       description={<><p>{record.reference} · نسخهٔ {toPersianDigits(String(record.journal_version))}</p><p>{formatDate(record.document_date)}</p></>}

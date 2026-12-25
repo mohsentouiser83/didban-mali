@@ -1,4 +1,5 @@
 'use client';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { useState, type ReactNode } from 'react';
 
@@ -102,7 +103,7 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
               <Badge tone="success">ثبت قطعی</Badge>
               {posting.posted_at ? <time className="text-sm text-muted" dateTime={posting.posted_at}>{formatDateTime(posting.posted_at)}</time> : null}
             </div>
-            <ButtonLink id="trade-posted-journal" href={`/companies/${companyId}/journals/${posting.journal_id}?version=${posting.version}`}>
+            <ButtonLink variant="soft" icon={detailIcon('evidence')} id="trade-posted-journal" href={`/companies/${companyId}/journals/${posting.journal_id}?version=${posting.version}`}>
               مشاهدهٔ سند حسابداری {posting.journal_number ? <bdi dir="ltr">{posting.journal_number}</bdi> : null}
             </ButtonLink>
           </div>
@@ -117,14 +118,14 @@ export function DocumentPostingPanel<T extends TradePostingJournal>({ companyId,
             <span>نسخهٔ {toPersianDigits(String(posting.version))}</span>
             <bdi className="font-medium tabular-nums">{formatOrderAmount(amount(posting))}</bdi>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <Button id="trade-open-review" disabled={resource.loading} onClick={() => approval.open(posting)}>
+          <DetailActions>
+            <Button icon={detailIcon('review')} id="trade-open-review" disabled={resource.loading} onClick={() => approval.open(posting)}>
               {canPost ? 'بازبینی نسخه و ثبت قطعی' : 'مشاهدهٔ نسخهٔ سند'}
             </Button>
             {canPrepare ? (
-              <Button id="trade-revise" disabled={resource.loading} variant="secondary" onClick={() => setEditing(true)}>تهیهٔ نسخهٔ تازه</Button>
+              <Button id="trade-revise" disabled={resource.loading} variant="soft" icon={detailIcon('edit')} onClick={() => setEditing(true)}>تهیهٔ نسخهٔ تازه</Button>
             ) : null}
-          </div>
+          </DetailActions>
         </>
       ) : <p className="text-sm text-muted">پیش‌نویس سند حسابداری هنوز آماده نشده است.</p>}
       <DialogPresence>{review && canPost ? (

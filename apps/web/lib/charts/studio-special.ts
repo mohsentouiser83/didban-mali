@@ -149,7 +149,7 @@ export function proportions(ctx: ChartContext): ChartModel {
       series = { type: 'sankey', data: [...labels.keys()].map((name) => ({ name })), links, orient: 'horizontal', nodeAlign: 'justify', draggable: false, left: '12%', right: '22%', label: { formatter: (params) => labels.get(params.name) ?? params.name, width: 90, overflow: 'truncate' }, lineStyle: { color: 'gradient', opacity: .35 } };
     }
   }
-  return { option: { legend: { show: chart === 'donut' }, series: [series] } };
+  return { option: { legend: { show: chart === 'donut', top: 4, type: 'scroll' }, series: [series] } };
 }
 
 export function radar(ctx: ChartContext): ChartModel {

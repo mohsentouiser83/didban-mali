@@ -2,6 +2,7 @@
 
 from decimal import Decimal
 
+from tests.reconciliation_helpers import trade_control
 from tests.test_fixed_assets_api import _category, _source
 from tests.test_journals_api import (
     _OPENING_DATE,
@@ -74,10 +75,7 @@ def test_foreign_opening_invoice_revalues_and_settles_against_the_stored_balance
     _ok(client.post(f"{posting}/post", json={key: draft[key] for key in ("version", "digest")}))
     [balance] = _ok(client.get(f"{receipts}/open-items", params={"as_of": "2026-04-05"}))
     assert (balance["open_irr"], balance["open_original_amount"]) == ("500", "1")
-    report = _ok(client.get(
-        f"{base}/reconciliation/counterparty-ledger/receipt",
-        params={"through_date": "2026-04-05", "counterparty_id": party["id"]},
-    ))
+    report = trade_control(client, base, "2026-04-05", "receipt", party["id"])
     assert report["subledger_irr"] == report["ledger_irr"] == "500"
 
 

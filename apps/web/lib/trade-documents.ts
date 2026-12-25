@@ -59,15 +59,16 @@ export function matchReferences(documents: TradeDocument[]) {
   return documents.filter(document=>document.status!=='withdrawn').flatMap((document) => document.lines.map((line) => ({ document, line })));
 }
 
-export type InvoiceCostDraft = {key:string;date:string;party:string;basis:CostBasis;amount:string;reference:string};
+// An omitted party follows the invoice supplier. An empty string is an explicit choice.
+export type InvoiceCostDraft = {key:string;date:string;party?:string;basis:CostBasis;amount:string;reference:string};
 
-export function invoiceCosts(rows:InvoiceCostDraft[],errors:FieldErrors):InvoiceCostInput[] {
+export function invoiceCosts(rows:InvoiceCostDraft[],errors:FieldErrors,supplierId:string):InvoiceCostInput[] {
   return rows.map((row,index)=>{
     const date=journalDateToIso(row.date);
     const path=`costs.${index}`;
     if(!date) errors[`${path}.cost_date`]='تاریخ معتبر وارد کنید.';
     if(!/^\d{1,24}$/.test(row.amount)||BigInt(row.amount)===0n) errors[`${path}.amount_irr`]='مبلغ مثبت ریالی وارد کنید.';
     if(!row.reference.trim()) errors[`${path}.reference`]='مرجع هزینه را وارد کنید.';
-    return {cost_date:date??'',counterparty_id:row.party||null,basis:row.basis,amount_irr:row.amount,reference:row.reference.trim()};
+    return {cost_date:date??'',counterparty_id:(row.party??supplierId)||null,basis:row.basis,amount_irr:row.amount,reference:row.reference.trim()};
   });
 }

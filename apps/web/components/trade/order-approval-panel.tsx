@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
 import { Button,ButtonLink } from '@/components/ui/button';
@@ -86,13 +87,13 @@ export function OrderApprovalPanel({ order, onApproved }: { order: Order; onAppr
         {assessment.approval ? <p className="text-sm">تاریخ مورد انتظار دریافت: {formatDate(assessment.approval.expected_receipt_date)}</p> : null}
         <p className="text-sm">تعهد باقی‌مانده: {formatOrderAmount(assessment.remaining_value_irr)}</p>
         {assessment.budget_decisions?.length>0&&<div className="grid gap-2"><h3 className="text-sm font-medium">بودجه تأیید‌شده هنگام ایجاد تعهد</h3>{assessment.budget_decisions.map(entry=><div key={entry.budget_id} className="rounded-control bg-canvas p-3 text-sm"><p>نسخه {toPersianDigits(String(entry.budget_version))} · تعهد سفارش {formatOrderAmount(entry.order_commitment_irr)}</p><p>مانده پس از سفارش {formatOrderAmount(entry.available_after_irr)}</p>{entry.exception_reason&&<p className="text-warning">علت استثنا {entry.exception_reason}</p>}</div>)}</div>}
-        {can('budgets','view')&&<ButtonLink className="self-start" variant="ghost" href={`/companies/${id}/budgets`}>بودجه و تعهدات خرید</ButtonLink>}
+        {can('budgets','view')&&<ButtonLink icon={detailIcon('balance')} variant="ghost" className="self-start" href={`/companies/${id}/budgets`}>بودجه و تعهدات خرید</ButtonLink>}
         <dl className="grid gap-2 sm:grid-cols-2">{assessment.lines.map((line) => <div key={line.order_line_id} className="rounded-control bg-canvas p-3">
           <dt className="font-medium">{order.lines.find((item) => item.id === line.order_line_id)?.item_name ?? line.item_id}</dt>
           <dd className="text-sm">دریافت‌شده {formatOrderQuantity(line.received_quantity)} · باقی‌مانده {formatOrderQuantity(line.remaining_quantity)}</dd>
         </div>)}</dl>
       </> : saleReview.data?.approved_at ? <p className="text-sm">سفارش فروش تأیید شده است.</p> : null}
-      {order.status === 'draft' && canApprove ? <Button className="self-end" onClick={() => { clearErrors(); setReason(''); setOpen(true); }}>بازبینی و تأیید سفارش</Button> : null}
+      {order.status === 'draft' && canApprove ? <Button icon={detailIcon('status')} className="self-end" onClick={() => { clearErrors(); setReason(''); setOpen(true); }}>بازبینی و تأیید سفارش</Button> : null}
     </> : null}
     <Dialog open={open} onClose={() => { if (!busy) setOpen(false); }} title="تأیید نسخهٔ سفارش"
       footer={<><Button variant="secondary" disabled={busy} onClick={() => setOpen(false)} data-initial-focus>انصراف</Button>

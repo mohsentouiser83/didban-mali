@@ -2,6 +2,7 @@ import { BankIcon } from '@phosphor-icons/react/dist/csr/Bank';
 import { CalendarDotsIcon } from '@phosphor-icons/react/dist/csr/CalendarDots';
 import { ChartPieSliceIcon } from '@phosphor-icons/react/dist/csr/ChartPieSlice';
 import { ClockCounterClockwiseIcon } from '@phosphor-icons/react/dist/csr/ClockCounterClockwise';
+import { CreditCardIcon } from '@phosphor-icons/react/dist/csr/CreditCard';
 import { CurrencyCircleDollarIcon } from '@phosphor-icons/react/dist/csr/CurrencyCircleDollar';
 import { FileTextIcon } from '@phosphor-icons/react/dist/csr/FileText';
 import { FoldersIcon } from '@phosphor-icons/react/dist/csr/Folders';
@@ -40,6 +41,7 @@ export const settingsEntryIcons: Partial<Record<string, typeof BuildingsIcon>> =
   'asset-categories': BuildingsIcon,
   bank_account: BankIcon,
   checkbooks: MoneyIcon,
+  'payment-channels': CreditCardIcon,
   cash_box: WalletIcon,
   project: FoldersIcon,
   cost_center: ChartPieSliceIcon,

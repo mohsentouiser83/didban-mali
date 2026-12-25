@@ -66,6 +66,7 @@ class TreasuryDocument(Base):
     id: Mapped[uuid.UUID] = _uuid(primary_key=True)
     company_id: Mapped[uuid.UUID] = _uuid()
     kind: Mapped[str] = mapped_column(String(24))
+    transfer_id: Mapped[uuid.UUID | None] = _uuid()
     scope_id: Mapped[uuid.UUID] = _uuid()
     branch_id: Mapped[uuid.UUID | None] = _uuid()
     document_date: Mapped[date] = mapped_column(Date)

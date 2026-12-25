@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { IdentificationBadgeIcon } from '@phosphor-icons/react/dist/csr/IdentificationBadge';
 import { LockKeyIcon } from '@phosphor-icons/react/dist/csr/LockKey';
@@ -194,8 +195,8 @@ function ProfileAssignments({ detail, disabled, onSaved }: {
         options={profiles.data.map(profile => ({ value: profile.id, label: profile.name }))}
         value={selected} onChange={setSelected} disabled={disabled || busy} error={fieldErrors.profile_ids} />
       {formError ? <FormMessage tone="danger">{formError}</FormMessage> : null}
-      <div className="flex flex-wrap items-center gap-3">
-        {!disabled ? <Button type="submit" disabled={busy || !dirty}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ دسترسی‌ها'}</Button> : null}
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+        {!disabled ? <Button icon={detailIcon('status')} type="submit" disabled={busy || !dirty}>{busy ? 'در حال ذخیره…' : 'ذخیرهٔ دسترسی‌ها'}</Button> : null}
         <Link href={`/companies/${companyId}/settings/access-profiles`} className="text-sm font-medium text-primary hover:underline">
           تعریف دسترسی‌ها
         </Link>
@@ -293,8 +294,8 @@ function MembershipForm({
       <FormMessage tone="warning">{conflict}</FormMessage>
       <FormMessage>{formError}</FormMessage>
       {disabled ? null : (
-        <div className="flex justify-end border-t border-border pt-4">
-          <Button type="submit" busy={busy} busyLabel="در حال ذخیره" disabled={!dirty}>
+        <div className="flex justify-start border-t border-border pt-4">
+          <Button icon={detailIcon('status')} type="submit" busy={busy} busyLabel="در حال ذخیره" disabled={!dirty}>
             ذخیرهٔ عضویت
           </Button>
         </div>

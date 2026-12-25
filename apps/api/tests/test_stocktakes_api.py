@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from tests import test_purchase_receipt_posting_api as receipt_api
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import seed_account_role
 from tests.test_access_api import _login, _user
 from tests.test_purchase_receipt_posting_api import (
     _approval,
@@ -258,15 +259,7 @@ def _shortage_accounts(books: TradeDrafts) -> tuple[str, str]:
         )
     )
     role = next(row for row in _ok(manager.get(f"{chart}/roles")) if row["role"] == "inventory")
-    _ok(
-        manager.put(
-            f"{chart}/roles/inventory",
-            json={
-                "account_id": replacement["id"],
-                "version": role["version"],
-            },
-        )
-    )
+    seed_account_role(books.base, replacement["id"], "inventory", version=role["version"])
     return expense["id"], replacement["id"]
 
 

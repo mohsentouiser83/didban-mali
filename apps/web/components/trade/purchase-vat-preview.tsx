@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 
 import { Button } from '@/components/ui/button';
 import { Panel, PanelTitle } from '@/components/ui/panel';
@@ -20,10 +22,10 @@ export function PurchaseVatPreview({ companyId, date, lines, foreign, allowed }:
         : !vat.data ? <p>برای محاسبه، تاریخ، کالا، مقدار و قیمت هر ردیف را وارد کنید.</p>
         : <div className="space-y-2">
           <dl className="grid gap-3 sm:grid-cols-2">
-            <div><dt className="text-muted">مبلغ پس از تخفیف</dt><dd>{formatOrderAmount(vat.data.basis_irr)}</dd></div>
-            <div><dt className="text-muted">مالیات محاسبه‌شده</dt><dd>{vat.data.calculated_vat_irr === null ? 'ناموجود' : formatOrderAmount(vat.data.calculated_vat_irr)}</dd></div>
+            <DetailField label="مبلغ پس از تخفیف" icon={detailIcon('amount')}>{formatOrderAmount(vat.data.basis_irr)}</DetailField>
+            <DetailField label="مالیات محاسبه‌شده" icon={detailIcon('amount')}>{formatOrderAmount(vat.data.calculated_vat_irr ?? '0')}</DetailField>
           </dl>
-          {vat.data.calculated_vat_irr === null ? <p>برای یک یا چند کالا در تاریخ فاکتور قاعده مالیاتی تأییدشده وجود ندارد.</p> : null}
+          {vat.data.missing_rules || vat.data.calculated_vat_irr === null ? <p>جمع مالیات فقط شامل کالاهای دارای قاعدهٔ تأییدشده در تاریخ فاکتور است.</p> : null}
           {vat.data.fractional_rial ? <p>مالیات بعضی ردیف‌ها کسری ریال دارد و به بررسی نیاز دارد.</p> : null}
         </div>}
     </div>

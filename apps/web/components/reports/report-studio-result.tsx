@@ -1,10 +1,12 @@
+'use client';
+import { detailIcon } from '@/components/ui/detail';
 import { Button } from '@/components/ui/button';
 import { FormMessage } from '@/components/ui/field';
 import { Panel } from '@/components/ui/panel';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { amountKeys, type StudioDefinition } from '@/lib/api/report-studio';
 import type { StandardReport } from '@/lib/api/standard-reports';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { gridColumns, widgetGridStyle } from '@/lib/report-widget-layout';
 import { unitLabel } from '@/lib/journal-format';
 
@@ -18,21 +20,16 @@ type StudioOutput = {
   onEvidence?: (selection: StudioEvidenceSelection) => void;
 };
 
+export function StudioCoverage({ report }: { report: StandardReport }) {
+  return report.coverage.filter(({ code }) => code !== 'check_status_at_calculation')
+    .map(({ code, description }) => <FormMessage key={code} tone="warning">{description}</FormMessage>);
+}
+
 export function StudioBasis({ report }: { report: StandardReport }) {
   return <div className="space-y-2">
     <p className="text-sm text-muted">{formatDate(report.basis.start_date)} تا {formatDate(report.basis.end_date)} · {unitLabel[report.basis.display_unit]}</p>
-    <p className="text-xs text-muted">زمان تهیه {formatDateTime(report.basis.calculated_at)} · تولید‌شدهٔ سامانه</p>
-    {report.coverage.map(({ code, description }) => <FormMessage key={code} tone="warning">{description}</FormMessage>)}
+    <StudioCoverage report={report} />
   </div>;
-}
-
-export function StudioVersions({ report }: { report: StandardReport }) {
-  return (
-      <dl className="space-y-1 text-xs text-muted">
-        <div><dt>نسخهٔ سیاست</dt><dd><bdi>{report.policy_version}</bdi></dd></div>
-        <div><dt>نسخهٔ منبع</dt><dd className="wrap-anywhere"><bdi>{report.source_version}</bdi></dd></div>
-      </dl>
-  );
 }
 
 export function StudioSectionContent({ report, definition, index, actions, capture, onEvidence }: StudioOutput & { index: number }) {
@@ -65,12 +62,11 @@ export function StudioResult({ report, definition, capture, onEvidence, actions,
           const placement = widgetGridStyle(widget, columnsCount);
           return <section key={index} aria-label={section.label} className="min-w-0 p-1 lg:[grid-column:var(--widget-column)] lg:[grid-row:var(--widget-row)]" style={{ '--widget-column': placement.gridColumn, '--widget-row': placement.gridRow ?? 'auto' } as React.CSSProperties}>
             <div className={`h-full min-w-0 rounded-panel bg-canvas p-3 space-y-2 ${widget.placement?.row_span === 3 ? 'lg:min-h-[640px]' : widget.placement?.row_span === 2 ? 'lg:min-h-[480px]' : ''}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{section.label}</h3>{onEvidence ? <Button variant="secondary" onClick={() => onEvidence({ widget: index })}>شواهد بخش</Button> : null}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-medium">{section.label}</h3>{onEvidence ? <Button icon={detailIcon('evidence')} variant="soft" onClick={() => onEvidence({ widget: index })}>شواهد بخش</Button> : null}</div>
             <StudioSectionContent report={report} definition={definition} capture={capture} onEvidence={onEvidence} actions={actions} index={index} />
           </div></section>;
         })}</div>
       ) : <ReportTable report={report} journalPath={journalPath} actions={actions} />}
-      <StudioVersions report={report} />
     </Panel>
   );
 }

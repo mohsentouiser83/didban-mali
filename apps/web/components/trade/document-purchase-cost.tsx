@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -28,7 +29,7 @@ export function DocumentPurchaseCost({ scope, document }: { scope: TradePostingS
     Object.fromEntries(document.lines.flatMap(line => line.matches.map(match => [match.document_line_id, line.item_name])));
   return <Panel className="space-y-3" aria-label="هزینه‌های خرید و حمل">
     <PanelTitle actions={<div className="flex flex-wrap gap-2">
-      {document.status!=='withdrawn'&&can('inventory', 'create') && !creating && <Button variant="secondary" onClick={() => setCreating(true)}>افزودن هزینه حمل و خرید</Button>}
+      {document.status!=='withdrawn'&&can('inventory', 'create') && !creating && <Button icon={detailIcon('add')} variant="soft" onClick={() => setCreating(true)}>افزودن هزینه حمل و خرید</Button>}
       <ButtonLink href={`/companies/${scope.companyId}/inventory/adjustments?type=purchase_cost`}>سوابق تخصیص هزینه‌ها</ButtonLink>
     </div>}>هزینه‌های خرید و حمل</PanelTitle>
     {creating && <CostEditor inline sourceDocument={document.id} initialBranch={document.branch_id} onClose={() => setCreating(false)} onSaved={cost => { setCreating(false); setReview(cost); records.reload(); }}/>}

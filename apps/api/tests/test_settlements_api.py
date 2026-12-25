@@ -80,6 +80,7 @@ def _receipt(
     *,
     direction: str = "receipt",
     instrument_kind: str = "cash_box",
+    bank_fee_irr: str | None = None,
 ) -> Response:
     return client.post(
         f"{books.base}/settlements/{direction}",
@@ -90,6 +91,7 @@ def _receipt(
             "instrument_kind": instrument_kind,
             "instrument_id": cash,
             "amount_irr": amount,
+            "bank_fee_irr": bank_fee_irr,
             "reference": f"RCPT-{key}",
         },
         headers={"Idempotency-Key": key},
@@ -298,13 +300,21 @@ def test_automation_reminds_only_for_a_dated_open_balance(
 
 
 @pytest.mark.parametrize(
-    ("direction", "amount", "side"), [("receipt", "800", "debit"), ("payment", "250", "credit")]
+    ("direction", "amount", "side", "fee", "net"),
+    [
+        ("receipt", "800", "debit", None, "800"),
+        ("payment", "250", "credit", None, "250"),
+        ("receipt", "800", "debit", "25", "775"),
+        ("payment", "250", "credit", "25", "275"),
+    ],
 )
 def test_bank_customer_receipts_and_supplier_payments_post_to_the_bank_register(
     sales_books: TradeDrafts,
     direction: str,
     amount: str,
     side: str,
+    fee: str | None,
+    net: str,
 ) -> None:
     books = sales_books
     target, party = (
@@ -326,8 +336,24 @@ def test_bank_customer_receipts_and_supplier_payments_post_to_the_bank_register(
             amount,
             direction=direction,
             instrument_kind="bank_account",
+            bank_fee_irr=fee,
         )
     )
+    assert settlement["bank_fee_irr"] == fee
+    if fee:
+        _reject(_receipt(
+            books.manager, books, f"bank-{direction}", party, bank, amount,
+            direction=direction, instrument_kind="bank_account", bank_fee_irr="26",
+        ), "idempotency_key", status=409)
+        _reject(_receipt(
+            books.manager, books, "invalid", party, bank, amount,
+            direction=direction, bank_fee_irr=fee,
+        ), "bank_fee_irr")
+        if direction == "receipt":
+            _reject(_receipt(
+                books.manager, books, "too-high", party, bank, amount,
+                instrument_kind="bank_account", bank_fee_irr=amount,
+            ), "bank_fee_irr")
     draft = _ok(_prepare(books, settlement, (target, amount), direction=direction))
     posted = _ok(
         books.manager.post(
@@ -346,8 +372,14 @@ def test_bank_customer_receipts_and_supplier_payments_post_to_the_bank_register(
             },
         )
     )
-    assert report["ledger_position"][f"closing_{side}_irr"] == amount
-    assert {(row["side"], row["amount_irr"]) for row in report["rows"]} == {(side, amount)}
+    assert posted["allocated_irr"] == amount and posted["advance_irr"] == "0"
+    assert posted["bank_fee_irr"] == fee
+    assert report["ledger_position"][f"closing_{side}_irr"] == net
+    assert {(row["side"], row["amount_irr"]) for row in report["rows"]} == {(side, net)}
+    fees = [line for line in posted["entries"] if line["account_code"] == "80302"]
+    assert [(line["side"], line["amount_irr"]) for line in fees] == (
+        [("debit", fee)] if fee else []
+    )
 
 
 def test_channel_settlement_creates_receivable_effect_and_channel_evidence_atomically(

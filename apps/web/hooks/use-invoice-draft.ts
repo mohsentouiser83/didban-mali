@@ -88,7 +88,7 @@ export function useInvoiceDraft(kind: InvoiceType, onBusy: (busy: boolean) => vo
       if (discount === null) errors[field + '.unit_discount'] = 'تخفیف معتبر وارد کنید.';
       return { item_id: line.itemId, quantity: quantity ?? '', price: price ?? '', discount, rule: line.priceRuleId };
     });
-    const normalizedCosts = invoiceCosts(costs, errors);
+    const normalizedCosts = invoiceCosts(costs, errors, party);
     if (Object.keys(errors).length || !iso) return form.reject(errors);
     if (kind === 'quote') {
       if (!validity) return;

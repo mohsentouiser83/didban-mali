@@ -1,10 +1,11 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useRef, useState } from 'react';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button, ButtonLink, type ButtonVariant } from '@/components/ui/button';
 import type { RowAction } from '@/components/ui/row-actions';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { FormMessage, TextAreaField, TextField } from '@/components/ui/field';
+import { DetailField, FormMessage, TextAreaField, TextField } from '@/components/ui/field';
 import { SelectField } from '@/components/ui/selection';
 import { AmountField } from '@/components/ui/amount-field';
 import { SkeletonRows, ErrorState } from '@/components/ui/states';
@@ -21,10 +22,10 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 export function WorkEvidenceSummary({ evidence }: { evidence: WorkEvidence }) {
   return <dl className="grid gap-3 rounded-control bg-canvas p-3 text-sm sm:grid-cols-2">
-    <div><dt className="text-muted">منبع کار</dt><dd className="font-medium">{workKindLabels[evidence.source.kind]}</dd></div>
-    <div><dt className="text-muted">اثر مورد انتظار</dt><dd className="font-medium tabular-nums">{workAmount(evidence.expected_irr)}</dd></div>
-    <div><dt className="text-muted">مبنای مالی</dt><dd>{workBasisLabels[evidence.financial_basis] ?? evidence.financial_basis}</dd></div>
-    {evidence.source.as_of && <div><dt className="text-muted">تاریخ مبنا</dt><dd>{formatDate(evidence.source.as_of)}</dd></div>}
+    <DetailField label="منبع کار" icon={detailIcon('source')}><span className="font-medium">{workKindLabels[evidence.source.kind]}</span></DetailField>
+    <DetailField label="اثر مورد انتظار" icon={detailIcon('amount')}><span className="font-medium">{workAmount(evidence.expected_irr)}</span></DetailField>
+    <DetailField label="مبنای مالی" icon={detailIcon('evidence')}>{workBasisLabels[evidence.financial_basis] ?? evidence.financial_basis}</DetailField>
+    {evidence.source.as_of && <DetailField label="تاریخ مبنا" icon={detailIcon('date')}>{formatDate(evidence.source.as_of)}</DetailField>}
   </dl>;
 }
 
@@ -99,8 +100,13 @@ export function useFinanceWorkActions(source?: WorkSource, label = 'ثبت کا�
   return { actions, dialog };
 }
 
-export function FinanceWorkAction({ source, label = 'ثبت کار مالی' }: { source: WorkSource; label?: string }) {
+export function FinanceWorkAction({ source, label = 'ثبت کار مالی', variant = 'secondary', icon }: {
+  source: WorkSource;
+  label?: string;
+  variant?: ButtonVariant;
+  icon?: React.ReactNode;
+}) {
   const { actions, dialog } = useFinanceWorkActions(source, label);
   return <>{actions.map(action => action.href ? <ButtonLink key={action.id} variant="ghost" href={action.href}>{action.label}</ButtonLink>
-    : <Button key={action.id} variant="secondary" onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
+    : <Button key={action.id} variant={variant} icon={icon} onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
 }

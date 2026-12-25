@@ -20,7 +20,7 @@ function validIso(value: string | null) {
 
 function reportDateParameter(path: string): DateParameter | undefined {
   if (/\/treasury\/(open-items|receivables|payables)$|\/treasury\/liquidity(\/forecast)?$/.test(path)) return 'as_of';
-  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/treasury\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
+  if (/\/reconciliation\/(inventory|receipt|payment|bank-status)$|\/fixed-assets\/reconciliation$|\/reconciliation\/vat-reconciliation$|\/treasury\/liquidity\/forecast\/snapshots\/[^/]+$|\/settings\/channels\/[0-9a-f-]{36}$/.test(path)) return 'through';
 }
 
 export function useReportDate(parameter: DateParameter) {

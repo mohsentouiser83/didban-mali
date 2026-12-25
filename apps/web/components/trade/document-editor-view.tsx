@@ -115,7 +115,7 @@ function DocumentForm({ scope, listPage, order, warehouses, matchingAllowed,init
           ) : null}
         </div>
       </Panel>
-      {invoice&&scope.kind==="purchase"&&can("inventory","create")?<InvoiceCostFields rows={editor.costs} onChange={editor.setCosts} documentDate={editor.date} errors={editor.fieldErrors} prefix="trade-document" disabled={editor.busy}/>:null}
+      {invoice&&scope.kind==="purchase"&&can("inventory","create")?<InvoiceCostFields rows={editor.costs} onChange={editor.setCosts} supplierId={order.counterparty_id} documentDate={editor.date} errors={editor.fieldErrors} prefix="trade-document" disabled={editor.busy}/>:null}
       <FormMessage>{editor.formError}</FormMessage>
       <div className="flex justify-end">
         <Button type="submit" busy={editor.busy} busyLabel="در حال ذخیره">ذخیرهٔ پیش‌نویس</Button>

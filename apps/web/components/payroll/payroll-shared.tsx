@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
@@ -29,5 +30,5 @@ export function PayrollPosting({journal,onPost,onSaved}:{journal:Journal;onPost:
   const [open,setOpen]=useState(false);
   const {busy,formError,submit}=useFormSubmit('payroll-post');
   async function post(){const result=await submit(onPost);if(result){setOpen(false);onSaved();}}
-  return <><Button onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<Dialog open title="تأیید ثبت قطعی سند حقوق" size="lg" onClose={()=>{if(!busy)setOpen(false);}} footer={<><Button variant="secondary" onClick={()=>setOpen(false)} disabled={busy}>انصراف</Button><Button busy={busy} onClick={post}>ثبت قطعی نسخه {toPersianDigits(String(journal.version))}</Button></>}><JournalPostingReview journal={journal}/><FormMessage>{formError}</FormMessage></Dialog>}</DialogPresence></>;
+  return <><Button icon={detailIcon('status')} onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<Dialog open title="تأیید ثبت قطعی سند حقوق" size="lg" onClose={()=>{if(!busy)setOpen(false);}} footer={<><Button variant="secondary" onClick={()=>setOpen(false)} disabled={busy}>انصراف</Button><Button busy={busy} onClick={post}>ثبت قطعی نسخه {toPersianDigits(String(journal.version))}</Button></>}><JournalPostingReview journal={journal}/><FormMessage>{formError}</FormMessage></Dialog>}</DialogPresence></>;
 }

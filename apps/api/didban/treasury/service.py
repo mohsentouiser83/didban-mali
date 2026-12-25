@@ -6,7 +6,7 @@ is dated on the transfer date and credits the source; the receipt journal is
 dated on or after the posted dispatch and debits the destination. Each journal
 stays a draft until an authorized person approves its exact version, and the
 stage record is written in the same transaction as the posting. Fees and
-differences are not part of a transfer and are recorded by a separate journal.
+differences are separate adjustments. A bank fee has its own linked document.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ from didban.persistence.journal_models import Journal
 from didban.persistence.master_data_models import MasterDataRecord
 from didban.persistence.models import ChartAccount, ChartAccountRole
 from didban.persistence.treasury_models import (
+    TreasuryDocument,
     TreasuryPosting,
     TreasuryTransfer,
     TreasuryTransferReversal,
@@ -81,6 +82,7 @@ class TransferInput:
     amount_irr: str
     reference: str
     replaces_transfer_id: uuid.UUID | None = None
+    bank_fee_irr: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,8 @@ class TransferRecord:
     destination_id: uuid.UUID
     destination_name: str
     amount_irr: str
+    bank_fee_irr: str | None
+    bank_fee_document_id: uuid.UUID | None
     reference: str
     status: TransferStatus
     dispatch: StageRecord | None
@@ -352,6 +356,38 @@ def _posted_reversal(
 # --- Transfer requests ---------------------------------------------------------
 
 
+def _bank_fee(values: TransferInput) -> Decimal:
+    if not values.bank_fee_irr:
+        return Decimal(0)
+    fee = _whole_rial(values.bank_fee_irr, "bank_fee_irr", allow_zero=True)
+    if fee and values.source_kind != "bank_account":
+        raise InvalidInputError("bank fees require a rial bank account", field_name="bank_fee_irr")
+    return fee
+
+
+def _record_bank_fee(
+    session: Session, access: CompanyAccess, transfer: TreasuryTransfer, fee: Decimal
+) -> None:
+    if fee:
+        access.require("treasury_documents", "create")
+        session.add(TreasuryDocument(
+            id=uuid.uuid4(),
+            company_id=access.company_id,
+            transfer_id=transfer.id,
+            kind="bank_fee",
+            scope_id=transfer.source_id,
+            branch_id=transfer.branch_id,
+            document_date=transfer.transfer_date,
+            reference=str(transfer.id),
+            evidence=f"کارمزد انتقال وجه · {transfer.reference}",
+            payload={"amount_irr": money(fee)},
+            request_key=f"system:transfer-fee:{transfer.id}",
+            request_digest=transfer.request_digest,
+            created_by=access.actor.user_id,
+        ))
+        session.flush()
+
+
 def create(
     session: Session, access: CompanyAccess, *, request_key: str, values: TransferInput
 ) -> TransferRecord:
@@ -373,6 +409,7 @@ def create(
         )
     key = required_text(request_key, "idempotency_key", maximum=MAX_REQUEST_KEY)
     amount = _whole_rial(values.amount_irr, "amount_irr")
+    fee = _bank_fee(values)
     reference = required_text(values.reference, "reference", maximum=MAX_REFERENCE)
     material = (
         values.transfer_date, values.branch_id, values.source_kind, values.source_id,
@@ -380,7 +417,7 @@ def create(
     )
     if values.replaces_transfer_id is not None:
         material = (*material, values.replaces_transfer_id)
-    request_digest = digest(material)
+    request_digest = digest(material + ((money(fee),) if fee else ()))
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {"key": f"didban.treasury.request:{access.company_id}:{key}"},
@@ -435,6 +472,7 @@ def create(
     _validated_references(session, access, transfer, allow_inactive=False)
     session.add(transfer)
     session.flush()
+    _record_bank_fee(session, access, transfer, fee)
     return _record(session, access, transfer)
 
 
@@ -676,6 +714,10 @@ def _record(session: Session, access: CompanyAccess, transfer: TreasuryTransfer)
     dispatch = _stage_record(session, access, transfer, "dispatch")
     receipt = _stage_record(session, access, transfer, "receipt")
     reversal = _posted_reversal(session, access.company_id, transfer.id)
+    fee = session.scalar(select(TreasuryDocument).where(
+        TreasuryDocument.company_id == access.company_id,
+        TreasuryDocument.transfer_id == transfer.id,
+    ))
     return TransferRecord(
         id=transfer.id,
         transfer_date=transfer.transfer_date,
@@ -687,6 +729,8 @@ def _record(session: Session, access: CompanyAccess, transfer: TreasuryTransfer)
         destination_id=transfer.destination_id,
         destination_name=names.get(transfer.destination_id, ""),
         amount_irr=money(transfer.amount_irr),
+        bank_fee_irr=fee.payload["amount_irr"] if fee else None,
+        bank_fee_document_id=fee.id if fee else None,
         reference=transfer.reference,
         status="reversed" if reversal else _status(session, access, transfer, dispatch, receipt),
         dispatch=dispatch,

@@ -1,21 +1,17 @@
 import { ChartBarIcon } from '@phosphor-icons/react/dist/csr/ChartBar';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { ChartSurface } from '@/components/ui/chart-surface';
 import { FormMessage } from '@/components/ui/field';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
-import { Table, TD, TH, THead, TR } from '@/components/ui/table';
-import { RowActions } from '@/components/ui/row-actions';
 import { useResource } from '@/hooks/use-resource';
 import { errorMessage } from '@/lib/api/messages';
 import { studioApi, type StudioChartPoint, type StudioDataset, type StudioDefinition } from '@/lib/api/report-studio';
 import type { StandardReport } from '@/lib/api/standard-reports';
 import { buildStudioChart } from '@/lib/charts/studio-chart-options';
 import type { ChartDatum, ChartTheme } from '@/lib/charts/studio-chart-model';
-import { formatDate } from '@/lib/format';
 import { formatJournalAmount, unitLabel } from '@/lib/journal-format';
-import { provinceLabel } from '@/lib/report-widget-catalog';
 
 import type { StudioEvidenceSelection } from './report-studio-evidence';
 import { dimensionLabel } from './report-studio-pivot';
@@ -44,7 +40,6 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
   companyId: string; definition: StudioDefinition; report: StandardReport; index: number; capture?: StudioChartCapture; onEvidence?: (selection: StudioEvidenceSelection) => void;
 }) {
   const widget = definition.widgets[index];
-  const [details, setDetails] = useState(false);
   const resource = useResource(`studio-chart:${companyId}:${capture?.id ?? 'preview'}:${capture?.version ?? ''}:${capture?.live ?? false}:${report.source_version}:${index}`,
     async (signal) => {
       const dataset = capture
@@ -79,11 +74,5 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
       </div>)}</div>
     ) : <ChartSurface key={`${dataset.source_version}:${widget.chart}`} title={`${widget.title}، ${unitLabel[dataset.basis.display_unit]}`} createModel={model} map={widget.chart === 'map'} tall={(widget.placement?.row_span ?? 1) > 1 || widget.chart === 'small-multiples' || widget.chart === 'timeline' || widget.chart === 'map'} onPoint={onEvidence ? selectPoint : undefined} />}
     {widget.chart === 'map' ? <p className="text-xs text-muted" dir="ltr">© <a href="https://www.openstreetmap.org/copyright" className="underline" target="_blank" rel="noreferrer">OpenStreetMap contributors</a> · <a href="https://www.geoboundaries.org/" className="underline" target="_blank" rel="noreferrer">geoBoundaries</a> (2017, <a href="/maps/iran-provinces.LICENSE.txt" className="underline">ODbL</a>)</p> : null}
-    {dataset.points.length ? <>
-      <Button variant="secondary" aria-expanded={details} onClick={() => setDetails((value) => !value)}>{details ? 'بستن داده‌های نمودار' : 'داده‌های دقیق نمودار'}</Button>
-      {details ? <Table stickyFirstColumn caption={`داده‌های دقیق ${widget.title}`}><THead><tr><TH>شرح</TH>{widget.pivot_by ? <TH>محور دوم</TH> : null}<TH>تاریخ</TH>{widget.chart === 'map' ? <TH>استان</TH> : null}{dataset.measures.map(({ key, label }) => <TH key={key}>{label} ({unitLabel[dataset.basis.display_unit]})</TH>)}{onEvidence ? <TH className="w-px"><span className="sr-only">شواهد</span></TH> : null}</tr></THead><tbody>
-        {dataset.points.map((point, index) => <TR key={index}><TD>{dimensionLabel(point.label, widget.group_by)}</TD>{widget.pivot_by ? <TD>{dimensionLabel(point.series, widget.pivot_by)}</TD> : null}<TD className="whitespace-nowrap">{point.document_date ? formatDate(point.document_date) : '—'}{point.interval_end_date ? ` تا ${formatDate(point.interval_end_date)}` : ''}</TD>{widget.chart === 'map' ? <TD>{point.geographic_region ? provinceLabel(point.geographic_region) : 'نامشخص'}</TD> : null}{dataset.measures.map(({ key }) => <TD key={key} className="whitespace-nowrap text-end">{point.values_irr[key] == null ? '—' : formatJournalAmount(point.values_irr[key]!, dataset.basis.display_unit)}</TD>)}{onEvidence ? <TD className="w-px whitespace-nowrap text-end"><RowActions label={`عملیات ${String(index + 1)}`} actions={[{ id: 'view', label: "مشاهده", onSelect: () => evidence(point) }]}/></TD> : null}</TR>)}
-      </tbody></Table> : null}
-    </> : null}
   </div>;
 }

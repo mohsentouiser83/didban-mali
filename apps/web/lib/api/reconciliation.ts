@@ -88,28 +88,11 @@ export type BankAccountStatus = {
   statement_activity: { first_value_date: string; last_value_date: string; oldest_open_value_date: string | null; line_count: number; matched_line_count: number; partial_line_count: number; unmatched_line_count: number; explained_line_count: number; recorded: DirectionalAmounts; matched: DirectionalAmounts; open: DirectionalAmounts; explained: DirectionalAmounts } | null;
   balance_limitation: 'missing_verified_balance_anchor' | 'unsupported_currency'; verified_balance_irr: string | null; verified_balance_date: string | null;
 };
-export type ReconciliationDifference = {
-  document_date: string; branch_id: string | null; journal_id: string | null; source_document_ids: string[];
-  ledger_irr: string; difference_irr: string; stock_irr?: string; subledger_irr?: string; counterparty_id?: string | null;
-};
-export type LedgerReconciliation = {
-  through_date: string; branch_id: string | null; status: 'matched' | 'differences' | 'no_activity' | 'missing_trade_account' | 'missing_inventory_account';
-  coverage_limits: string[]; stock_irr?: string; subledger_irr?: string; ledger_irr: string | null; difference_irr: string | null;
-  control_account_ids: string[]; discrepancy_count: number; differences: ReconciliationDifference[]; policy_version: number;
-};
-export type ReconciliationKind = 'inventory' | 'receipt' | 'payment';
 const reconciliationRoot = (id: string) => `/api/companies/${encodeURIComponent(id)}/reconciliation`;
 export const reconciliationReportsApi = {
   bankStatus: (id: string, date: string, account: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ through_value_date: date });
     if (account) query.set('bank_account_id', account);
     return apiRequest<{ through_value_date: string; accounts: BankAccountStatus[] }>(`${reconciliationRoot(id)}/bank-account-status?${query}`, { signal });
-  },
-  ledger: (id: string, kind: ReconciliationKind, date: string, branch: string, party: string, offset: number, signal?: AbortSignal) => {
-    const query = new URLSearchParams({ through_date: date, offset: String(offset), limit: '50' });
-    if (branch) query.set('branch_id', branch);
-    if (party && kind !== 'inventory') query.set('counterparty_id', party);
-    const path = kind === 'inventory' ? 'inventory-ledger' : `counterparty-ledger/${kind}`;
-    return apiRequest<LedgerReconciliation>(`${reconciliationRoot(id)}/${path}?${query}`, { signal });
   },
 };

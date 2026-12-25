@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -28,13 +29,13 @@ export function CashOperationReversals({ record, onUpdated }: { record: Treasury
 
   return <Panel className="grid gap-3">
     <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>برگشت عملیات</PanelTitle>
-      {prepare && <Button variant="destructive" onClick={() => setCreating(true)}>آماده‌سازی برگشت</Button>}</div>
+      {prepare && <Button icon={detailIcon('transfer')} variant="destructive" onClick={() => setCreating(true)}>آماده‌سازی برگشت</Button>}</div>
     {reversals.loading ? <SkeletonRows rows={2} /> : reversals.error ? <ErrorState message={errorMessage(reversals.error)} action={<Button onClick={reversals.reload}>تلاش مجدد</Button>} /> :
       !reversals.data?.length ? <p className="text-sm text-muted">برگشتی ثبت نشده است.</p> :
       reversals.data.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-canvas p-3">
         <div><p>{formatDate(row.document_date)}</p><p className="text-sm text-muted">{row.reason}</p></div>
         <div className="flex items-center gap-2"><Badge tone={row.posted ? 'success' : 'warning'}>{row.posted ? 'ثبت قطعی' : record.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس'}</Badge>
-          <Button variant="secondary" onClick={() => setSelected(row)}>بررسی سند</Button></div>
+          <Button icon={detailIcon('review')} variant="soft" onClick={() => setSelected(row)}>بررسی سند</Button></div>
       </div>)}
     <DialogPresence>{creating && <ReversalPrepare record={record} onClose={() => setCreating(false)} onSaved={(row) => { setCreating(false); setSelected(row); reversals.reload(); }} />}</DialogPresence>
     <DialogPresence>{selected && <ReversalReview record={record} reversal={selected} canPost={post} onClose={() => setSelected(null)}
@@ -78,7 +79,7 @@ function ReversalReview({ record, reversal, canPost, onClose, onSaved }: {
     footer={canPost && !reversal.posted ? <Button variant="destructive" disabled={busy} onClick={() => { clearErrors(); setConfirm(true); }}>تأیید و ثبت قطعی برگشت</Button> : undefined}>
     <div className="grid gap-4">
       <p className="text-sm">{formatDate(reversal.document_date)} · نسخهٔ {toPersianDigits(String(reversal.version))}</p><p>{reversal.reason}</p>
-      <DocumentEntries entries={reversal.entries} /><ButtonLink className="justify-self-start" href={`/companies/${id}/journals/${reversal.id}`}>مشاهدهٔ سند</ButtonLink>
+      <DocumentEntries entries={reversal.entries} /><ButtonLink icon={detailIcon('evidence')} variant="soft" className="justify-self-start" href={`/companies/${id}/journals/${reversal.id}`}>مشاهدهٔ سند</ButtonLink>
     </div>
     <DialogPresence>{confirm && <ConfirmDialog open destructive busy={busy} title="تأیید ثبت قطعی برگشت" confirmLabel="ثبت قطعی برگشت"
       description={<p>{record.reference} · نسخهٔ {toPersianDigits(String(reversal.version))}</p>}

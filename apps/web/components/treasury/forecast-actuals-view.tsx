@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 import { ChartLineIcon } from '@phosphor-icons/react/dist/csr/ChartLine';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -21,7 +23,10 @@ export function ForecastActualsView({snapshot,cutoff}:{snapshot:string;cutoff:st
   const comparison=useResource(permitted&&ready?`forecast-actuals:${id}:${snapshot}:${iso}`:null,signal=>liquidityApi.actuals(id,snapshot,iso!,signal));
   return <>
     <PageHeader icon={<ChartLineIcon size={24}/>} title="مقایسه پیش‌بینی ذخیره‌شده با عملکرد"/>
-    <Panel className="grid gap-3"><div className="text-sm break-all">شناسه پیش‌بینی <bdi>{snapshot}</bdi></div>{cutoff&&<p className="text-sm">تاریخ مبنا {formatDate(cutoff)}</p>}
+    <Panel className="grid gap-3"><dl className="grid gap-3 sm:grid-cols-2">
+        <DetailField label="شناسه پیش‌بینی" icon={detailIcon('reference')}><bdi className="font-mono text-xs">{snapshot}</bdi></DetailField>
+        {cutoff&&<DetailField label="تاریخ مبنا" icon={detailIcon('date')}>{formatDate(cutoff)}</DetailField>}
+      </dl>
       {!ready&&iso&&<p className="text-sm text-muted">برای مشاهده عملکرد، یک روز سپری‌شده پس از تاریخ مبنا را انتخاب کنید.</p>}
     </Panel>
     {!permitted?<ErrorState message="دسترسی لازم برای مقایسه پیش‌بینی وجود ندارد."/>:comparison.loading?<SkeletonRows/>:comparison.error?<ErrorState message={errorMessage(comparison.error)} action={<Button onClick={comparison.reload}>تلاش مجدد</Button>}/>:comparison.data&&<Panel className="grid gap-3">

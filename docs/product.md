@@ -66,14 +66,16 @@ The product should help finance teams complete their work faster through a fluen
 
 ### Treasury, payroll, and statutory workflows
 
-Under D65 and D66, Receipts and Payments (دریافت و پرداخت) opens authorized balances and documents in two direct lists. In «مطالبات و بدهی‌های باز», review upcoming and overdue invoices together, see separate receivable and payable totals, and start a receipt or payment from a row. In «اسناد دریافت و پرداخت», review both directions chronologically and select the document type when creating a draft. Use the type column to filter either list. Invoice and counterparty links provide access to the underlying commercial evidence.
+Under D65 and D68, Receipts and Payments (دریافت و پرداخت) opens authorized balances and documents in two direct lists. In «مطالبات و بدهی‌های باز», review upcoming and overdue invoices together, see separate receivable and payable totals, and start a receipt or payment from a row. In «اسناد دریافت و پرداخت», review receipts and payments chronologically, filter by direction and use the transfer tab for internal transfers. Select the document type when creating a draft. Invoice and counterparty links provide access to the underlying commercial evidence.
 
-Banking (بانکداری) has its own sidebar entry. Review account activity, transfers, checks, payment channels, liquidity, exchange and commitments. In «عملیات بانک و صندوق», filter the common register by operation type and record cash counts, bank fees or petty cash funding, expenditure and returns. Each operation retains its own evidence and approval workflow.
+For rial bank transactions, enter the optional bank fee alongside the amount. Review the net deposit or total withdrawal before saving. For transfers from a bank account, open the linked fee document from the transfer details for separate approval.
+
+In «شمارش صندوق», record the counted cash and compare it with the authorized book balance. Review the difference and prepare an adjustment when needed. Historical petty cash and standalone bank fee records retain their evidence and access controls.
 
 | Area | Required capability |
 | --- | --- |
 | Receivables and payables | Separate invoice and ledger balances, aging, due dates, partial settlement, many-to-many allocation, advances, refunds, approved offsets, doubtful receivables, and collection follow-up with promises and next actions. |
-| Cash and banking | Receipts and payments through bank, cash, terminals, gateways, and checks. Internal transfers, bank charges, petty cash funding and settlement, cash counts, channel settlement reconciliation, and statements of cash movements and available funds. |
+| Cash and banking | Receipts and payments through bank, cash, terminals, gateways, and checks. Internal transfers, transaction bank fees, historical petty cash evidence, cash counts, channel settlement reconciliation, and statements of cash movements and available funds. |
 | Checks, loans, and guarantees | Checkbooks, incoming and outgoing checks, due dates, endorsement, onward payment, clearing, return, replacement, cancellation, and supporting evidence. Loans, installment schedules, principal, interest, penalties, guarantees, and commitment reports. External services such as Sayad require suitable access and a supported integration contract. |
 | Reconciliation | Bank to ledger, counterparty statement to ledger, invoices to settlements, POS and gateway sales to bank deposits, inventory valuation to the general ledger, and Moadian records to internal invoices. Detect duplicates, open items, amount and date differences, and many-to-many matches. Preserve evidence, decisions, corrective history, and case status. |
 | Cash management | Period cash reports, check and commitment calendars, dated receipts and disbursements, daily balance forecasting, shortfall alerts, independent scenarios, and forecast-versus-actual review. See [Liquidity management](#liquidity-management). |

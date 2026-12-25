@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
 import { useState } from 'react';
@@ -58,7 +60,7 @@ export function FinanceWorkView() {
             <TD className="whitespace-nowrap">{formatDate(record.current.due_on)}</TD><TD><Badge tone={tone(record.current.status)}>{workStatusLabels[record.current.status]}</Badge></TD>
           </TR>)}</tbody></Table>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button variant="secondary" busy={list.loading} onClick={list.reload}>به‌روزرسانی</Button>
+        <Button icon={detailIcon('refresh')} variant="soft" busy={list.loading} onClick={list.reload}>به‌روزرسانی</Button>
         {(page > 0 || (list.data?.length ?? 0) >= pageSize) && <div className="flex items-center gap-2"><Button variant="secondary" disabled={!page} onClick={() => setPage(page - 1)}>قبلی</Button><span className="text-sm text-muted">صفحهٔ {(page + 1).toLocaleString('fa-IR')}</span><Button variant="secondary" disabled={(list.data?.length ?? 0) < pageSize} onClick={() => setPage(page + 1)}>بعدی</Button></div>}
       </div>
     </Panel>
@@ -81,18 +83,18 @@ export function WorkCaseDetail({ record, onClose, onUpdated, onRefresh }: { reco
       <div className="flex flex-wrap gap-2 items-center"><Badge tone={tone(record.current.status)}>{workStatusLabels[record.current.status]}</Badge><span className="text-xs text-muted">نسخهٔ {record.current.version.toLocaleString('fa-IR')}</span></div>
       <WorkEvidenceSummary evidence={record.evidence}/>
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted">مسئول</dt><dd>{members.ownerName(record.current.owner_membership_id)}</dd></div>
-        <div><dt className="text-muted">مهلت رسیدگی</dt><dd>{formatDate(record.current.due_on)}</dd></div>
-        <div><dt className="text-muted">اثر مشاهده‌شده</dt><dd>{workAmount(record.current.observed_irr)}</dd></div>
-        <div><dt className="text-muted">اختلاف با اثر مورد انتظار</dt><dd>{workAmount(record.current.difference_irr)}</dd></div>
+        <DetailField label="مسئول" icon={detailIcon('person')}>{members.ownerName(record.current.owner_membership_id)}</DetailField>
+        <DetailField label="مهلت رسیدگی" icon={detailIcon('schedule')}>{formatDate(record.current.due_on)}</DetailField>
+        <DetailField label="اثر مشاهده‌شده" icon={detailIcon('amount')}>{workAmount(record.current.observed_irr)}</DetailField>
+        <DetailField label="اختلاف با اثر مورد انتظار" icon={detailIcon('difference')}>{workAmount(record.current.difference_irr)}</DetailField>
       </dl>
       <p className="text-sm whitespace-pre-wrap">{record.current.note}</p>
       <p className="text-xs text-muted wrap-anywhere">نسخهٔ مدرک: <bdi>{record.evidence.source_version}</bdi></p>
-      <div className="flex flex-wrap gap-2">
-        {href && <ButtonLink href={href}>بررسی منبع</ButtonLink>}
-        {can('reports','edit') && <Button onClick={() => setEdit(true)}>ثبت نتیجه یا تغییر مسئول</Button>}
-        {record.current.status !== 'resolved' && <AutomationAction context={{ kind: 'case', record }}/>}
-      </div>
+      <DetailActions>
+        {href && <ButtonLink icon={detailIcon('review')} variant="soft" href={href}>بررسی منبع</ButtonLink>}
+        {can('reports','edit') && <Button icon={detailIcon('edit')} onClick={() => setEdit(true)}>ثبت نتیجه یا تغییر مسئول</Button>}
+        {record.current.status !== 'resolved' && <AutomationAction variant="ghost" icon={detailIcon('automation')} context={{ kind: 'case', record }}/>}
+      </DetailActions>
       {closeHistory.loading && <SkeletonRows rows={2}/>}
       {!!closeHistory.error && <ErrorState message={errorMessage(closeHistory.error)} action={<Button onClick={closeHistory.reload}>تلاش مجدد</Button>}/>}
       {closeHistory.data && <section className="space-y-2"><PanelTitle>شواهد کنترل پایان دوره</PanelTitle>{closeHistory.data.map(row => <div key={row.version} className="border-b border-border py-2 text-sm"><p>{row.note}</p><p className="text-xs text-muted">{formatDateTime(row.created_at)} · نسخهٔ {row.version.toLocaleString('fa-IR')}</p></div>)}</section>}

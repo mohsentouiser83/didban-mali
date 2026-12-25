@@ -12,6 +12,7 @@ import { Panel } from '@/components/ui/panel';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
 import { TableExchange, TableToolbarScope } from '@/components/ui/table-tools';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
+import type { ColumnFilter } from '@/components/ui/table-data';
 import { WorkbookExportLink } from '@/components/ui/workbook-export-link';
 import { WorkbookImportButton } from '@/components/ui/workbook-import-button';
 import { useCompany } from '@/components/workspace/company-access-provider';
@@ -38,6 +39,7 @@ function JournalList({ year, periodLoading, initial }: {
 }) {
   const { company, can } = useCompany();
   const [status, setStatus] = useState<JournalStatus>();
+  const [detail, setDetail] = useState<ColumnFilter>({ query: '' });
   const [page, setPage] = useState(0);
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
@@ -47,8 +49,12 @@ function JournalList({ year, periodLoading, initial }: {
   }, [searchText]);
   const companyId = company.company_id;
   const path = `/companies/${companyId}/journals`;
-  const result = useResource(periodLoading ? null : `journals:${companyId}:${year ?? ''}:${status ?? ''}:${search}:${page}`, (signal) =>
-    journalsApi.summaries(companyId, { year, status, search, limit: pageSize + 1, offset: page * pageSize }, signal),
+  const filters = {
+    status, search: search || undefined, detail: detail.query.trim() || undefined,
+    detail_exact: detail.operator === 'equals' ? true : undefined,
+  };
+  const result = useResource(periodLoading ? null : JSON.stringify(['journals', companyId, year, filters, page]), (signal) =>
+    journalsApi.summaries(companyId, { year, ...filters, limit: pageSize + 1, offset: page * pageSize }, signal),
     initial,
   );
   const rows = result.data?.slice(0, pageSize);
@@ -76,15 +82,32 @@ function JournalList({ year, periodLoading, initial }: {
               </>
             ) : null}
             {canExport && !periodLoading && !result.loading && !result.error && searchText.trim() === search ? (
-              <WorkbookExportLink companyId={companyId} kind="journals" filters={{ fiscal_year: year, status, search: search || undefined }} />
+              <WorkbookExportLink companyId={companyId} kind="journals" filters={{
+                ...filters, fiscal_year: year, detail_exact: filters.detail_exact ? 'true' : undefined,
+              }} />
             ) : null}
           </TableExchange>
         ) : null}
-        <Table stickyFirstColumn caption="شماره، تاریخ، مبلغ و وضعیت اسناد حسابداری"
+        <Table stickyFirstColumn className="max-md:[&_tr>:first-child]:static"
+          caption="شماره، تاریخ، تفصیلی، مبلغ و وضعیت اسناد حسابداری"
           serverSearch={{ value: searchText, onChange: setSearchText }}
-          serverFilters={{ 4: { value: status === 'posted' ? 'ثبت قطعی' : status === 'draft' ? 'پیش‌نویس' : '', options: ['پیش‌نویس', 'ثبت قطعی'], onChange: value => { setStatus(value === 'ثبت قطعی' ? 'posted' : value === 'پیش‌نویس' ? 'draft' : undefined); setPage(0); } } }}
-          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} />} title={year || status || search ? 'سندی با این فیلتر‌ها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
-            <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
+          serverFilters={{
+            3: {
+              condition: detail,
+              onConditionChange: condition => { setDetail(condition); setPage(0); },
+              validate: condition => condition.query.length > 240 ? 'حداکثر ۲۴۰ نویسه وارد کنید.' : undefined,
+            },
+            5: {
+              value: status === 'posted' ? 'ثبت قطعی' : status === 'draft' ? 'پیش‌نویس' : '',
+              options: ['پیش‌نویس', 'ثبت قطعی'],
+              onChange: value => {
+                setStatus(value === 'ثبت قطعی' ? 'posted' : value === 'پیش‌نویس' ? 'draft' : undefined);
+                setPage(0);
+              },
+            },
+          }}
+          emptyContent={periodLoading || result.loading ? <SkeletonRows /> : result.error ? <ErrorState message={errorMessage(result.error)} /> : <EmptyState icon={<NotebookIcon size={40} />} title={year || status || search || filters.detail ? 'سندی با این فیلتر‌ها پیدا نشد' : 'هنوز سند حسابداری ثبت نشده است'} />}>
+            <THead><tr><TH>شمارهٔ سند</TH><TH>تاریخ</TH><TH>نوع</TH><TH type="text">تفصیلی</TH><TH>جمع بدهکار</TH><TH>وضعیت</TH></tr></THead>
             <tbody>
               {(rows ?? []).map((row) => (
                 <TR key={row.id} detail={`${path}/${row.id}`}>
@@ -92,6 +115,7 @@ function JournalList({ year, periodLoading, initial }: {
                     href={`${path}/${row.id}`}><bdi dir="ltr">{row.number ?? row.provisional_number}</bdi></Link></TD>
                   <TD className="whitespace-nowrap">{formatDate(row.document_date)}</TD>
                   <TD className="whitespace-nowrap">{kindLabel[row.kind]}</TD>
+                  <TD className="min-w-36 wrap-anywhere">{row.detail_labels?.join('، ') || '—'}</TD>
                   <TD className="whitespace-nowrap text-end">{formatJournalAmount(row.total_debit_irr, row.display_unit)} {unitLabel[row.display_unit]}</TD>
                   <TD value={row.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'} className="whitespace-nowrap"><JournalStatusBadge status={row.status} /></TD>
                 </TR>

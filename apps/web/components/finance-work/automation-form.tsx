@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button, ButtonLink, type ButtonVariant } from '@/components/ui/button';
 import type { RowAction } from '@/components/ui/row-actions';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
 import { FormMessage, TextField } from '@/components/ui/field';
@@ -192,8 +192,12 @@ export function useAutomationActions(context?: AutomationContext) {
   return { actions, dialog };
 }
 
-export function AutomationAction({ context }: { context: AutomationContext }) {
+export function AutomationAction({ context, variant = 'secondary', icon }: {
+  context: AutomationContext;
+  variant?: ButtonVariant;
+  icon?: React.ReactNode;
+}) {
   const { actions, dialog } = useAutomationActions(context);
   return <>{actions.map(action => action.href ? <ButtonLink key={action.id} variant="ghost" href={action.href}>{action.label}</ButtonLink>
-    : <Button key={action.id} variant="secondary" onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
+    : <Button key={action.id} variant={variant} icon={icon} onClick={action.onSelect}>{action.label}</Button>)}{dialog}</>;
 }

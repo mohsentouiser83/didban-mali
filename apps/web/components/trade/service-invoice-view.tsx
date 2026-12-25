@@ -1,6 +1,7 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
-import { SectionTabs } from '@/components/ui/section-tabs';
+import { InvoiceDetail } from './invoice-detail';
 
 import { useState } from 'react';
 import { FxRateFields } from './fx-rate-fields';
@@ -28,13 +29,10 @@ import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 import { parseOrderDecimal } from '@/lib/trade-orders';
 import { PurchaseInvoicePostingReview } from './purchase-invoice-posting-review';
 import { orderIcons } from './order-icons';
-import { DocumentStatusBadge } from './document-status-badge';
 import { ConfirmDialog, Dialog, DialogPresence } from '@/components/ui/dialog';
 import { DocumentReturnsPanel } from './document-returns-panel';
 import { SettlementAdjustmentsPanel } from './settlement-adjustments-panel';
 import { InvoiceVatPanel } from '@/components/tax/invoice-vat-panel';
-import { Table, THead, TH, TR, TD } from '@/components/ui/table';
-import { formatOrderAmount, formatOrderQuantity } from '@/lib/trade-orders';
 import { useTradeOrder } from '@/hooks/use-trade-orders';
 
 function emptyLine() { return {key: crypto.randomUUID(), item_id: '', account_id: '', quantity: '1', unit_price_irr: ''}; }
@@ -133,13 +131,16 @@ export function ServiceInvoiceDetail({orderId,invoiceId}:{orderId:string;invoice
   async function withdraw(){if(!invoice||!reason.trim())return withdrawal.reject({reason:'علت ابطال را وارد کنید.'});if(await withdrawal.submit(()=>purchaseInvoicePostingApi.withdraw(scope,invoiceId,{version:invoice.version,reason:reason.trim()})))router.push(`/companies/${id}/purchases/services`);}
   return <><PageHeader icon={<orderIcons.purchase size={24}/>} title="فاکتور خرید خدمات"/>
     {document.loading||resource.loading?<SkeletonRows/>:document.error||resource.error?<ErrorState message={errorMessage(document.error??resource.error)} action={<Button onClick={refresh}>تلاش مجدد</Button>}/>:invoice&&invoice.warehouse_id===null?<>
-      <SectionTabs label="جزئیات فاکتور خدمات" sections={[
-        { value: "lines", label: "اقلام و ثبت حسابداری", content: <Panel className="space-y-4"><DocumentStatusBadge status={invoice.status}/>{invoice.number && <p className="text-sm">شماره سند <bdi dir="ltr">{invoice.number}</bdi></p>}
-          {posting?<PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services/>:<Table caption="اقلام خدمات"><THead><tr><TH>خدمت</TH><TH>مقدار</TH><TH>قیمت واحد</TH></tr></THead><tbody>{invoice.lines.map(line=><TR key={line.id}><TD>{line.item_name}</TD><TD>{formatOrderQuantity(line.quantity)} {line.unit}</TD><TD>{line.unit_price_irr?formatOrderAmount(line.unit_price_irr):'—'}</TD></TR>)}</tbody></Table>}
-          <div className="flex flex-wrap gap-2">{posting&&invoice.status==='draft'&&can('purchasing','approve')&&can('journals','approve')&&can('journals','post')&&<Button onClick={()=>setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
-          {invoice.status==='draft'&&can('purchasing','approve')&&can('journals','view')&&<Button variant="secondary" onClick={()=>setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
-          {invoice.status==='posted'&&can('settlements','view')&&can('purchasing','view')&&can('counterparties','view')&&<ButtonLink href={`/companies/${id}/treasury/payables`}>بدهی‌های باز</ButtonLink>}</div>
-          </Panel> },
+      <InvoiceDetail invoice={invoice} order={order.data} scope={scope} listPage={0} label="فاکتور خرید خدمات"
+        actions={<>
+          {posting && invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'approve') && can('journals', 'post') &&
+            <Button icon={detailIcon('status')} onClick={() => setConfirm(true)}>تأیید نسخه و ثبت قطعی</Button>}
+          {invoice.status === 'draft' && can('purchasing', 'approve') && can('journals', 'view') &&
+            <Button icon={detailIcon('cancel')} variant="destructive" onClick={() => setWithdrawing(true)}>ابطال پیش‌نویس</Button>}
+          {invoice.status === 'posted' && can('settlements', 'view') && can('purchasing', 'view') && can('counterparties', 'view') &&
+            <ButtonLink icon={detailIcon('balance')} variant="soft" href={`/companies/${id}/treasury/payables`}>بدهی‌های باز</ButtonLink>}
+        </>} sections={[
+        { value: 'posting', label: 'ثبت حسابداری', content: posting && <PurchaseInvoicePostingReview posting={posting} scope={scope} listPage={0} services /> },
         { value: "tax", label: "مالیات", content: invoice.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={invoice} revision={revision}/> },
         { value: "returns", label: "برگشت‌ها", content: invoice.status==='posted'&&<DocumentReturnsPanel scope={scope} invoice={invoice} onPosted={refresh}/> },
         { value: "settlements", label: "تسویه‌ها", content: invoice.status==='posted'&&order.data&&can('settlements','view')&&<SettlementAdjustmentsPanel invoiceId={invoiceId} partyId={order.data.counterparty_id} kind="purchase" currency={invoice.currency_code??null} onPosted={refresh}/> }

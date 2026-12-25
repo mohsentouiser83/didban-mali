@@ -5656,6 +5656,9 @@ BEGIN
     FROM settlement_allocations WHERE company_id = NEW.company_id AND settlement_id = NEW.settlement_id;
 
     expected_total := source.amount_irr;
+    IF source.direction = 'payment' THEN
+        expected_total := expected_total + coalesce(source.bank_fee_irr, 0);
+    END IF;
     IF source.currency_code IS NOT NULL THEN
         advance_original := source.original_amount - original_total;
         IF advance_original < 0
@@ -7319,11 +7322,13 @@ CREATE TABLE public.treasury_documents (
     request_digest character varying(64) NOT NULL,
     created_by uuid NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    transfer_id uuid,
     CONSTRAINT treasury_documents_evidence_check CHECK ((length(btrim((evidence)::text)) > 0)),
     CONSTRAINT treasury_documents_kind_check CHECK (((kind)::text = ANY ((ARRAY['cash_count'::character varying, 'bank_fee'::character varying, 'petty_funding'::character varying, 'petty_expense'::character varying, 'petty_return'::character varying, 'channel_payout'::character varying, 'channel_shortage'::character varying, 'channel_overage'::character varying, 'check_presentment'::character varying, 'check_clearance'::character varying, 'loan_draw'::character varying, 'loan_payment'::character varying, 'guarantee_record'::character varying, 'guarantee_release'::character varying])::text[]))),
     CONSTRAINT treasury_documents_reference_check CHECK ((length(btrim((reference)::text)) > 0)),
     CONSTRAINT treasury_documents_request_digest_check CHECK (((request_digest)::text ~ '^[0-9a-f]{64}$'::text)),
-    CONSTRAINT treasury_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0))
+    CONSTRAINT treasury_documents_request_key_check CHECK ((length(btrim((request_key)::text)) > 0)),
+    CONSTRAINT treasury_transfer_fee_kind CHECK (((transfer_id IS NULL) OR (((kind)::text = 'bank_fee'::text) AND ((payload ->> 'amount_irr'::text) IS NOT NULL) AND ((payload ->> 'amount_irr'::text) ~ '^[1-9][0-9]{0,23}$'::text))))
 );
 
 ALTER TABLE ONLY public.treasury_documents FORCE ROW LEVEL SECURITY;
@@ -10152,7 +10157,13 @@ CASE
 END) STORED,
     purchase_order_id uuid,
     sales_order_id uuid,
+    bank_fee_irr numeric,
     CONSTRAINT settlements_amount_irr_check CHECK (((amount_irr > (0)::numeric) AND (amount_irr < '1000000000000000000000000'::numeric) AND (scale(amount_irr) = 0))),
+    CONSTRAINT settlements_bank_fee CHECK (((bank_fee_irr IS NULL) OR (((instrument_kind)::text = 'bank_account'::text) AND (currency_code IS NULL) AND (bank_fee_irr >= (0)::numeric) AND (scale(bank_fee_irr) = 0) AND
+CASE direction
+    WHEN 'receipt'::text THEN (bank_fee_irr < amount_irr)
+    ELSE ((amount_irr + bank_fee_irr) < '1000000000000000000000000'::numeric)
+END))),
     CONSTRAINT settlements_currency_evidence_check CHECK ((((currency_code IS NULL) AND (original_amount IS NULL) AND (settlement_rate_irr IS NULL) AND (settlement_rate_effective_date IS NULL) AND (settlement_rate_version IS NULL) AND (settlement_rate_source IS NULL)) OR (((currency_code)::text <> 'IRR'::text) AND (original_amount > (0)::numeric) AND (settlement_rate_irr > (0)::numeric) AND (settlement_rate_effective_date IS NOT NULL) AND (settlement_rate_version >= 1) AND (settlement_rate_source IS NOT NULL)))),
     CONSTRAINT settlements_direction_check CHECK (((direction)::text = ANY ((ARRAY['receipt'::character varying, 'payment'::character varying])::text[]))),
     CONSTRAINT settlements_instrument_kind_check CHECK ((((instrument_kind)::text = ANY ((ARRAY['cash_box'::character varying, 'bank_account'::character varying, 'check'::character varying])::text[])) OR (((instrument_kind)::text = 'payment_channel'::text) AND ((direction)::text = 'receipt'::text)))),
@@ -13714,6 +13725,14 @@ ALTER TABLE ONLY public.treasury_postings
 
 ALTER TABLE ONLY public.treasury_postings
     ADD CONSTRAINT treasury_postings_pkey PRIMARY KEY (company_id, transfer_id, stage);
+
+
+--
+-- Name: treasury_documents treasury_transfer_fee_unique; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_transfer_fee_unique UNIQUE (company_id, transfer_id);
 
 
 --
@@ -19690,6 +19709,14 @@ ALTER TABLE ONLY public.treasury_postings
 
 ALTER TABLE ONLY public.treasury_postings
     ADD CONSTRAINT treasury_postings_journal_id_fkey FOREIGN KEY (journal_id) REFERENCES public.journals(id);
+
+
+--
+-- Name: treasury_documents treasury_transfer_fee_source; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.treasury_documents
+    ADD CONSTRAINT treasury_transfer_fee_source FOREIGN KEY (company_id, transfer_id) REFERENCES public.treasury_transfers(company_id, id);
 
 
 --

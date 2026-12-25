@@ -454,12 +454,15 @@ def get_journal_summaries(
     fiscal_year: Year = None,
     status: JournalStatus | None = None,
     search: Annotated[str | None, Query(max_length=120)] = None,
+    detail: Annotated[str | None, Query(max_length=240)] = None,
+    detail_exact: bool = False,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[journals.JournalSummary]:
     with company_scope(actor, company_id) as (session, access):
         return journals.list_summaries(
             session, access, fiscal_year=fiscal_year, status=status, search=search,
+            detail=detail, detail_exact=detail_exact,
             offset=offset, limit=limit,
         )
 

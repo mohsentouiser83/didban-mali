@@ -18,7 +18,7 @@ import { toPersianDigits } from '@/lib/format';
 import { journalDateInput, journalDateToIso } from '@/lib/journal-format';
 
 import { StudioLayout } from './report-studio-layout';
-import { StudioBasis, StudioResult, StudioSectionContent, StudioVersions } from './report-studio-result';
+import { StudioBasis, StudioResult, StudioSectionContent } from './report-studio-result';
 import { StudioWidgetFields } from './report-studio-widget';
 
 type PreviewInput = ReturnType<typeof sectionPreview>;
@@ -48,7 +48,6 @@ function SectionPreview({ companyId, input, editorId, onReady }: {
   return <div className="space-y-3">
     <StudioBasis report={preview.data} />
     <StudioSectionContent report={preview.data} definition={definition} index={0} />
-    <StudioVersions report={preview.data} />
   </div>;
 }
 
@@ -82,12 +81,12 @@ export function StudioEditor({ initial, saved, sources, branches, onSaved, onCan
       return next;
     });
   }, []);
-  const ready = Boolean(effective.title.trim() && studioPeriodQuery(effective.period) && validPeriod);
+  const ready = Boolean(studioPeriodQuery(effective.period) && validPeriod);
   const inputs = effective.widgets.map(widget => ready && validWidget(widget)
     ? sectionPreview(id, effective, widget) : null);
   const legacy = ready && !effective.widgets.length && effective.source ? sectionPreview(id, effective) : null;
-  const canSave = legacy ? reviewed.get(0) === legacy.key : inputs.length > 0 && inputs.every((input, index) =>
-    input && reviewed.get(definition.widgets[index].editorId) === input.key);
+  const canSave = Boolean(effective.title.trim()) && (legacy ? reviewed.get(0) === legacy.key : inputs.length > 0 && inputs.every((input, index) =>
+    input && reviewed.get(definition.widgets[index].editorId) === input.key));
   const [draft, setDraft] = useState<{ index: number; widget: DraftWidget }>();
   const sectionForm = useFormSubmit('studio-widget');
 

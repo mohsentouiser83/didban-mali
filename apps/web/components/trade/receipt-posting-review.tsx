@@ -1,3 +1,6 @@
+'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 import { PanelTitle } from '@/components/ui/panel';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import type { ReceiptPosting } from '@/lib/api/trade-documents';
@@ -13,14 +16,11 @@ export function ReceiptPostingReview({ posting, exports }: { posting: ReceiptPos
     <div className="min-w-0 space-y-4">
       {posting.in_transit ? <p className="text-sm font-medium">شناخت اولیهٔ کالای در راه · سوابق تحویل فیزیکی در پایین صفحه</p> : null}
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
-        <div><dt className="text-muted">جمع بهای موقت رسید</dt><dd className="font-medium tabular-nums">{formatOrderAmount(posting.total_irr)}</dd></div>
-        <div><dt className="text-muted">مرجع انتقال کنترل</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.control_evidence}</dd></div>
-        <div><dt className="text-muted">مرجع بهای موقت</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.cost_evidence}</dd></div>
-        <div className="sm:col-span-2">
-          <dt className="text-muted">اثر انگشت نسخه</dt>
-          <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
-        </div>
+        <DetailField label="نسخهٔ سند" icon={detailIcon('version')}>{toPersianDigits(String(posting.version))}</DetailField>
+        <DetailField label="جمع بهای موقت رسید" icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.total_irr)}</span></DetailField>
+        <DetailField label="مرجع انتقال کنترل" icon={detailIcon('evidence')}>{posting.control_evidence}</DetailField>
+        <DetailField label="مرجع بهای موقت" icon={detailIcon('evidence')}>{posting.cost_evidence}</DetailField>
+        <DetailField className="sm:col-span-2" label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr"><bdi dir="ltr">{posting.digest}</bdi></span></DetailField>
       </dl>
       <PanelTitle>{posting.in_transit ? 'بهای اقلام کالای در راه' : posted ? 'لایه‌های ورودی انبار' : 'بهای اقلام رسید'}</PanelTitle>
       <Table actions={exports?.lines} caption={posted ? 'مقدار و بهای لایه‌های ورودی انبار از این رسید' : 'مقدار و بهای کل اقلام رسید'}>

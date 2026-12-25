@@ -60,7 +60,7 @@ export type PeriodAdjustment = PeriodAdjustmentInput & {
 export const journalPageSize = 25;
 
 export type JournalSummary = Pick<Journal, 'id' | 'number' | 'provisional_number' | 'status' |
-  'kind' | 'document_date' | 'display_unit' | 'total_debit_irr'>;
+  'kind' | 'document_date' | 'display_unit' | 'total_debit_irr'> & { detail_labels: string[] };
 
 export type Journal = {
   opening_from_records?: boolean;
@@ -174,6 +174,7 @@ export type OpeningReview = {
 };
 
 type JournalFilters = { year?: number; status?: JournalStatus; search?: string; offset: number; limit: number };
+type SummaryFilters = JournalFilters & { detail?: string; detail_exact?: boolean };
 
 function journalQuery(filters: JournalFilters) {
   const query = new URLSearchParams({ offset: String(filters.offset), limit: String(filters.limit) });
@@ -187,8 +188,13 @@ export const journalsApi = {
   list(id: string, filters: JournalFilters, signal?: AbortSignal) {
     return apiRequest<Journal[]>(`${journals(id)}?${journalQuery(filters)}`, { signal });
   },
-  summaries(id: string, filters: JournalFilters, signal?: AbortSignal) {
-    return apiRequest<JournalSummary[]>(`${journals(id)}/summaries?${journalQuery(filters)}`, { signal });
+  summaries(id: string, filters: SummaryFilters, signal?: AbortSignal) {
+    const query = journalQuery(filters);
+    if (filters.detail) {
+      query.set('detail', filters.detail);
+      if (filters.detail_exact) query.set('detail_exact', 'true');
+    }
+    return apiRequest<JournalSummary[]>(`${journals(id)}/summaries?${query}`, { signal });
   },
   get: (id: string, journal: string, signal?: AbortSignal) =>
     apiRequest<Journal>(record(id, journal), { signal }),

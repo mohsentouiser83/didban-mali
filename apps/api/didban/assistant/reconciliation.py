@@ -108,7 +108,7 @@ def _suggested_channel_match(
         return None
     return bank.MatchInput(
         candidate.journal_id, candidate.journal_version, candidate.journal_position,
-        candidate.suggested_amount_irr, "تطبیق واریز خالص کانال پرداخت پس از بررسی مدارک",
+        candidate.suggested_amount_irr, "تطبیق واریز خالص کانال دریافت پس از بررسی مدارک",
     )
 
 

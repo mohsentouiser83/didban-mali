@@ -39,9 +39,9 @@ export function PaymentChannelCreateDialog({channels,onClose,onCreated}:{channel
     if(!account)errors.clearing_account_id='حساب واسط را انتخاب کنید.';
     if(Object.keys(errors).length){reject(errors);return;}
     const row=await submit(()=>paymentChannelsApi.create(id,{kind,branch_id:branch||null,code:code.trim(),name:name.trim(),clearing_account_id:account}));
-    if(row){toast.success('کانال پرداخت ثبت شد.');onCreated(row);}
+    if(row){toast.success('کانال دریافت ثبت شد.');onCreated(row);}
   }
-  return <Dialog open title="ثبت کانال پرداخت" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} disabled={chart.loading||roles.loading||Boolean(chart.error||roles.error)} onClick={save}>ثبت کانال</Button>}>
+  return <Dialog open title="ثبت کانال دریافت" onClose={()=>{if(!busy)onClose();}} footer={<Button busy={busy} disabled={chart.loading||roles.loading||Boolean(chart.error||roles.error)} onClick={save}>ثبت کانال</Button>}>
     <div className="grid gap-4">
       <SelectField id="channel-create-kind" label="نوع کانال" value={kind} options={[{value:'pos',label:'کارت‌خوان'},{value:'gateway',label:'درگاه پرداخت'}]} onChange={event=>setKind(event.target.value as ChannelKind)}/>
       <SelectField id="channel-create-branch_id" label="شعبه" required={refs.branchRequired} value={branch} options={refs.branchOptions} onChange={event=>setBranch(event.target.value)} error={fieldErrors.branch_id}/>

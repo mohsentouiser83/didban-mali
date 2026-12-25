@@ -120,6 +120,7 @@ class SettlementInput:
     instrument_id: uuid.UUID
     amount_irr: str
     reference: str
+    bank_fee_irr: str | None = None
     currency_code: str | None = None
     original_amount: str | None = None
     settlement_rate_effective_date: date | None = None
@@ -192,6 +193,7 @@ class SettlementRecord:
     instrument_id: uuid.UUID
     instrument_name: str
     amount_irr: str
+    bank_fee_irr: str | None
     currency_code: str | None
     original_amount: str | None
     settlement_rate_effective_date: date | None
@@ -422,6 +424,7 @@ def _account_mappings(
     instrument_kind: str,
     *,
     is_fx: bool = False,
+    has_bank_fee: bool = False,
     channel_account: ChartAccount | None = None,
 ) -> dict[str, _AccountMapping]:
     instrument_role = _instrument_role(instrument_kind, direction)
@@ -429,6 +432,8 @@ def _account_mappings(
         instrument_role: _INSTRUMENT_SIDE[direction],
         **_DIRECTION_ROLES[direction],
     }
+    if has_bank_fee:
+        sides["bank_fees"] = "debit"
     if is_fx:
         sides.update({"fx_gain": "credit", "fx_loss": "debit"})
     if channel_account is not None:
@@ -483,6 +488,8 @@ def _account_mappings(
             {"counterparty"},
         ),
     ]
+    if has_bank_fee:
+        checks.append(("bank_fees", "debit", {"bank_account"}))
     if is_fx:
         checks.extend([("fx_gain", "credit", set()), ("fx_loss", "debit", set())])
     for role, normal, allowed_details in checks:
@@ -521,6 +528,7 @@ def _settlement_mappings(
         cast(Direction, settlement.direction),
         settlement.instrument_kind,
         is_fx=settlement.currency_code is not None,
+        has_bank_fee=bool(settlement.bank_fee_irr),
         channel_account=account,
     )
 
@@ -575,6 +583,8 @@ def _source(
         "amount_irr": money(settlement.amount_irr),
         "reference": settlement.reference,
     }
+    if settlement.bank_fee_irr is not None:
+        result["bank_fee_irr"] = money(settlement.bank_fee_irr)
     if settlement.purchase_order_id is not None:
         result["purchase_order_id"] = str(settlement.purchase_order_id)
     if settlement.sales_order_id is not None:
@@ -689,6 +699,23 @@ def scoped_settlement(
     return settlement
 
 
+def _bank_fee(values: SettlementInput, amount: Decimal, currency: str | None) -> Decimal | None:
+    if values.bank_fee_irr is None:
+        return None
+    fee = _whole_rial(values.bank_fee_irr, "bank_fee_irr", positive=False)
+    if values.instrument_kind != "bank_account" or currency is not None:
+        raise InvalidInputError("bank fees require a rial bank account", field_name="bank_fee_irr")
+    if values.direction == "receipt" and fee >= amount:
+        raise InvalidInputError(
+            "bank fee must be less than the receipt", field_name="bank_fee_irr"
+        )
+    if values.direction == "payment" and amount + fee >= Decimal("1e24"):
+        raise InvalidInputError(
+            "payment including bank fee exceeds the limit", field_name="bank_fee_irr"
+        )
+    return fee
+
+
 def create(
     session: Session, access: CompanyAccess, *, request_key: str, values: SettlementInput,
     importing: bool = False,
@@ -711,6 +738,7 @@ def create(
     reference = required_text(values.reference, "reference", maximum=MAX_REFERENCE)
     currency = currencies.currency_code(values.currency_code) if values.currency_code else None
     currency = None if currency == "IRR" else currency
+    bank_fee = _bank_fee(values, amount, currency)
     original = rate = None
     fx_identity = ()
     if currency is not None:
@@ -760,7 +788,9 @@ def create(
     scope = (order_id,) if order_id is not None else ()
     if order_id is not None:
         _validate_linked_order(session, access, values, order_id)
-    request_digest = digest(identity + scope + fx_identity)
+    # Preserve the request identity of settlements created before the optional fee.
+    fee_identity = (money(bank_fee),) if bank_fee is not None else ()
+    request_digest = digest(identity + scope + fx_identity + fee_identity)
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
         {"key": f"didban.settlement.request:{access.company_id}:{values.direction}:{key}"},
@@ -792,6 +822,7 @@ def create(
         instrument_kind=values.instrument_kind,
         instrument_id=values.instrument_id,
         amount_irr=amount,
+        bank_fee_irr=bank_fee,
         currency_code=currency,
         original_amount=original,
         settlement_rate_irr=rate,
@@ -1084,10 +1115,24 @@ def _draft(
             )
     instrument_account = mappings[_instrument_role(settlement.instrument_kind, direction)].account
     is_check = settlement.instrument_kind == "check"
+    instrument_amount = settlement.amount_irr
+    if settlement.bank_fee_irr:
+        fee = settlement.bank_fee_irr
+        instrument_amount += -fee if direction == "receipt" else fee
+        counterparty_lines.append(
+            _line(
+                mappings["bank_fees"].account,
+                "debit",
+                fee,
+                detail_type="bank_account",
+                detail_id=settlement.instrument_id,
+                description=f"کارمزد بانکی · {settlement.reference}",
+            )
+        )
     instrument = _line(
         instrument_account,
         _INSTRUMENT_SIDE[direction],
-        settlement.amount_irr,
+        instrument_amount,
         detail_type="counterparty" if is_check else settlement.instrument_kind,
         detail_id=settlement.counterparty_id if is_check else settlement.instrument_id,
         description=settlement.reference,
@@ -1562,6 +1607,9 @@ def _record(session: Session, access: CompanyAccess, settlement: Settlement) -> 
         instrument_id=settlement.instrument_id,
         instrument_name=names.get(settlement.instrument_id, ""),
         amount_irr=money(settlement.amount_irr),
+        bank_fee_irr=(
+            money(settlement.bank_fee_irr) if settlement.bank_fee_irr is not None else None
+        ),
         currency_code=settlement.currency_code,
         original_amount=(
             money(settlement.original_amount) if settlement.original_amount is not None else None

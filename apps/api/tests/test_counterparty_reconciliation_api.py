@@ -4,6 +4,7 @@ import pytest
 
 from tests import test_settlements_api as settlements
 from tests.journal_helpers import post_zero_opening
+from tests.reconciliation_helpers import trade_control
 from tests.test_purchase_receipt_posting_api import _approval, _ok
 from tests.test_trade_documents_api import TradeDrafts, _created, _submit
 
@@ -47,12 +48,9 @@ def test_trade_balances_reconcile_and_show_ledger_only_postings(
     draft = _ok(settlements._prepare(books, created, (invoice, "100"), direction=direction))
     base = f"{books.base}/settlements/{direction}/{created['id']}"
     _ok(manager.post(f"{base}/posting/post", json=_approval(draft)))
-    reconciliation = f"{books.base}/reconciliation/counterparty-ledger/{direction}"
 
     def report(day: str) -> dict:
-        return _ok(
-            manager.get(reconciliation, params={"through_date": day, "counterparty_id": party})
-        )
+        return trade_control(manager, books.base, day, direction, party)
 
     before = report("2026-12-19")
     assert before["subledger_irr"] == before["ledger_irr"] == str(initial)

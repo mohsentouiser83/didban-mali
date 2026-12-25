@@ -13,12 +13,13 @@ from tests import test_purchase_invoice_posting_api as purchases
 from tests import test_purchase_return_posting_api as returns
 from tests import test_sales_invoice_posting_api as sales
 from tests import test_settlements_api as settlements
+from tests.reconciliation_helpers import inventory_control
 from tests.test_access_api import _company
 from tests.test_inventory_reports_api import _north_member
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_sales_dispatch_posting_api import _dispatch, _evidence, _receipt, _sale_order
 from tests.test_trade_documents_api import TradeDrafts, _created, _document, _line, _reject, _submit
-from tests.test_trade_orders_api import _branch
+from tests.test_trade_orders_api import _branch, _register
 
 pytestmark = pytest.mark.usefixtures("opened_ledger")
 
@@ -135,11 +136,19 @@ def test_direct_purchase_discount_sets_stock_payable_and_vat_basis(books: TradeD
     preview = f"{base}/trade/purchase/direct-invoice-vat"
     body = {"document_date": day, "lines": lines}
     assert _ok(manager.post(preview, json=body)) == {
-        "basis_irr": "400", "calculated_vat_irr": None, "fractional_rial": False,
+        "basis_irr": "400", "calculated_vat_irr": "0", "missing_rules": True,
+        "fractional_rial": False,
     }
     _ok(_approve_rule(books, _rule(books)))
     assert _ok(manager.post(preview, json=body)) == {
-        "basis_irr": "400", "calculated_vat_irr": "40", "fractional_rial": False,
+        "basis_irr": "400", "calculated_vat_irr": "40", "missing_rules": False,
+        "fractional_rial": False,
+    }
+    other = _register(manager, base, "item", "Unrated", unit="kg")
+    mixed = {**body, "lines": [*lines, {**lines[0], "item_id": other}]}
+    assert _ok(manager.post(preview, json=mixed)) == {
+        "basis_irr": "800", "calculated_vat_irr": "40", "missing_rules": True,
+        "fractional_rial": False,
     }
     direct = f"{base}/trade/purchase/direct-invoices"
     body.update(
@@ -476,14 +485,7 @@ def test_late_nonrecoverable_vat_costs_are_split_and_reconciled(sales_books: Tra
     ledger = _trial(books)
     assert ledger["10501"] == ("110", "0")
     assert ledger["70101"] == ("330", "0")
-    inventory = _ok(
-        manager.get(
-            f"{books.base}/reconciliation/inventory-ledger",
-            params={
-                "through_date": "2026-12-16",
-            },
-        )
-    )
+    inventory = inventory_control(manager, books.base, "2026-12-16")
     assert (inventory["status"], inventory["ledger_irr"], inventory["stock_irr"]) == (
         "matched",
         "110",
@@ -1005,14 +1007,7 @@ def test_mixed_purchase_vat_can_share_a_fifo_receipt(
         assert final["inventory_cost_irr"] == expected
         assert final["vat_cost_reallocation_irr"] is None
         expected = "0"
-    report = _ok(
-        manager.get(
-            f"{books.base}/reconciliation/inventory-ledger",
-            params={
-                "through_date": "2026-12-18",
-            },
-        )
-    )
+    report = inventory_control(manager, books.base, "2026-12-18")
     assert (report["status"], report["ledger_irr"], report["stock_irr"]) == (
         "matched",
         expected,

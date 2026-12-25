@@ -10,6 +10,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, and_, case, cast, func, or_, select, text, tuple_
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from didban.access.service import CompanyAccess, lock_current_membership
@@ -139,6 +140,8 @@ _OPERATIONAL_JOURNAL_SOURCES = {
 # Groups 6-8 of the commercial chart (D25) hold income, cost of sales, and expenses.
 _PROFIT_LOSS_GROUPS = fiscal_carryforward.PROFIT_LOSS_GROUPS
 _TEHRAN = ZoneInfo("Asia/Tehran")
+_LOCAL_DIGITS = "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩"
+_ASCII_DIGITS = "01234567890123456789"
 _OPENING_DATE_ERROR = "an opening journal is dated on the first day of its fiscal year"
 
 
@@ -373,12 +376,37 @@ def journal_versions(session: Session, access: CompanyAccess, journal_id: uuid.U
     )
 
 
+def _current_lines():
+    return (
+        JournalLine.company_id == JournalVersion.company_id,
+        JournalLine.journal_id == JournalVersion.journal_id,
+        JournalLine.version == JournalVersion.version,
+    )
+
+
+def _detail_labels():
+    pair = func.json_build_array(JournalLine.detail1_label, JournalLine.detail2_label)
+    ordered = aggregate_order_by(pair, JournalLine.is_replacement, JournalLine.position)
+    return (
+        select(func.json_agg(ordered))
+        .where(*_current_lines())
+        .correlate(JournalVersion)
+        .scalar_subquery()
+    )
+
+
+def _distinct_labels(pairs: list[list[str | None]] | None) -> list[str]:
+    return list(dict.fromkeys(label for pair in pairs or [] for label in pair if label))
+
+
 def _query_journal_list(
     access: CompanyAccess,
     *,
     fiscal_year: int | None,
     status: Literal["draft", "posted"] | None,
     search: str | None = None,
+    detail: str | None = None,
+    detail_exact: bool = False,
 ):
     statement = (
         select(Journal, JournalVersion)
@@ -393,15 +421,28 @@ def _query_journal_list(
             Journal.posted_at.is_not(None) if status == "posted" else Journal.posted_at.is_(None)
         )
     if search and (term := search.strip()):
-        identifier_term = term.translate(
-            str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-        )
+        identifier_term = term.translate(str.maketrans(_LOCAL_DIGITS, _ASCII_DIGITS))
         statement = statement.where(
             or_(
                 Journal.number.icontains(identifier_term, autoescape=True),
                 ("D-" + cast(Journal.id, String)).icontains(identifier_term, autoescape=True),
                 JournalVersion.description.icontains(term, autoescape=True),
             )
+        )
+    if detail and (label := detail.strip()):
+        source = _LOCAL_DIGITS + "يك"
+        target = _ASCII_DIGITS + "یک"
+        label = label.translate(str.maketrans(source, target))
+        columns = (
+            func.translate(column, source, target)
+            for column in (JournalLine.detail1_label, JournalLine.detail2_label)
+        )
+        matches = [
+            column == label if detail_exact else column.icontains(label, autoescape=True)
+            for column in columns
+        ]
+        statement = statement.where(
+            select(1).where(*_current_lines(), or_(*matches)).correlate(JournalVersion).exists()
         )
     return statement
 
@@ -416,32 +457,33 @@ class JournalSummary:
     document_date: date
     display_unit: str
     total_debit_irr: str
+    detail_labels: list[str]
 
 
 def list_summaries(
     session: Session, access: CompanyAccess, *, fiscal_year: int | None,
     status: Literal["draft", "posted"] | None, search: str | None, offset: int, limit: int,
+    detail: str | None = None, detail_exact: bool = False,
 ) -> list[JournalSummary]:
     access.require("journals", "view")
     debit = select(func.coalesce(func.sum(JournalLine.amount_irr), 0)).where(
-        JournalLine.company_id == JournalVersion.company_id,
-        JournalLine.journal_id == JournalVersion.journal_id,
-        JournalLine.version == JournalVersion.version,
+        *_current_lines(),
         JournalLine.is_replacement.is_(False),
         JournalLine.side == "debit",
     ).correlate(JournalVersion).scalar_subquery()
     statement = _query_journal_list(
-        access, fiscal_year=fiscal_year, status=status, search=search
+        access, fiscal_year=fiscal_year, status=status, search=search,
+        detail=detail, detail_exact=detail_exact,
     ).with_only_columns(
         Journal.id, Journal.number, Journal.posted_at, Journal.kind,
-        JournalVersion.document_date, JournalVersion.display_unit, debit,
+        JournalVersion.document_date, JournalVersion.display_unit, debit, _detail_labels(),
     ).offset(offset).limit(limit)
     return [
         JournalSummary(
             key, f"D-{key}", number if posted else None, "posted" if posted else "draft",
-            kind, day, unit, money(amount),
+            kind, day, unit, money(amount), _distinct_labels(pairs),
         )
-        for key, number, posted, kind, day, unit, amount in session.execute(statement)
+        for key, number, posted, kind, day, unit, amount, pairs in session.execute(statement)
     ]
 
 
@@ -494,20 +536,24 @@ def journal_export_rows(
     fiscal_year: int | None,
     status: Literal["draft", "posted"] | None,
     search: str | None = None,
-) -> list[tuple[Journal, JournalVersion, Decimal, Decimal]]:
+    detail: str | None = None,
+    detail_exact: bool = False,
+) -> list[tuple[Journal, JournalVersion, Decimal, Decimal, list[str]]]:
     access.require("journals", "export")
-    statement = _query_journal_list(access, fiscal_year=fiscal_year, status=status, search=search)
+    statement = _query_journal_list(
+        access, fiscal_year=fiscal_year, status=status, search=search,
+        detail=detail, detail_exact=detail_exact,
+    )
     statement = (
         statement.add_columns(
             func.sum(case((JournalLine.side == "debit", JournalLine.amount_irr), else_=0)),
             func.sum(case((JournalLine.side == "credit", JournalLine.amount_irr), else_=0)),
+            _detail_labels(),
         )
         .join(
             JournalLine,
             and_(
-                JournalLine.company_id == JournalVersion.company_id,
-                JournalLine.journal_id == JournalVersion.journal_id,
-                JournalLine.version == JournalVersion.version,
+                *_current_lines(),
                 JournalLine.is_replacement.is_(False),
             ),
         )
@@ -516,8 +562,8 @@ def journal_export_rows(
         )
     )
     return [
-        (journal, revision, debit, credit)
-        for journal, revision, debit, credit in session.execute(statement)
+        (journal, revision, debit, credit, _distinct_labels(pairs))
+        for journal, revision, debit, credit, pairs in session.execute(statement)
     ]
 
 

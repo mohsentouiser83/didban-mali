@@ -1,7 +1,12 @@
 'use client';
-
-import { SectionTabs } from '@/components/ui/section-tabs';
-
+import { FilesIcon } from '@phosphor-icons/react/dist/csr/Files';
+import { NotePencilIcon } from '@phosphor-icons/react/dist/csr/NotePencil';
+import { StackIcon } from '@phosphor-icons/react/dist/csr/Stack';
+import { LightningIcon } from '@phosphor-icons/react/dist/csr/Lightning';
+import { CopyIcon } from '@phosphor-icons/react/dist/csr/Copy';
+import { PencilSimpleIcon } from '@phosphor-icons/react/dist/csr/PencilSimple';
+import { ClipboardTextIcon } from '@phosphor-icons/react/dist/csr/ClipboardText';
+import { CheckCircleIcon } from '@phosphor-icons/react/dist/csr/CheckCircle';
 import { NotebookIcon } from '@phosphor-icons/react/dist/csr/Notebook';
 import { useRouter } from 'next/navigation';
 import { useRef, useState } from 'react';
@@ -9,8 +14,9 @@ import { useRef, useState } from 'react';
 import { FinanceWorkAction } from '@/components/finance-work/work-case-form';
 import { AutomationAction } from '@/components/finance-work/automation-form';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { DetailActions } from '@/components/ui/detail';
 import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
-import { FormMessage } from '@/components/ui/field';
+import { DetailField, FormMessage } from '@/components/ui/field';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
@@ -18,7 +24,6 @@ import { ErrorState, SkeletonRows } from '@/components/ui/states';
 import { Table, TD, TH, THead, TR } from '@/components/ui/table';
 import { TableToolbarScope } from '@/components/ui/table-tools';
 import { useToast } from '@/components/ui/toast';
-import { TableDownloadLinks } from '@/components/ui/workbook-export-link';
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { useFormSubmit } from '@/hooks/use-form-submit';
 import { useResource, type Resource } from '@/hooks/use-resource';
@@ -29,11 +34,11 @@ import { CloseChecksTable } from './fiscal-close-shared';
 import { journalsApi, type Journal, type JournalLine } from '@/lib/api/journals';
 import { errorMessage } from '@/lib/api/messages';
 import { workbooksApi } from '@/lib/api/workbooks';
-import { formatDate, formatDateTime, toPersianDigits } from '@/lib/format';
+import { formatDate, toPersianDigits } from '@/lib/format';
 import { formatJournalAmount, kindLabel, unitLabel } from '@/lib/journal-format';
 
+import { JournalDocument } from './journal-document';
 import { JournalEditorView, JournalTotals } from './journal-editor-view';
-import { JournalStatusBadge } from './journal-list-view';
 import { AdjustmentEvidence } from './adjustment-evidence';
 import { adjustmentLabels } from '@/lib/period-adjustment-labels';
 
@@ -137,92 +142,77 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
 
   return (
     <>
-      <PageHeader icon={<NotebookIcon size={24} />} title="سند حسابداری"
-        actions={<>
-          {!version && current.status === 'draft' && !current.opening_from_records && !(current.kind === 'opening' && !current.lines.length) && !current.adjustment && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') ? (
-            <ButtonLink href={`${path}/${current.id}/edit`}>ویرایش پیش‌نویس</ButtonLink>
-          ) : null}
-          {!version && current.status === 'posted' && !tradeDocument && can('journals', 'create') && !current.reversal_id && current.kind !== 'reversal' ? (
-            <ButtonLink href={`${path}/${current.id}/correct`}>اصلاح سند</ButtonLink>
-          ) : null}
-          {!version && current.status === 'posted' && can('journals', 'create') && current.kind !== 'reversal' ? (
-            <Button variant="secondary" busy={templateSubmit.busy} busyLabel="در حال ساخت" onClick={() => void copyTemplate()}>
-              پیش‌نویس از روی این سند
-            </Button>
-          ) : null}
-          {closeEvidence.data && <ButtonLink href={`${companyPath}/settings/periods/${current.fiscal_year}`}>پایان دوره</ButtonLink>}
-          {!version && current.status === 'draft' && current.kind !== 'template' && <FinanceWorkAction source={{ kind: 'journal_draft', source_id: current.id }}/>}
-          {!version && <AutomationAction context={{ kind: 'journal', journal: current }}/>}
-          {canPost ? <Button onClick={() => setApproval(current)}>بازبینی و ثبت قطعی</Button> : null}
-        </>} />
-      <FormMessage>{templateSubmit.formError}</FormMessage>
-      <Panel className="flex flex-col gap-4" aria-label="مشخصات و نسخه‌های سند">
-        {visible ? (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <bdi dir="ltr" className="font-mono font-medium">{visible.number ?? visible.provisional_number}</bdi>
-              <JournalStatusBadge status={visible.status} />
-              <span className="text-sm text-muted">{tradeDocument ? tradeTitle : visible.adjustment ? adjustmentLabels[visible.adjustment.kind] : kindLabel[visible.kind]}</span>
-            </div>
-            <dl className="grid gap-3 text-sm sm:grid-cols-3">
-              {visible.source_number && <div><dt className="text-muted">شماره سند مبنا</dt><dd><bdi dir="ltr">{visible.source_number}</bdi></dd></div>}
-              <div><dt className="text-muted">تاریخ سند</dt><dd>{formatDate(visible.document_date)}</dd></div>
-              <div><dt className="text-muted">سال مالی</dt><dd>{toPersianDigits(String(visible.fiscal_year))}</dd></div>
-              {visible.posted_at ? <div><dt className="text-muted">زمان ثبت قطعی</dt><dd>{formatDateTime(visible.posted_at)}</dd></div> : null}
-              {visible.prior_year_treatment ? (
-                <div className="sm:col-span-3">
-                  <dt className="text-muted">اثر درآمد و هزینهٔ سال قبل</dt>
-                  <dd className="wrap-anywhere">
-                    {visible.prior_year_treatment === 'prior_period_adjustments' ? 'تعدیلات سنواتی' : `سود و زیان سال جاری · ${visible.treatment_reason ?? ''}`}
-                  </dd>
-                </div>
-              ) : null}
-            </dl>
-            {visible.adjustment&&<AdjustmentEvidence evidence={visible.adjustment}/>}
-            {visible.description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{visible.description}</p> : null}
-            {tradeDocument && visible.status === 'draft' ? (
-              <p className="text-sm text-muted">بازبینی و ثبت قطعی این سند از {tradeTitle} انجام می‌شود.</p>
-            ) : null}
-            {visible.source_kind && visible.source_id ? (
-              <div>
-                <ButtonLink href={workbooksApi.source(companyId, visible.source_kind, visible.source_id)} download prefetch={false}>
-                  دریافت فایل اکسل مبدأ
-                </ButtonLink>
-              </div>
-            ) : null}
-          </>
-        ) : null}
+      <PageHeader icon={<NotebookIcon size={24} />} title="سند حسابداری" actions={!version && <>
+        {canPost && <Button className="max-sm:w-full" icon={<CheckCircleIcon size={18} aria-hidden />}
+          onClick={() => setApproval(current)}>بازبینی و ثبت قطعی</Button>}
+        {current.status === 'draft' && !current.opening_from_records && !(current.kind === 'opening' && !current.lines.length) && !current.adjustment && !current.source_id && !tradeDocument && !closeEvidence.loading && !closeEvidence.data && can('journals', 'edit') && (
+          <ButtonLink href={`${path}/${current.id}/edit`} variant={canPost ? 'soft' : 'primary'}
+            icon={<PencilSimpleIcon size={18} aria-hidden />}>ویرایش پیش‌نویس</ButtonLink>
+        )}
+        {current.status === 'posted' && can('journals', 'create') && current.kind !== 'reversal' && <>
+          {!tradeDocument && !current.reversal_id && <ButtonLink href={`${path}/${current.id}/correct`}
+            variant="primary" className="max-sm:w-full" icon={<NotePencilIcon size={18} aria-hidden />}>اصلاح سند</ButtonLink>}
+          <Button variant="soft" icon={<CopyIcon size={18} aria-hidden />} busy={templateSubmit.busy}
+            busyLabel="در حال ساخت" onClick={() => void copyTemplate()}>ساخت پیش‌نویس</Button>
+        </>}
+      </>} />
+      <div className="grid min-w-0 gap-4 max-sm:pb-16">
         {current.version > 1 ? (
           <div className="max-w-56">
-            <SelectField id="journal-read-version" label="نسخهٔ سند" value={String(version ?? current.version)}
+            <SelectField id="journal-read-version" label="نسخهٔ سند" icon={<FilesIcon size={18} />} value={String(version ?? current.version)}
               options={(versions.data ?? [current.version]).map((value) => ({
                 value: String(value),
                 label: `${toPersianDigits(String(value))}${value === current.version ? ' · جاری' : ''}`,
               }))}
               onChange={(event) => setVersion(Number(event.target.value))} />
           </div>
-        ) : <p className="text-sm text-muted">نسخهٔ ۱</p>}
+        ) : null}
         {links.length ? (
           <div className="flex flex-wrap gap-2">
             {links.map(({ id, label }) => <ButtonLink key={id} href={`${path}/${id}`}>{label}</ButtonLink>)}
           </div>
         ) : null}
-      </Panel>
-      {version && history.loading ? <Panel><SkeletonRows /></Panel> : null}
-      {version && history.error ? <Panel><ErrorState message={errorMessage(history.error)} /></Panel> : null}
-      <SectionTabs label="جزئیات سند" sections={[
-        {value: 'lines', label: 'ردیف‌ها', content: visible ? (
-        <>
-          <JournalLinesPanel title="ردیف‌های سند" lines={visible.lines}
-            debit={visible.total_debit_irr} credit={visible.total_credit_irr} unit={visible.display_unit}
-            actions={can('journals','export') && <TableDownloadLinks path={`/api/companies/${companyId}/exports/journals/${visible.id}/lines`} query={new URLSearchParams({version:String(visible.version)})}/>}/>
-          {visible.replacement ? <JournalLinesPanel title="ردیف‌های سند جایگزین"
-            description={visible.replacement.description} lines={visible.replacement.lines}
-            debit={visible.replacement.total_debit_irr} credit={visible.replacement.total_credit_irr} unit={visible.display_unit} /> : null}
-        </>
-      ) : null},
-        {value: 'evidence', label: 'شواهد اختتامیه', content: closeEvidence.data && !version && <Panel className="grid gap-3"><PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle><p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p><CloseChecksTable checks={closeEvidence.data.controls}/></Panel>}
-      ]}/>
+        {version && history.loading && <SkeletonRows />}
+        {version && history.error ? <ErrorState message={errorMessage(history.error)} /> : null}
+        {visible && <JournalDocument
+          journal={visible}
+          typeLabel={tradeTitle ?? (visible.adjustment ? adjustmentLabels[visible.adjustment.kind] : kindLabel[visible.kind])}
+          details={<>
+            {visible.prior_year_treatment && <dl>
+              <DetailField label="اثر درآمد و هزینهٔ سال قبل" icon={<StackIcon size={18} />}>
+                {visible.prior_year_treatment === 'prior_period_adjustments' ? 'تعدیلات سنواتی' : `سود و زیان سال جاری · ${visible.treatment_reason ?? ''}`}
+              </DetailField>
+            </dl>}
+            {visible.adjustment && <AdjustmentEvidence evidence={visible.adjustment} />}
+            {visible.source_kind && visible.source_id && (
+              <ButtonLink href={workbooksApi.source(companyId, visible.source_kind, visible.source_id)} download prefetch={false}>
+                دریافت فایل اکسل مبدأ
+              </ButtonLink>
+            )}
+          </>}
+          evidence={closeEvidence.data && !version && (
+            <div className="grid gap-3">
+              <PanelTitle>شواهد ثابت تطبیق اختتامیه</PanelTitle>
+              <p className="text-sm text-muted">تا {formatDate(closeEvidence.data.through_date)}</p>
+              <CloseChecksTable checks={closeEvidence.data.controls} />
+            </div>
+          )}
+        />}
+        {tradeDocument && visible?.status === 'draft' && (
+          <p className="text-sm text-muted">بازبینی و ثبت قطعی این سند از {tradeTitle} انجام می‌شود.</p>
+        )}
+        {!version && <>
+          <FormMessage>{templateSubmit.formError}</FormMessage>
+          <DetailActions>
+            {closeEvidence.data && <ButtonLink variant="ghost" href={`${companyPath}/settings/periods/${current.fiscal_year}`}>پایان دوره</ButtonLink>}
+            {current.status === 'draft' && current.kind !== 'template' && <FinanceWorkAction
+              source={{ kind: 'journal_draft', source_id: current.id }} variant="soft" icon={<ClipboardTextIcon size={18} aria-hidden />} />}
+            <div className="ms-auto flex flex-wrap gap-2 empty:hidden">
+              <AutomationAction context={{ kind: 'journal', journal: current }} variant="ghost" icon={<LightningIcon size={18} aria-hidden />} />
+            </div>
+          </DetailActions>
+        </>}
+      </div>
       <DialogPresence>{approval ? (
         <ConfirmDialog open
           title="تأیید نسخه و ثبت قطعی"
@@ -249,23 +239,10 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
   );
 }
 
-function JournalLinesPanel({ title, description, lines, debit, credit, unit, actions }: {
-  title: string; description?: string; lines: JournalLine[]; debit: string; credit: string; unit: DisplayUnit; actions?: React.ReactNode;
-}) {
-  return (
-    <Panel aria-label={title} className="flex flex-col gap-3">
-      <PanelTitle>{title}</PanelTitle>
-      {description ? <p className="wrap-anywhere whitespace-pre-wrap text-sm">{description}</p> : null}
-      <JournalLinesTable lines={lines} unit={unit} caption={title} actions={actions} />
-      <JournalTotals debit={debit} credit={credit} unit={unit} />
-    </Panel>
-  );
-}
-
-function JournalLinesTable({ lines, unit, caption, actions }: { lines: JournalLine[]; unit: DisplayUnit; caption: string; actions?: React.ReactNode }) {
+function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; unit: DisplayUnit; caption: string }) {
   return (
     <TableToolbarScope>
-      <Table stickyFirstColumn caption={caption} searchScope="all" actions={actions}>
+      <Table stickyFirstColumn caption={caption} searchScope="all">
         <THead><tr><TH>حساب معین</TH><TH>بدهکار ({unitLabel[unit]})</TH><TH>بستانکار ({unitLabel[unit]})</TH><TH>شرح و تخصیص</TH></tr></THead>
         <tbody>
           {lines.map((line, index) => (

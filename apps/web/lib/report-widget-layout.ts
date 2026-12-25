@@ -21,7 +21,8 @@ export function packWidgets<T extends StudioWidget>(widgets: T[], widths?: numbe
   let row = 0, column = 0, rowHeight = 1;
   return widgets.map((widget, index) => {
     const width = widths?.[index] ?? widgetWidth(widget, columns);
-    const height = Math.min(3, Math.max(1, widget.placement?.row_span ?? 1));
+    const defaultHeight = widget.chart === 'donut' ? 2 : 1;
+    const height = Math.min(3, Math.max(1, widget.placement?.row_span ?? defaultHeight));
     if (column + width > layoutColumns) { row += rowHeight; column = 0; rowHeight = 1; }
     const placement = { row, column, row_span: height, column_span: width };
     column += width; rowHeight = Math.max(rowHeight, height);

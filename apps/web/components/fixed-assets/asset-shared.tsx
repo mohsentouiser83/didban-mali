@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { DialogPresence, ConfirmDialog } from '@/components/ui/dialog';
@@ -34,5 +35,5 @@ export function AssetPosting({journal,onPost,onSaved,requiresTreasury=false,perm
   const {can}=useCompany(),[open,setOpen]=useState(false),form=useFormSubmit('asset-post');
   if(journal.status!=='draft'||!can(permission,'approve')||!can('journals','approve')||!can('journals','post')||(requiresTreasury&&!can('treasury','approve')))return null;
   async function post(){const result=await form.submit(onPost);if(result){setOpen(false);onSaved();}}
-  return <><Button onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<ConfirmDialog open title="تأیید نسخه سند دارایی ثابت" description={<><p>نسخه {toPersianDigits(String(journal.version))}</p><JournalPostingReview journal={journal}/><FormMessage>{form.formError}</FormMessage></>} confirmLabel="ثبت قطعی" busy={form.busy} onCancel={()=>setOpen(false)} onConfirm={post}/>}</DialogPresence></>;
+  return <><Button icon={detailIcon('status')} onClick={()=>setOpen(true)}>تأیید و ثبت قطعی</Button><DialogPresence>{open&&<ConfirmDialog open title="تأیید نسخه سند دارایی ثابت" description={<><p>نسخه {toPersianDigits(String(journal.version))}</p><JournalPostingReview journal={journal}/><FormMessage>{form.formError}</FormMessage></>} confirmLabel="ثبت قطعی" busy={form.busy} onCancel={()=>setOpen(false)} onConfirm={post}/>}</DialogPresence></>;
 }

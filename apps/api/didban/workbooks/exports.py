@@ -221,9 +221,12 @@ def journal_list(
     fiscal_year: int | None,
     status: JournalStatus | None,
     search: str | None = None,
+    detail: str | None = None,
+    detail_exact: bool = False,
 ) -> ExportTable:
     records = journals.journal_export_rows(
-        session, access, fiscal_year=fiscal_year, status=status, search=search
+        session, access, fiscal_year=fiscal_year, status=status, search=search,
+        detail=detail, detail_exact=detail_exact,
     )
     unit = company_settings.ensure_settings(session, access).display_unit
     status_label = {"draft": "پیش‌نویس", "posted": "ثبت قطعی"}
@@ -245,6 +248,7 @@ def journal_list(
             "شناسهٔ سند",
             "شناسهٔ منبع",
             "شناسهٔ شعبه",
+            "تفصیلی",
         ),
         (
             (
@@ -263,12 +267,14 @@ def journal_list(
                 journal.id,
                 journal.source_id,
                 revision.branch_id,
+                "، ".join(labels),
             )
-            for journal, revision, debit, credit in records
+            for journal, revision, debit, credit, labels in records
         ),
         basis=(
             ("فیلتر سال مالی", fiscal_year),
             ("فیلتر وضعیت", status_label[status] if status else all_statuses),
+            *([("تفصیلی" if detail_exact else "تفصیلی شامل", detail)] if detail else []),
             *([("جست‌وجو", search)] if search else []),
             ("واحد مبلغ", "تومان" if unit == "IRT" else "ریال"),
         ),

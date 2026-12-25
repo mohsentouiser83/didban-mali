@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -52,24 +54,21 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
               <p className="text-sm text-muted">نسخهٔ {toPersianDigits(String(order.version))}</p>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <div><dt className="text-muted">{config.party}</dt><dd className="wrap-anywhere">{order.counterparty_name}</dd></div>
-              {order.number && <div><dt className="text-muted">شماره سفارش</dt><dd><bdi dir="ltr">{order.number}</bdi></dd></div>}
-              <div><dt className="text-muted">تاریخ سفارش</dt><dd>{formatDate(order.order_date)}</dd></div>
-              <div>
-                <dt className="text-muted">شعبه</dt>
-                <dd className="wrap-anywhere">{branchName ?? (order.branch_id ? <bdi dir="ltr">{order.branch_id}</bdi> : 'شعبه مرکزی')}</dd>
-              </div>
-              {order.sales_channel_name ? <div><dt className="text-muted">کانال فروش</dt><dd>{order.sales_channel_name}</dd></div> : null}
-              {order.contract_id ? <div><dt className="text-muted">نسخه قرارداد</dt><dd>{toPersianDigits(String(order.contract_version ?? '—'))}</dd></div> : null}
-              <div className="sm:col-span-2 lg:col-span-3">
-                <dt className="text-muted">شناسهٔ سفارش</dt>
-                <dd className="wrap-anywhere font-mono"><bdi dir="ltr">{order.id}</bdi></dd>
-              </div>
+              <DetailField label={config.party} icon={detailIcon('person')}>{order.counterparty_name}</DetailField>
+              {order.number && <DetailField label="شماره سفارش" icon={detailIcon('reference')}><bdi dir="ltr">{order.number}</bdi></DetailField>}
+              <DetailField label="تاریخ سفارش" icon={detailIcon('date')}>{formatDate(order.order_date)}</DetailField>
+              <DetailField label="شعبه" icon={detailIcon('branch')}>{branchName ?? (order.branch_id ? <bdi dir="ltr">{order.branch_id}</bdi> : 'شعبه مرکزی')}</DetailField>
+              {order.sales_channel_name ? <DetailField label="کانال فروش" icon={detailIcon('sales')}>{order.sales_channel_name}</DetailField> : null}
+              {order.contract_id ? <DetailField label="نسخه قرارداد" icon={detailIcon('contract')}>{toPersianDigits(String(order.contract_version ?? '—'))}</DetailField> : null}
+              <DetailField label="جمع سفارش" icon={detailIcon('amount')}>
+                <bdi className="font-medium tabular-nums">{formatOrderAmount(order.subtotal_irr)}</bdi>
+              </DetailField>
+              <DetailField className="col-span-full" label="شناسهٔ سفارش" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr"><bdi dir="ltr">{order.id}</bdi></span></DetailField>
             </dl>
-            {order.workbook_import_id ? <ButtonLink download prefetch={false}
+            {order.workbook_import_id ? <DetailActions><ButtonLink variant="soft" icon={detailIcon('download')} download prefetch={false}
               href={workbooksApi.source(id, kind === 'purchase' ? 'purchase-orders' : 'sales-orders', order.workbook_import_id)}>
               دریافت فایل منبع
-            </ButtonLink> : null}
+            </ButtonLink></DetailActions> : null}
           </Panel>
           <SectionTabs label="جزئیات سفارش" sections={[
             { value: "lines", label: "اقلام سفارش", content: <><TableToolbarScope><Panel aria-labelledby="order-record-lines" className="flex min-w-0 flex-col gap-4">
@@ -89,7 +88,6 @@ export function OrderRecordView({ kind, orderId, listPage }: { kind: OrderKind; 
                 ))}
               </tbody>
               </Table>
-              <p className="self-end text-sm font-medium tabular-nums">جمع سفارش <bdi>{formatOrderAmount(order.subtotal_irr)}</bdi></p>
               </Panel></TableToolbarScope>
               <OrderApprovalPanel order={order} onApproved={resource.reload} /></> },
             { value: "shipments", label: "محموله‌ها", content: kind === 'purchase' && <PurchaseShipmentsPanel orderId={orderId}/> },

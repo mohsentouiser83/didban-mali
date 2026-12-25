@@ -10,6 +10,7 @@ import pytest
 from tests import test_purchase_invoice_posting_api as purchase_api
 from tests import test_sales_dispatch_posting_api as sales_api
 from tests import test_settlements_api as settlement_api
+from tests.reconciliation_helpers import trade_control
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_trade_documents_api import TradeDrafts, _created, _reject, _submit
 
@@ -140,12 +141,7 @@ def test_supplier_return_reduces_payable_and_records_supplier_claim(books: Trade
     assert trial["10101"] == ("0", "150")
     assert trial.get("10501", ("0", "0")) == ("0", "0")
     assert trial.get("30101", ("0", "0")) == ("0", "0")
-    reconciled = _ok(
-        manager.get(
-            f"{books.base}/reconciliation/counterparty-ledger/payment",
-            params={"through_date": "2026-12-22", "counterparty_id": supplier},
-        )
-    )
+    reconciled = trade_control(manager, books.base, "2026-12-22", "payment", supplier)
     assert reconciled["subledger_irr"] == reconciled["ledger_irr"] == "0"
     assert reconciled["status"] == "matched"
     later = _created(

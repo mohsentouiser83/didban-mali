@@ -62,6 +62,8 @@ def export_table(
     membership_id: uuid.UUID | None = None,
     journal_status: Annotated[exports.JournalStatus | None, Query(alias="status")] = None,
     search: Annotated[str | None, Query(max_length=120)] = None,
+    detail: Annotated[str | None, Query(max_length=240)] = None,
+    detail_exact: bool = False,
     unit_name: Annotated[str, Query(max_length=40)] = "",
     unit_exact: bool = False,
     unit_factor: Decimal | None = None,
@@ -87,7 +89,8 @@ def export_table(
             )
         elif kind == "journals":
             table = exports.journal_list(
-                session, access, fiscal_year=fiscal_year, status=journal_status, search=search
+                session, access, fiscal_year=fiscal_year, status=journal_status, search=search,
+                detail=detail, detail_exact=detail_exact,
             )
         elif kind in {"trial-balance", "journal-ledger", "dimension-balances"}:
             table = exports.report(

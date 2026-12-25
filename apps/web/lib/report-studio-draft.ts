@@ -39,7 +39,11 @@ export function reportDefinition(draft: ReportDraft): StudioDefinition {
 
 export function sectionPreview(companyId: string, report: StudioDefinition, widget?: StudioWidget) {
   // Each section uses its own source even when editing the first section changes the report's basis.
-  const definition = widget ? { ...report, source: widget.source ?? '', widgets: [widget] } : report;
+  const definition = {
+    ...report,
+    title: report.title.trim() || widget?.title || 'پیش‌نمایش گزارش',
+    ...(widget && { source: widget.source ?? '', widgets: [widget] }),
+  };
   const data = widget ? { ...definition, widgets: [{ ...widget, placement: null }] } : definition;
   return { definition, key: `studio-preview:${companyId}:${JSON.stringify(data)}` };
 }

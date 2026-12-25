@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from tests import test_settlements_api
+from tests.reconciliation_helpers import inventory_control, trade_control
 from tests.test_periods_api import _close_months
 from tests.test_purchase_invoice_posting_api import _invoice_evidence, _post_receipt
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
@@ -55,10 +56,7 @@ def _confirm(books: TradeDrafts, target_date: str, rate_date: str) -> None:
 def _assert_reconciled_carrying_balance(
     books: TradeDrafts, direction: str, party: str, carrying: str
 ) -> None:
-    report = _ok(books.manager.get(
-        f"{books.base}/reconciliation/counterparty-ledger/{direction}",
-        params={"through_date": _TARGET_DATE, "counterparty_id": party},
-    ))
+    report = trade_control(books.manager, books.base, _TARGET_DATE, direction, party)
     assert report["subledger_irr"] == report["ledger_irr"] == carrying
     assert report["status"] == "matched"
 
@@ -715,9 +713,7 @@ def test_differing_purchase_advance_rate_changes_approved_fifo_cost(
         stock = str(int(stock_value) - int(cogs))
     else:
         stock = "0"
-    report = _ok(client.get(
-        f"{base}/reconciliation/inventory-ledger", params={"through_date": "2026-12-17"},
-    ))
+    report = inventory_control(client, base, "2026-12-17")
     assert (report["status"], report["ledger_irr"], report["stock_irr"]) == (
         "matched", stock, stock,
     )

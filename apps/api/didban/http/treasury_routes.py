@@ -64,6 +64,7 @@ class CreateTransferRequest(BaseModel):
     destination_kind: service.InstrumentKind
     destination_id: uuid.UUID
     amount_irr: WholeRial
+    bank_fee_irr: WholeRial | None = None
     reference: Reference
     replaces_transfer_id: uuid.UUID | None = None
 
@@ -76,6 +77,7 @@ class CreateTransferRequest(BaseModel):
             destination_kind=self.destination_kind,
             destination_id=self.destination_id,
             amount_irr=self.amount_irr,
+            bank_fee_irr=self.bank_fee_irr,
             reference=self.reference,
             replaces_transfer_id=self.replaces_transfer_id,
         )
@@ -153,6 +155,8 @@ class TransferOut(BaseModel):
     destination_id: uuid.UUID
     destination_name: str
     amount_irr: str
+    bank_fee_irr: str | None
+    bank_fee_document_id: uuid.UUID | None
     reference: str
     status: service.TransferStatus
     dispatch: StageOut | None

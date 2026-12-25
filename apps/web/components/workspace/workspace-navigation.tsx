@@ -49,7 +49,7 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
   const banking = bankingSections(can);
   const treasury = [...settlementLists(can), ...banking].map(registerSection);
   const treasurySearch = [
-    ...treasury.filter(group => group.matchPaths.length > 2 || group.href.endsWith('/operations')),
+    ...treasury.filter(group => group.matchPaths.length > 2),
     ...treasuryRegisters(can).map(register => section(`treasury/${register.path}`, register.label)),
     section('banking', 'بانکداری', banking.length > 0),
   ];
@@ -84,9 +84,6 @@ export function workspaceLinks(companyId: string, can: (module: string, action: 
     { ...section(view('reconciliation') ? 'reconciliation' : 'reconciliation/fiscal-comparisons', 'مغایرت‌گیری', view('reconciliation') || (view('tax', 'journals') && (view('sales') || view('purchasing')))), icon: BankIcon, sections: [
       section('reconciliation', 'تراکنش‌های بانکی', view('reconciliation')),
       section('reconciliation/bank-status', 'وضعیت حساب‌های بانکی', view('reconciliation', 'bank_accounts')),
-      section('reconciliation/inventory', 'موجودی و دفتر کل', view('reconciliation', 'reports', 'inventory')),
-      section('reconciliation/receipt', 'مطالبات و دفتر کل', view('reconciliation', 'reports', 'sales', 'settlements', 'counterparties')),
-      section('reconciliation/payment', 'بدهی‌ها و دفتر کل', view('reconciliation', 'reports', 'purchasing', 'settlements', 'counterparties')),
       section('reconciliation/fiscal-comparisons', 'تطبیق سامانه مؤدیان', view('tax', 'journals') && (view('sales') || view('purchasing'))),
       section('reconciliation/vat-reconciliation', 'تطبیق ارزش افزوده', view('reconciliation', 'tax', 'journals', 'reports')),
     ] },

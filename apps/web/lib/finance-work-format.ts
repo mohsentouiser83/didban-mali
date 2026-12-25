@@ -43,7 +43,7 @@ export function evidenceHref(company: string, evidence: WorkEvidence) {
     case 'bank_difference': return `${base}/reconciliation?line=${source.source_id}`;
     case 'cash_floor':
     case 'negative_cash': return `${base}/treasury/liquidity/forecast?as_of=${source.as_of}`;
-    case 'inventory_difference': return `${base}/reconciliation/inventory?through=${source.as_of}`;
+    case 'inventory_difference': return null;
     case 'close_blocker': return `${base}/settings/periods${evidence.fiscal_year ? `/${evidence.fiscal_year}` : ''}`;
     case 'collection_due':
     case 'collection_followup':

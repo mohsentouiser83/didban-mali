@@ -1,3 +1,6 @@
+'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 import Link from 'next/link';
 
 import { PanelTitle } from '@/components/ui/panel';
@@ -22,24 +25,18 @@ export function PurchaseInvoicePostingReview({ posting, scope, listPage, exports
   return (
     <div className="min-w-0 space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
-        <div><dt className="text-muted">مبلغ قابل پرداخت</dt><dd className="font-medium tabular-nums">{formatOrderAmount(posting.payable_irr)}</dd></div>
-        {posting.currency_code&&posting.original_amount?<><div><dt className="text-muted">مبلغ ارزی</dt><dd>{formatOrderQuantity(posting.original_amount)} <bdi>{posting.currency_code}</bdi></dd></div><div><dt className="text-muted">نرخ ثبت فاکتور</dt><dd>{formatOrderQuantity(posting.rate_irr??"0")} ریال · {posting.rate_source} · نسخه {posting.rate_version}</dd></div></>:null}
-        {posting.vat_original_amount!=null?<div><dt className="text-muted">مالیات ارزی</dt><dd>{formatOrderQuantity(posting.vat_original_amount)} <bdi>{posting.currency_code}</bdi></dd></div>:null}
+        <DetailField label="نسخهٔ سند" icon={detailIcon('version')}>{toPersianDigits(String(posting.version))}</DetailField>
+        <DetailField label="مبلغ قابل پرداخت" icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.payable_irr)}</span></DetailField>
+        {posting.currency_code&&posting.original_amount?<><DetailField label="مبلغ ارزی" icon={detailIcon('amount')}>{formatOrderQuantity(posting.original_amount)} <bdi>{posting.currency_code}</bdi></DetailField><DetailField label="نرخ ثبت فاکتور" icon={detailIcon('amount')}>{formatOrderQuantity(posting.rate_irr??"0")} ریال · {posting.rate_source} · نسخه {posting.rate_version}</DetailField></>:null}
+        {posting.vat_original_amount!=null?<DetailField label="مالیات ارزی" icon={detailIcon('amount')}>{formatOrderQuantity(posting.vat_original_amount)} <bdi>{posting.currency_code}</bdi></DetailField>:null}
         {posting.status === 'posted' ? (
-          <div>
-            <dt className="text-muted">ماندهٔ باز بدهی</dt>
-            <dd className="font-medium tabular-nums">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)} {posting.open_original_amount!=null?<span>· {formatOrderQuantity(posting.open_original_amount)} <bdi>{posting.currency_code}</bdi></span>:null}</dd>
-          </div>
+          <DetailField label="ماندهٔ باز بدهی" icon={detailIcon('balance')}><span className="font-medium">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)} {posting.open_original_amount!=null?<span>· {formatOrderQuantity(posting.open_original_amount)} <bdi>{posting.currency_code}</bdi></span>:null}</span></DetailField>
         ) : null}
-        <div><dt className="text-muted">تأمین‌کننده</dt><dd className="wrap-anywhere">{posting.supplier_name}</dd></div>
-        <div><dt className="text-muted">مرجع فاکتور فروشنده</dt><dd className="wrap-anywhere"><bdi>{posting.invoice_reference}</bdi></dd></div>
-        <div><dt className="text-muted">تاریخ سررسید</dt><dd>{posting.due_date ? formatDate(posting.due_date) : 'نامشخص'}</dd></div>
-        <div><dt className="text-muted">مبنای مالیاتی</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.vat_basis}</dd></div>
-        <div className="sm:col-span-2">
-          <dt className="text-muted">اثر انگشت نسخه</dt>
-          <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
-        </div>
+        <DetailField label="تأمین‌کننده" icon={detailIcon('person')}>{posting.supplier_name}</DetailField>
+        <DetailField label="مرجع فاکتور فروشنده" icon={detailIcon('evidence')}><bdi>{posting.invoice_reference}</bdi></DetailField>
+        <DetailField label="تاریخ سررسید" icon={detailIcon('date')}>{posting.due_date ? formatDate(posting.due_date) : 'نامشخص'}</DetailField>
+        <DetailField label="مبنای مالیاتی" icon={detailIcon('evidence')}>{posting.vat_basis}</DetailField>
+        <DetailField className="sm:col-span-2" label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr"><bdi dir="ltr">{posting.digest}</bdi></span></DetailField>
       </dl>
       <PanelTitle>{services ? "اقلام خدمات" : "اقلام فاکتور و تطبیق رسید‌ها"}</PanelTitle>
       <Table actions={<>{exports?.lines}{exports?.matches}</>} caption={services ? "اقلام و مبلغ خدمات" : "مقدار و مبلغ فاکتور و تخصیص به رسید‌های ثبت‌شده"}>

@@ -1,27 +1,18 @@
 import { useCompany } from '@/components/workspace/company-access-provider';
 import { masterApi } from '@/lib/api/master-data';
-import { treasuryDocumentsApi, type CashOperationKind } from '@/lib/api/treasury-documents';
-import { cashOperationKinds, operationScope } from '@/lib/treasury-navigation';
+import { treasuryDocumentsApi } from '@/lib/api/treasury-documents';
 import { useResource } from './use-resource';
 
-export function useCashOperations(scope?: CashOperationKind) {
+export function useCashCounts() {
   const { company: { company_id: id }, can } = useCompany();
-  const kinds = cashOperationKinds(can, scope);
-  const list = useResource(kinds.length ? `cash-operations:${id}:${kinds}` : null, async signal => {
-    const scopes = [...new Set(kinds.map(operationScope))];
-    const [documents, accounts] = await Promise.all([
-      Promise.all(kinds.map(kind => treasuryDocumentsApi.list(id, kind, signal))),
-      Promise.all(scopes.map(kind => masterApi.list(id, kind, signal))),
+  const allowed = can('treasury', 'view') && can('cashboxes', 'view');
+  const list = useResource(allowed ? `cash-counts:${id}` : null, async signal => {
+    const [documents, boxes] = await Promise.all([
+      treasuryDocumentsApi.cashCounts(id, signal),
+      masterApi.list(id, 'cash_box', signal),
     ]);
-    const names = new Map(accounts.flat().map(row => [`${row.kind}:${row.id}`, row.name]));
-    return documents.flatMap((rows, index) => {
-      const kind = kinds[index];
-      return rows.map(row => ({
-        ...row,
-        kind,
-        scopeName: names.get(`${operationScope(kind)}:${row.scope_id}`),
-      }));
-    }).sort((a, b) => b.document_date.localeCompare(a.document_date) || a.id.localeCompare(b.id));
+    const names = new Map(boxes.map(row => [row.id, row.name]));
+    return documents.map(row => ({ ...row, scopeName: names.get(row.scope_id) }));
   });
-  return { kinds, list };
+  return { allowed, list };
 }

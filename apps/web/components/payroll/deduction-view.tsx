@@ -1,4 +1,5 @@
 'use client';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 import { TableDownloadMenu } from '@/components/ui/workbook-export-link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -9,7 +10,7 @@ import { DialogPresence, ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/panel';
 import { SelectField } from '@/components/ui/selection';
-import { FormMessage } from '@/components/ui/field';
+import { DetailField, FormMessage } from '@/components/ui/field';
 import { EmptyState,ErrorState,SkeletonRows } from '@/components/ui/states';
 import { Table,TD,TH,THead,TR } from '@/components/ui/table';
 import { TableDataLink } from '@/components/ui/table-data-link';
@@ -100,7 +101,7 @@ export function DeductionRecordView({listId}:{listId:string}){
   const row=resource.data;
   async function approve(){if(!row)return;const result=await form.submit(()=>payrollApi.approveDeduction(id,listId,row.digest));if(result){resource.setData(result);setApproving(false);toast.success('نسخه فهرست تأیید شد.');}}
   return <><PageHeader icon={<FileTextIcon size={24}/>} title={row?.snapshot.kind==='tax'?'فهرست مالیات حقوق':'فهرست بیمه حقوق'}/>
-    <Panel className="grid gap-3">{resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:row&&<><div className="flex flex-wrap justify-between gap-2"><Badge tone={row.approved_at?'success':'warning'}>{row.approved_at?'تأیید‌شده':'در انتظار تأیید'}</Badge>{row.approved_at&&can('payroll','create')&&can('treasury','create')&&<Button onClick={()=>setRemitting(true)}>ثبت پرداخت بدهی</Button>}{!row.approved_at&&can('payroll','approve')&&<Button onClick={()=>setApproving(true)}>تأیید نسخه فهرست</Button>}</div><dl className="grid gap-2 text-sm sm:grid-cols-2"><div><dt className="text-muted">زمان ایجاد نسخه</dt><dd>{formatDateTime(row.created_at)}</dd></div>{row.approved_at&&<div><dt className="text-muted">زمان تأیید</dt><dd>{formatDateTime(row.approved_at)}</dd></div>}<div className="sm:col-span-2"><dt className="text-muted">اثر انگشت نسخه</dt><dd className="text-xs break-all" dir="ltr">{row.digest}</dd></div></dl><DeductionTable snapshot={row.snapshot} actions={row.approved_at&&can('payroll','export')&&<TableDownloadMenu label="اکسل حسابداری" options={[{format:'xlsx',href:payrollApi.deductionExport(id,listId)}]}/>}/><p className="text-sm text-warning">خروجی حسابداری فهرست است. قالب ارسال قانونی و رسید پذیرش در این گردش موجود نیست.</p></>}</Panel>
+    <Panel className="grid gap-3">{resource.loading?<SkeletonRows/>:resource.error?<ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>}/>:row&&<><div className="flex flex-wrap justify-between gap-2"><Badge tone={row.approved_at?'success':'warning'}>{row.approved_at?'تأیید‌شده':'در انتظار تأیید'}</Badge></div><dl className="grid gap-2 text-sm sm:grid-cols-2"><DetailField label="زمان ایجاد نسخه" icon={detailIcon('time')}>{formatDateTime(row.created_at)}</DetailField>{row.approved_at&&<DetailField label="زمان تأیید" icon={detailIcon('status')}>{formatDateTime(row.approved_at)}</DetailField>}<DetailField className="sm:col-span-2" label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr">{row.digest}</span></DetailField></dl><DeductionTable snapshot={row.snapshot} actions={row.approved_at&&can('payroll','export')&&<TableDownloadMenu label="اکسل حسابداری" options={[{format:'xlsx',href:payrollApi.deductionExport(id,listId)}]}/>}/><p className="text-sm text-warning">خروجی حسابداری فهرست است. قالب ارسال قانونی و رسید پذیرش در این گردش موجود نیست.</p><DetailActions>{row.approved_at&&can('payroll','create')&&can('treasury','create')&&<Button icon={detailIcon('receipt')} onClick={()=>setRemitting(true)}>ثبت پرداخت بدهی</Button>}{!row.approved_at&&can('payroll','approve')&&<Button icon={detailIcon('status')} onClick={()=>setApproving(true)}>تأیید نسخه فهرست</Button>}</DetailActions></>}</Panel>
     <DialogPresence>{remitting&&row&&<RemittanceDialog snapshot={row.snapshot} onClose={()=>setRemitting(false)} onSaved={result=>router.push(`/companies/${id}/payroll/deductions/${listId}/remittances/${result.journal.id}`)}/>}</DialogPresence>
     <DialogPresence>{approving&&<ConfirmDialog open title="تأیید نسخه فهرست کسورات" description="مبنای فهرست با اسناد ثبت قطعی حقوق تطبیق داده می‌شود." confirmLabel="تأیید فهرست" busy={form.busy} onCancel={()=>setApproving(false)} onConfirm={approve} error={form.formError}/>}</DialogPresence>
   </>;

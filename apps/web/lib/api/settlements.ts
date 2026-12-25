@@ -9,6 +9,7 @@ export type SettlementChannel = {id:string;branch_id:string|null;name:string};
 export type Settlement = {
   number?: string | null;
   id: string; direction: Direction; settlement_date: string; counterparty_id: string; counterparty_name: string; purchase_order_id?:string|null; sales_order_id?:string|null;
+  bank_fee_irr: string | null;
   instrument_name: string; amount_irr: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_irr?:string|null; reference: string; status: 'unprepared' | 'draft' | 'posted' | 'reversed';
   journal_id: string | null; journal_number: string | null; version: number | null; digest: string | null;
   evidence: string | null; allocated_irr: string | null; advance_irr: string | null; remaining_advance_irr?:string|null; reversal_id: string | null;
@@ -17,6 +18,7 @@ export type Settlement = {
 };
 export type SettlementDraft = {
   settlement_date: string; branch_id: string | null; counterparty_id: string; purchase_order_id?:string|null; sales_order_id?:string|null; instrument_kind: SettlementInstrumentKind;
+  bank_fee_irr?: string;
   instrument_id: string; amount_irr: string; reference: string; currency_code?:string|null; original_amount?:string|null; settlement_rate_effective_date?:string|null; settlement_rate_version?:number|null; settlement_rate_irr?:string|null; settlement_rate_source?:string|null;
 };
 export type AdvanceApplication={id:string;invoice_id:string;document_date:string;amount_irr:string;evidence:string;journal:Journal;linked_cost_journals?:LinkedCostJournal[]};

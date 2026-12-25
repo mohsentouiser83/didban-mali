@@ -19,7 +19,6 @@ from didban.ledger.journal_inputs import digest
 from didban.persistence.finance_work_models import FinanceWorkCase, FinanceWorkEvent
 from didban.persistence.fiscal_close_models import FiscalCloseCase
 from didban.persistence.models import Membership
-from didban.reconciliation import inventory
 from didban.reconciliation import service as bank
 from didban.reporting import explanations
 from didban.settlement import service as settlements
@@ -164,6 +163,8 @@ def _bank_evidence(session: Session, access: CompanyAccess, source: Source) -> E
 
 def _evidence(session: Session, access: CompanyAccess, source: Source) -> Evidence:
     prefix = f"/api/companies/{access.company_id}"
+    if source.kind == "inventory_difference":
+        raise InvalidInputError("inventory difference reports have been retired", field_name="kind")
     if source.kind in _INVOICE_KINDS:
         return _due_evidence(session, access, source)
     if source.kind == "bank_difference":
@@ -172,7 +173,7 @@ def _evidence(session: Session, access: CompanyAccess, source: Source) -> Eviden
     confidential = access.can("payroll", "view")
     scope = None if access.branch_scope == "all" else sorted(access.branch_ids)
     as_of = source.as_of
-    if source.kind in {"cash_floor", "negative_cash", "inventory_difference"} and as_of is None:
+    if source.kind in {"cash_floor", "negative_cash"} and as_of is None:
         raise InvalidInputError("provide a dated financial cutoff", field_name="as_of")
     if source.kind in {"cash_floor", "negative_cash"} and as_of is not None:
         result = forecast.forecast(session, access, as_of=as_of)
@@ -193,26 +194,6 @@ def _evidence(session: Session, access: CompanyAccess, source: Source) -> Eviden
             branch_scope=scope,
             confidential_scope=confidential,
             source_path=f"{prefix}/liquidity/forecast?as_of={as_of}",
-        )
-    if source.kind == "inventory_difference" and as_of is not None:
-        result = inventory.inventory_reconciliation(session, access, through_date=as_of, limit=1)
-        if not result.discrepancy_count:
-            raise NotFoundError("inventory difference not found")
-        return Evidence(
-            source=source,
-            expected_irr=result.difference_irr,
-            financial_basis="stock_less_ledger",
-            source_version=digest(
-                (
-                    result.policy_version,
-                    result.stock_irr,
-                    result.ledger_irr,
-                    result.discrepancy_count,
-                )
-            ),
-            branch_scope=scope,
-            confidential_scope=confidential,
-            source_path=f"{prefix}/reconciliation/inventory-ledger?through_date={as_of}",
         )
     if source.kind == "journal_draft" and source.source_id is not None:
         record = journals.journal_detail(session, access, source.source_id)

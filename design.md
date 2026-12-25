@@ -346,15 +346,14 @@ Use shared RTL print layouts for Persian invoices, journals, and reports. Identi
 - Open global search from the header in a centered, scrollable white dialog up to 672 px wide. Group authorized results by type, show relevant company and record context, autofocus the input, support arrow keys and Enter, and restore the trigger focus on Escape.
 - Approved December 22, 2026. Use shared tabs for sibling views and content sections throughout the product, including settings, dialogs and drawers. Extend the horizontal divider beneath every tab strip across the full available width of its containing section, including nested tab strips, at all viewport sizes. Keep the primary active indicator directly beneath the selected tab. Use RTL keyboard navigation, focus feedback, and responsive layout. Keep Select for form values and report calculation inputs. Preserve dedicated authorized routes for independent workflows and avoid duplicating unrelated navigation as page action buttons.
 - Approved December 22, 2026. Across all modules and settings, omit dedicated return-to-list buttons and links from record and report detail pages, including the page header and detail sections. This applies to labels such as «فهرست اسناد», «فهرست فاکتورها», «فهرست گزارش‌ها» and «بازگشت به فهرست», and to equivalent links named after the parent register. Use the existing sidebar, settings navigation or normal browser navigation to return to the list. Keep contextual actions and links to specific related records and evidence.
-- Show «دریافت و پرداخت» and «بانکداری» as separate top-level sidebar items. Hide unauthorized entries. Keep the 17 original routes searchable and directly addressable under their own permissions.
-- Under «دریافت و پرداخت», open the two authorized lists directly.
+- Show the authorized treasury workflows under «دریافت و پرداخت». Keep authorized routes searchable and directly addressable.
+- Under «دریافت و پرداخت», open the authorized lists directly.
   - «مطالبات و بدهی‌های باز» opens the combined balance list. Show separate rial totals above the table for each authorized direction. Order by due date with unknown dates last. Filter «طلب» and «بدهی» in the «نوع مانده» column. Keep the report date, invoice links, row actions and direction-specific exports.
   - «اسناد دریافت و پرداخت» opens the combined document list. Filter «دریافت» and «پرداخت» in the «نوع سند» column. Place «ثبت سند» opposite the title and offer the authorized directions in the form. When only one direction is authorized, use its specific list and action labels.
-- Under «بانکداری», show the following entries in order. Open the first authorized view in each group. Use shared tabs only for groups with two available views.
-  - «گردش و انتقال وجوه» groups «گردش حساب‌ها» and «انتقال وجوه».
+  - Approved December 25, 2026 (D68). Use the «انتقال وجه» tab for internal transfers. Show «کارمزد بانکی (ریال)» next to the amount for rial bank receipts, payments and transfers from a bank account. Show the net deposit or withdrawal for settlements and link the independent fee document from transfer details. Include a bank fee column in each list.
+  - «گردش حساب‌ها» opens the account activity view.
   - «چک‌ها» opens the check register directly.
-  - «عملیات بانک و صندوق» combines cash counts, bank fees, petty cash funding, expenses and returns in one table. Filter by «نوع عملیات». Show book balance and difference for cash counts. Use a single «ثبت عملیات» action and a form selector for the authorized operation types.
-  - «کانال‌های پرداخت» opens the channel register directly.
+  - «شمارش صندوق» shows the counted amount, book balance and difference. Place «ثبت شمارش صندوق» opposite the page title. Open the cash count form directly.
   - «نقدینگی» groups «وضعیت نقدینگی» and «پیش‌بینی نقدینگی».
   - «ارز و تسهیلات» groups «ارز و تسعیر» and «تسهیلات و ضمانت‌نامه‌ها».
 - Use the gear menu as the settings entry point. It contains a header, instant search over authorized settings, category cards, results, and a footer. Use Didban Mali's `primary`, `primary-hover`, and `primary-soft` tokens and approved typography for the gear menu.

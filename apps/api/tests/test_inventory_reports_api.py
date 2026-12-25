@@ -14,8 +14,11 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 from sqlalchemy import Engine, text
 
+from didban.errors import PermissionDeniedError
 from didban.persistence.migrator import MIGRATIONS_DIR
 from tests import test_sales_dispatch_posting_api as dispatch_api
+from tests.journal_helpers import seed_account_role
+from tests.reconciliation_helpers import inventory_control
 from tests.test_access_api import _login, _user
 from tests.test_purchase_receipt_posting_api import _approval, _ok, _trial
 from tests.test_stocktakes_api import _shortage_accounts
@@ -55,7 +58,7 @@ def _map_cost_roles(books: TradeDrafts) -> None:
                 },
             )
         )
-        _ok(manager.put(f"{chart}/roles/{role}", json={"account_id": account["id"], "version": 0}))
+        seed_account_role(books.base, account["id"], role)
 
 
 def _post_landed_cost(books: TradeDrafts, receipt_line_id: str, *, amount: str = "80") -> dict:
@@ -172,22 +175,15 @@ def test_cardex_carries_forward_stock_and_reconciles_late_cost_to_gl(
         "30198": ("0", "80"),
         "70101": ("180", "0"),
     }
-    reconcile = f"{books.base}/reconciliation/inventory-ledger"
-    before_cost = _ok(manager.get(reconcile, params={"through_date": _DISPATCH_DATE}))
+    before_cost = inventory_control(manager, books.base, _DISPATCH_DATE)
     assert (before_cost["status"], before_cost["stock_irr"], before_cost["ledger_irr"]) == (
         "matched",
         "310",
         "310",
     )
     _, replacement = _shortage_accounts(books)
-    chart = f"{books.base}/chart-of-accounts"
-    _ok(
-        manager.put(
-            f"{chart}/roles/inventory_landed_cost",
-            json={"account_id": replacement, "version": 1},
-        )
-    )
-    report = _ok(manager.get(reconcile, params={"through_date": _COST_DATE}))
+    seed_account_role(books.base, replacement, "inventory_landed_cost", version=1)
+    report = inventory_control(manager, books.base, _COST_DATE)
     assert (report["status"], report["stock_irr"], report["ledger_irr"]) == (
         "matched",
         "360",
@@ -201,7 +197,6 @@ def test_cardex_carries_forward_stock_and_reconciles_late_cost_to_gl(
 def _assert_unlinked_inventory_journals_are_reported(books: TradeDrafts) -> None:
     manager = books.manager
     chart = f"{books.base}/chart-of-accounts"
-    reconcile = f"{books.base}/reconciliation/inventory-ledger"
     account_ids = {row["code"]: row["id"] for row in _ok(manager.get(f"{chart}/accounts"))}
     journals = []
     for key, stock_side, offset_side in (
@@ -236,7 +231,7 @@ def _assert_unlinked_inventory_journals_are_reported(books: TradeDrafts) -> None
         )
         _ok(manager.post(f"{books.base}/journals/{draft['id']}/post", json=_approval(draft)))
         journals.append(draft["id"])
-    after = _ok(manager.get(reconcile, params={"through_date": _COUNT_DATE}))
+    after = inventory_control(manager, books.base, _COUNT_DATE)
     assert after["status"] == "differences"
     assert after["difference_irr"] == "0"
     assert after["discrepancy_count"] == 2
@@ -244,10 +239,6 @@ def _assert_unlinked_inventory_journals_are_reported(books: TradeDrafts) -> None
         journals[0]: "-9",
         journals[1]: "9",
     }
-    page_params = {"through_date": _COUNT_DATE, "offset": 1, "limit": 1}
-    page = _ok(manager.get(reconcile, params=page_params))
-    assert page["differences"] == after["differences"][1:]
-    assert page["discrepancy_count"] == after["discrepancy_count"]
 
 
 def test_sale_and_shortage_release_capitalized_landed_cost_from_its_historical_account(
@@ -270,13 +261,7 @@ def test_sale_and_shortage_release_capitalized_landed_cost_from_its_historical_a
     assert old_draft["cost_irr"] == "100"
     _post_landed_cost(books, receipt["lines"][0]["id"])
     expense, alternate_inventory = _shortage_accounts(books)
-    chart = f"{books.base}/chart-of-accounts"
-    _ok(
-        manager.put(
-            f"{chart}/roles/inventory_landed_cost",
-            json={"account_id": alternate_inventory, "version": 1},
-        )
-    )
+    seed_account_role(books.base, alternate_inventory, "inventory_landed_cost", version=1)
     backdated, _ = dispatch_api._dispatch(books, docs, source, "1", "before-capitalization")
     _reject(manager.put(backdated, json=dispatch_api._evidence()), "document_date", status=409)
     _reject(manager.post(f"{sale}/post", json=_approval(old_draft)), "version", status=409)
@@ -514,14 +499,13 @@ def test_inventory_reports_distinguish_reserved_transit_and_quarantine_with_bran
         assert _ok(viewer.get(
             f"{inventory}/stock-documents", params={**params, "branch_id": south},
         )) == []
-    reconcile = f"{books.base}/reconciliation/inventory-ledger"
-    params = {"through_date": _COUNT_DATE}
-    north = _ok(viewer.get(reconcile, params=params))
-    company = _ok(manager.get(reconcile, params=params))
+    north = inventory_control(viewer, books.base, _COUNT_DATE)
+    company = inventory_control(manager, books.base, _COUNT_DATE)
     assert (north["stock_irr"], north["ledger_irr"]) == ("400", "400")
     assert (company["stock_irr"], company["ledger_irr"]) == ("510", "510")
     assert "branch_scope" in north["coverage_limits"]
-    assert viewer.get(reconcile, params={**params, "branch_id": south}).status_code == 403
+    with pytest.raises(PermissionDeniedError):
+        inventory_control(viewer, books.base, _COUNT_DATE, branch_id=south)
     _check_idle_stock(books, viewer, south, tmp_path)
     path = f"{books.base}/exports/purchase-costs"
     assert viewer.get(path).status_code == 403

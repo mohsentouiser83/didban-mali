@@ -116,3 +116,49 @@ def test_transfer_moves_exact_amount_through_funds_in_transit(books: Books) -> N
     assert received["receipt"]["stage_date"] == _CORRECTION_DATE
     listed = _ok(books.manager.get(f"{books.base}/treasury-transfers"))
     assert [item["id"] for item in listed] == [created["id"]]
+
+
+def test_bank_transfer_fee_has_its_own_approved_document(books: Books) -> None:
+    post_zero_opening(books)
+    body = {
+        "transfer_date": _DOCUMENT_DATE,
+        "source_kind": "bank_account",
+        "source_id": _bank(books),
+        "destination_kind": "cash_box",
+        "destination_id": books.cash_box_id,
+        "amount_irr": "500",
+        "bank_fee_irr": "25",
+        "reference": "TRF-FEE",
+    }
+    url = f"{books.base}/treasury-transfers"
+    headers = {"Idempotency-Key": "transfer-with-fee"}
+    transfer = _created(books.manager.post(url, json=body, headers=headers))
+    assert transfer["bank_fee_irr"] == "25"
+    assert _created(books.manager.post(url, json=body, headers=headers)) == transfer
+    _reject(books.manager.post(
+        url, json={**body, "bank_fee_irr": "26"}, headers=headers
+    ), "idempotency_key", status=409)
+    dispatch = _ok(_prepare(books, transfer, "dispatch"))
+    assert _entries(dispatch["dispatch"]) == [
+        (_TRANSIT_ACCOUNT, "debit", "500"),
+        (_BANK_ACCOUNT, "credit", "500"),
+    ]
+    _ok(_post_stage(books, dispatch, "dispatch"))
+    receipt = _ok(_prepare(books, transfer, "receipt", _CORRECTION_DATE))
+    assert _entries(receipt["receipt"]) == [
+        (_CASH_ACCOUNT, "debit", "500"),
+        (_TRANSIT_ACCOUNT, "credit", "500"),
+    ]
+    _ok(_post_stage(books, receipt, "receipt"))
+    fee_url = f"{books.base}/treasury/documents/{transfer['bank_fee_document_id']}"
+    fee = _ok(books.manager.get(fee_url))
+    assert fee["payload"]["transfer_id"] == transfer["id"]
+    assert fee["status"] == "recorded"
+    draft = _ok(books.manager.put(f"{fee_url}/prepare", json={}))
+    assert _entries(draft) == [("80302", "debit", "25"), (_BANK_ACCOUNT, "credit", "25")]
+    approval = {"version": draft["journal_version"], "digest": draft["journal_digest"]}
+    stale = books.manager.post(f"{fee_url}/post", json={**approval, "digest": "0" * 64})
+    assert stale.status_code == 409
+    posted = _ok(books.manager.post(f"{fee_url}/post", json=approval))
+    assert posted["status"] == "posted"
+    assert _ok(books.manager.post(f"{fee_url}/post", json=approval)) == posted

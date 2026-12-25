@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -38,13 +40,18 @@ export function CommitmentDetailsView({commitmentId}:{commitmentId:string}){
     {result.loading&&!row?<Panel><SkeletonRows/></Panel>:result.error?<Panel><ErrorState message={errorMessage(result.error)} action={<Button onClick={result.reload}>تلاش مجدد</Button>}/></Panel>:row&&<>
       <Panel className="grid gap-4">
         <div className="flex flex-wrap justify-between items-center gap-2"><PanelTitle>{row.reference}</PanelTitle><CommitmentBadge status={row.status}/></div>
-        <dl className="grid gap-3 sm:grid-cols-3">
-          {[[ 'طرف حساب',refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—'],['مبلغ',formatOrderAmount(row.amount_irr)],['تاریخ قرارداد',formatDate(row.document_date)],['سررسید',formatDate(row.maturity_date)],...(loan?[['بانک',refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—'],['نوع تسهیلات',row.loan_class==='short_term'?'کوتاه‌مدت':'بلند‌مدت']]:[])].map(([label,value])=><div key={label}><dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd></div>)}
-        </dl><p className="text-sm">{row.evidence}</p>
-        <div className="flex flex-wrap gap-2">
-          {create&&row.status==='registered'&&<Button onClick={()=>setEvent({kind:loan?'loan_draw':'guarantee_record'})}>{loan?'ثبت دریافت تسهیلات':'ثبت انتظامی ضمانت‌نامه'}</Button>}
-          {create&&!loan&&row.status==='active'&&<Button onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
-        </div>
+        <DetailFields fields={[
+          ['طرف حساب', refs.parties.data?.find(p=>p.id===row.counterparty_id)?.name??'—', 'person'],
+          ['مبلغ', formatOrderAmount(row.amount_irr), 'amount'],
+          ['تاریخ قرارداد', formatDate(row.document_date), 'date'],
+          ['سررسید', formatDate(row.maturity_date), 'schedule'],
+          ...(loan?[['بانک', refs.banks.data?.find(b=>b.id===row.bank_account_id)?.name??'—', 'account'],
+          ['نوع تسهیلات', row.loan_class==='short_term'?'کوتاه‌مدت':'بلند‌مدت', 'type']] as const : [])
+        ]} /><dl><DetailField label="مدرک" icon={detailIcon('evidence')}>{row.evidence}</DetailField></dl>
+        <DetailActions>
+          {create&&row.status==='registered'&&<Button icon={detailIcon('receipt')} onClick={()=>setEvent({kind:loan?'loan_draw':'guarantee_record'})}>{loan?'ثبت دریافت تسهیلات':'ثبت انتظامی ضمانت‌نامه'}</Button>}
+          {create&&!loan&&row.status==='active'&&<Button icon={detailIcon('receipt')} onClick={()=>setEvent({kind:'guarantee_release'})}>آزادسازی ضمانت‌نامه</Button>}
+        </DetailActions>
       </Panel>
       <SectionTabs label="جزئیات تعهد" sections={[
         {value: 'installments', label: 'اقساط', content: loan&&<Panel className="grid gap-3"><PanelTitle>برنامه اقساط</PanelTitle>

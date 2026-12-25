@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -22,10 +24,11 @@ import { errorMessage } from '@/lib/api/messages';
 import type { TradeDocumentScope } from '@/lib/api/trade-documents';
 import { formatDate, toPersianDigits } from '@/lib/format';
 import { availableMatchQuantity, oppositeDocumentType, tradeDocumentLabel, tradeDocumentPath } from '@/lib/trade-documents';
-import { formatOrderAmount, formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
+import { formatOrderQuantity, tradeOrderPath, withOrderListPage } from '@/lib/trade-orders';
 
 import { DocumentReturnsPanel } from './document-returns-panel';
 import { PurchaseInvoiceMatchingPanel } from './purchase-invoice-matching-panel';
+import { InvoiceDetail } from './invoice-detail';
 import { DocumentStatusBadge } from './document-status-badge';
 import { PurchaseInvoicePostingPanel } from './purchase-invoice-posting-panel';
 import { ReceiptPostingPanel } from './receipt-posting-panel';
@@ -61,36 +64,57 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
 
   if (kind==='purchase'&&invoice&&document&&document.warehouse_id===null) return <ServiceInvoiceDetail orderId={orderId} invoiceId={documentId}/>;
 
+  const canViewPosting = company.profile === 'commercial' && can('journals', 'view') &&
+    ((kind === 'purchase' && !invoice) || (can('inventory', 'view') && (kind === 'sale' || document?.status !== 'withdrawn')));
+  const sections = document && order ? [
+    { value: 'posting', label: 'ثبت حسابداری', content: canViewPosting && <>
+      {kind === 'purchase' && !invoice && <ReceiptPostingPanel scope={scope} receipt={document} onPosted={resource.reload} />}
+      {kind === 'purchase' && invoice && <PurchaseInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />}
+      {kind === 'sale' && !invoice && <SaleDispatchPostingPanel scope={scope} dispatch={document} listPage={listPage} onPosted={resource.reload} />}
+      {kind === 'sale' && invoice && <SaleInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />}
+    </> },
+    { value: "tax", label: "مالیات", content: invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/> },
+    { value: "returns", label: "برگشت‌ها", content: invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
+    { value: "settlements", label: "تسویه‌ها", content: invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null },
+    { value: "promises", label: "وعده‌های پرداخت", content: invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id}/> : null },
+    { value: "commission", label: "پورسانت", content: invoice&&document.status==='posted'&&kind==='sale'&&order.contract_id&&can('journals','view')?<InvoiceCommissionPanel orderId={order.id} invoiceId={document.id}/>:null },
+    { value: "matching", label: "تطبیق خرید", content: kind==='purchase'&&invoice&&can('purchasing','view')?<PurchaseInvoiceMatchingPanel scope={scope} invoice={document} onWithdrawn={resource.reload}/>:null },
+    { value: "cost", label: "بهای خرید", content: kind === 'purchase' && Boolean(document.warehouse_id) && can('journals','view') && can('inventory','view') && can('purchasing','view') && <DocumentPurchaseCost scope={scope} document={document}/> }
+  ] : [];
+
   return (
     <>
-      <PageHeader icon={<Icon size={24} />} title={label}
-        actions={<>
-          {!invoice&&sourceInvoiceId&&document?.lines.some(line=>line.matches.some(match=>match.document_id===sourceInvoiceId))?<ButtonLink href={`${oppositePath}/${sourceInvoiceId}`}>بازگشت به فاکتور</ButtonLink>:null}
-          <ButtonLink href={orderPath}>گردش سفارش</ButtonLink>
-        </>} />
+      <PageHeader icon={<Icon size={24} />} title={label} />
       {(!document && resource.loading) || (!order && orderResource.loading) ? <Panel><SkeletonRows rows={5} /></Panel> : error || !document || !order ? (
         <Panel><ErrorState message={errorMessage(error)} action={
           <Button variant="secondary" onClick={resource.error ? resource.reload : orderResource.reload}>تلاش دوباره</Button>
         } /></Panel>
       ) : (
         <>
+          {invoice ? <InvoiceDetail invoice={document} order={order} scope={scope} label={label}
+            listPage={listPage} canViewOpposite={canViewOpposite} actions={<>
+              {document.status!=='withdrawn'&&canViewOpposite&&can('inventory','create')&&can('warehouses','view')&&document.lines.some(line=>Boolean(availableMatchQuantity(line)))?<ButtonLink variant="primary" icon={detailIcon('add')} href={`${oppositePath}/new?source_document_id=${document.id}`}>{kind==='purchase'?'ثبت رسید مرتبط':'ثبت حواله مرتبط'}</ButtonLink>:null}
+              <ButtonLink variant="soft" icon={detailIcon('link')} href={orderPath}>گردش سفارش</ButtonLink>
+            </>} sections={sections} /> : <>
           <Panel className="space-y-4" aria-label={`مشخصات ${label}`}>
             <div className="flex flex-wrap items-center gap-2">
               <DocumentStatusBadge status={document.status} />
               <span className="text-sm text-muted">نسخهٔ {toPersianDigits(String(document.version))}</span>
             </div>
             <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              {document.number && <div><dt className="text-muted">شماره سند</dt><dd><bdi dir="ltr">{document.number}</bdi></dd></div>}
-              <div><dt className="text-muted">تاریخ</dt><dd>{formatDate(document.document_date)}</dd></div>
-              <div><dt className="text-muted">انبار</dt><dd className="wrap-anywhere">{document.warehouse_name}</dd></div>
-              {document.currency_code?<div><dt className="text-muted">مبلغ و نرخ ارز</dt><dd><bdi>{document.original_currency_amount} {document.currency_code}</bdi> · {document.rate_irr} ریال · {document.rate_source}</dd></div>:null}
-              <div className="sm:col-span-2">
-                <dt className="text-muted">شناسهٔ {document.status === 'posted' ? label : 'پیش‌نویس'}</dt>
-                <dd className="wrap-anywhere font-mono"><bdi dir="ltr">{document.id}</bdi></dd>
-              </div>
+              {document.number && <DetailField label="شماره سند" icon={detailIcon('reference')}><bdi dir="ltr">{document.number}</bdi></DetailField>}
+              <DetailField label="تاریخ" icon={detailIcon('date')}>{formatDate(document.document_date)}</DetailField>
+              <DetailField label="انبار" icon={detailIcon('warehouse')}>{document.warehouse_name}</DetailField>
+              {document.currency_code?<DetailField label="مبلغ و نرخ ارز" icon={detailIcon('amount')}><bdi>{document.original_currency_amount} {document.currency_code}</bdi> · {document.rate_irr} ریال · {document.rate_source}</DetailField>:null}
+              <DetailField className="col-span-full" label={`شناسهٔ ${document.status === 'posted' ? label : 'پیش‌نویس'}`} icon={detailIcon('fingerprint')}>
+                <bdi dir="ltr" className="font-mono text-xs">{document.id}</bdi>
+              </DetailField>
             </dl>
+            <DetailActions>
+              {sourceInvoiceId&&document?.lines.some(line=>line.matches.some(match=>match.document_id===sourceInvoiceId))?<ButtonLink variant="soft" icon={detailIcon('link')} href={`${oppositePath}/${sourceInvoiceId}`}>فاکتور مرتبط</ButtonLink>:null}
+              <ButtonLink variant="soft" icon={detailIcon('link')} href={orderPath}>گردش سفارش</ButtonLink>
+            </DetailActions>
           </Panel>
-          {invoice&&document.status!=='withdrawn'&&canViewOpposite&&can('inventory','create')&&can('warehouses','view')&&document.lines.some(line=>Boolean(availableMatchQuantity(line)))?<Panel className="flex flex-wrap items-center justify-between gap-3"><PanelTitle>{kind==='purchase'?'رسید مرتبط فاکتور':'حواله مرتبط فاکتور'}</PanelTitle><ButtonLink variant="primary" href={`${oppositePath}/new?source_document_id=${document.id}`}>{kind==='purchase'?'ثبت رسید مرتبط':'ثبت حواله مرتبط'}</ButtonLink></Panel>:null}
           <SectionTabs label="جزئیات سند تجاری" sections={[
             { value: "lines", label: "اقلام", content: <TableToolbarScope><Panel className="flex min-w-0 flex-col gap-4" aria-labelledby="trade-document-lines">
               <PanelTitle id="trade-document-lines">اقلام {label}</PanelTitle>
@@ -98,7 +122,6 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               <Table caption={`مقدار و تطبیق پیشنهادی اقلام ${label}`}>
               <THead><tr>
                 <TH>ردیف سفارش</TH><TH>مقدار سفارش</TH><TH>{document.status === 'posted' ? 'مقدار ثبت‌شده' : 'مقدار پیش‌نویس'}</TH>
-                {invoice ? <><TH className="text-end">قیمت واحد سفارش</TH><TH className="text-end">{document.lines.some(line => line.unit_discount) ? 'قیمت خالص واحد فاکتور' : 'قیمت واحد فاکتور'}</TH></> : null}
                 {canViewOpposite ? <TH>تطبیق پیشنهادی</TH> : null}
               </tr></THead>
               <tbody>
@@ -114,14 +137,6 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
                       </TD>
                       <TD className="whitespace-nowrap">{orderLine ? `${formatOrderQuantity(orderLine.quantity)} ${orderLine.unit}` : '—'}</TD>
                       <TD className="whitespace-nowrap">{formatOrderQuantity(line.quantity)} {line.unit}</TD>
-                      {invoice ? <>
-                        <TD className="whitespace-nowrap text-end">{formatOrderAmount(line.order_unit_price_irr)}</TD>
-                        <TD className="whitespace-nowrap text-end">{line.unit_price_irr !== null ? formatOrderAmount(line.unit_price_irr) : '—'}
-                          {line.unit_discount ? <p className="text-xs text-muted">تخفیف هر واحد {document.currency_code
-                            ? `${formatOrderQuantity(line.unit_discount)} ${document.currency_code}`
-                            : formatOrderAmount(line.unit_discount)}</p> : null}
-                        </TD>
-                      </> : null}
                       {canViewOpposite ? <TD>{line.matches.length ? (
                         <ul className="flex flex-col">
                           {line.matches.map((match) => (
@@ -141,23 +156,9 @@ export function DocumentRecordView({ scope, documentId, listPage }: { scope: Tra
               </tbody>
               </Table>
               </Panel></TableToolbarScope> },
-            { value: "posting", label: "ثبت حسابداری", content: company.profile === 'commercial' && can('journals','view') && ((kind === 'purchase' && documentType === 'movement') || (can('inventory','view') && (kind === 'sale' || document.status !== 'withdrawn'))) && (<>{kind === 'purchase' && documentType === 'movement' ? (
-              <ReceiptPostingPanel scope={scope} receipt={document} onPosted={resource.reload} />
-              ) : null}{kind === 'purchase' && documentType === 'invoice' && document.status!=='withdrawn' ? (
-              <PurchaseInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
-              ) : null}{kind === 'sale' && documentType === 'movement' ? (
-              <SaleDispatchPostingPanel scope={scope} dispatch={document} listPage={listPage} onPosted={resource.reload} />
-              ) : null}{kind === 'sale' && documentType === 'invoice' ? (
-              <SaleInvoicePostingPanel key={postingRevision} scope={scope} invoice={document} listPage={listPage} onPosted={resource.reload} />
-              ) : null}</>) },
-            { value: "tax", label: "مالیات", content: invoice&&document.status!=='withdrawn'&&can('tax','view')&&can('journals','view')&&<InvoiceVatPanel scope={scope} invoice={document} revision={postingRevision}/> },
-            { value: "returns", label: "برگشت‌ها", content: invoice && document.status==='posted' ? <DocumentReturnsPanel scope={scope} invoice={document} onPosted={() => { resource.reload(); setPostingRevision((value) => value + 1); }} /> : null },
-            { value: "settlements", label: "تسویه‌ها", content: invoice && document.status==='posted' && can('settlements','view') ? <SettlementAdjustmentsPanel invoiceId={document.id} partyId={order.counterparty_id} kind={kind} onPosted={()=>{resource.reload();setPostingRevision((value)=>value+1);}}/> : null },
-            { value: "promises", label: "وعده‌های پرداخت", content: invoice && document.status==='posted' && kind==='sale' && can('settlements','view') ? <PaymentPromisesPanel invoiceId={document.id}/> : null },
-            { value: "commission", label: "پورسانت", content: invoice&&document.status==='posted'&&kind==='sale'&&order.contract_id&&can('journals','view')?<InvoiceCommissionPanel orderId={order.id} invoiceId={document.id}/>:null },
-            { value: "matching", label: "تطبیق خرید", content: kind==='purchase'&&invoice&&can('purchasing','view')?<PurchaseInvoiceMatchingPanel scope={scope} invoice={document} onWithdrawn={resource.reload}/>:null },
-            { value: "cost", label: "بهای خرید", content: kind === 'purchase' && Boolean(document.warehouse_id) && can('journals','view') && can('inventory','view') && can('purchasing','view') && <DocumentPurchaseCost scope={scope} document={document}/> }
+            ...sections,
           ]}/>
+          </>}
 
         </>
       )}

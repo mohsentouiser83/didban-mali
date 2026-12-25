@@ -168,6 +168,7 @@ TARGETS: dict[Kind, Target] = {
         Field("instrument_id", "شناسهٔ ابزار پرداخت"),
         Field("order_id", "شناسهٔ سفارش", required=False),
         Field("amount_irr", "مبلغ ریالی", cell_type="amount"),
+        Field("bank_fee_irr", "کارمزد بانکی (ریال)", required=False, cell_type="amount"),
         _CURRENCY,
         Field("original_amount", "مبلغ ارزی", required=False, cell_type="amount"),
         Field("rate_date", "تاریخ نرخ ارز", required=False, cell_type="date"),
@@ -868,7 +869,8 @@ def _settlement_drafts(
             "cash_box": "cash_box", "صندوق": "cash_box",
             "bank_account": "bank_account", "حساب بانکی": "bank_account",
             "check": "check", "چک": "check",
-            "payment_channel": "payment_channel", "کانال پرداخت": "payment_channel",
+            "payment_channel": "payment_channel", "کانال دریافت": "payment_channel",
+            "کانال پرداخت": "payment_channel",
         }, "instrument_kind")
         order_id = _identifier(data["order_id"], "order_id")
         rate_version = data["rate_version"]
@@ -881,6 +883,7 @@ def _settlement_drafts(
             instrument_kind=cast(settlements.InstrumentKind, instrument),
             instrument_id=_required_id(data, "instrument_id"),
             amount_irr=data["amount_irr"].translate(_ASCII_DIGITS),
+            bank_fee_irr=(data.get("bank_fee_irr") or "").translate(_ASCII_DIGITS) or None,
             reference=data["reference"],
             currency_code=data["currency_code"],
             original_amount=data["original_amount"].translate(_ASCII_DIGITS)

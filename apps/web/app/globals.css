@@ -156,8 +156,34 @@
 
 @layer base {
   html {
+    @apply scrollbar-thin scrollbar-thumb-accent scrollbar-track-accent-soft;
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
+  }
+
+  /* Standard scrollbar properties override the pseudo-elements needed for rounded corners and thumb hover. */
+  @supports selector(::-webkit-scrollbar) {
+    @media (forced-colors: none) {
+      html {
+        @apply scrollbar-auto [scrollbar-color:auto];
+      }
+
+      ::-webkit-scrollbar {
+        @apply size-2;
+      }
+
+      ::-webkit-scrollbar-track {
+        @apply rounded-full bg-accent-soft;
+      }
+
+      ::-webkit-scrollbar-thumb {
+        @apply rounded-full bg-accent;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        @apply bg-primary-hover;
+      }
+    }
   }
 
   body {

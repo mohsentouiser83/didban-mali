@@ -43,6 +43,20 @@ const checkbooks: SettingsEntry = {
   path: 'settings/checkbooks',
 };
 
+const paymentChannels: SettingsEntry = {
+  id: 'payment-channels',
+  category: 'master_data',
+  label: 'کانال‌های دریافت',
+  description: 'تعریف کارت‌خوان و درگاه پرداخت و تعیین حساب واسط هر کانال',
+  keywords: ['کانال دریافت', 'کارت‌خوان', 'درگاه پرداخت', 'حساب واسط'],
+  permission: ['payment_channels', 'view'],
+  path: 'settings/channels',
+};
+
+export function paymentChannelHref(companyId: string, channelId: string) {
+  return `${settingsHref(companyId, paymentChannels)}/${channelId}`;
+}
+
 export const settingsEntries: SettingsEntry[] = [
   ...(Object.keys(masterDataKind) as MasterKind[]).filter(kind => kind !== 'employee').flatMap<SettingsEntry>(kind => {
     const entry: SettingsEntry = {
@@ -60,7 +74,7 @@ export const settingsEntries: SettingsEntry[] = [
       keywords: ['واحد اندازه‌گیری', 'واحد پایه', 'واحد فرعی'],
       permission: ['items', 'view'], path: 'settings/units',
     }];
-    return kind === 'bank_account' ? [entry, checkbooks] : [entry];
+    return kind === 'bank_account' ? [entry, checkbooks, paymentChannels] : [entry];
   }),
   {
     id: 'asset-categories',

@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -65,15 +66,15 @@ export function TransferStagePanel({ record, kind, onUpdated }: {
       !ready && !stage ? <p className="text-sm text-muted">پس از ثبت قطعی خروج وجه، دریافت در مقصد قابل ثبت است.</p> :
       <>
         {canPrepare && <div className="grid gap-3">
-          {kind === 'receipt' ? <TextField id={`transfer-${kind}-stage_date`} label="تاریخ دریافت (شمسی)" calendar required ltr value={date}
+          {kind === 'receipt' ? <TextField id={`transfer-${kind}-stage_date`} label="تاریخ دریافت (شمسی)" icon={detailIcon('date')} calendar required ltr value={date}
             onChange={(event) => setDate(event.target.value)} error={fieldErrors.stage_date} /> : <p className="text-sm text-muted">تاریخ خروج {formatDate(record.transfer_date)}</p>}
-          <TextAreaField id={`transfer-${kind}-evidence`} label="مدرک انتقال" required maxLength={240} value={evidence}
+          <TextAreaField id={`transfer-${kind}-evidence`} label="مدرک انتقال" icon={detailIcon('evidence')} required maxLength={240} value={evidence}
             onChange={(event) => setEvidence(event.target.value)} error={fieldErrors.evidence} />
-          <Button className="self-end" variant={stage ? 'secondary' : 'primary'} busy={busy && !confirm} disabled={Boolean(stage && !dirty) || Boolean(confirm)}
+          <Button className="self-end" variant={stage ? 'soft' : 'primary'} icon={detailIcon('edit')} busy={busy && !confirm} disabled={Boolean(stage && !dirty) || Boolean(confirm)}
             busyLabel="در حال آماده‌سازی" onClick={prepare}>{stage ? 'به‌روزرسانی پیش‌نویس' : 'آماده‌سازی پیش‌نویس'}</Button>
         </div>}
         {stage ? <TreasuryStageReview companyId={id} stage={stage} /> : !canPrepare ? <p className="text-sm text-muted">سندی آماده نشده است.</p> : null}
-        {canPost && stage && <Button className="self-end" disabled={dirty || busy} onClick={() => { clearErrors(); setConfirm(stage); }}>تأیید و ثبت قطعی</Button>}
+        {canPost && stage && <Button icon={detailIcon('status')} className="self-end" disabled={dirty || busy} onClick={() => { clearErrors(); setConfirm(stage); }}>تأیید و ثبت قطعی</Button>}
         {canPost && dirty && stage && <p className="text-sm text-warning">برای تأیید تغییرات، ابتدا پیش‌نویس جدید را آماده کنید.</p>}
         {!confirm && <FormMessage>{formError}</FormMessage>}
       </>}

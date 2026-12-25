@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { FxRateFields } from './fx-rate-fields';
 import type { FxRate } from '@/lib/api/fx-rates';
@@ -8,7 +9,7 @@ import { LinkedCostJournalReviews } from './linked-cost-journal-reviews';
 import { Badge } from '@/components/ui/badge';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DialogPresence, Dialog } from '@/components/ui/dialog';
-import { FormMessage, TextField } from '@/components/ui/field';
+import { DetailField, FormMessage, TextField } from '@/components/ui/field';
 import { Panel, PanelTitle } from '@/components/ui/panel';
 import { CheckboxField, SelectField } from '@/components/ui/selection';
 import { EmptyState, ErrorState, SkeletonRows } from '@/components/ui/states';
@@ -52,7 +53,7 @@ export function DocumentReturnsPanel({ scope, invoice, onPosted }: { scope: Trad
 
   return <Panel className="flex flex-col gap-3" aria-label="برگشت‌ها">
     <div className="flex flex-wrap justify-between gap-2"><PanelTitle>برگشت‌ها</PanelTitle>
-      {canCreate ? <Button variant="secondary" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
+      {canCreate ? <Button icon={detailIcon('transfer')} variant="soft" onClick={() => setCreating(true)}>ثبت برگشت</Button> : null}</div>
     {resource.loading ? <SkeletonRows /> : resource.error ? <ErrorState message={errorMessage(resource.error)} /> : <Table stickyFirstColumn caption="برگشت‌های فاکتور" emptyContent={<EmptyState title="برگشتی ثبت نشده است." />}><THead><tr><TH>مرجع</TH><TH>تاریخ</TH><TH>مقدار</TH><TH>وضعیت</TH></tr></THead><tbody>{resource.data?.length ? resource.data.map((item) => <TR key={item.id} detail={() => setSelected(item)}>
         <TD><TableDataButton onClick={() => setSelected(item)}>{item.reference}</TableDataButton></TD><TD>{formatDate(item.document_date)}</TD><TD>{formatOrderQuantity(item.quantity)}</TD><TD><Badge tone={item.status === 'posted' ? 'success' : 'neutral'}>{item.status === 'posted' ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge></TD>
       </TR>) : null}</tbody></Table>}
@@ -144,7 +145,7 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
             </div>:null}
           </div>:fieldErrors.landed_evidence?<FormMessage>{fieldErrors.landed_evidence}</FormMessage>:null}
         </>:null}
-        <Button variant="secondary" busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined,creditRate?{credit_rate_date:creditRate.effective_date,credit_rate_version:creditRate.version,credit_rate_irr:creditRate.rate_irr,credit_rate_source:creditRate.source}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
+        <Button variant="soft" icon={detailIcon('edit')} busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.prepare(scope.companyId,scope.kind,record,excessAccount||null,(landed||linked)?{landed_expense_account_id:landedExpense||null,landed_claim_account_id:landedClaim||null,landed_claim_counterparty_id:landedParty||null,landed_claim_irr:landed?landedAmount||'0':'0',landed_evidence:landed?landedEvidence:'',...(linked?{linked_freight_irr:linkedFreight||'0',linked_claim_irr:linkedClaim||'0',price_difference_account_id:differenceAccount||null,linked_vat_reallocation_irr:linkedVat.trim()||null,linked_evidence:linkedEvidence}:{})}:undefined,creditRate?{credit_rate_date:creditRate.effective_date,credit_rate_version:creditRate.version,credit_rate_irr:creditRate.rate_irr,credit_rate_source:creditRate.source}:undefined)); if (result) {setReviewDirty(false);onUpdated(result);} }}>آماده‌سازی سند</Button></> : null}
       {review ? <>
         {record.original_amount&&<p>مبلغ برگشت {formatOrderQuantity(record.original_amount)} <bdi>{record.currency_code}</bdi> · طلب ارزی {formatOrderQuantity(record.credit_original_amount??"0")} <bdi>{record.currency_code}</bdi>{record.credit_rate_irr?<> · نرخ طلب {formatOrderQuantity(record.credit_rate_irr)} ریال · {record.credit_rate_source} · نسخه {record.credit_rate_version}</>:null}</p>}
         {record.vat_original_amount!=null?<p>مالیات برگشت {formatOrderQuantity(record.vat_original_amount)} <bdi>{record.currency_code}</bdi></p>:null}
@@ -153,10 +154,10 @@ function ReturnReview({scope,record,onClose,onUpdated,services,currency}: {curre
           ['اصلاح مالیات ارزش افزوده',record.vat_irr], ['مالیات غیرقابل بازیافت برگشتی',record.nonrecoverable_vat_irr], ['اختلاف تسعیر',record.exchange_difference_irr], ['کاهش بدهی', record.payable_reduction_irr], ['مطالبه از تأمین‌کننده', record.supplier_claim_irr],
           ['کاهش مطالبات', record.receivable_reduction_irr], ['اعتبار مشتری', record.customer_credit_irr],
           ['بهای خروج موجودی', record.inventory_cost_irr], ['بهای برگشت خدمت', record.service_cost_irr], ['هزینه جانبی غیرقابل بازیافت', record.landed_expense_irr], ['طلب هزینه جانبی', record.landed_claim_irr], ['بهای بازیابی‌شده', record.restored_cost_irr], ['هزینه جانبی اصلاح‌شده', record.linked_freight_expense_irr], ['مطالبه هزینه جانبی اصلاح‌شده', record.linked_freight_claim_irr], ['اختلاف بهای برگشت', record.price_difference_irr],
-        ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <div key={label} className="rounded-control bg-canvas p-3"><dt>{label}</dt><dd>{formatOrderAmount(amount!)}</dd></div>)}</dl>
+        ].filter((entry) => entry[1] !== undefined && entry[1] !== null).map(([label, amount]) => <DetailField key={label} label={label!} icon={detailIcon('amount')}>{formatOrderAmount(amount!)}</DetailField>)}</dl>
         <Table caption="ردیف‌های برگشت"><THead><tr><TH>حساب</TH><TH>طرف</TH><TH>مبلغ</TH></tr></THead><tbody>{review.lines.map((line,i) => <TR key={i}><TD>{line.account_title}</TD><TD>{line.side === 'debit' ? 'بدهکار' : 'بستانکار'}</TD><TD>{formatOrderAmount(line.amount_irr)}</TD></TR>)}</tbody></Table>
         {record.linked_cost_journals?.length?<LinkedCostJournalReviews rows={record.linked_cost_journals}/>:null}
-        <ButtonLink href={`/companies/${scope.companyId}/journals/${review.id}`}>مشاهدهٔ سند</ButtonLink>
+        <ButtonLink icon={detailIcon('evidence')} variant="soft" href={`/companies/${scope.companyId}/journals/${review.id}`}>مشاهدهٔ سند</ButtonLink>
         {record.status !== 'posted' && canPost && !reviewDirty && record.digest === review.digest && record.version === review.version ? <Button busy={busy} onClick={async () => { const result = await submit(() => tradeReturnsApi.post(scope.companyId,scope.kind,record)); if (result) onUpdated(result); }}>تأیید نسخه و ثبت قطعی برگشت</Button> : null}
       </> : journal.loading ? <SkeletonRows /> : null}
       <FormMessage>{formError}</FormMessage>

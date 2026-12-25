@@ -1,4 +1,6 @@
 'use client';
+import { DetailField } from '@/components/ui/field';
+import { detailIcon } from '@/components/ui/detail';
 
 import Link from 'next/link';
 
@@ -27,35 +29,26 @@ export function SaleInvoicePostingReview({ posting, scope, listPage, exports }: 
   return (
     <div className="min-w-0 space-y-4">
       <dl className="grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-muted">نسخهٔ سند</dt><dd>{toPersianDigits(String(posting.version))}</dd></div>
-        <div><dt className="text-muted">زمان صدور فاکتور</dt><dd>{saleInvoiceBillingTimingLabels[billingTiming]}</dd></div>
-        <div><dt className="text-muted">مبلغ دریافتنی</dt><dd className="font-medium tabular-nums">{formatOrderAmount(posting.receivable_irr)}</dd></div>
+        <DetailField label="نسخهٔ سند" icon={detailIcon('version')}>{toPersianDigits(String(posting.version))}</DetailField>
+        <DetailField label="زمان صدور فاکتور" icon={detailIcon('date')}>{saleInvoiceBillingTimingLabels[billingTiming]}</DetailField>
+        <DetailField label="مبلغ دریافتنی" icon={detailIcon('amount')}><span className="font-medium">{formatOrderAmount(posting.receivable_irr)}</span></DetailField>
         {posting.status === 'posted' ? (
-          <div>
-            <dt className="text-muted">ماندهٔ باز مطالبات</dt>
-            <dd className="font-medium tabular-nums">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)}</dd>
-          </div>
+          <DetailField label="ماندهٔ باز مطالبات" icon={detailIcon('balance')}><span className="font-medium">{posting.outstanding_irr === null ? 'نامشخص' : formatOrderAmount(posting.outstanding_irr)}</span></DetailField>
         ) : null}
         {beforeDelivery && posting.status === 'posted' ? (
-          <div>
-            <dt className="text-muted">ماندهٔ تعهد تحویلِ صورتحساب‌شده</dt>
-            <dd className="font-medium tabular-nums">
+          <DetailField label="ماندهٔ تعهد تحویلِ صورتحساب‌شده" icon={detailIcon('balance')}><span className="font-medium">
               {posting.undelivered_irr == null ? 'نامشخص' : formatOrderAmount(posting.undelivered_irr)}
-            </dd>
-          </div>
+            </span></DetailField>
         ) : null}
-        <div><dt className="text-muted">مشتری</dt><dd className="wrap-anywhere">{posting.customer_name}</dd></div>
-        <div><dt className="text-muted">مرجع فاکتور فروش</dt><dd className="wrap-anywhere"><bdi>{posting.invoice_reference}</bdi></dd></div>
-        <div><dt className="text-muted">تاریخ سررسید</dt><dd>{posting.due_date ? formatDate(posting.due_date) : 'نامشخص'}</dd></div>
-        <div><dt className="text-muted">مرجع قطعی شدن حق دریافت وجه</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.entitlement_evidence}</dd></div>
+        <DetailField label="مشتری" icon={detailIcon('person')}>{posting.customer_name}</DetailField>
+        <DetailField label="مرجع فاکتور فروش" icon={detailIcon('evidence')}><bdi>{posting.invoice_reference}</bdi></DetailField>
+        <DetailField label="تاریخ سررسید" icon={detailIcon('date')}>{posting.due_date ? formatDate(posting.due_date) : 'نامشخص'}</DetailField>
+        <DetailField label="مرجع قطعی شدن حق دریافت وجه" icon={detailIcon('evidence')}>{posting.entitlement_evidence}</DetailField>
         {beforeDelivery ? (
-          <div><dt className="text-muted">مرجع تعهد تحویل</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.delivery_obligation_evidence ?? 'نامشخص'}</dd></div>
+          <DetailField label="مرجع تعهد تحویل" icon={detailIcon('evidence')}>{posting.delivery_obligation_evidence ?? 'نامشخص'}</DetailField>
         ) : null}
-        <div><dt className="text-muted">مبنای ثبت بدون مالیات</dt><dd className="wrap-anywhere whitespace-pre-wrap">{posting.vat_basis}</dd></div>
-        <div className="sm:col-span-2">
-          <dt className="text-muted">اثر انگشت نسخه</dt>
-          <dd className="wrap-anywhere font-mono text-xs"><bdi dir="ltr">{posting.digest}</bdi></dd>
-        </div>
+        <DetailField label="مبنای ثبت بدون مالیات" icon={detailIcon('evidence')}>{posting.vat_basis}</DetailField>
+        <DetailField className="sm:col-span-2" label="اثر انگشت نسخه" icon={detailIcon('fingerprint')}><span className="break-all font-mono text-xs" dir="ltr"><bdi dir="ltr">{posting.digest}</bdi></span></DetailField>
       </dl>
       <PanelTitle>{beforeDelivery ? 'اقلام تعهد تحویل' : 'اقلام فاکتور و تطبیق حواله‌ها'}</PanelTitle>
       <Table actions={<>{exports?.lines}{exports?.matches}</>} caption={beforeDelivery ? 'مقدار و مبلغ اقلام فاکتور پیش از تحویل' : 'مقدار و مبلغ فاکتور و انتقال از دارایی قرارداد به حساب دریافتنی'}>

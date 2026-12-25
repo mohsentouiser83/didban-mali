@@ -1,4 +1,5 @@
 'use client';
+import { detailIcon } from '@/components/ui/detail';
 
 import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
@@ -32,7 +33,7 @@ export function TransferReversalPanel({ transfer, onUpdated }: {
   return <Panel className="flex flex-col gap-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <PanelTitle>برگشت انتقال</PanelTitle>
-      {canCreate && reversals.data && !reversals.loading && !reversals.error && <Button variant="destructive" onClick={() => setCreating(true)}>آماده‌سازی برگشت</Button>}
+      {canCreate && reversals.data && !reversals.loading && !reversals.error && <Button icon={detailIcon('transfer')} variant="destructive" onClick={() => setCreating(true)}>آماده‌سازی برگشت</Button>}
     </div>
     {reversals.loading ? <SkeletonRows rows={2} /> : reversals.error ? <ErrorState message={errorMessage(reversals.error)} action={<Button onClick={reversals.reload}>تلاش مجدد</Button>} /> :
       !reversals.data?.length ? <p className="text-sm text-muted">برگشتی ثبت نشده است.</p> :
@@ -40,7 +41,7 @@ export function TransferReversalPanel({ transfer, onUpdated }: {
           <div className="grid gap-1"><span className="font-medium">{formatDate(reversal.document_date)}</span><p className="text-sm">{reversal.reason}</p></div>
           <div className="flex flex-wrap items-center gap-2"><Badge tone={reversal.dispatch_reversal.status === 'posted' ? 'success' : 'warning'}>
             {reversal.dispatch_reversal.status === 'posted' ? 'ثبت قطعی برگشت' : transfer.status === 'reversed' ? 'پیش‌نویس بدون اثر' : 'پیش‌نویس برگشت'}
-          </Badge><Button variant="secondary" onClick={() => setSelected(reversal)}>بررسی اسناد</Button></div>
+          </Badge><Button icon={detailIcon('review')} variant="soft" onClick={() => setSelected(reversal)}>بررسی اسناد</Button></div>
         </div>)}
     <DialogPresence>{creating && <ReversalPreparation transfer={transfer} onClose={() => setCreating(false)} onCreated={(reversal) => {
       setCreating(false); setSelected(reversal); reversals.reload();

@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 
 from tests import test_sales_dispatch_posting_api
 from tests.access_helpers import change_access
+from tests.journal_helpers import seed_account_role
 from tests.test_access_api import _login, _member, _user
 from tests.test_purchase_receipt_posting_api import (
     _CLEARING_ACCOUNT,
@@ -405,12 +406,7 @@ def _map_delivery_obligation(books: TradeDrafts, code: str, version: int) -> Non
             },
         )
     )
-    _ok(
-        books.manager.put(
-            f"{chart}/roles/billed_delivery_obligation",
-            json={"account_id": account["id"], "version": version},
-        )
-    )
+    seed_account_role(books.base, account["id"], "billed_delivery_obligation", version)
 
 
 def _prebill(reference: str) -> dict:

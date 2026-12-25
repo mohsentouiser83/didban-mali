@@ -21,6 +21,7 @@ export type TransferInput = {
   destination_kind: InstrumentKind;
   destination_id: string;
   amount_irr: string;
+  bank_fee_irr?: string | null;
   reference: string;
   replaces_transfer_id?: string | null;
 };
@@ -28,6 +29,8 @@ export type TreasuryTransfer = TransferInput & {
   number?: string | null;
   id: string;
   source_name: string;
+  bank_fee_irr: string | null;
+  bank_fee_document_id: string | null;
   destination_name: string;
   status: TransferStatus;
   dispatch: TreasuryStage | null;

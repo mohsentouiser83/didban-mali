@@ -1,4 +1,5 @@
 'use client';
+import { DetailFields, DetailActions, detailIcon } from '@/components/ui/detail';
 
 import { SectionTabs } from '@/components/ui/section-tabs';
 
@@ -37,10 +38,7 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
   }
 
   return <>
-    <PageHeader title="جزئیات انتقال وجه" icon={<WalletIcon size={24} />}
-      actions={<>
-        {record?.status === 'reversed' && can('treasury', 'create') && transfers.data && !replacement && !transfers.error &&
-          <Button onClick={() => setReplacing(true)}>ثبت جایگزین</Button>}</>} />
+    <PageHeader title="جزئیات انتقال وجه" icon={<WalletIcon size={24} />} />
     {resource.loading && !record ? <Panel><SkeletonRows /></Panel> : resource.error ? <Panel>
       <ErrorState message={errorMessage(resource.error)} action={<Button onClick={resource.reload}>تلاش مجدد</Button>} />
     </Panel> : record && <>
@@ -48,14 +46,17 @@ export function TransferRecordView({ transferId }: { transferId: string }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <PanelTitle>{record.reference}{record.number && <> · <bdi dir="ltr">{record.number}</bdi></>}</PanelTitle><TransferBadge status={record.status} />
         </div>
-        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[['مبدأ', record.source_name || '—'], ['مقصد', record.destination_name || '—'], ['تاریخ انتقال', formatDate(record.transfer_date)],
-            ['مبلغ انتقال', formatOrderAmount(record.amount_irr)]].map(([label, value]) => <div className="grid gap-1" key={label}>
-            <dt className="text-sm text-muted">{label}</dt><dd className="font-medium">{value}</dd>
-          </div>)}
-        </dl>
-        {record.replaces_transfer_id && <ButtonLink className="self-start" href={`${base}/transfers/${record.replaces_transfer_id}`}>مشاهدهٔ انتقال اصلی</ButtonLink>}
-        {replacement && <ButtonLink className="self-start" href={`${base}/transfers/${replacement.id}`}>مشاهدهٔ انتقال جایگزین</ButtonLink>}
+        <DetailFields className="sm:grid-cols-2 lg:grid-cols-4" fields={[['مبدأ', record.source_name || '—', 'source'], ['مقصد', record.destination_name || '—', 'destination'], ['تاریخ انتقال', formatDate(record.transfer_date), 'date'],
+            ['مبلغ انتقال', formatOrderAmount(record.amount_irr), 'amount'],
+            ...(record.bank_fee_irr ? [['کارمزد بانکی', formatOrderAmount(record.bank_fee_irr), 'amount'] as const] : [])]} />
+        <DetailActions>
+          {record.bank_fee_document_id && <ButtonLink variant="soft" icon={detailIcon('evidence')}
+            href={`${base}/operations/${record.bank_fee_document_id}`}>سند کارمزد بانکی</ButtonLink>}
+          {record?.status === 'reversed' && can('treasury', 'create') && transfers.data && !replacement && !transfers.error &&
+            <Button icon={detailIcon('add')} onClick={() => setReplacing(true)}>ثبت جایگزین</Button>}
+          {record.replaces_transfer_id && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${base}/transfers/${record.replaces_transfer_id}`}>مشاهدهٔ انتقال اصلی</ButtonLink>}
+          {replacement && <ButtonLink variant="soft" icon={detailIcon('link')} href={`${base}/transfers/${replacement.id}`}>مشاهدهٔ انتقال جایگزین</ButtonLink>}
+        </DetailActions>
         {Boolean(transfers.error) && <ErrorState message={errorMessage(transfers.error)} action={<Button onClick={transfers.reload}>تلاش مجدد</Button>} />}
       </Panel>
       <SectionTabs label="مراحل انتقال وجه" sections={[
