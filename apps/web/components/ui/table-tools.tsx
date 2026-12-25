@@ -65,7 +65,11 @@ export function TableExchangeSlot() {
   return register ? <div ref={attach} className="contents"/> : null;
 }
 
-export function TableToolButton({ label, className, onPointerEnter, onPointerLeave, onFocus, onBlur, onClick, ...props }: ComponentProps<typeof Button> & { label: string }) {
+export function CompactToolButton({ className, ...props }: ComponentProps<typeof TableToolButton>) {
+  return <TableToolButton {...props} className={cn('min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11', className)} />;
+}
+
+export function TableToolButton({ label, className, onPointerEnter, onPointerLeave, onFocus, onBlur, onClick, onPointerDown, onPointerMove, ...props }: ComponentProps<typeof Button> & { label: string }) {
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const tooltipId = useId();
   function show(element: HTMLButtonElement) {
@@ -74,8 +78,13 @@ export function TableToolButton({ label, className, onPointerEnter, onPointerLea
   }
   return <>
     <Button variant="ghost" aria-label={label} aria-describedby={position ? tooltipId : undefined} className={cn('px-0 text-muted hover:text-primary aria-pressed:bg-primary-soft aria-pressed:text-primary', className)} {...props}
-      onPointerEnter={event => { if (event.pointerType === 'mouse') show(event.currentTarget); onPointerEnter?.(event); }}
+      onPointerEnter={event => { if (!onPointerMove && event.pointerType === 'mouse') show(event.currentTarget); onPointerEnter?.(event); }}
+      onPointerMove={event => {
+        if (onPointerMove && !position && event.pointerType === 'mouse' && !event.buttons) show(event.currentTarget);
+        onPointerMove?.(event);
+      }}
       onPointerLeave={event => { setPosition(null); onPointerLeave?.(event); }}
+      onPointerDown={event => { setPosition(null); onPointerDown?.(event); }}
       onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show(event.currentTarget); onFocus?.(event); }}
       onBlur={event => { setPosition(null); onBlur?.(event); }}
       onClick={event => { setPosition(null); onClick?.(event); }} />

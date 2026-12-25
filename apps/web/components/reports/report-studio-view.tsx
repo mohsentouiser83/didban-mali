@@ -118,7 +118,7 @@ function TextReportProposal({ companyId, year, branches, branchRequired, onClose
     if (result) setProposal(result);
   }
   return <Dialog open title="ساخت گزارش از درخواست متنی" onClose={() => { if (!form.busy) onClose(); }} size="lg"
-    footer={<><Button variant="secondary" busy={form.busy} disabled={!text.trim() || (branchRequired && !branch)} onClick={() => void propose()}>پیشنهاد و پیش‌نمایش</Button>
+    footer={<><Button variant="secondary" busy={form.busy} disabled={!text.trim() || (branchRequired && !branch)} onClick={() => void propose()}>دریافت پیشنهاد</Button>
       <Button disabled={!proposal || form.busy} onClick={() => { if (proposal) onChoose(proposal.definition); }}>بازبینی تعریف در گزارش‌ساز</Button></>}>
     <div className="space-y-3">
       <TextAreaField id="report-proposal-text" label="درخواست گزارش" required placeholder="گزارش فروش بر اساس تاریخ" maxLength={500}

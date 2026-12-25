@@ -28,7 +28,7 @@ import { OverlayPresence } from './overlay-presence';
 import { Popover } from './popover';
 import { SearchInput, TextField } from './field';
 import { CheckboxField, SelectField } from './selection';
-import { TableExchangeSlot, TableToolButton, TableToolGroup, TableToolbarScope, useTableExchangeScope } from './table-tools';
+import { CompactToolButton, TableExchangeSlot, TableToolButton, TableToolGroup, TableToolbarScope, useTableExchangeScope } from './table-tools';
 import { columnType, compareTableValues, elements, matchesColumn, normalizeTableText, tableText, type ColumnFilter, type ColumnType, type TableTreeNode, numericTableValue } from './table-data';
 
 type ServerFilter = { value: string; options: string[]; onChange: (value: string) => void } | { condition: ColumnFilter; onConditionChange: (filter: ColumnFilter) => void; validate?: (filter: ColumnFilter) => string | undefined; exact?: boolean; maximumOnly?: boolean };
@@ -267,7 +267,7 @@ function InteractiveTable({ caption, head, body, headers, rows, className, stick
               <div className="flex items-center gap-1"><span draggable={column.canFilter && !pins.includes(index)} className={cn(column.canFilter && !pins.includes(index) && 'cursor-grab active:cursor-grabbing')} onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(index)); setDraggedColumn(index); }} onDragEnd={() => { setDraggedColumn(null); setDropColumn(null); }}>{headers[index].props.children}</span>
               {column.canFilter &&
                 <TableToolButton label={`مرتب‌سازی ${column.label}`} aria-pressed={!!sort} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={sort === 1 ? <ArrowUpIcon size={14}/> : sort === -1 ? <ArrowDownIcon size={14}/> : <ArrowsDownUpIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, sort: sort === -1 ? null : { index, direction: sort === 1 ? -1 : 1 } }))} />}</div>
-              {column.canFilter && <div className="flex items-center gap-0.5"><TableToolButton label={`ثابت کردن ${column.label}`} aria-pressed={offset !== undefined} disabled={stickyFirstColumn && index === 0} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={<PushPinIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, pinned: previous.pinned.includes(index) ? previous.pinned.filter(pin => pin !== index) : [...previous.pinned, index] }))} />
+              {column.canFilter && <div className="flex items-center gap-0.5"><CompactToolButton label={`ثابت کردن ${column.label}`} aria-pressed={offset !== undefined} disabled={stickyFirstColumn && index === 0} icon={<PushPinIcon size={14}/>} onClick={() => setView(previous => ({ ...previous, pinned: previous.pinned.includes(index) ? previous.pinned.filter(pin => pin !== index) : [...previous.pinned, index] }))} />
                 <TableToolButton label={`فیلتر ${column.label}`} aria-pressed={Boolean(activeFilters[index])} className="min-h-8 min-w-8 max-sm:min-h-11 max-sm:min-w-11" icon={<FunnelSimpleIcon size={14}/>} aria-haspopup="dialog" aria-expanded={filterIndex === index} onClick={event => { setFilterAnchor(event.currentTarget); setFilterIndex(index); }} />
               </div>}
             </div>

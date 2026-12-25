@@ -46,10 +46,16 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
   const widget = definition.widgets[index];
   const [details, setDetails] = useState(false);
   const resource = useResource(`studio-chart:${companyId}:${capture?.id ?? 'preview'}:${capture?.version ?? ''}:${capture?.live ?? false}:${report.source_version}:${index}`,
-    (signal) => capture ? capture.live ? studioApi.liveDataset(companyId, capture.id, index, signal) : studioApi.savedDataset(companyId, capture.id, capture.version, index, signal) : studioApi.previewDataset(companyId, definition, index, signal));
-  const dataset = resource.data;
+    async (signal) => {
+      const dataset = capture
+        ? await (capture.live ? studioApi.liveDataset(companyId, capture.id, index, signal) : studioApi.savedDataset(companyId, capture.id, capture.version, index, signal))
+        : await studioApi.previewDataset(companyId, definition, index, signal);
+      return { dataset, widget };
+    });
+  const dataset = resource.data?.dataset;
   const matches = dataset && dataset.chart === widget.chart && dataset.title === widget.title.trim() && JSON.stringify(dataset.measures.map(({ key }) => key)) === JSON.stringify(widget.columns) && matchesReport(dataset, report, index);
-  const model = useCallback((theme: ChartTheme) => dataset ? buildStudioChart(dataset, widget, theme) : {}, [dataset, widget]);
+  // Keep the chart model stable while ResizeObserver handles changes to the canvas size.
+  const model = useCallback((theme: ChartTheme) => resource.data ? buildStudioChart(resource.data.dataset, resource.data.widget, theme) : {}, [resource.data]);
 
   function evidence(point?: StudioChartPoint) {
     if (!onEvidence) return;
@@ -61,7 +67,7 @@ export function StudioChart({ companyId, definition, report, index, capture, onE
   if (resource.loading) return <SkeletonRows rows={4} label="در حال دریافت دادهٔ نمودار" />;
   if (resource.error) return <ErrorState message={errorMessage(resource.error)} action={<Button variant="secondary" onClick={resource.reload}>تلاش مجدد</Button>} />;
   if (!dataset) return null;
-  if (!matches) return <FormMessage tone="warning">دادهٔ منبع تغییر کرده است. گزارش را دوباره پیش‌نمایش یا به‌روزرسانی کنید.</FormMessage>;
+  if (!matches) return <FormMessage tone="warning">دادهٔ منبع تغییر کرده است. گزارش را به‌روزرسانی کنید.</FormMessage>;
   const limitations = dataset.limitations.filter((code) => limitationLabels[code]);
   return <div className="space-y-3">
     {limitations.map((code) => <FormMessage key={code} tone="warning">{limitationLabels[code]}</FormMessage>)}

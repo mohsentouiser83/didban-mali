@@ -3,7 +3,6 @@ import type { StudioWidget } from '@/lib/api/report-studio';
 // 120 columns allow the approved fifths, quarters, thirds and halves without rounding.
 export const layoutColumns = 120;
 export const widgetWidths = [24, 30, 40, 60, 80, 90, 120] as const;
-export const widgetWidthLabels = ['۱/۵', '۱/۴', '۱/۳', '۱/۲', '۲/۳', '۳/۴', 'تمام عرض'];
 
 export function gridColumns(widgets: StudioWidget[]) {
   const end = Math.max(0, ...widgets.map((widget) => widget.placement ? widget.placement.column + widget.placement.column_span : 0));
@@ -17,7 +16,7 @@ export function widgetWidth(widget: StudioWidget, columns: number) {
   return widgetWidths.reduce((closest, width) => Math.abs(width - scaled) < Math.abs(closest - scaled) ? width : closest, widgetWidths[0] as number);
 }
 
-export function packWidgets(widgets: StudioWidget[], widths?: number[]): StudioWidget[] {
+export function packWidgets<T extends StudioWidget>(widgets: T[], widths?: number[]): T[] {
   const columns = gridColumns(widgets);
   let row = 0, column = 0, rowHeight = 1;
   return widgets.map((widget, index) => {
