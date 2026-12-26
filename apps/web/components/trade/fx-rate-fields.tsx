@@ -18,18 +18,20 @@ import { formatOrderQuantity } from '@/lib/trade-orders';
 export function FxRateFields({prefix,currency,rate,setCurrency,setRate,date,fixedCurrency=false,optionalRate=false,rateField="rate_version",rateError,rateLabel,inSummary,disabled}:{inSummary?:boolean;disabled?:boolean;fixedCurrency?:boolean;optionalRate?:boolean;rateField?:string;rateError?:string;rateLabel?:string;prefix:string;currency:string;rate:FxRate|null;setCurrency:(value:string)=>void;setRate:(value:FxRate|null)=>void;date:string|null}){
   const {company:{company_id:id},can}=useCompany();
   const [dialog,setDialog]=useState<'manual'|'proposal'|null>(null);
-  const currencies=useResource(can('company_settings','view')?`fx-currencies:${id}`:null,(signal)=>masterApi.currencies(id,signal));
-  const rates=useResource(currency&&currency!=='IRR'?`fx-rates:${id}:${currency}`:null,(signal)=>fxRatesApi.list(id,currency,signal));
-  const proposal=useResource(currency&&date?`fx-proposal:${id}:${currency}:${date}`:null,(signal)=>fxRatesApi.proposal(id,currency,date!,signal));
+  const allowed = can('currencies', 'view') && can('exchange_rates', 'view');
+  const currencies=useResource(allowed?`fx-currencies:${id}`:null,(signal)=>masterApi.currencies(id,signal));
+  const rates=useResource(allowed&&currency&&currency!=='IRR'?`fx-rates:${id}:${currency}`:null,(signal)=>fxRatesApi.list(id,currency,signal));
+  const proposal=useResource(allowed&&currency&&date?`fx-proposal:${id}:${currency}:${date}`:null,(signal)=>fxRatesApi.proposal(id,currency,date!,signal));
   const eligible=(rates.data??[]).filter((row)=>date&&row.effective_date<=date);
   const source=currencies.data?.find(row=>row.code===currency)?.default_rate_source??'';
-  if(!can('company_settings','view'))return null;
+  if(!allowed)return null;
+  const selected = eligible.find(row => row.effective_date === rate?.effective_date && row.version === rate?.version) ?? rate;
   return <div className={inSummary && currency ? "col-span-full grid gap-2 sm:grid-cols-2" : "min-w-0 space-y-3"}>
     <SelectField id={`${prefix}-currency_code`} label="ارز سند" disabled={fixedCurrency || disabled} value={currency} options={[{value:'',label:'ریال'},...(currencies.data??[]).filter((row)=>row.code!=='IRR').map((row)=>({value:row.code,label:`${row.name} · ${row.code}`}))]} onChange={(e)=>{setCurrency(e.target.value);setRate(null);setDialog(null);}}/>
     {currency?<>
       <SelectField id={`${prefix}-${rateField}`} error={rateError} label={rateLabel??(optionalRate?"نسخه نرخ (در صورت نیاز)":"نسخه نرخ ثبت‌شده")} required={!optionalRate} value={rate?`${rate.effective_date}:${rate.version}`:''} placeholder="انتخاب نرخ" options={eligible.map((row)=>({value:`${row.effective_date}:${row.version}`,label:`${formatDate(row.effective_date)} · ${formatOrderQuantity(row.rate_irr)} ریال · نسخه ${row.version}`}))} disabled={rates.loading || disabled} onChange={(e)=>setRate(eligible.find((row)=>`${row.effective_date}:${row.version}`===e.target.value)??null)}/>
-      {rate?<p className="col-span-full text-sm text-muted">منبع {rate.source} · {rate.source_evidence}</p>:null}
-      {can('company_settings','edit')&&date&&!disabled?<div className="col-span-full flex flex-wrap gap-2">
+      {selected && <p className="col-span-full text-sm text-muted">منبع {selected.source}{selected.source_evidence && ` · ${selected.source_evidence}`}</p>}
+      {can('exchange_rates','edit')&&date&&!disabled?<div className="col-span-full flex flex-wrap gap-2">
         {proposal.data?.proposed_rate_irr?<Button type="button" variant="secondary" onClick={()=>setDialog('proposal')}>تأیید نرخ پیشنهادی {formatOrderQuantity(proposal.data.proposed_rate_irr)} ریال</Button>:null}
         <Button type="button" variant="secondary" onClick={()=>setDialog('manual')}>ثبت و تأیید نرخ دستی</Button>
       </div>:null}
