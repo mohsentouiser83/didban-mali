@@ -36,11 +36,8 @@ export function JournalDocument({ journal, typeLabel = kindLabel[journal.kind], 
   const number = journal.number ?? journal.provisional_number;
   const version = toPersianDigits(String(journal.version));
   const fields: DetailValue[] = [
-    ['شماره سند', <bdi key="number" dir="ltr" className="font-mono">{number}</bdi>, 'reference'],
     ['نوع سند', typeLabel, 'type'],
     ['سال مالی', toPersianDigits(String(journal.fiscal_year)), 'period'],
-    ['تاریخ سند', formatDate(journal.document_date), 'date'],
-    ['نسخه', version, 'version'],
   ];
   if (journal.currency_code && journal.rate_irr && journal.rate_effective_date) {
     fields.push(
@@ -59,7 +56,7 @@ export function JournalDocument({ journal, typeLabel = kindLabel[journal.kind], 
       <JournalSummary debit={journal.total_debit_irr} credit={journal.total_credit_irr} unit={journal.display_unit} />
     }>
       <Panel className="grid min-w-0 gap-3 @container">
-        <DetailIdentity reference={journal.number ?? `${number.slice(0, 10)}…`}
+        <DetailIdentity reference={number}
           status={<Badge tone={posted ? 'success' : 'neutral'}>{posted ? 'ثبت قطعی' : 'پیش‌نویس'}</Badge>}
           title={journal.description || typeLabel} date={formatDate(journal.document_date)} version={version}
           location={<span className="inline-flex items-center gap-1.5"><BuildingsIcon size={18} />

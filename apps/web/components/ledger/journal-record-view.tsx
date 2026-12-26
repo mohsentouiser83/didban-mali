@@ -152,8 +152,8 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
         {current.status === 'posted' && can('journals', 'create') && current.kind !== 'reversal' && <>
           {!tradeDocument && !current.reversal_id && <ButtonLink href={`${path}/${current.id}/correct`}
             variant="primary" className="max-sm:w-full" icon={<NotePencilIcon size={18} aria-hidden />}>اصلاح سند</ButtonLink>}
-          <Button variant="soft" icon={<CopyIcon size={18} aria-hidden />} busy={templateSubmit.busy}
-            busyLabel="در حال ساخت" onClick={() => void copyTemplate()}>ساخت پیش‌نویس</Button>
+          {!current.currency_code && <Button variant="soft" icon={<CopyIcon size={18} aria-hidden />} busy={templateSubmit.busy}
+            busyLabel="در حال ساخت" onClick={() => void copyTemplate()}>ساخت پیش‌نویس</Button>}
         </>}
       </>} />
       <div className="grid min-w-0 gap-4 max-sm:pb-16">
@@ -219,6 +219,10 @@ function JournalDetail({ current, resource, closeEvidence, initialVersion }: { c
           description={<>
             <p>نسخهٔ {toPersianDigits(String(approval.version))} سند <bdi dir="ltr">{approval.provisional_number}</bdi></p>
             <p>{formatDate(approval.document_date)} · {kindLabel[approval.kind]}</p>
+            {approval.currency_code && approval.rate_irr && approval.rate_effective_date && <p className="wrap-anywhere">
+              {approval.currency_code} · {formatJournalAmount(approval.rate_irr, 'IRR')} ریال · {formatDate(approval.rate_effective_date)}
+              {' · '}نسخهٔ {toPersianDigits(String(approval.rate_version))} · {approval.rate_source}
+            </p>}
             {approval.description && <p className="whitespace-pre-wrap wrap-anywhere">{approval.description}</p>}
             {closeEvidence.data && <CloseChecksTable checks={closeEvidence.data.controls}/>}
             {approval.adjustment&&<AdjustmentEvidence evidence={approval.adjustment}/>}
@@ -252,6 +256,7 @@ function JournalLinesTable({ lines, unit, caption }: { lines: JournalLine[]; uni
               <TD className="text-end">{line.side === 'debit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
               <TD className="text-end">{line.side === 'credit' ? formatJournalAmount(line.amount_irr, unit) : '—'}</TD>
               <TD className="min-w-32 wrap-anywhere">
+                {line.amount_currency && <p><bdi>{formatJournalAmount(line.amount_currency, 'IRR')} {line.currency_code}</bdi></p>}
                 <p>{line.description}</p>
                 {[line.detail1_label, line.detail2_label, line.project_label, line.cost_center_label, line.sales_channel_label]
                   .filter(Boolean).map((label, labelIndex) => <p key={labelIndex} className="text-xs text-muted">{label}</p>)}

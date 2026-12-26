@@ -3,7 +3,7 @@
 import { useState } from 'react';
 
 import { useFormSubmit, type FieldErrors } from '@/hooks/use-form-submit';
-import type { ChartAccount } from '@/lib/api/chart';
+import type { JournalOptions } from '@/hooks/use-journal-options';
 import type { DisplayUnit } from '@/lib/api/company';
 import type { FxRate } from '@/lib/api/fx-rates';
 import type { Journal, JournalLineInput, JournalSide } from '@/lib/api/journals';
@@ -16,11 +16,12 @@ type EditorKind = 'manual' | 'opening' | 'closing' | 'template';
 const blankLine = (key: number, side: JournalSide, unit: Line['unit']): Line =>
   ({ key, account_id: '', side, amount: '', unit });
 
-function lineErrors(line: Line, accounts: ChartAccount[], currency: string, rate: FxRate | null) {
+function lineErrors(line: Line, options: JournalOptions, branch: string, currency: string, rate: FxRate | null) {
   const errors: FieldErrors = {};
   const prefix = `lines.${line.key}`;
-  const account = accounts.find(({ id }) => id === line.account_id);
+  const account = options.accountById.get(line.account_id);
   if (!line.account_id) errors[`${prefix}.account_id`] = 'حساب معین را انتخاب کنید.';
+  else if (!account && options.accountsLoaded) errors[`${prefix}.account_id`] = 'حساب معین فعال را انتخاب کنید.';
   if (currency) {
     const original = parseOrderDecimal(line.amount_currency ?? '', true);
     if (!original || original === '0') errors[`${prefix}.amount`] = 'مبلغ ارزی مثبت با حداکثر ۱۰ رقم اعشار وارد کنید.';
@@ -34,6 +35,13 @@ function lineErrors(line: Line, accounts: ChartAccount[], currency: string, rate
   }
   if (account?.detail1?.required && !line.detail1_id) errors[`${prefix}.detail1_id`] = 'تفصیلی اول را انتخاب کنید.';
   if (account?.detail2?.required && !line.detail2_id) errors[`${prefix}.detail2_id`] = 'تفصیلی دوم را انتخاب کنید.';
+  for (const field of ['detail1_id', 'detail2_id', 'project_id', 'cost_center_id', 'sales_channel_id'] as const) {
+    if (!line[field]) continue;
+    const record = options.recordById.get(line[field]);
+    if (record?.branch_id && record.branch_id !== (line.opening_branch_id ?? branch)) {
+      errors[`${prefix}.${field}`] = 'گزینهٔ متناسب با شعبهٔ سند را انتخاب کنید.';
+    }
+  }
   return errors;
 }
 
@@ -63,7 +71,8 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     editingCorrection && journal.prior_year_treatment === 'current_profit_loss' ? 'current_profit_loss' : '');
   const [treatmentReason, setTreatmentReason] = useState(editingCorrection ? journal.treatment_reason ?? '' : '');
   const [branch, setBranch] = useState(journal?.branch_id ?? '');
-  const [withReplacement, setWithReplacement] = useState(editingCorrection ? Boolean(journal.replacement) : true);
+  const [withReplacement, setWithReplacement] = useState(editingCorrection
+    ? Boolean(journal.replacement) : !journal?.opening_from_records && !journal?.currency_code);
   const fieldMap: Record<string, string> = {};
   lines.forEach(({ key }, index) => {
     for (const field of ['account_id', 'side', 'amount', 'unit', 'detail1_id', 'detail2_id', 'project_id', 'cost_center_id', 'sales_channel_id', 'description']) {
@@ -122,17 +131,20 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...changes } : line));
   }
 
-  function incompleteCount(accounts: ChartAccount[]) {
-    return lines.filter(line => !line.amount || Object.keys(lineErrors(line, accounts, currency, rate)).length > 0).length;
+  function incompleteCount(options: JournalOptions) {
+    return lines.filter(line => !line.amount || Object.keys(lineErrors(line, options, branch, currency, rate)).length > 0).length;
   }
 
-  function validate(accounts: ChartAccount[], selectedBranchRequired: boolean, periods?: readonly { start_date: string; end_date: string }[]) {
+  function validate(options: JournalOptions, selectedBranchRequired: boolean, periods?: readonly { start_date: string; end_date: string }[]) {
     const errors: FieldErrors = {};
     if (!documentDate) errors.document_date = 'تاریخ شمسی معتبر را با قالب سال/ماه/روز وارد کنید.';
     else if (periods && !periods.some(period => period.start_date <= documentDate && documentDate <= period.end_date)) {
       errors.document_date = 'برای تاریخ سند، ابتدا دورهٔ مالی آن را تعریف کنید.';
     }
     if (!correction && selectedBranchRequired && !branch) errors.branch_id = 'شعبه را انتخاب کنید.';
+    if (!correction && branch && options.branchesLoaded && !options.branches.some(row => row.id === branch)) {
+      errors.branch_id = 'شعبهٔ فعال و مجاز را انتخاب کنید.';
+    }
     if (correction && !reason.trim()) errors.reason = 'دلیل اصلاح را وارد کنید.';
     if (correction && treatment === 'current_profit_loss' && !treatmentReason.trim()) {
       errors.treatment_reason = 'دلیل ثبت در سود و زیان سال جاری را وارد کنید.';
@@ -142,12 +154,15 @@ export function useJournalEditor(journal: Journal | undefined, unit: DisplayUnit
       errors.rate_version = 'نسخهٔ نرخ معتبر برای تاریخ سند را انتخاب کنید.';
     }
     const activeLines = !correction || withReplacement ? lines : [];
-    if (kind === 'opening' && !lines.length && !startWithoutLines) errors.lines = 'حداقل یک مانده وارد کنید یا شروع با مانده صفر را انتخاب کنید.';
-    if (kind !== 'opening' && (!correction || withReplacement) && activeLines.length < 2) errors.lines = 'حداقل دو ردیف وارد کنید.';
-    for (const line of activeLines) {
-      Object.assign(errors, lineErrors(line, accounts, currency, rate));
+    if (correction && journal && !editingCorrection && documentDate && documentDate < journal.document_date) {
+      errors.document_date = 'تاریخ اصلاح باید در تاریخ سند اصلی یا پس از آن باشد.';
     }
-    const accountTypes = new Set(activeLines.map(line => accounts.find(row => row.id === line.account_id)?.code.startsWith('9')));
+    if (kind === 'opening' && !lines.length && !startWithoutLines) errors.lines = 'حداقل یک مانده وارد کنید یا شروع با مانده صفر را انتخاب کنید.';
+    if ((!correction || withReplacement) && !startWithoutLines && activeLines.length < 2) errors.lines = 'حداقل دو ردیف وارد کنید.';
+    for (const line of activeLines) {
+      Object.assign(errors, lineErrors(line, options, branch, currency, rate));
+    }
+    const accountTypes = new Set(activeLines.map(line => options.accountById.get(line.account_id)?.code.startsWith('9')));
     if (accountTypes.has(true) && accountTypes.has(false)) errors.lines = 'حساب‌های انتظامی را در سند جداگانه ثبت کنید.';
     if (currency && !Object.keys(errors).length) {
       const originalTotal = sumRialAmounts(activeLines.map(line => line.amount_currency ?? ''));

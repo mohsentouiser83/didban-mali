@@ -80,7 +80,7 @@ function Editor({
     account_id: '', side: row.side, unit: 'rial' as const, amount: row.amount_irr.replace(/^-/, ''),
     opening_branch_id: row.branch_id ?? '',
   }));
-  const incomplete = editor.incompleteCount(options.accounts);
+  const incomplete = editor.incompleteCount(options);
   const allOpeningLines = [...editor.lines, ...sourcedAmounts];
   const totals = hasSources ? journalTotals(allOpeningLines) : editor.totals;
   const branchBalances = hasSources ? [...new Set(allOpeningLines.map(line => line.opening_branch_id ?? ''))]
@@ -114,7 +114,7 @@ function Editor({
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (newer || cannotSubmitOpening) return;
-    const values = editor.validate(options.accounts, branchRequired, periods?.periods);
+    const values = editor.validate(options, branchRequired, periods?.periods);
     if (!values) return;
     if (branchBalances.some(branch => branch.difference !== '0')) {
       editor.reject({ lines: 'جمع بدهکار و بستانکار هر شعبه باید برابر باشد.' });
@@ -195,14 +195,19 @@ function Editor({
             value={editor.treatmentReason} onChange={(event) => editor.setTreatmentReason(event.target.value)}
             error={editor.fieldErrors.treatment_reason} />
         ) : null}
-        {journal?.opening_from_records
-          ? <p className="text-sm text-muted">پس از ثبت سند برگشتی، پیش‌نویس جدید را از بخش افتتاحیه تهیه کنید.</p>
+        {journal?.opening_from_records || journal?.currency_code
+          ? <p className="text-sm text-muted">{journal.opening_from_records
+            ? 'پس از ثبت سند برگشتی، پیش‌نویس جدید را از بخش افتتاحیه تهیه کنید.'
+            : 'برای جایگزینی سند ارزی، پس از ثبت برگشت، سند ارزی جدیدی تهیه کنید.'}</p>
           : <CheckboxField id="journal-replacement" label="سند جایگزین هم ساخته شود" checked={editor.withReplacement}
             onChange={(event) => editor.setWithReplacement(event.target.checked)} />}
       </div>
     ) : null}
     {openingPeriod && <Button variant="ghost" className={cn("self-end justify-self-start px-2", hasSources && "col-span-full")} aria-expanded={showDescription || Boolean(editor.fieldErrors.description)}
       onClick={() => setShowDescription(!showDescription)}>شرح و مرجع سند{editor.description && ' · ثبت شده'}</Button>}
+    {manual && canChooseCurrency && <FxRateFields prefix="journal" currency={editor.currency} rate={editor.rate}
+      setCurrency={editor.setCurrency} setRate={editor.changeRate} date={editor.documentDate}
+      fixedCurrency={hasAmounts} rateError={editor.fieldErrors.rate_version} inSummary />}
     {(!correction || editor.withReplacement) && (!openingPeriod || showDescription || editor.fieldErrors.description) && (
       <div className={cn('col-span-full min-w-0', manual && !canChooseCurrency && '@min-[42rem]:col-span-1')}>
         <TextAreaField id="journal-description" label={openingPeriod ? 'شرح و مرجع مانده‌های اولیه' : correction ? 'شرح سند جایگزین' : 'شرح سند و مرجع مدرک'} icon={<FileTextIcon size={18} />} rows={manual ? 1 : 3} className={manual ? 'py-2' : undefined} maxLength={500}
@@ -211,9 +216,6 @@ function Editor({
           value={editor.description} onChange={event => { editor.setDescription(event.target.value); editor.clearFieldErrors(['description']); }} error={editor.fieldErrors.description} />
       </div>
     )}
-    {manual && canChooseCurrency && <FxRateFields prefix="journal" currency={editor.currency} rate={editor.rate}
-      setCurrency={editor.setCurrency} setRate={editor.changeRate} date={editor.documentDate}
-      fixedCurrency={hasAmounts} rateError={editor.fieldErrors.rate_version} inSummary />}
     {manual && !canChooseCurrency && editor.currency && <div className="col-span-full text-sm">
       {editor.currency} · {editor.rate?.rate_irr} ریال · {editor.rate?.source}
       <FormMessage>{editor.fieldErrors.rate_version}</FormMessage>
@@ -230,7 +232,7 @@ function Editor({
     }}>
     {manual ? (
       <Panel aria-label="مشخصات سند" className="@container">
-        <DocumentEntryFields className="gap-3 @min-[42rem]:grid-cols-[10.5rem_minmax(0,1fr)_minmax(0,2fr)]">
+        <DocumentEntryFields className={cn('gap-3', canChooseCurrency && '@min-[33rem]:grid-cols-[10.5rem_minmax(0,1fr)_minmax(0,1fr)] @min-[42rem]:grid-cols-[10.5rem_minmax(0,1fr)_minmax(0,1fr)]')}>
           {documentFields}
         </DocumentEntryFields>
       </Panel>
@@ -317,7 +319,7 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
   const [expanded, setExpanded] = useState(false);
   const prefix = `lines.${line.key}`;
   const errors = editor.fieldErrors;
-  const account = options.accounts.find(({ id }) => id === line.account_id);
+  const account = options.accountById.get(line.account_id);
   const change = (values: Partial<typeof line>) => editor.changeLine(line.key, values);
   const number = toPersianDigits(String(index + 1));
   const lineLabel = opening ? 'مانده' : 'ردیف';
@@ -376,15 +378,12 @@ function JournalLineFields({ line, index, editor, options, journal, opening, bra
 
   return (
     <DocumentEntryRow label={`${lineLabel} ${number}`} describedBy={opening ? undefined : 'journal-amount-hint'}
-      className={cn(
-        "@min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem]",
-        opening && "@min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem]",
-      )}>
+      className="@min-[42rem]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_7rem_2.75rem">
       <div className="col-span-full min-w-0 @min-[42rem]:col-span-1">
         <SelectField id={`journal-${prefix}.account_id`} label={opening ? "حساب معین" : `حساب معین · ${number}`} icon={opening ? undefined : <BankIcon size={18} />} placeholder="انتخاب حساب معین" required
           value={line.account_id} options={accounts} error={errors[`${prefix}.account_id`]}
           onChange={(event) => {
-            const selected = options.accounts.find(item => item.id === event.target.value);
+            const selected = options.accountById.get(event.target.value);
             const balance = selected?.normal_balance;
             change({ account_id: event.target.value, detail1_id: null, detail2_id: null,
               ...(opening && !line.amount && (balance === 'debit' || balance === 'credit') ? { side: balance } : {}) });

@@ -29,8 +29,14 @@ export function useJournalOptions() {
     for (const [index, result] of masterLists.entries()) {
       if (result.status === 'fulfilled') records[allowedKinds[index]] = result.value.filter((record) => record.is_active);
     }
+    const activeAccounts = accounts.status === 'fulfilled'
+      ? accounts.value.filter(account => account.level === 'subsidiary' && account.is_active) : [];
     return {
-      accounts: accounts.status === 'fulfilled' ? accounts.value.filter((account) => account.level === 'subsidiary' && account.is_active) : [],
+      accounts: activeAccounts,
+      accountById: new Map(activeAccounts.map(account => [account.id, account])),
+      recordById: new Map(Object.values(records).flat().map(record => [record.id, record])),
+      accountsLoaded: accountsAllowed && accounts.status === 'fulfilled',
+      branchesLoaded: branchesAllowed && branches.status === 'fulfilled',
       branches: branches.status === 'fulfilled'
         ? branches.value.filter((branch) => branch.is_active && (!allowedBranches || allowedBranches.has(branch.id)))
         : [],
@@ -41,3 +47,5 @@ export function useJournalOptions() {
     };
   });
 }
+
+export type JournalOptions = NonNullable<ReturnType<typeof useJournalOptions>['data']>;
